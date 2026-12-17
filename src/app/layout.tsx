@@ -6,8 +6,8 @@ import "./globals.css";
 // Self-hosted (no build-time fetch from Google Fonts).
 export const metadata: Metadata = {
   title: {
-    default: "Fruterías",
-    template: "%s · Fruterías",
+    default: "Huerta",
+    template: "%s · Huerta",
   },
   description: "TPV y gestión de stock para 3 fruterías",
   robots: { index: false, follow: false },

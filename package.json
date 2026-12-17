@@ -1,7 +1,13 @@
 {
-  "name": "fruterias",
+  "name": "huerta",
   "version": "0.1.0",
+  "description": "The till, stock and pricing system for three fruit shops in Zaragoza.",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zainkhan20078-spec/huerta.git"
+  },
   "scripts": {
     "dev": "next dev",
     "dev:demo": "next dev --port 3100",

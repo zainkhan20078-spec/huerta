@@ -11,7 +11,7 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
   return (
     <html lang="es" className="h-full">
       <body className="min-h-full bg-canvas text-ink antialiased">
-        <title>Error · Fruterías</title>
+        <title>Error · Huerta</title>
         <ErrorScreen
           fullPage
           title="Algo ha fallado"

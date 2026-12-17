@@ -1,6 +1,6 @@
 # Supabase CLI configuration for local development (`supabase start`, `supabase db reset`).
 # Reference: https://supabase.com/docs/guides/local-development/cli/config
-project_id = "fruterias"
+project_id = "huerta"
 
 [api]
 enabled = true
