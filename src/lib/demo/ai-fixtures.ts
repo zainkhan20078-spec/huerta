@@ -94,7 +94,7 @@ const NEW_PRODUCT = { name: "Granada Mollar", profile: { category: "Fruta", crat
 
 const SUPPLIERS = [
   { name: "Frutas Demo del Ebro S.L.", taxId: "B00000001", brands: ["Ebro Fresh", "Huerta del Ebro", null] },
-  { name: "Huerta Ficticia del Moncayo S.L.", taxId: "B00000002", brands: ["Moncayo", "Sol de Aragón", null] },
+  { name: "Frutas Ficticias del Moncayo S.L.", taxId: "B00000002", brands: ["Moncayo", "Sol de Aragón", null] },
 ] as const;
 
 let invoiceCounter = 0;

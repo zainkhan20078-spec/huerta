@@ -21,7 +21,7 @@ begin;
 -- -----------------------------------------------------------------------------
 insert into public.suppliers (id, name, tax_id) values
   ('a1000000-0000-4000-8000-000000000001', 'Frutas Demo del Ebro S.L.', 'B00000001'),
-  ('a1000000-0000-4000-8000-000000000002', 'Huerta Ficticia del Moncayo S.L.', 'B00000002'),
+  ('a1000000-0000-4000-8000-000000000002', 'Frutas Ficticias del Moncayo S.L.', 'B00000002'),
   ('a1000000-0000-4000-8000-000000000003', 'Secos Demo de Aragón S.A.', 'A00000003')
 on conflict do nothing;
 
@@ -161,7 +161,7 @@ declare
   v_line jsonb;
 begin
   v_result := public.ingest_parsed_invoice(jsonb_build_object(
-    'supplier_name', 'Huerta Ficticia del Moncayo S.L.',
+    'supplier_name', 'Frutas Ficticias del Moncayo S.L.',
     'supplier_tax_id', 'B00000002',
     'invoice_number', 'DEMO-2026-0002',
     'lines', jsonb_build_array(

@@ -199,7 +199,7 @@ insert into public.shops (id, name, is_active) values (1, 'Shop 1', true), (2, '
 
 insert into public.suppliers (id, name, tax_id) values
   ('${IDS.supplierEbro}', 'Frutas Demo del Ebro S.L.', 'B00000001'),
-  ('${IDS.supplierMoncayo}', 'Huerta, Moncayo (Demo)', null);
+  ('${IDS.supplierMoncayo}', 'Frutas, Moncayo (Demo)', null);
 
 insert into public.products (id, name, category_bracket, current_retail_price_per_kg, default_crate_weight_grams, is_active, image_url, tags) values
   ('${IDS.naranja}', 'Naranja', 'Fruta', 1.79, 15000, true, 'https://example.test/naranja.jpg', '{citrico,invierno}'),

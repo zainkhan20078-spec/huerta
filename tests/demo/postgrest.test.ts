@@ -151,8 +151,8 @@ describe("select", () => {
     expect(embedded.error).toBeNull();
     expect(embedded.data?.invoice_lines).toHaveLength(2);
 
-    const suppliers = await db.from("suppliers").select("name").or('name.eq."Huerta, Moncayo (Demo)",tax_id.eq.B00000001').order("name");
-    expect(suppliers.data?.map((s) => s.name)).toEqual(["Frutas Demo del Ebro S.L.", "Huerta, Moncayo (Demo)"]);
+    const suppliers = await db.from("suppliers").select("name").or('name.eq."Frutas, Moncayo (Demo)",tax_id.eq.B00000001').order("name");
+    expect(suppliers.data?.map((s) => s.name)).toEqual(["Frutas Demo del Ebro S.L.", "Frutas, Moncayo (Demo)"]);
   });
 
   it("orders by several columns with nulls placement, limits and ranges", async () => {
