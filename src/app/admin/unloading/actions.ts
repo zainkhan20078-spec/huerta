@@ -1,0 +1,149 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { action } from "@/lib/actions";
+import { ManualItemFormSchema, toCreateManualItemPayload } from "@/lib/admin/manual-item";
+import { resolveProductImageUrl } from "@/lib/admin/product-image";
+import {
+  DeleteUnloadingResultSchema,
+  ManualItemResultSchema,
+  PUBLISH_SKIP_MESSAGES,
+  PublishResultSchema,
+  RecordUnloadingResultSchema,
+  type PublishSkipReason,
+} from "@/lib/admin/rpc-results";
+import { PublishDraftsActionSchema, UndoUnloadingInputSchema, type UndoUnloadingInput } from "@/lib/admin/schemas";
+import { ConfirmUnloadingInputSchema, type ActionResult, type ConfirmUnloadingInput, type ManualItemInput, type PublishDraftsInput, type ShopId } from "@/lib/contracts";
+import { parseInput } from "@/lib/errors";
+import { log } from "@/lib/log";
+import { readRows } from "@/lib/supabase/read";
+import { callRpc, rpcAppError } from "@/lib/supabase/rpc-errors";
+import { getServiceClient, STORAGE_BUCKETS, type ServiceClient } from "@/lib/supabase/server";
+import { DbId } from "@/lib/supabase/values";
+
+/**
+ * Owner-only mutations of /admin/unloading (ARCHITECTURE.md §4 "Admin server actions").
+ * Each one: action("owner") -> parseInput -> callRpc (Zod-parsed jsonb result)
+ * -> revalidatePath (the re-rendered page ships in the same response).
+ */
+
+function revalidateAdmin(): void {
+  revalidatePath("/admin/unloading");
+  revalidatePath("/admin");
+}
+
+export interface ConfirmUnloadingResult {
+  unloading_event_id: string;
+  invoice_line_id: string;
+  shop_id: ShopId;
+  confirmed_crates: number;
+  crates_unloaded: number;
+  remaining_unallocated_crates: number;
+  posted_to_ledger: boolean;
+  /** The cropped crate photo was attached to the (draft) line as its proposed POS image. */
+  image_attached: boolean;
+}
+
+const UpdatedIdsSchema = z.array(z.object({ id: DbId }));
+
+/**
+ * The crop is persisted only here, on the line the owner confirmed (analyze-crate-photo
+ * never writes it). Best effort: the unloading is already recorded, so a rejected or
+ * failed image is logged and reported as image_attached:false, never as a failure.
+ * Published lines are left alone (status = 'draft' matches no row): their product image
+ * was set when they were published.
+ */
+async function attachProposedImage(db: ServiceClient, invoiceLineId: string, rawUrl: string): Promise<boolean> {
+  const bucket = db.storage.from(STORAGE_BUCKETS.productImages);
+  const imageUrl = resolveProductImageUrl(rawUrl, (path) => bucket.getPublicUrl(path).data.publicUrl);
+  if (imageUrl === null) {
+    log.warn("admin.unloading.image_rejected", { invoice_line_id: invoiceLineId });
+    return false;
+  }
+  try {
+    const query = db.from("invoice_lines").update({ proposed_image_url: imageUrl }).eq("id", invoiceLineId).eq("status", "draft").select("id");
+    return readRows("invoice_lines.proposed_image_url", UpdatedIdsSchema, await query).length > 0;
+  } catch (err) {
+    log.warn("admin.unloading.image_not_attached", { invoice_line_id: invoiceLineId }, err);
+    return false;
+  }
+}
+
+/**
+ * "[ Shop n ]" tapped in the AssignShopModal -> record_unloading_event (draft lines, or
+ * published lines with crates left: those post to the ledger at once), then the crop.
+ */
+export async function confirmUnloading(input: ConfirmUnloadingInput): Promise<ActionResult<ConfirmUnloadingResult>> {
+  return action("admin/confirmUnloading", "owner", async () => {
+    const v = parseInput(ConfirmUnloadingInputSchema, input);
+    const db = getServiceClient();
+    const r = await callRpc(
+      db,
+      "record_unloading_event",
+      {
+        p_invoice_line_id: v.invoice_line_id,
+        p_shop_id: v.shop_id,
+        p_confirmed_crates: v.confirmed_crates,
+        ...(v.ai_detected_crates !== null ? { p_ai_detected_crates: v.ai_detected_crates } : {}),
+        ...(v.photo_url !== null ? { p_photo_url: v.photo_url } : {}),
+      },
+      RecordUnloadingResultSchema,
+    );
+    const imageAttached = v.product_image_url === null ? false : await attachProposedImage(db, v.invoice_line_id, v.product_image_url);
+
+    revalidateAdmin();
+    return {
+      unloading_event_id: r.unloading_event_id,
+      invoice_line_id: r.invoice_line_id,
+      shop_id: r.shop_id,
+      confirmed_crates: v.confirmed_crates,
+      crates_unloaded: r.crates_unloaded,
+      remaining_unallocated_crates: r.remaining_unallocated_crates,
+      posted_to_ledger: r.posted_to_ledger,
+      image_attached: imageAttached,
+    };
+  });
+}
+
+/** "Corregir" -> delete one unposted unloading event. */
+export async function undoUnloading(input: UndoUnloadingInput): Promise<ActionResult<{ invoice_line_id: string; crates_unloaded: number }>> {
+  return action("admin/undoUnloading", "owner", async () => {
+    const v = parseInput(UndoUnloadingInputSchema, input);
+    const r = await callRpc(getServiceClient(), "delete_unloading_event", { p_event_id: v.unloading_event_id }, DeleteUnloadingResultSchema);
+    if (!r.deleted) throw rpcAppError("UNLOADING_EVENT_NOT_FOUND");
+
+    revalidateAdmin();
+    return { invoice_line_id: r.invoice_line_id, crates_unloaded: r.crates_unloaded };
+  });
+}
+
+export interface PublishDraftsResult {
+  published: Array<{ invoice_line_id: string; product_id: string; grams_posted: number }>;
+  skipped: Array<{ invoice_line_id: string; reason: PublishSkipReason; message: string }>;
+}
+
+/** "Approve & Push to All 3 Cajas" -> publish_invoice_lines (prices, OFERTA, images, ledger intake). */
+export async function publishDrafts(input: PublishDraftsInput): Promise<ActionResult<PublishDraftsResult>> {
+  return action("admin/publishDrafts", "owner", async () => {
+    const v = parseInput(PublishDraftsActionSchema, input, "Hay precios no válidos. Revisa las tarjetas marcadas.");
+    const r = await callRpc(getServiceClient(), "publish_invoice_lines", { p_items: v.items }, PublishResultSchema);
+
+    revalidateAdmin();
+    return {
+      published: r.published.map((p) => ({ invoice_line_id: p.invoice_line_id, product_id: p.product_id, grams_posted: p.grams_posted })),
+      skipped: r.skipped.map((s) => ({ invoice_line_id: s.invoice_line_id, reason: s.reason, message: PUBLISH_SKIP_MESSAGES[s.reason] })),
+    };
+  });
+}
+
+/** "+ Add Manual Item" -> create_manual_item (draft line + one unloading event per shop). */
+export async function createManualItem(input: ManualItemInput): Promise<ActionResult<{ invoice_line_id: string; product_id: string }>> {
+  return action("admin/createManualItem", "owner", async () => {
+    const v = parseInput(ManualItemFormSchema, input);
+    const r = await callRpc(getServiceClient(), "create_manual_item", { p_payload: toCreateManualItemPayload(v) }, ManualItemResultSchema);
+
+    revalidateAdmin();
+    return { invoice_line_id: r.invoice_line_id, product_id: r.product_id };
+  });
+}

@@ -1,0 +1,224 @@
+import type { BotLocale } from "@/lib/env";
+import { crateWord, fmtCrates, fmtKg, styleKit, type MessageStyle } from "./format";
+
+/**
+ * Owner-facing texts of the transfer flow (spec §S5.1) as pure functions, in Spanish
+ * (default) and English. The English variants reproduce the spec wording EXACTLY:
+ *   "Shop 1 requests 2 crates of Tomate Daniela from Shop 3"
+ *   "Transfer approved. Shop 1 and Shop 3 inventories updated."
+ * Buttons keep the spec wording ("✅ Aprobar" / "❌ Rechazar") in both locales.
+ * The buying advice texts live in src/lib/forecast/messages.ts, the closing report
+ * labels in src/lib/reports/nightly-format.ts.
+ *
+ * Functions returning a single sentence return RAW text: the sender escapes it
+ * for its channel. Multi-line templates take a MessageStyle and escape themselves.
+ */
+
+export type { MessageStyle } from "./format";
+
+// ---------------------------------------------------------------------------
+// Transfer request (worker -> owner)
+// ---------------------------------------------------------------------------
+
+export interface TransferRequestView {
+  transferId: string;
+  /** Requesting / receiving shop (stock_transfers.to_shop_id). */
+  toShopName: string;
+  /** Shop that gives the stock (stock_transfers.from_shop_id). */
+  fromShopName: string;
+  productName: string;
+  crates: number;
+  /** stock_transfers.grams_amount */
+  grams: number;
+  /** Current stock of the product in the source shop; null when unknown. */
+  sourceStockGrams: number | null;
+  /** One-decimal crate estimate of sourceStockGrams (money.gramsToCrates); null when unknown. */
+  sourceStockCrates: number | null;
+  requestedBy: string | null;
+}
+
+export const TRANSFER_BUTTONS = { approve: "✅ Aprobar", reject: "❌ Rechazar" } as const;
+
+/** Inline button labels (spec wording in both locales). */
+export function transferButtons(locale: BotLocale): { approve: string; reject: string } {
+  void locale;
+  return TRANSFER_BUTTONS;
+}
+
+/** "Shop 1 requests 2 crates of Tomate Daniela from Shop 3" / "Shop 1 pide 2 cajas de Tomate Daniela a Shop 3" */
+export function transferRequestHeadline(locale: BotLocale, v: Pick<TransferRequestView, "toShopName" | "fromShopName" | "productName" | "crates">): string {
+  return locale === "es"
+    ? `${v.toShopName} pide ${v.crates} ${crateWord(v.crates, locale)} de ${v.productName} a ${v.fromShopName}`
+    : `${v.toShopName} requests ${v.crates} ${crateWord(v.crates, locale)} of ${v.productName} from ${v.fromShopName}`;
+}
+
+function stockContext(locale: BotLocale, v: TransferRequestView): string {
+  const approx = `≈ ${fmtKg(v.grams, locale)}`;
+  if (v.sourceStockGrams === null || v.sourceStockCrates === null) {
+    return locale === "es" ? `${approx} · Stock en ${v.fromShopName}: desconocido` : `${approx} · ${v.fromShopName} stock: unknown`;
+  }
+  const stock = `${fmtCrates(v.sourceStockCrates, locale)} ${locale === "es" ? "cajas" : "crates"} (${fmtKg(Math.max(0, v.sourceStockGrams), locale)})`;
+  return locale === "es" ? `${approx} · Stock en ${v.fromShopName}: ${stock}` : `${approx} · ${v.fromShopName} stock: ${stock}`;
+}
+
+function shortageWarning(locale: BotLocale, v: TransferRequestView): string | null {
+  if (v.sourceStockGrams === null || v.sourceStockGrams >= v.grams) return null;
+  const have = fmtKg(Math.max(0, v.sourceStockGrams), locale);
+  return locale === "es"
+    ? `Atención: ${v.fromShopName} solo tiene ${have} registrados.`
+    : `Warning: ${v.fromShopName} only has ${have} on record.`;
+}
+
+/** Full interactive request body (buttons are attached by the channel). */
+export function transferRequestText(locale: BotLocale, style: MessageStyle, v: TransferRequestView): string {
+  const k = styleKit(style);
+  const lines = [k.bold(transferRequestHeadline(locale, v)), k.text(stockContext(locale, v))];
+  const warning = shortageWarning(locale, v);
+  if (warning) lines.push(k.text(warning));
+  if (v.requestedBy) lines.push(k.text(locale === "es" ? `Pedido por: ${v.requestedBy}` : `Requested by: ${v.requestedBy}`));
+  lines.push(k.text(`Ref. ${transferShortCode(v.transferId)}`));
+  return lines.join("\n");
+}
+
+/** Single line (no newlines) for WhatsApp Content template variable {{1}}. */
+export function transferRequestSummary(locale: BotLocale, v: TransferRequestView): string {
+  return `${transferRequestHeadline(locale, v)} (${stockContext(locale, v)})`.replace(/\s*\n\s*/g, " ");
+}
+
+/** First 8 hex chars of the transfer id: the code the owner types on WhatsApp. */
+export function transferShortCode(transferId: string): string {
+  return transferId.slice(0, 8).toLowerCase();
+}
+
+/** "Responde APROBAR <code> o RECHAZAR <code>" */
+export function whatsappReplyHint(locale: BotLocale, code: string): string {
+  return locale === "es" ? `Responde APROBAR ${code} o RECHAZAR ${code}` : `Reply APPROVE ${code} or REJECT ${code}`;
+}
+
+// ---------------------------------------------------------------------------
+// Transfer resolution (owner -> bot)
+// ---------------------------------------------------------------------------
+
+export interface TransferShops {
+  toShopName: string;
+  fromShopName: string;
+}
+
+/** EXACT spec text: "Transfer approved. Shop 1 and Shop 3 inventories updated." */
+export function approvalReply(locale: BotLocale, s: TransferShops): string {
+  return locale === "es"
+    ? `Traspaso aprobado. Inventarios de ${s.toShopName} y ${s.fromShopName} actualizados.`
+    : `Transfer approved. ${s.toShopName} and ${s.fromShopName} inventories updated.`;
+}
+
+export function rejectionReply(locale: BotLocale, s: TransferShops): string {
+  return locale === "es"
+    ? `Traspaso rechazado. No se ha movido stock entre ${s.toShopName} y ${s.fromShopName}.`
+    : `Transfer rejected. No stock moved between ${s.toShopName} and ${s.fromShopName}.`;
+}
+
+export type ResolvedStatus = "approved" | "rejected";
+
+export function alreadyResolvedReply(locale: BotLocale, status: ResolvedStatus): string {
+  if (locale === "es") {
+    return status === "approved"
+      ? "Este traspaso ya estaba aprobado; no se ha vuelto a mover stock."
+      : "Este traspaso ya estaba rechazado.";
+  }
+  return status === "approved" ? "This transfer was already approved; no stock was moved again." : "This transfer was already rejected.";
+}
+
+/** Approve on a rejected transfer, or reject on an approved one. */
+export function conflictReply(locale: BotLocale, current: ResolvedStatus): string {
+  if (locale === "es") {
+    return current === "rejected"
+      ? "No se puede aprobar: el traspaso ya fue rechazado."
+      : "No se puede rechazar: el traspaso ya fue aprobado y el stock ya se movió.";
+  }
+  return current === "rejected"
+    ? "Cannot approve: the transfer was already rejected."
+    : "Cannot reject: the transfer was already approved and stock has moved.";
+}
+
+export function notFoundReply(locale: BotLocale): string {
+  return locale === "es" ? "No encuentro ese traspaso. Puede que se haya borrado." : "Transfer not found. It may have been deleted.";
+}
+
+export function errorReply(locale: BotLocale): string {
+  return locale === "es" ? "No se ha podido procesar. Inténtalo de nuevo en unos segundos." : "Something went wrong. Please try again in a few seconds.";
+}
+
+export function unauthorizedText(locale: BotLocale): string {
+  return locale === "es" ? "No autorizado" : "Not authorized";
+}
+
+export type ToastKind = "approved" | "rejected" | "already_approved" | "already_rejected" | "not_found" | "conflict" | "error" | "unknown_action";
+
+/** Short callback-query toast (Telegram limit: 200 chars). */
+export function callbackToast(locale: BotLocale, kind: ToastKind): string {
+  const es: Record<ToastKind, string> = {
+    approved: "Traspaso aprobado",
+    rejected: "Traspaso rechazado",
+    already_approved: "Ya estaba aprobado",
+    already_rejected: "Ya estaba rechazado",
+    not_found: "Traspaso no encontrado",
+    conflict: "El traspaso ya estaba resuelto",
+    error: "Error. Inténtalo de nuevo",
+    unknown_action: "Acción no reconocida",
+  };
+  const en: Record<ToastKind, string> = {
+    approved: "Transfer approved",
+    rejected: "Transfer rejected",
+    already_approved: "Already approved",
+    already_rejected: "Already rejected",
+    not_found: "Transfer not found",
+    conflict: "Transfer already resolved",
+    error: "Error. Please try again",
+    unknown_action: "Unknown action",
+  };
+  return (locale === "es" ? es : en)[kind];
+}
+
+export type ResultLineKind = "approved" | "rejected" | "not_found" | "approved_earlier" | "rejected_earlier";
+
+/** Status line appended to the original request when its keyboard is removed. */
+export function resultLine(locale: BotLocale, kind: ResultLineKind): string {
+  const es: Record<ResultLineKind, string> = {
+    approved: "✅ Aprobado",
+    rejected: "❌ Rechazado",
+    not_found: "Traspaso no encontrado",
+    approved_earlier: "✅ Ya estaba aprobado",
+    rejected_earlier: "❌ Ya estaba rechazado",
+  };
+  const en: Record<ResultLineKind, string> = {
+    approved: "✅ Approved",
+    rejected: "❌ Rejected",
+    not_found: "Transfer not found",
+    approved_earlier: "✅ Already approved",
+    rejected_earlier: "❌ Already rejected",
+  };
+  return (locale === "es" ? es : en)[kind];
+}
+
+/** Reply to free-text messages the owner sends to the Telegram bot. */
+export function telegramHelpText(locale: BotLocale): string {
+  return locale === "es"
+    ? "Hola. Los avisos de traspaso llegan aquí con los botones ✅ Aprobar y ❌ Rechazar. El cierre se envía a las 21:30 y la previsión de compras a las 04:30."
+    : "Hi. Transfer requests arrive here with the ✅ Aprobar and ❌ Rechazar buttons. The closing report is sent at 21:30 and the buying advice at 04:30.";
+}
+
+export function whatsappHelpText(locale: BotLocale): string {
+  return locale === "es"
+    ? "Para aprobar o rechazar un traspaso responde APROBAR <código> o RECHAZAR <código> (el código aparece en cada aviso)."
+    : "To approve or reject a transfer reply APPROVE <code> or REJECT <code> (the code is shown in each request).";
+}
+
+export function noPendingWithCode(locale: BotLocale, code: string): string {
+  return locale === "es" ? `No hay ningún traspaso pendiente con el código ${code}.` : `There is no pending transfer with code ${code}.`;
+}
+
+export function ambiguousCode(locale: BotLocale, code: string, count: number): string {
+  return locale === "es"
+    ? `El código ${code} coincide con ${count} traspasos pendientes. Escribe más caracteres del código.`
+    : `Code ${code} matches ${count} pending transfers. Send more characters of the code.`;
+}

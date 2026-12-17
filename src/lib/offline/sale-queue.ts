@@ -1,0 +1,401 @@
+import { requestJson, type FetchLike } from "@/lib/client/request";
+import { RecordSaleResponseSchema, type RecordSaleRequest } from "@/lib/contracts";
+import { log } from "@/lib/log";
+import { openBestSaleStore, type FailedSale, type QueuedSale, type SaleStore, type SaleStoreKind } from "./sale-store";
+
+/**
+ * Offline-resilient queue for record_sale (spec §S6.3): checkout writes the sale
+ * durably on the device and returns immediately; this queue delivers it to
+ * POST /api/pos/sales whenever the network allows. The server is idempotent on
+ * sale_id, so resending after an ambiguous failure can never double-count.
+ *
+ * Exposed as a tiny external store (subscribe/getSnapshot) for useSyncExternalStore.
+ */
+
+export const SALES_ENDPOINT = "/api/pos/sales";
+export const SALE_QUEUE_LOCK = "fruterias-sale-queue";
+const BROADCAST_CHANNEL = "fruterias-sale-queue";
+const REQUEST_TIMEOUT_MS = 15_000;
+export const BACKOFF_BASE_MS = 2_000;
+export const BACKOFF_MAX_MS = 60_000;
+
+export type SyncClass = "done" | "retry" | "failed" | "auth";
+
+/**
+ * The HTTP status of an answered delivery attempt (no answer at all is always a retry):
+ * done:   2xx (including duplicate replays)
+ * retry:  408, 425, 429, 5xx (transient; keep the sale queued)
+ * failed: 400/403/409/422 and other 4xx (permanent for THIS sale; park it in failedSales for staff)
+ * auth:   401 only (stop everything, the PIN session must be renewed)
+ *
+ * 403 is per sale, not per device: /api/pos/sales answers 403 when the session's
+ * shop differs from the queued sale's shop_id (e.g. a tablet re-paired to another
+ * shop with older sales still queued). Logging in again cannot fix that sale, so
+ * it must not block the newer sales queued behind it. A missing or expired
+ * session is always 401 (proxy and route).
+ */
+export function classifySyncResult(status: number): SyncClass {
+  if (status >= 200 && status < 300) return "done";
+  if (status === 401) return "auth";
+  if (status === 408 || status === 425 || status === 429 || status >= 500) return "retry";
+  if (status >= 400) return "failed";
+  return "retry";
+}
+
+/** 2 s, 4 s, 8 s … capped at 60 s. */
+export function backoffDelay(consecutiveFailures: number): number {
+  if (consecutiveFailures <= 0) return 0;
+  return Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** (consecutiveFailures - 1));
+}
+
+/** Oldest sale first; ties broken by queue time then id so the order is total. */
+export function compareQueuedSales(a: QueuedSale, b: QueuedSale): number {
+  return (
+    Date.parse(a.request.sold_at) - Date.parse(b.request.sold_at) ||
+    Date.parse(a.enqueued_at) - Date.parse(b.enqueued_at) ||
+    a.sale_id.localeCompare(b.sale_id)
+  );
+}
+
+export interface SaleQueueSnapshot {
+  pendingCount: number;
+  failedCount: number;
+  syncing: boolean;
+  /** epoch ms of the last moment everything was confirmed by the server. */
+  lastSyncedAt: number | null;
+  /** 401 received: the session must be renewed before syncing resumes. */
+  authError: boolean;
+  /** The last delivery attempt could not reach the server. */
+  offline: boolean;
+  /** epoch ms of the scheduled backoff retry, if any. */
+  nextRetryAt: number | null;
+  storage: SaleStoreKind | null;
+}
+
+export const INITIAL_QUEUE_SNAPSHOT: SaleQueueSnapshot = Object.freeze({
+  pendingCount: 0,
+  failedCount: 0,
+  syncing: false,
+  lastSyncedAt: null,
+  authError: false,
+  offline: false,
+  nextRetryAt: null,
+  storage: null,
+});
+
+/** What one delivery attempt of one sale ended in (see classifySyncResult). */
+type SendOutcome =
+  | { kind: "done" }
+  | { kind: "retry"; reason: string; offline: boolean }
+  | { kind: "failed"; status: number; code: string; message: string }
+  | { kind: "auth" };
+
+export interface FlushResult {
+  sent: number;
+  failed: number;
+  stoppedBy: "retry" | "auth" | null;
+  skipped: boolean;
+}
+
+type LockLike = Pick<LockManager, "request">;
+
+interface BroadcastLike {
+  postMessage(message: unknown): void;
+  close(): void;
+  onmessage: ((ev: MessageEvent) => void) | null;
+}
+
+export interface SaleQueueOptions {
+  store: SaleStore | (() => Promise<SaleStore>);
+  fetchImpl?: FetchLike;
+  /** navigator.locks; null disables cross-tab locking (tests, old browsers). */
+  locks?: LockLike | null;
+  now?: () => number;
+  /** Schedule backoff retries automatically (browser). Tests drive flush() explicitly. */
+  autoRetry?: boolean;
+  broadcast?: BroadcastLike | null;
+}
+
+export class SaleQueue {
+  private snapshot: SaleQueueSnapshot = INITIAL_QUEUE_SNAPSHOT;
+  private readonly listeners = new Set<() => void>();
+  private storePromise: Promise<SaleStore> | null = null;
+  private readonly storeSource: SaleStore | (() => Promise<SaleStore>);
+  private readonly fetchImpl: FetchLike | null;
+  private readonly locks: LockLike | null;
+  private readonly now: () => number;
+  private readonly autoRetry: boolean;
+  private readonly broadcast: BroadcastLike | null;
+  private inflight: Promise<FlushResult> | null = null;
+  private consecutiveFailures = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(opts: SaleQueueOptions) {
+    this.storeSource = opts.store;
+    this.fetchImpl = opts.fetchImpl ?? null;
+    this.locks = opts.locks ?? null;
+    this.now = opts.now ?? (() => Date.now());
+    this.autoRetry = opts.autoRetry ?? false;
+    this.broadcast = opts.broadcast ?? null;
+    if (this.broadcast) {
+      this.broadcast.onmessage = () => {
+        void this.refresh();
+      };
+    }
+  }
+
+  // -- external store -------------------------------------------------------
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  readonly getSnapshot = (): SaleQueueSnapshot => this.snapshot;
+
+  private set(patch: Partial<SaleQueueSnapshot>): void {
+    const next = { ...this.snapshot, ...patch };
+    const changed = (Object.keys(patch) as Array<keyof SaleQueueSnapshot>).some((k) => next[k] !== this.snapshot[k]);
+    if (!changed) return;
+    this.snapshot = next;
+    for (const l of this.listeners) l();
+  }
+
+  private store(): Promise<SaleStore> {
+    if (!this.storePromise) {
+      const src = this.storeSource;
+      this.storePromise = (typeof src === "function" ? src() : Promise.resolve(src)).then((s) => {
+        this.set({ storage: s.kind });
+        return s;
+      });
+    }
+    return this.storePromise;
+  }
+
+  /** Re-reads the counts from storage (other tabs may have changed them). */
+  async refresh(): Promise<void> {
+    const store = await this.store();
+    const [pending, failed] = await Promise.all([store.list(), store.listFailed()]);
+    this.set({ pendingCount: pending.length, failedCount: failed.length });
+  }
+
+  private notifyOtherTabs(): void {
+    try {
+      this.broadcast?.postMessage("changed");
+    } catch {
+      // Closed channel during unload: other tabs reconcile on their next tick.
+    }
+  }
+
+  // -- operations -----------------------------------------------------------
+
+  /**
+   * Stores the sale durably. Resolves only after the storage transaction has
+   * committed, so the caller may clear the ticket afterwards. Rejects on
+   * storage failure (the ticket must then be kept).
+   */
+  async enqueue(request: RecordSaleRequest): Promise<void> {
+    const store = await this.store();
+    const sale: QueuedSale = {
+      sale_id: request.sale_id,
+      request,
+      enqueued_at: new Date(this.now()).toISOString(),
+      attempts: 0,
+      last_error: null,
+    };
+    await store.put(sale);
+    this.set({ pendingCount: this.snapshot.pendingCount + 1 });
+    this.notifyOtherTabs();
+    void this.refresh();
+  }
+
+  async listFailed(): Promise<FailedSale[]> {
+    return (await (await this.store()).listFailed()).sort((a, b) => compareQueuedSales(a, b));
+  }
+
+  /** Staff tapped "Reintentar" on a failed sale: back to pending and send now. */
+  async retryFailed(saleId: string): Promise<FlushResult> {
+    await (await this.store()).requeueFailed(saleId);
+    await this.refresh();
+    this.notifyOtherTabs();
+    return this.flush({ force: true });
+  }
+
+  /** Staff confirmed discarding a sale the server permanently rejected. */
+  async discardFailed(saleId: string): Promise<void> {
+    await (await this.store()).removeFailed(saleId);
+    await this.refresh();
+    this.notifyOtherTabs();
+  }
+
+  /**
+   * A till (re)mounted: re-read the counts and make ONE forced delivery attempt.
+   * The queue is a per-tab singleton that survives client-side navigations, so a
+   * previous 401 (authError) is still set when the cashier comes back from the
+   * PIN screen; an unforced flush would be skipped forever. If the session is
+   * still invalid the attempt simply sets authError again.
+   */
+  async resume(): Promise<FlushResult> {
+    await this.refresh();
+    return this.flush({ force: true });
+  }
+
+  /**
+   * Sends pending sales one by one, oldest sold_at first. Concurrent calls in
+   * this tab share one run; navigator.locks keeps other tabs from sending the
+   * same sales at the same time. `force` ignores the backoff window and a
+   * previous auth error (used for "online" events and manual retries).
+   */
+  flush(opts: { force?: boolean; fetchImpl?: FetchLike } = {}): Promise<FlushResult> {
+    if (this.inflight) return this.inflight;
+    const skipped: FlushResult = { sent: 0, failed: 0, stoppedBy: null, skipped: true };
+    const fetchImpl = opts.fetchImpl ?? this.fetchImpl;
+    if (!fetchImpl) return Promise.resolve(skipped);
+    if (!opts.force) {
+      if (this.snapshot.authError) return Promise.resolve(skipped);
+      if (this.snapshot.nextRetryAt !== null && this.now() < this.snapshot.nextRetryAt) return Promise.resolve(skipped);
+    }
+    const run = async (): Promise<FlushResult> => {
+      try {
+        const work = () => this.drain(fetchImpl);
+        return this.locks ? await this.locks.request(SALE_QUEUE_LOCK, work) : await work();
+      } catch (err) {
+        // Storage failure: nothing was lost (sales stay where they were); try again later.
+        log.warn("pos.sale_queue.flush_failed", {}, err);
+        this.consecutiveFailures += 1;
+        this.scheduleRetry(backoffDelay(this.consecutiveFailures));
+        return { sent: 0, failed: 0, stoppedBy: "retry", skipped: false };
+      } finally {
+        this.inflight = null;
+        this.set({ syncing: false });
+      }
+    };
+    this.inflight = run();
+    return this.inflight;
+  }
+
+  private async drain(fetchImpl: FetchLike): Promise<FlushResult> {
+    const store = await this.store();
+    const result: FlushResult = { sent: 0, failed: 0, stoppedBy: null, skipped: false };
+    const attempted = new Set<string>();
+    this.set({ authError: false });
+
+    for (;;) {
+      // Re-list each round: another tab may have sent some, and new sales may have been queued meanwhile.
+      const next = (await store.list()).filter((s) => !attempted.has(s.sale_id)).sort(compareQueuedSales)[0];
+      if (!next) break;
+      attempted.add(next.sale_id);
+      this.set({ syncing: true });
+
+      const outcome = await this.send(fetchImpl, next);
+      if (outcome.kind === "done") {
+        await store.remove(next.sale_id);
+        result.sent += 1;
+        this.consecutiveFailures = 0;
+        this.set({ offline: false, nextRetryAt: null });
+        continue;
+      }
+      if (outcome.kind === "failed") {
+        await store.moveToFailed({
+          ...next,
+          attempts: next.attempts + 1,
+          failed_at: new Date(this.now()).toISOString(),
+          http_status: outcome.status,
+          error_code: outcome.code,
+          error_message: outcome.message,
+          last_error: outcome.code,
+        });
+        result.failed += 1;
+        this.set({ offline: false });
+        continue;
+      }
+      if (outcome.kind === "auth") {
+        this.set({ authError: true, offline: false });
+        result.stoppedBy = "auth";
+        break;
+      }
+      // retry: keep it, back off, and stop (no point hammering a server we cannot reach).
+      await store.put({ ...next, attempts: next.attempts + 1, last_error: outcome.reason });
+      this.consecutiveFailures += 1;
+      this.scheduleRetry(backoffDelay(this.consecutiveFailures));
+      this.set({ offline: outcome.offline });
+      result.stoppedBy = "retry";
+      break;
+    }
+
+    const [pending, failed] = await Promise.all([store.list(), store.listFailed()]);
+    this.set({
+      pendingCount: pending.length,
+      failedCount: failed.length,
+      ...(pending.length === 0 && result.stoppedBy === null ? { lastSyncedAt: this.now(), nextRetryAt: null } : {}),
+    });
+    if (result.sent > 0 || result.failed > 0) this.notifyOtherTabs();
+    return result;
+  }
+
+  private async send(fetchImpl: FetchLike, sale: QueuedSale): Promise<SendOutcome> {
+    const result = await requestJson(SALES_ENDPOINT, {
+      method: "POST",
+      json: sale.request,
+      schema: RecordSaleResponseSchema,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      fetchImpl,
+    });
+    if (result.ok) {
+      // A 2xx proves delivery only with this sale's acknowledgement; resending is safe (idempotent).
+      return result.data.sale_id === sale.sale_id ? { kind: "done" } : { kind: "retry", reason: "INVALID_ACK", offline: false };
+    }
+    // No answer at all (NETWORK, TIMEOUT): as far as the till can tell, the device is offline.
+    if (result.status === null) return { kind: "retry", reason: result.code, offline: true };
+    // A 2xx whose body is not an acknowledgement (e.g. a login page after a redirect) was never delivered.
+    if (result.code === "INVALID_RESPONSE") return { kind: "retry", reason: "INVALID_ACK", offline: false };
+    const cls = classifySyncResult(result.status);
+    if (cls === "auth") return { kind: "auth" };
+    if (cls === "failed") return { kind: "failed", status: result.status, code: result.code, message: result.message };
+    return { kind: "retry", reason: result.code, offline: false };
+  }
+
+  private scheduleRetry(delayMs: number): void {
+    const at = this.now() + delayMs;
+    this.set({ nextRetryAt: at });
+    if (!this.autoRetry) return;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      void this.flush();
+    }, delayMs);
+  }
+
+  /** Releases timers and the cross-tab channel (tests / teardown). */
+  dispose(): void {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    if (this.broadcast) {
+      this.broadcast.onmessage = null;
+      this.broadcast.close();
+    }
+    this.listeners.clear();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Browser singleton (one queue per tab, shared by every POS component)
+// ---------------------------------------------------------------------------
+
+let browserQueue: SaleQueue | null = null;
+
+export function getBrowserSaleQueue(): SaleQueue {
+  if (typeof window === "undefined") throw new Error("getBrowserSaleQueue() is browser-only");
+  if (!browserQueue) {
+    browserQueue = new SaleQueue({
+      store: openBestSaleStore,
+      fetchImpl: (input, init) => fetch(input, init),
+      locks: "locks" in navigator ? navigator.locks : null,
+      autoRetry: true,
+      broadcast: typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(BROADCAST_CHANNEL) : null,
+    });
+  }
+  return browserQueue;
+}

@@ -1,0 +1,132 @@
+import { SHOP_IDS, type ShopId } from "@/lib/contracts";
+import { formatCount, toCents } from "@/lib/money";
+import { gramsForCrates, remainingCrates, type ResolvedDraft } from "./drafts";
+import { isLowMarkup, toPublishItem, type PricingIssue, type PublishItem } from "./pricing";
+
+/**
+ * Preview of "Approve & Push to All 3 Cajas" (publish_invoice_lines): what enters
+ * each shop's inventory, how many POS prices change, and what blocks / deserves a warning.
+ */
+
+export interface ShopIntake {
+  crates: number;
+  /** Estimated grams entering the shop (crates × line weight per crate, proportional). */
+  grams: number;
+  lines: number;
+}
+
+export interface LineRef {
+  invoice_line_id: string;
+  product_name: string;
+}
+
+export interface PublishSummary {
+  /** Valid items, in draft order (only sent when `canPublish`). */
+  items: PublishItem[];
+  totalLines: number;
+  perShop: Record<ShopId, ShopIntake>;
+  /** Distinct products whose POS €/kg changes (already active products only). */
+  priceChanges: number;
+  /** Products that become visible on the POS for the first time. */
+  newProducts: number;
+  /** Distinct products that will show the OFERTA badge. */
+  promoCount: number;
+  /** Crates still on the van: they will not enter any inventory now. */
+  unassigned: Array<LineRef & { crates: number }>;
+  lowMarkup: Array<LineRef & { markup: number }>;
+  needsReview: LineRef[];
+  /** Lines with an invalid price (e.g. 0): publishing is blocked until fixed. */
+  blocked: Array<LineRef & { issues: PricingIssue[] }>;
+  canPublish: boolean;
+}
+
+function ref(d: ResolvedDraft): LineRef {
+  return { invoice_line_id: d.line.invoice_line_id, product_name: d.line.product_name };
+}
+
+/**
+ * publish_invoice_lines order: created_at desc, then id desc. Timestamps are compared as
+ * the PostgREST strings (same zone, microsecond precision, which Date would truncate).
+ */
+function isNewerLine(a: ResolvedDraft["line"], b: ResolvedDraft["line"]): boolean {
+  if (a.created_at !== b.created_at) return a.created_at > b.created_at;
+  return a.invoice_line_id > b.invoice_line_id;
+}
+
+/**
+ * When a product appears in several drafts, the newest line (created_at, then id) sets
+ * the POS price and OFERTA (publish_invoice_lines rule). The photo is not previewed here.
+ */
+export function winningDraftsByProduct(drafts: readonly ResolvedDraft[]): Map<string, ResolvedDraft> {
+  const winners = new Map<string, ResolvedDraft>();
+  for (const d of drafts) {
+    const current = winners.get(d.line.product_id);
+    if (!current || isNewerLine(d.line, current.line)) winners.set(d.line.product_id, d);
+  }
+  return winners;
+}
+
+export function computePublishSummary(drafts: readonly ResolvedDraft[]): PublishSummary {
+  const emptyIntake = (): ShopIntake => ({ crates: 0, grams: 0, lines: 0 });
+  const perShop: Record<ShopId, ShopIntake> = { 1: emptyIntake(), 2: emptyIntake(), 3: emptyIntake() };
+  const items: PublishItem[] = [];
+  const blocked: PublishSummary["blocked"] = [];
+  const unassigned: PublishSummary["unassigned"] = [];
+  const lowMarkup: PublishSummary["lowMarkup"] = [];
+  const needsReview: LineRef[] = [];
+
+  for (const d of drafts) {
+    const result = toPublishItem(d.line.invoice_line_id, d.pricing, d.isPromo);
+    if (result.ok) items.push(result.item);
+    else blocked.push({ ...ref(d), issues: result.issues });
+
+    for (const shopId of SHOP_IDS) {
+      const crates = d.line.crates_by_shop[shopId];
+      if (crates <= 0) continue;
+      perShop[shopId].crates += crates;
+      perShop[shopId].grams += gramsForCrates(d.line, crates);
+      perShop[shopId].lines += 1;
+    }
+
+    const left = remainingCrates(d.line);
+    if (left > 0) unassigned.push({ ...ref(d), crates: left });
+    if (isLowMarkup(d.pricing) && d.pricing.markup !== null) lowMarkup.push({ ...ref(d), markup: d.pricing.markup });
+    if (d.line.needs_review) needsReview.push(ref(d));
+  }
+
+  let priceChanges = 0;
+  let newProducts = 0;
+  let promoCount = 0;
+  for (const d of winningDraftsByProduct(drafts).values()) {
+    if (d.isPromo) promoCount += 1;
+    if (!d.line.product_is_active) newProducts += 1;
+    else if (d.pricing.price !== null && toCents(d.pricing.price) !== toCents(d.line.product_current_price_per_kg)) priceChanges += 1;
+  }
+
+  return {
+    items,
+    totalLines: drafts.length,
+    perShop,
+    priceChanges,
+    newProducts,
+    promoCount,
+    unassigned,
+    lowMarkup,
+    needsReview,
+    blocked,
+    canPublish: blocked.length === 0 && items.length > 0,
+  };
+}
+
+/** A line the server did not publish (already published elsewhere, or gone) and the short reason. */
+export interface SkippedLine {
+  product_name: string;
+  message: string;
+}
+
+/** The toast after "Publicar": "5 productos publicados en las 3 cajas", plus what was skipped and why. */
+export function publishedMessage(published: number, skipped: readonly SkippedLine[]): string {
+  const done = `${formatCount(published, { one: "producto publicado", other: "productos publicados" })} en las 3 cajas`;
+  if (skipped.length === 0) return done;
+  return `${done} · omitidos: ${skipped.map((s) => `${s.product_name} (${s.message})`).join(", ")}`;
+}

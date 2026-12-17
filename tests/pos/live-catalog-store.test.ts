@@ -1,0 +1,204 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Product, StockTransfer } from "@/lib/contracts";
+import { stockGrams } from "@/lib/pos/catalog";
+import { INVENTORY_ENDPOINT, LiveCatalogStore } from "@/lib/pos/live-catalog-store";
+import type { PosInventoryResponse } from "@/lib/pos/schemas";
+import type { Database } from "@/lib/supabase/database.types";
+
+const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const T1 = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+function product(id: string, name: string, patch: Partial<Product> = {}): Product {
+  return {
+    id,
+    name,
+    category_bracket: "Hortaliza",
+    image_url: null,
+    default_crate_weight_grams: 10_000,
+    current_retail_price_per_kg: 2.99,
+    is_promo: false,
+    is_active: true,
+    updated_at: "2026-12-16T08:00:00.000Z",
+    ...patch,
+  };
+}
+
+function transfer(patch: Partial<StockTransfer> = {}): StockTransfer {
+  return {
+    id: T1,
+    from_shop_id: 3,
+    to_shop_id: 1,
+    product_id: A,
+    crates_requested: 2,
+    grams_amount: 20_000,
+    status: "pending",
+    requested_at: "2026-12-16T09:00:00.000Z",
+    resolved_at: null,
+    requested_by: "Caja Shop 1",
+    resolution_note: null,
+    ...patch,
+  };
+}
+
+const BASE: PosInventoryResponse = {
+  products: [product(A, "Tomate"), product(B, "Lechuga")],
+  inventory: [{ shop_id: 1, product_id: A, remaining_grams: 10_000, remaining_crates: 1 }],
+  max_ledger_id: 100,
+  transfers: [transfer()],
+};
+
+type Payload = { eventType: string; new: unknown; old: unknown };
+
+/** Minimal Realtime client: records the postgres_changes handlers per table and the status callback. */
+function fakeRealtime() {
+  const handlers = new Map<string, (p: Payload) => void>();
+  let onStatus: (status: string) => void = () => undefined;
+  const channel = {
+    on(_type: string, filter: { table: string }, cb: (p: Payload) => void) {
+      handlers.set(filter.table, cb);
+      return channel;
+    },
+    subscribe(cb: (status: string) => void) {
+      onStatus = cb;
+      return channel;
+    },
+  };
+  const client = { channel: () => channel, removeChannel: async () => "ok" as const };
+  return {
+    client: client as unknown as SupabaseClient<Database>,
+    status: (s: string) => onStatus(s),
+    emit: (table: string, payload: Payload) => {
+      const h = handlers.get(table);
+      if (!h) throw new Error(`no handler for ${table}`);
+      h(payload);
+    },
+  };
+}
+
+/** fetch whose GET /api/pos/inventory answers only when the test releases it. */
+function deferredFetch() {
+  const pending: Array<(r: Response) => void> = [];
+  const fetchImpl = async (url: string): Promise<Response> => {
+    expect(url).toBe(INVENTORY_ENDPOINT);
+    return new Promise<Response>((resolve) => pending.push(resolve));
+  };
+  return {
+    fetchImpl,
+    get pendingCount() {
+      return pending.length;
+    },
+    respond(body: PosInventoryResponse) {
+      const r = pending.shift();
+      if (!r) throw new Error("no request in flight");
+      r(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+    },
+  };
+}
+
+const flushMicrotasks = () => new Promise<void>((r) => setTimeout(r, 0));
+
+let stores: LiveCatalogStore[] = [];
+afterEach(() => {
+  for (const s of stores) s.stop();
+  stores = [];
+  vi.restoreAllMocks();
+});
+
+function setup() {
+  const rt = fakeRealtime();
+  const net = deferredFetch();
+  const store = new LiveCatalogStore(BASE, { getClient: () => rt.client, realtimeAvailable: () => true, fetchImpl: net.fetchImpl, now: () => 1 });
+  stores.push(store);
+  store.start();
+  return { rt, net, store };
+}
+
+describe("LiveCatalogStore reconciliation vs Realtime", () => {
+  it("a snapshot read before a publish/approval committed does not undo the Realtime changes received meanwhile", async () => {
+    const { rt, net, store } = setup();
+    rt.status("SUBSCRIBED"); // starts a reconciliation
+    expect(net.pendingCount).toBe(1);
+
+    // While it is in flight: price drop, transfer approved, Lechuga deactivated.
+    rt.emit("products", { eventType: "UPDATE", new: product(A, "Tomate", { current_retail_price_per_kg: 1.99, updated_at: "2026-12-16T09:00:00.000Z" }), old: {} });
+    rt.emit("stock_transfers", { eventType: "UPDATE", new: transfer({ status: "approved", resolved_at: "2026-12-16T09:00:00.000Z" }), old: {} });
+    rt.emit("products", { eventType: "UPDATE", new: product(B, "Lechuga", { is_active: false, updated_at: "2026-12-16T09:00:00.000Z" }), old: {} });
+    expect(store.getSnapshot().products.map((p) => p.current_retail_price_per_kg)).toEqual([1.99]);
+
+    // The stale snapshot lands afterwards.
+    net.respond(BASE);
+    await flushMicrotasks();
+    const s = store.getSnapshot();
+    expect(s.lastSyncAt).toBe(1);
+    expect(s.products.map((p) => [p.name, p.current_retail_price_per_kg])).toEqual([["Tomate", 1.99]]);
+    expect(s.transfers.map((t) => t.status)).toEqual(["approved"]);
+  });
+
+  it("changes received before the request started are not replayed: a newer snapshot is authoritative", async () => {
+    const { rt, net, store } = setup();
+    // Arrives (and is applied) before any reconciliation is in flight.
+    rt.emit("products", { eventType: "UPDATE", new: product(B, "Lechuga", { current_retail_price_per_kg: 0.99, updated_at: "2026-12-16T09:00:00.000Z" }), old: {} });
+    rt.status("SUBSCRIBED");
+    // The server has since deactivated Lechuga (its event is still on the way).
+    net.respond({ ...BASE, products: [product(A, "Tomate")] });
+    await flushMicrotasks();
+    expect(store.getSnapshot().products.map((p) => p.name)).toEqual(["Tomate"]);
+  });
+
+  it("applyLedger shows a till's own movement at once and the Realtime INSERT is not counted again", async () => {
+    const { rt, net, store } = setup();
+    store.applyLedger({ id: 101, shop_id: 1, product_id: A, grams_delta: -1_250 });
+    expect(stockGrams(store.getSnapshot().inventory, 1, A)).toBe(8_750);
+    rt.emit("inventory_ledger", { eventType: "INSERT", new: { id: 101, shop_id: 1, product_id: A, grams_delta: -1_250 }, old: {} });
+    expect(stockGrams(store.getSnapshot().inventory, 1, A)).toBe(8_750);
+
+    // A snapshot that predates the row replays it; one that contains it does not.
+    rt.status("SUBSCRIBED");
+    net.respond(BASE);
+    await flushMicrotasks();
+    expect(stockGrams(store.getSnapshot().inventory, 1, A)).toBe(8_750);
+  });
+});
+
+describe("LiveCatalogStore reconciliation failures", () => {
+  function storeWith(fetchImpl: (url: string) => Promise<Response>) {
+    const store = new LiveCatalogStore(BASE, { getClient: () => null, fetchImpl, now: () => 1 });
+    stores.push(store);
+    store.start();
+    return store;
+  }
+
+  it("keeps the stock it has and reports an expired session as a session error (the till offers the PIN)", async () => {
+    const store = storeWith(async () => new Response(JSON.stringify({ error: { code: "UNAUTHENTICATED", message: "Sesión caducada. Introduce el PIN." } }), { status: 401 }));
+    await store.reconcile();
+    const s = store.getSnapshot();
+    expect(s.syncError).toEqual({ code: "UNAUTHENTICATED", message: "Sesión caducada. Introduce el PIN." });
+    expect(s.lastSyncAt).toBeNull();
+    expect(stockGrams(s.inventory, 1, A)).toBe(10_000);
+  });
+
+  it("says the stock may be stale when there is no connection, and clears the error once a snapshot arrives", async () => {
+    let online = false;
+    const store = storeWith(async () => {
+      if (!online) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify(BASE), { status: 200 });
+    });
+    await store.reconcile();
+    expect(store.getSnapshot().syncError).toEqual({ code: "NETWORK", message: "Sin conexión: el stock puede no estar actualizado." });
+    online = true;
+    await store.reconcile();
+    expect(store.getSnapshot()).toMatchObject({ syncError: null, lastSyncAt: 1 });
+  });
+
+  it("treats a server error or a malformed snapshot as a retry", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const down = storeWith(async () => new Response("<html>bad gateway</html>", { status: 502 }));
+    await down.reconcile();
+    expect(down.getSnapshot().syncError).toEqual({ code: "SYNC_FAILED", message: "No se pudo actualizar el stock. Reintentando…" });
+    const malformed = storeWith(async () => new Response(JSON.stringify({ products: "nope" }), { status: 200 }));
+    await malformed.reconcile();
+    expect(malformed.getSnapshot().syncError).toEqual({ code: "SYNC_FAILED", message: "No se pudo actualizar el stock. Reintentando…" });
+  });
+});

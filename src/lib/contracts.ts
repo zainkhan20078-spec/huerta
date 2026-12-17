@@ -1,0 +1,328 @@
+import { z } from "zod";
+import { MAX_COST_PER_KG, MAX_MARKUP_PERCENT, MAX_PRICE_PER_KG, MIN_MARKUP_PERCENT } from "./money";
+import { DbInt, DbNum } from "./supabase/values";
+
+/**
+ * Shared wire contracts (Zod schemas + inferred types) used by BOTH client and server.
+ * Every mutation that reaches the database is validated with one of these (or a
+ * feature-local schema built from these) — see ARCHITECTURE.md §7.
+ *
+ * Feature modules keep their own private schemas in their own folders; only
+ * cross-module contracts live here. Do not edit without updating ARCHITECTURE.md.
+ */
+
+// ---------------------------------------------------------------------------
+// Primitives
+// ---------------------------------------------------------------------------
+
+export const SHOP_IDS = [1, 2, 3] as const;
+export type ShopId = (typeof SHOP_IDS)[number];
+
+export const ShopIdSchema = z.coerce
+  .number()
+  .int()
+  .refine((n): n is ShopId => (SHOP_IDS as readonly number[]).includes(n), { message: "shop_id must be 1, 2 or 3" })
+  .transform((n) => n as ShopId);
+
+export function isShopId(n: unknown): n is ShopId {
+  return typeof n === "number" && (SHOP_IDS as readonly number[]).includes(n);
+}
+
+export const CATEGORY_BRACKETS = ["Fruta", "Verdura", "Hortaliza", "Frutos Secos", "Otros"] as const;
+export type CategoryBracket = (typeof CATEGORY_BRACKETS)[number];
+export const CategoryBracketSchema = z.enum(CATEGORY_BRACKETS);
+
+/** Categories the AI invoice parser may emit (per spec). Subset of CATEGORY_BRACKETS. */
+export const AI_CATEGORY_BRACKETS = ["Fruta", "Verdura", "Hortaliza", "Otros"] as const;
+export const AiCategoryBracketSchema = z.enum(AI_CATEGORY_BRACKETS);
+
+export const PAYMENT_METHODS = ["cash", "card", "bizum"] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+export const PaymentMethodSchema = z.enum(PAYMENT_METHODS);
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: "Efectivo",
+  card: "Tarjeta",
+  bizum: "Bizum",
+};
+
+export const MOVEMENT_TYPES = ["unloading", "sale", "transfer_in", "transfer_out", "spoilage"] as const;
+export type MovementType = (typeof MOVEMENT_TYPES)[number];
+
+export const TRANSFER_STATUSES = ["pending", "approved", "rejected"] as const;
+export type TransferStatus = (typeof TRANSFER_STATUSES)[number];
+
+export const INVOICE_STATUSES = ["draft", "published"] as const;
+export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
+
+export const UuidSchema = z.uuid();
+
+/** Grams are integers. 0 < g <= 100 kg per sale line (a full crate is ~5–20 kg). */
+export const GramsSchema = z.number().int().positive().max(100_000);
+
+/** €/kg retail price: 0..999.99 with at most 2 decimals. */
+export const PricePerKgSchema = z
+  .number()
+  .min(0)
+  .max(MAX_PRICE_PER_KG)
+  .refine((n) => Math.abs(Math.round(n * 100) - n * 100) < 1e-6, { message: "max 2 decimals" });
+
+/** €/kg supplier cost: 0..999.9999 with at most 4 decimals. */
+export const CostPerKgSchema = z
+  .number()
+  .min(0)
+  .max(MAX_COST_PER_KG)
+  .refine((n) => Math.abs(Math.round(n * 10_000) - n * 10_000) < 1e-4, { message: "max 4 decimals" });
+
+export const MarkupPercentSchema = z
+  .number()
+  .min(MIN_MARKUP_PERCENT)
+  .max(MAX_MARKUP_PERCENT)
+  .refine((n) => Math.abs(Math.round(n * 100) - n * 100) < 1e-6, { message: "max 2 decimals" });
+
+export const CratesSchema = z.number().int().min(0).max(10_000);
+
+/** Most crates one till may ask for in a single transfer request. */
+export const MAX_CRATES_PER_TRANSFER = 50;
+
+/**
+ * Upload limits shared by the browser (src/lib/client/*) and the AI routes. Vercel rejects
+ * function request bodies over 4.5 MB before the function runs, so one request carries at
+ * most 4 MB of files; bigger selections are sent as several requests.
+ */
+export const UPLOAD_LIMITS = {
+  filesPerRequest: 8,
+  bytesPerFile: 4 * 1024 * 1024,
+  bytesPerRequest: 4 * 1024 * 1024,
+} as const;
+
+/** Most invoice lines the crate scan matches against; a longer id list restricts nothing. */
+export const MAX_DRAFT_CANDIDATES = 200;
+
+/** Browser timeout for the AI routes: their maxDuration (60 s) plus 5 s. */
+export const AI_CLIENT_TIMEOUT_MS = 65_000;
+
+// ---------------------------------------------------------------------------
+// API error envelope (all route handlers) and server-action result (all actions)
+// ---------------------------------------------------------------------------
+
+export interface ApiErrorBody {
+  error: { code: string; message: string; details?: unknown };
+}
+
+export const ApiErrorBodySchema = z.object({
+  error: z.object({ code: z.string(), message: z.string(), details: z.unknown().optional() }),
+});
+
+export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string; fieldErrors?: Record<string, string[]> } };
+
+// ---------------------------------------------------------------------------
+// POS: sales (POST /api/pos/sales -> rpc record_sale)
+// ---------------------------------------------------------------------------
+
+export const SaleItemInputSchema = z.object({
+  product_id: UuidSchema,
+  grams_sold: GramsSchema,
+  /** €/kg shown on the POS when the item was weighed (snapshot). */
+  price_per_kg: PricePerKgSchema,
+});
+export type SaleItemInput = z.infer<typeof SaleItemInputSchema>;
+
+export const RecordSaleRequestSchema = z.object({
+  /** Client-generated UUID: the idempotency key for offline retries. */
+  sale_id: UuidSchema,
+  shop_id: ShopIdSchema,
+  payment_method: PaymentMethodSchema,
+  items: z.array(SaleItemInputSchema).min(1).max(200),
+  /** ISO timestamp of the moment "Cobrar" was tapped (device clock). */
+  sold_at: z.iso.datetime({ offset: true }),
+  device_id: z.string().trim().min(1).max(64).optional(),
+});
+export type RecordSaleRequest = z.infer<typeof RecordSaleRequestSchema>;
+
+export const RecordSaleResponseSchema = z.object({
+  sale_id: UuidSchema,
+  total_amount: z.number(),
+  duplicate: z.boolean(),
+});
+export type RecordSaleResponse = z.infer<typeof RecordSaleResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// POS: transfer requests (POST /api/pos/transfers -> rpc request_stock_transfer)
+// ---------------------------------------------------------------------------
+
+export const TransferRequestInputSchema = z
+  .object({
+    /** Shop that GIVES the stock. */
+    from_shop_id: ShopIdSchema,
+    /** Shop that RECEIVES the stock (the requesting shop). */
+    to_shop_id: ShopIdSchema,
+    product_id: UuidSchema,
+    crates_requested: z.number().int().min(1).max(MAX_CRATES_PER_TRANSFER),
+  })
+  .refine((v) => v.from_shop_id !== v.to_shop_id, { message: "from_shop_id and to_shop_id must differ", path: ["to_shop_id"] });
+export type TransferRequestInput = z.infer<typeof TransferRequestInputSchema>;
+
+export const StockTransferSchema = z.object({
+  id: UuidSchema,
+  from_shop_id: ShopIdSchema,
+  to_shop_id: ShopIdSchema,
+  product_id: UuidSchema,
+  crates_requested: z.number().int(),
+  grams_amount: z.number().int(),
+  status: z.enum(TRANSFER_STATUSES),
+  requested_at: z.string(),
+  resolved_at: z.string().nullable(),
+  requested_by: z.string().nullable(),
+  resolution_note: z.string().nullable(),
+});
+export type StockTransfer = z.infer<typeof StockTransferSchema>;
+
+export const TransferRequestResponseSchema = z.object({
+  transfer: StockTransferSchema,
+  /** true when an identical pending request from the last 2 minutes was returned instead. */
+  duplicate: z.boolean(),
+  notification: z.object({
+    delivered: z.boolean(),
+    channel: z.enum(["telegram", "whatsapp", "none"]),
+    error: z.string().optional(),
+  }),
+});
+export type TransferRequestResponse = z.infer<typeof TransferRequestResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Live catalog & inventory (POS grid, Stock Otras Tiendas)
+// ---------------------------------------------------------------------------
+
+export const ProductSchema = z.object({
+  id: UuidSchema,
+  name: z.string(),
+  category_bracket: CategoryBracketSchema,
+  image_url: z.string().nullable(),
+  default_crate_weight_grams: z.number().int(),
+  current_retail_price_per_kg: DbNum,
+  is_promo: z.boolean(),
+  is_active: z.boolean(),
+  updated_at: z.string(),
+});
+export type Product = z.infer<typeof ProductSchema>;
+
+export const InventoryRowSchema = z.object({
+  shop_id: ShopIdSchema,
+  product_id: UuidSchema,
+  remaining_grams: DbInt,
+  remaining_crates: DbNum,
+});
+export type InventoryRow = z.infer<typeof InventoryRowSchema>;
+
+// ---------------------------------------------------------------------------
+// AI: POST /api/ai/parse-invoices
+// ---------------------------------------------------------------------------
+
+/** One extracted invoice line, exactly the fields required by the spec. */
+export const ParsedInvoiceLineSchema = z.object({
+  supplier_name: z.string(),
+  raw_product_name: z.string(),
+  normalized_product_name: z.string(),
+  category_bracket: AiCategoryBracketSchema,
+  brand_on_invoice: z.string().nullable(),
+  crates_bought: z.number().int(),
+  total_weight_kg: z.number(),
+  cost_per_kg: z.number(),
+  /** round(cost_per_kg × 1.35, 2) */
+  suggested_retail_price: z.number(),
+});
+export type ParsedInvoiceLine = z.infer<typeof ParsedInvoiceLineSchema>;
+
+export const ParseInvoicesResponseSchema = z.object({
+  invoices: z.array(
+    z.object({
+      invoice_id: UuidSchema,
+      supplier_name: z.string(),
+      invoice_number: z.string().nullable(),
+      duplicate: z.boolean(),
+      source_files: z.array(z.string()),
+      lines: z.array(
+        ParsedInvoiceLineSchema.extend({
+          invoice_line_id: UuidSchema,
+          product_id: UuidSchema,
+          needs_review: z.boolean(),
+          review_reasons: z.array(z.string()),
+        }),
+      ),
+    }),
+  ),
+  /** Files that could not be read; the rest were still processed. */
+  errors: z.array(z.object({ file: z.string(), code: z.string(), message: z.string() })),
+});
+export type ParseInvoicesResponse = z.infer<typeof ParseInvoicesResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// AI: POST /api/ai/analyze-crate-photo
+// ---------------------------------------------------------------------------
+
+export const AnalyzeCratePhotoResponseSchema = z.object({
+  matched_invoice_line_id: UuidSchema.nullable(),
+  /** 0..1 */
+  confidence_score: z.number().min(0).max(1),
+  detected_crate_count: z.number().int().min(0),
+  detected_crate_brand: z.string().nullable(),
+  detected_produce: z.string().nullable(),
+  /** crates_bought − crates_unloaded of the matched line (null when unmatched). */
+  remaining_unallocated_crates: z.number().int().nullable(),
+  needs_shop_selection: z.literal(true),
+  /** Storage path/URL of the raw unloading photo (private bucket) to attach to the unloading_event. */
+  photo_url: z.string().nullable(),
+  /** Public URL of the cropped 4:3 product image proposed as the POS button image. */
+  product_image_url: z.string().nullable(),
+  /** Candidate lines considered, best first (for the manual pick list when confidence is low). */
+  candidates: z.array(
+    z.object({
+      invoice_line_id: UuidSchema,
+      product_name: z.string(),
+      brand_name: z.string().nullable(),
+      remaining_unallocated_crates: z.number().int(),
+      score: z.number().min(0).max(1),
+    }),
+  ),
+});
+export type AnalyzeCratePhotoResponse = z.infer<typeof AnalyzeCratePhotoResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Admin server actions (src/app/admin/unloading/actions.ts)
+// ---------------------------------------------------------------------------
+
+export const ConfirmUnloadingInputSchema = z.object({
+  invoice_line_id: UuidSchema,
+  shop_id: ShopIdSchema,
+  confirmed_crates: z.number().int().min(1).max(10_000),
+  ai_detected_crates: z.number().int().min(0).max(10_000).nullable(),
+  photo_url: z.string().max(1024).nullable(),
+  product_image_url: z.string().max(1024).nullable(),
+});
+export type ConfirmUnloadingInput = z.infer<typeof ConfirmUnloadingInputSchema>;
+
+export const PublishItemSchema = z.object({
+  invoice_line_id: UuidSchema,
+  markup_percent: MarkupPercentSchema,
+  final_retail_price_per_kg: PricePerKgSchema,
+  is_promo: z.boolean(),
+});
+export const PublishDraftsInputSchema = z.object({
+  items: z.array(PublishItemSchema).min(1).max(500),
+});
+export type PublishDraftsInput = z.infer<typeof PublishDraftsInputSchema>;
+
+export const ManualItemInputSchema = z.object({
+  product_name: z.string().trim().min(2).max(80),
+  category_bracket: CategoryBracketSchema,
+  cost_per_kg: CostPerKgSchema,
+  total_weight_kg: z.number().positive().max(100_000),
+  /** Optional explicit crate weight; defaults to total weight / total crates. */
+  crate_weight_kg: z.number().positive().max(1_000).nullable(),
+  crates_by_shop: z.object({ "1": CratesSchema, "2": CratesSchema, "3": CratesSchema }),
+  markup_percent: MarkupPercentSchema,
+  final_retail_price_per_kg: PricePerKgSchema,
+  is_promo: z.boolean(),
+  supplier_name: z.string().trim().max(120).nullable(),
+});
+export type ManualItemInput = z.infer<typeof ManualItemInputSchema>;

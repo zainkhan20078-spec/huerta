@@ -1,0 +1,821 @@
+/**
+ * Database types in `supabase gen types typescript` format.
+ *
+ * Source of truth: supabase/migrations/*.sql. This file is the contract the SQL
+ * must satisfy (ARCHITECTURE.md §3). Regenerate with `npm run db:types`
+ * (scripts/gen-db-types.mjs, which introspects the migrated schema in PGlite) or,
+ * against a live project, `supabase gen types typescript --linked`.
+ */
+
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+
+export type Database = {
+  __InternalSupabase: {
+    PostgrestVersion: "12.2.3 (519615d)";
+  };
+  public: {
+    Tables: {
+      shops: {
+        Row: {
+          id: number;
+          name: string;
+          address: string;
+          is_active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id: number;
+          name: string;
+          address?: string;
+          is_active?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: number;
+          name?: string;
+          address?: string;
+          is_active?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      suppliers: {
+        Row: {
+          id: string;
+          name: string;
+          tax_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          tax_id?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          tax_id?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      products: {
+        Row: {
+          id: string;
+          name: string;
+          category_bracket: Database["public"]["Enums"]["product_category"];
+          image_url: string | null;
+          default_crate_weight_grams: number;
+          current_retail_price_per_kg: number;
+          is_promo: boolean;
+          is_active: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          category_bracket?: Database["public"]["Enums"]["product_category"];
+          image_url?: string | null;
+          default_crate_weight_grams?: number;
+          current_retail_price_per_kg?: number;
+          is_promo?: boolean;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          category_bracket?: Database["public"]["Enums"]["product_category"];
+          image_url?: string | null;
+          default_crate_weight_grams?: number;
+          current_retail_price_per_kg?: number;
+          is_promo?: boolean;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      invoices: {
+        Row: {
+          id: string;
+          supplier_id: string | null;
+          invoice_number: string | null;
+          invoice_date: string;
+          source: string;
+          source_image_paths: string[];
+          status: Database["public"]["Enums"]["invoice_status"];
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          supplier_id?: string | null;
+          invoice_number?: string | null;
+          invoice_date?: string;
+          source?: string;
+          source_image_paths?: string[];
+          status?: Database["public"]["Enums"]["invoice_status"];
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          supplier_id?: string | null;
+          invoice_number?: string | null;
+          invoice_date?: string;
+          source?: string;
+          source_image_paths?: string[];
+          status?: Database["public"]["Enums"]["invoice_status"];
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "invoices_supplier_id_fkey";
+            columns: ["supplier_id"];
+            isOneToOne: false;
+            referencedRelation: "suppliers";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      invoice_lines: {
+        Row: {
+          id: string;
+          invoice_id: string;
+          supplier_id: string | null;
+          product_id: string;
+          raw_product_name: string;
+          brand_name: string | null;
+          crates_bought: number;
+          crates_unloaded: number;
+          total_weight_grams: number;
+          weight_per_crate_grams: number;
+          cost_per_kg: number;
+          markup_percent: number;
+          final_retail_price_per_kg: number;
+          is_promo: boolean;
+          proposed_image_url: string | null;
+          needs_review: boolean;
+          status: Database["public"]["Enums"]["invoice_status"];
+          created_at: string;
+          updated_at: string;
+          published_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          invoice_id: string;
+          supplier_id?: string | null;
+          product_id: string;
+          raw_product_name?: string;
+          brand_name?: string | null;
+          crates_bought: number;
+          crates_unloaded?: number;
+          total_weight_grams: number;
+          weight_per_crate_grams?: never;
+          cost_per_kg: number;
+          markup_percent?: number;
+          final_retail_price_per_kg: number;
+          is_promo?: boolean;
+          proposed_image_url?: string | null;
+          needs_review?: boolean;
+          status?: Database["public"]["Enums"]["invoice_status"];
+          created_at?: string;
+          updated_at?: string;
+          published_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          invoice_id?: string;
+          supplier_id?: string | null;
+          product_id?: string;
+          raw_product_name?: string;
+          brand_name?: string | null;
+          crates_bought?: number;
+          crates_unloaded?: number;
+          total_weight_grams?: number;
+          weight_per_crate_grams?: never;
+          cost_per_kg?: number;
+          markup_percent?: number;
+          final_retail_price_per_kg?: number;
+          is_promo?: boolean;
+          proposed_image_url?: string | null;
+          needs_review?: boolean;
+          status?: Database["public"]["Enums"]["invoice_status"];
+          created_at?: string;
+          updated_at?: string;
+          published_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "invoice_lines_invoice_id_fkey";
+            columns: ["invoice_id"];
+            isOneToOne: false;
+            referencedRelation: "invoices";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "invoice_lines_supplier_id_fkey";
+            columns: ["supplier_id"];
+            isOneToOne: false;
+            referencedRelation: "suppliers";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "invoice_lines_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      unloading_events: {
+        Row: {
+          id: string;
+          invoice_line_id: string;
+          shop_id: number;
+          ai_detected_crates: number | null;
+          confirmed_crates: number;
+          photo_url: string | null;
+          created_at: string;
+          posted_to_ledger_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          invoice_line_id: string;
+          shop_id: number;
+          ai_detected_crates?: number | null;
+          confirmed_crates: number;
+          photo_url?: string | null;
+          created_at?: string;
+          posted_to_ledger_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          invoice_line_id?: string;
+          shop_id?: number;
+          ai_detected_crates?: number | null;
+          confirmed_crates?: number;
+          photo_url?: string | null;
+          created_at?: string;
+          posted_to_ledger_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "unloading_events_invoice_line_id_fkey";
+            columns: ["invoice_line_id"];
+            isOneToOne: false;
+            referencedRelation: "invoice_lines";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "unloading_events_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      inventory_ledger: {
+        Row: {
+          id: number;
+          shop_id: number;
+          product_id: string;
+          grams_delta: number;
+          movement_type: Database["public"]["Enums"]["movement_type"];
+          reference_id: string | null;
+          note: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: never;
+          shop_id: number;
+          product_id: string;
+          grams_delta: number;
+          movement_type: Database["public"]["Enums"]["movement_type"];
+          reference_id?: string | null;
+          note?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: never;
+          shop_id?: number;
+          product_id?: string;
+          grams_delta?: number;
+          movement_type?: Database["public"]["Enums"]["movement_type"];
+          reference_id?: string | null;
+          note?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "inventory_ledger_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "inventory_ledger_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      sales: {
+        Row: {
+          id: string;
+          shop_id: number;
+          total_amount: number;
+          payment_method: Database["public"]["Enums"]["payment_method"];
+          device_id: string | null;
+          created_at: string;
+          received_at: string;
+        };
+        Insert: {
+          id?: string;
+          shop_id: number;
+          total_amount: number;
+          payment_method: Database["public"]["Enums"]["payment_method"];
+          device_id?: string | null;
+          created_at?: string;
+          received_at?: string;
+        };
+        Update: {
+          id?: string;
+          shop_id?: number;
+          total_amount?: number;
+          payment_method?: Database["public"]["Enums"]["payment_method"];
+          device_id?: string | null;
+          created_at?: string;
+          received_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sales_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      sale_items: {
+        Row: {
+          id: string;
+          sale_id: string;
+          product_id: string;
+          grams_sold: number;
+          price_per_kg_snapshot: number;
+          cost_per_kg_snapshot: number | null;
+          line_total: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          sale_id: string;
+          product_id: string;
+          grams_sold: number;
+          price_per_kg_snapshot: number;
+          cost_per_kg_snapshot?: number | null;
+          line_total: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          sale_id?: string;
+          product_id?: string;
+          grams_sold?: number;
+          price_per_kg_snapshot?: number;
+          cost_per_kg_snapshot?: number | null;
+          line_total?: number;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sale_items_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "sales";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "sale_items_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_transfers: {
+        Row: {
+          id: string;
+          from_shop_id: number;
+          to_shop_id: number;
+          product_id: string;
+          crates_requested: number;
+          grams_amount: number;
+          status: Database["public"]["Enums"]["transfer_status"];
+          requested_at: string;
+          resolved_at: string | null;
+          requested_by: string | null;
+          resolution_note: string | null;
+          notified_at: string | null;
+          notification_channel: string | null;
+          notification_message_ref: string | null;
+        };
+        Insert: {
+          id?: string;
+          from_shop_id: number;
+          to_shop_id: number;
+          product_id: string;
+          crates_requested: number;
+          grams_amount: number;
+          status?: Database["public"]["Enums"]["transfer_status"];
+          requested_at?: string;
+          resolved_at?: string | null;
+          requested_by?: string | null;
+          resolution_note?: string | null;
+          notified_at?: string | null;
+          notification_channel?: string | null;
+          notification_message_ref?: string | null;
+        };
+        Update: {
+          id?: string;
+          from_shop_id?: number;
+          to_shop_id?: number;
+          product_id?: string;
+          crates_requested?: number;
+          grams_amount?: number;
+          status?: Database["public"]["Enums"]["transfer_status"];
+          requested_at?: string;
+          resolved_at?: string | null;
+          requested_by?: string | null;
+          resolution_note?: string | null;
+          notified_at?: string | null;
+          notification_channel?: string | null;
+          notification_message_ref?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_transfers_from_shop_id_fkey";
+            columns: ["from_shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_transfers_to_shop_id_fkey";
+            columns: ["to_shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_transfers_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      calendar_events: {
+        Row: {
+          id: string;
+          event_date: string;
+          event_name: string;
+          demand_multiplier: number;
+          affected_categories: string[];
+          affected_product_ids: string[];
+          affected_product_patterns: string[];
+          shops_closed: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          event_date: string;
+          event_name: string;
+          demand_multiplier?: number;
+          affected_categories?: string[];
+          affected_product_ids?: string[];
+          affected_product_patterns?: string[];
+          shops_closed?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          event_date?: string;
+          event_name?: string;
+          demand_multiplier?: number;
+          affected_categories?: string[];
+          affected_product_ids?: string[];
+          affected_product_patterns?: string[];
+          shops_closed?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      purchase_baselines: {
+        Row: {
+          product_id: string;
+          weekday: number;
+          baseline_crates: number;
+          updated_at: string;
+        };
+        Insert: {
+          product_id: string;
+          weekday: number;
+          baseline_crates: number;
+          updated_at?: string;
+        };
+        Update: {
+          product_id?: string;
+          weekday?: number;
+          baseline_crates?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "purchase_baselines_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      webhook_events: {
+        Row: {
+          source: string;
+          event_id: string;
+          received_at: string;
+        };
+        Insert: {
+          source: string;
+          event_id: string;
+          received_at?: string;
+        };
+        Update: {
+          source?: string;
+          event_id?: string;
+          received_at?: string;
+        };
+        Relationships: [];
+      };
+      cron_runs: {
+        Row: {
+          job_name: string;
+          run_date: string;
+          status: string;
+          started_at: string;
+          finished_at: string | null;
+          details: Json | null;
+        };
+        Insert: {
+          job_name: string;
+          run_date: string;
+          status?: string;
+          started_at?: string;
+          finished_at?: string | null;
+          details?: Json | null;
+        };
+        Update: {
+          job_name?: string;
+          run_date?: string;
+          status?: string;
+          started_at?: string;
+          finished_at?: string | null;
+          details?: Json | null;
+        };
+        Relationships: [];
+      };
+      auth_pin_attempts: {
+        Row: {
+          id: number;
+          client_key: string;
+          succeeded: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: never;
+          client_key: string;
+          succeeded: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: never;
+          client_key?: string;
+          succeeded?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+    };
+    Views: {
+      v_shop_live_inventory: {
+        Row: {
+          shop_id: number | null;
+          shop_name: string | null;
+          product_id: string | null;
+          product_name: string | null;
+          category_bracket: Database["public"]["Enums"]["product_category"] | null;
+          is_active: boolean | null;
+          is_promo: boolean | null;
+          default_crate_weight_grams: number | null;
+          current_retail_price_per_kg: number | null;
+          remaining_grams: number | null;
+          remaining_kg: number | null;
+          remaining_crates: number | null;
+          last_movement_at: string | null;
+        };
+        Relationships: [];
+      };
+      v_daily_shop_sales: {
+        Row: {
+          day: string | null;
+          shop_id: number | null;
+          tickets: number | null;
+          line_items: number | null;
+          revenue: number | null;
+          avg_basket: number | null;
+          gross_margin_eur: number | null;
+        };
+        Relationships: [];
+      };
+      v_calendar_events: {
+        Row: {
+          id: string | null;
+          event_date: string | null;
+          event_name: string | null;
+          demand_multiplier: number | null;
+          affected_categories: string[] | null;
+          affected_product_ids: string[] | null;
+          affected_product_patterns: string[] | null;
+          shops_closed: boolean | null;
+          created_at: string | null;
+        };
+        Relationships: [];
+      };
+    };
+    Functions: {
+      record_sale: {
+        Args: {
+          p_shop_id: number;
+          p_payment_method: Database["public"]["Enums"]["payment_method"];
+          p_items: Json;
+          p_sale_id?: string;
+          p_sold_at?: string;
+          p_device_id?: string;
+        };
+        Returns: Json;
+      };
+      approve_stock_transfer: {
+        Args: { transfer_id: string };
+        Returns: Json;
+      };
+      reject_stock_transfer: {
+        Args: { transfer_id: string; p_reason?: string };
+        Returns: Json;
+      };
+      request_stock_transfer: {
+        Args: {
+          p_from_shop_id: number;
+          p_to_shop_id: number;
+          p_product_id: string;
+          p_crates_requested: number;
+          p_requested_by?: string;
+        };
+        Returns: Json;
+      };
+      ingest_parsed_invoice: {
+        Args: { p_payload: Json };
+        Returns: Json;
+      };
+      record_unloading_event: {
+        Args: {
+          p_invoice_line_id: string;
+          p_shop_id: number;
+          p_confirmed_crates: number;
+          p_ai_detected_crates?: number;
+          p_photo_url?: string;
+        };
+        Returns: Json;
+      };
+      delete_unloading_event: {
+        Args: { p_event_id: string };
+        Returns: Json;
+      };
+      publish_invoice_lines: {
+        Args: { p_items: Json };
+        Returns: Json;
+      };
+      create_manual_item: {
+        Args: { p_payload: Json };
+        Returns: Json;
+      };
+      record_spoilage: {
+        Args: { p_event_id: string; p_shop_id: number; p_product_id: string; p_grams: number; p_note?: string };
+        Returns: Json;
+      };
+      inventory_snapshot: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      daily_shop_sales: {
+        Args: { p_from: string; p_to: string };
+        Returns: {
+          day: string;
+          shop_id: number;
+          tickets: number;
+          line_items: number;
+          revenue: number;
+          avg_basket: number;
+          gross_margin_eur: number;
+        }[];
+      };
+      report_sales_by_product_shop: {
+        Args: { p_day: string };
+        Returns: {
+          product_id: string;
+          product_name: string;
+          category_bracket: Database["public"]["Enums"]["product_category"];
+          shop_id: number;
+          grams_sold: number;
+          revenue: number;
+          cost_eur: number;
+          gross_margin_eur: number;
+          lines_without_cost: number;
+          cost_known_revenue: number;
+        }[];
+      };
+      daily_spoilage: {
+        Args: { p_day: string };
+        Returns: { shop_id: number; product_id: string; product_name: string; grams: number }[];
+      };
+      forecast_inputs: {
+        Args: { p_day: string };
+        Returns: {
+          product_id: string;
+          product_name: string;
+          category_bracket: Database["public"]["Enums"]["product_category"];
+          default_crate_weight_grams: number;
+          grams_sold_7d: number;
+          open_days_7d: number;
+          current_stock_grams: number;
+          configured_baseline_crates: number | null;
+          historical_baseline_crates: number | null;
+        }[];
+      };
+      try_start_cron_run: {
+        Args: { p_job_name: string; p_run_date: string };
+        Returns: boolean;
+      };
+      finish_cron_run: {
+        Args: { p_job_name: string; p_run_date: string; p_status: string; p_details?: Json };
+        Returns: undefined;
+      };
+      claim_webhook_event: {
+        Args: { p_source: string; p_event_id: string };
+        Returns: boolean;
+      };
+      begin_pin_attempt: {
+        Args: { p_client_key: string; p_trusted?: boolean };
+        Returns: Json;
+      };
+      mark_pin_attempt_succeeded: {
+        Args: { p_attempt_id: number };
+        Returns: undefined;
+      };
+    };
+    Enums: {
+      product_category: "Fruta" | "Verdura" | "Hortaliza" | "Frutos Secos" | "Otros";
+      invoice_status: "draft" | "published";
+      movement_type: "unloading" | "sale" | "transfer_in" | "transfer_out" | "spoilage";
+      transfer_status: "pending" | "approved" | "rejected";
+      payment_method: "cash" | "card" | "bizum";
+    };
+    CompositeTypes: {
+      [_ in never]: never;
+    };
+  };
+};
+
+type PublicSchema = Database["public"];
+
+export type Tables<T extends keyof PublicSchema["Tables"]> = PublicSchema["Tables"][T]["Row"];
+export type TablesInsert<T extends keyof PublicSchema["Tables"]> = PublicSchema["Tables"][T]["Insert"];
+export type TablesUpdate<T extends keyof PublicSchema["Tables"]> = PublicSchema["Tables"][T]["Update"];
+export type Views<T extends keyof PublicSchema["Views"]> = PublicSchema["Views"][T]["Row"];
+export type Enums<T extends keyof PublicSchema["Enums"]> = PublicSchema["Enums"][T];
+export type RpcArgs<T extends keyof PublicSchema["Functions"]> = PublicSchema["Functions"][T]["Args"];
+export type RpcReturns<T extends keyof PublicSchema["Functions"]> = PublicSchema["Functions"][T]["Returns"];

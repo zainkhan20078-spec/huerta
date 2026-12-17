@@ -1,0 +1,115 @@
+import type { z } from "zod";
+import { AppError } from "../errors";
+import type { Database } from "./database.types";
+import { DbError, readRows } from "./read";
+import type { ServiceClient } from "./server";
+
+/**
+ * Every RPC goes through callRpc(): it maps the database's error contract to AppError
+ * (expected, user-facing) or DbError (unexpected), and Zod-parses the result.
+ *
+ * Contract (supabase/migrations, ARCHITECTURE.md §3.6): functions fail with
+ *   raise exception '<CODE>' using detail = '…', errcode = 'P0001';
+ * which PostgREST surfaces as { code: "P0001", message: "<CODE>" }.
+ *
+ * Status rule: missing row 404, state conflict 409, invalid input or business rule 422.
+ * Never 401: the till treats 401 as "session expired" (src/lib/offline/sale-queue.ts).
+ */
+
+/** Exactly the codes the migrations raise (tests/lib/supabase/rpc-errors.test.ts checks it). */
+export const RPC_ERROR_CODES = [
+  "CRATES_EXCEED_REMAINING",
+  "INVALID_PAYLOAD",
+  "INVOICE_LINE_NOT_FOUND",
+  "INVOICE_LINE_NOT_PUBLISHED",
+  "INVOICE_LINE_PUBLISHED",
+  "LEDGER_APPEND_ONLY",
+  "PIN_ATTEMPT_NOT_FOUND",
+  "SALE_ID_CONFLICT",
+  "SALE_TOO_OLD",
+  "SHOP_NOT_FOUND",
+  "SPOILAGE_ID_CONFLICT",
+  "TRANSFER_ALREADY_APPROVED",
+  "TRANSFER_ALREADY_REJECTED",
+  "TRANSFER_ALREADY_RESOLVED",
+  "TRANSFER_NOT_FOUND",
+  "UNKNOWN_PRODUCT",
+  "UNLOADING_ALREADY_POSTED",
+  "UNLOADING_EVENT_IMMUTABLE",
+  "UNLOADING_EVENT_NOT_FOUND",
+] as const;
+
+export type RpcErrorCode = (typeof RPC_ERROR_CODES)[number];
+
+export interface RpcErrorEntry {
+  status: 404 | 409 | 422;
+  message: string;
+}
+
+export const RPC_ERRORS = {
+  CRATES_EXCEED_REMAINING: { status: 422, message: "No quedan tantas cajas pendientes en esa factura. Baja el número de cajas." },
+  INVALID_PAYLOAD: { status: 422, message: "Los datos no son válidos. Revísalos e inténtalo de nuevo." },
+  INVOICE_LINE_NOT_FOUND: { status: 404, message: "Esa línea de factura ya no existe. Actualiza la pantalla." },
+  INVOICE_LINE_NOT_PUBLISHED: { status: 409, message: "Esa línea todavía no está publicada." },
+  INVOICE_LINE_PUBLISHED: { status: 409, message: "Esa línea ya está publicada y no se puede cambiar." },
+  LEDGER_APPEND_ONLY: { status: 409, message: "Los movimientos de inventario no se pueden cambiar ni borrar." },
+  PIN_ATTEMPT_NOT_FOUND: { status: 404, message: "Ese intento de PIN ya no existe. Vuelve a introducir el PIN." },
+  SALE_ID_CONFLICT: { status: 409, message: "Este identificador de venta ya existe en otra tienda." },
+  SALE_TOO_OLD: { status: 422, message: "La venta tiene más de 30 días y no se puede registrar." },
+  SHOP_NOT_FOUND: { status: 404, message: "La tienda no existe o está desactivada." },
+  SPOILAGE_ID_CONFLICT: { status: 409, message: "Esta merma ya se registró con otros datos. Vuelve a pesar y regístrala de nuevo." },
+  TRANSFER_ALREADY_APPROVED: { status: 409, message: "Ese traspaso ya estaba aprobado." },
+  TRANSFER_ALREADY_REJECTED: { status: 409, message: "Ese traspaso ya estaba rechazado." },
+  TRANSFER_ALREADY_RESOLVED: { status: 409, message: "Ese traspaso ya está resuelto." },
+  TRANSFER_NOT_FOUND: { status: 404, message: "Esa solicitud de traspaso ya no existe." },
+  UNKNOWN_PRODUCT: { status: 404, message: "El producto ya no existe. Actualiza la pantalla." },
+  UNLOADING_ALREADY_POSTED: { status: 409, message: "Esa descarga ya está en el inventario y no se puede deshacer." },
+  UNLOADING_EVENT_IMMUTABLE: { status: 409, message: "Esa descarga ya no se puede modificar." },
+  UNLOADING_EVENT_NOT_FOUND: { status: 404, message: "Esa descarga ya no existe. Actualiza la pantalla." },
+} as const satisfies Record<RpcErrorCode, RpcErrorEntry>;
+
+export function isRpcErrorCode(value: string): value is RpcErrorCode {
+  return (RPC_ERROR_CODES as readonly string[]).includes(value);
+}
+
+/** AppError for a code the migrations raise, with the status and message of RPC_ERRORS. */
+export function rpcAppError(code: RpcErrorCode): AppError {
+  const entry: RpcErrorEntry = RPC_ERRORS[code];
+  return new AppError(entry.status, code, entry.message);
+}
+
+/** Errors Postgres / PostgREST raise themselves (not our functions), by SQLSTATE / PGRST code. */
+const SQLSTATE_ERRORS: Readonly<Record<string, { status: number; code: string; message: string }>> = {
+  "23514": { status: 422, code: "CHECK_VIOLATION", message: "Los datos no cumplen las reglas (por ejemplo, más cajas de las compradas)." },
+  "23503": { status: 404, code: "NOT_FOUND", message: "La tienda, el producto o la línea ya no existe. Actualiza la pantalla." },
+  "23505": { status: 409, code: "DUPLICATE", message: "Ese registro ya existe." },
+  "22P02": { status: 422, code: "INVALID_PAYLOAD", message: RPC_ERRORS.INVALID_PAYLOAD.message },
+  "22003": { status: 422, code: "OUT_OF_RANGE", message: "Algún número está fuera de rango." },
+  PGRST202: { status: 503, code: "NOT_DEPLOYED", message: "La base de datos no tiene esta función. Aplica las migraciones." },
+};
+
+interface PostgrestErrorLike {
+  code?: string;
+  message?: string;
+}
+
+function toThrowable(fn: string, error: PostgrestErrorLike): AppError | DbError {
+  if (error.code === "P0001" && error.message !== undefined && isRpcErrorCode(error.message)) return rpcAppError(error.message);
+  const known = error.code === undefined ? undefined : SQLSTATE_ERRORS[error.code];
+  if (known) return new AppError(known.status, known.code, known.message);
+  return new DbError(`rpc:${fn}`, error);
+}
+
+type Functions = Database["public"]["Functions"];
+export type RpcName = keyof Functions;
+
+/**
+ * Calls `fn` and returns its Zod-parsed result. Throws AppError for the codes above and
+ * DbError for anything else (connection, timeout, unknown code, unexpected shape).
+ * Use `z.unknown()` as schema for functions that return void.
+ */
+export async function callRpc<F extends RpcName, S extends z.ZodType>(db: ServiceClient, fn: F, args: Functions[F]["Args"], schema: S): Promise<z.output<S>> {
+  const { data, error } = await db.rpc(fn, args);
+  if (error) throw toThrowable(fn, error);
+  return readRows(`rpc:${fn}`, schema, { data, error: null });
+}

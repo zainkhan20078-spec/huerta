@@ -1,0 +1,193 @@
+/**
+ * Money & weight arithmetic shared by client and server.
+ *
+ * All rounding is HALF-UP on integer sub-units so results match PostgreSQL's
+ * `round(numeric, 2)` exactly (prices are never negative). Never use toFixed()
+ * for rounding: it inherits binary floating point errors (1.005 -> "1.00").
+ */
+
+export const DEFAULT_MARKUP_PERCENT = 35;
+/** Markup % below which the review screen renders the markup in alert red. */
+export const LOW_MARKUP_THRESHOLD_PERCENT = 15;
+export const MARKUP_PRESETS = [
+  { value: 20, label: "20% Promo" },
+  { value: 35, label: "35% Standard" },
+  { value: 50, label: "50% Premium" },
+] as const;
+
+export const MAX_PRICE_PER_KG = 999.99;
+export const MAX_COST_PER_KG = 999.9999;
+export const MIN_MARKUP_PERCENT = -99.99;
+export const MAX_MARKUP_PERCENT = 999.99;
+
+/** Rounds a non-negative or negative number to `decimals` places, half away from zero. */
+export function roundHalfUp(value: number, decimals: number): number {
+  if (!Number.isFinite(value)) throw new RangeError(`roundHalfUp: non-finite value ${value}`);
+  const factor = 10 ** decimals;
+  // Pre-round to 9 significant decimals to neutralise representation noise (e.g. 1.005 * 100 = 100.49999999999999).
+  const scaled = Number((Math.abs(value) * factor).toFixed(9));
+  const rounded = Math.round(scaled) / factor;
+  return value < 0 ? -rounded : rounded;
+}
+
+/** € -> integer cents (half-up). */
+export function toCents(eur: number): number {
+  return Math.round(Number((eur * 100).toFixed(6)));
+}
+
+/** €/kg with up to 4 decimals -> integer 1/10000 € units. */
+function toMicroEuros(costPerKg: number): number {
+  return Math.round(Number((costPerKg * 10_000).toFixed(6)));
+}
+
+/**
+ * Retail €/kg = cost €/kg × (1 + markup/100), rounded half-up to cents.
+ * Integer arithmetic: cost in 1e-4 € × factor in 1e-4 units -> 1e-8 € -> cents.
+ */
+export function applyMarkup(costPerKg: number, markupPercent: number): number {
+  if (costPerKg < 0) throw new RangeError("costPerKg must be >= 0");
+  const costU = toMicroEuros(costPerKg); // 1e-4 €
+  const factorU = Math.round(Number(((100 + markupPercent) * 100).toFixed(6))); // 1e-4 (10000 = ×1.00)
+  if (factorU < 0) return 0;
+  const cents = Math.round((costU * factorU) / 1_000_000); // (1e-4 × 1e-4) € = 1e-8 € ; /1e6 -> 1e-2 €
+  return cents / 100;
+}
+
+/**
+ * Markup % implied by a retail price: (price / cost − 1) × 100, 2 decimals.
+ * Returns null when cost is 0 (markup undefined).
+ */
+export function markupFromPrice(costPerKg: number, pricePerKg: number): number | null {
+  if (!(costPerKg > 0)) return null;
+  return roundHalfUp((pricePerKg / costPerKg - 1) * 100, 2);
+}
+
+/** Gross margin on price: (price − cost) / price × 100, 2 decimals. Null when price is 0. */
+export function grossMarginPercent(costPerKg: number, pricePerKg: number): number | null {
+  if (!(pricePerKg > 0)) return null;
+  return roundHalfUp(((pricePerKg - costPerKg) / pricePerKg) * 100, 2);
+}
+
+/** line_total = round((grams / 1000) × price_per_kg, 2), exact integer math. Mirrors record_sale(). */
+export function lineTotal(grams: number, pricePerKg: number): number {
+  if (!Number.isInteger(grams) || grams < 0) throw new RangeError("grams must be a non-negative integer");
+  const priceCents = toCents(pricePerKg);
+  // grams × cents / 1000 = cents (exact rational); half-up on positive values.
+  const cents = Math.round((grams * priceCents) / 1000);
+  return cents / 100;
+}
+
+/** Sum of € amounts without float drift. */
+export function sumEur(values: readonly number[]): number {
+  return values.reduce((acc, v) => acc + toCents(v), 0) / 100;
+}
+
+export function gramsToKg(grams: number): number {
+  return grams / 1000;
+}
+
+/** kg (float from a form or the AI) -> integer grams, half-up. */
+export function kgToGrams(kg: number): number {
+  return Math.round(Number((kg * 1000).toFixed(6)));
+}
+
+/** Estimated crates for display: one decimal. */
+export function gramsToCrates(grams: number, crateWeightGrams: number): number {
+  if (!(crateWeightGrams > 0)) return 0;
+  return roundHalfUp(grams / crateWeightGrams, 1);
+}
+
+// ---------------------------------------------------------------------------
+// Formatting (es-ES: decimal comma, thousands dot). Always render inside an element
+// with the `num` (tabular-nums) class.
+//
+// One grouping rule for every formatter: thousands are always grouped ("1.234,50 €",
+// "1.234,500 kg", "1.234"). The es-ES default ("min2") leaves 4-digit numbers
+// ungrouped, which put "1234,50 €" next to "12.345,00 €" in the same report column.
+// ---------------------------------------------------------------------------
+
+const ES = "es-ES";
+const GROUPING = { useGrouping: "always" } as const;
+
+const eurFmt = new Intl.NumberFormat(ES, { ...GROUPING, style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const kgFmt = new Intl.NumberFormat(ES, { ...GROUPING, minimumFractionDigits: 3, maximumFractionDigits: 3 });
+const pctFmt = new Intl.NumberFormat(ES, { ...GROUPING, minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const intFmt = new Intl.NumberFormat(ES, { ...GROUPING, maximumFractionDigits: 0 });
+const crateFmt = new Intl.NumberFormat(ES, { ...GROUPING, minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const costFmt = new Intl.NumberFormat(ES, { ...GROUPING, minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const plural = new Intl.PluralRules("es");
+
+/** 12.5 -> "12,50 €" */
+export function formatEur(value: number): string {
+  return eurFmt.format(value);
+}
+
+/** 2.99 -> "2,99 €/kg" */
+export function formatPricePerKg(value: number): string {
+  return `${eurFmt.format(value)}/kg`;
+}
+
+/** Supplier cost €/kg with up to 4 decimals: 1.2345 -> "1,2345 €/kg" */
+export function formatCostPerKg(value: number): string {
+  return `${costFmt.format(value)} €/kg`;
+}
+
+/** 1230 g -> "1,230 kg" */
+export function formatKg(grams: number): string {
+  return `${kgFmt.format(grams / 1000)} kg`;
+}
+
+/** 1230 g -> "1,230" (no unit) */
+export function formatKgNumber(grams: number): string {
+  return kgFmt.format(grams / 1000);
+}
+
+/** 35 -> "35 %" ; 17.65 -> "17,65 %" */
+export function formatPercent(value: number): string {
+  return `${pctFmt.format(value)} %`;
+}
+
+/** 1234 -> "1.234" */
+export function formatInt(value: number): string {
+  return intFmt.format(value);
+}
+
+/** The singular and plural form of a noun that follows a count, e.g. CRATE_WORDS. */
+export interface CountWords {
+  readonly one: string;
+  readonly other: string;
+}
+
+/** The crates every screen counts: "1 caja", "2 cajas". */
+export const CRATE_WORDS = { one: "caja", other: "cajas" } as const;
+
+/** The form of the noun for `value` (Spanish plural rules): 1 -> "caja"; 0, 2 and 1234 -> "cajas". */
+export function pluralWord(value: number, forms: CountWords): string {
+  return plural.select(value) === "one" ? forms.one : forms.other;
+}
+
+/**
+ * A count with its noun in the right number (Spanish plural rules):
+ * (1, CRATE_WORDS) -> "1 caja"; 0, 2 and 1234 -> "0 cajas", "2 cajas", "1.234 cajas".
+ */
+export function formatCount(value: number, forms: CountWords): string {
+  return `${formatInt(value)} ${pluralWord(value, forms)}`;
+}
+
+/** 3.25 -> "3,3" crates */
+export function formatCrates(value: number): string {
+  return crateFmt.format(value);
+}
+
+/**
+ * Parses a user-typed decimal that may use a comma ("2,99") or a dot ("2.99").
+ * Returns null for empty / invalid input.
+ */
+export function parseDecimalInput(raw: string): number | null {
+  const s = raw.trim().replace(/\s/g, "");
+  if (s === "") return null;
+  // Accept a single decimal separator; reject thousands separators to avoid ambiguity.
+  if (!/^-?\d*([.,]\d*)?$/.test(s)) return null;
+  const n = Number(s.replace(",", "."));
+  return Number.isFinite(n) ? n : null;
+}

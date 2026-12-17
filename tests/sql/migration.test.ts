@@ -1,0 +1,158 @@
+import { execFileSync } from "node:child_process";
+import type { PGlite } from "@electric-sql/pglite";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { InventoryRowSchema } from "@/lib/contracts";
+import { applyMigrations, createTestDb, migrationFiles, one, readSql, ROOT, rows, setupTestDb, SQL_FILES, value } from "./helpers";
+
+const db = setupTestDb({ seed: true });
+
+/** Fingerprint of everything the migration and seed create. */
+async function fingerprint(target: PGlite): Promise<Record<string, number>> {
+  return one<Record<string, number>>(
+    target,
+    `select
+       (select count(*)::int from pg_class where relnamespace = 'public'::regnamespace) as relations,
+       (select count(*)::int from pg_proc where pronamespace in ('public'::regnamespace, 'private'::regnamespace)) as functions,
+       (select count(*)::int from pg_trigger where not tgisinternal) as triggers,
+       (select count(*)::int from pg_policies where schemaname = 'public') as policies,
+       (select count(*)::int from public.shops) as shops,
+       (select count(*)::int from public.suppliers) as suppliers,
+       (select count(*)::int from public.products) as products,
+       (select count(*)::int from public.invoices) as invoices,
+       (select count(*)::int from public.invoice_lines) as invoice_lines,
+       (select count(*)::int from public.unloading_events) as unloading_events,
+       (select count(*)::int from public.inventory_ledger) as ledger,
+       (select count(*)::int from public.sales) as sales,
+       (select count(*)::int from public.sale_items) as sale_items,
+       (select count(*)::int from public.stock_transfers) as transfers,
+       (select count(*)::int from public.purchase_baselines) as baselines,
+       (select count(*)::int from public.calendar_events) as calendar,
+       (select count(*)::int from storage.buckets) as buckets`,
+  );
+}
+
+describe("migration", () => {
+  it("applies the init schema first, then the production calendar", () => {
+    expect(migrationFiles()).toEqual([SQL_FILES.init, SQL_FILES.calendar]);
+  });
+
+  it("is re-runnable: applying every migration again changes nothing", async () => {
+    const fresh = await createTestDb();
+    try {
+      const before = await fingerprint(fresh);
+      expect(before).toMatchObject({ shops: 3, buckets: 3, policies: 5, calendar: 33, products: 0, ledger: 0 });
+      await applyMigrations(fresh);
+      expect(await fingerprint(fresh)).toEqual(before);
+    } finally {
+      await fresh.close();
+    }
+  });
+
+  it("seeds the three shops", async () => {
+    expect(await rows(db(), "select id, name, address, is_active from public.shops order by id")).toEqual([
+      { id: 1, name: "Shop 1", address: "Zaragoza", is_active: true },
+      { id: 2, name: "Shop 2", address: "Zaragoza", is_active: true },
+      { id: 3, name: "Shop 3", address: "Zaragoza", is_active: true },
+    ]);
+  });
+
+  it("matches src/lib/supabase/database.types.ts (scripts/gen-db-types.mjs --check)", () => {
+    const out = execFileSync(process.execPath, ["scripts/gen-db-types.mjs", "--check"], { cwd: ROOT, encoding: "utf8" });
+    expect(out).toContain("up to date");
+  });
+});
+
+describe("demo seed", () => {
+  it("is idempotent", async () => {
+    const before = await fingerprint(db());
+    await db().exec(readSql(SQL_FILES.seed));
+    expect(await fingerprint(db())).toEqual(before);
+  });
+
+  it("builds a published factura whose unloaded grams are fully and exactly in the ledger", async () => {
+    const invoices = await rows<{ number: string; status: string; lines: number }>(
+      db(),
+      "select invoice_number as number, status::text, (select count(*)::int from public.invoice_lines l where l.invoice_id = i.id) as lines from public.invoices i order by 1",
+    );
+    expect(invoices).toEqual([
+      { number: "DEMO-2026-0001", status: "published", lines: 16 },
+      { number: "DEMO-2026-0002", status: "draft", lines: 5 },
+    ]);
+
+    const mismatch = await rows<{ id: string }>(
+      db(),
+      `select l.id
+         from public.invoice_lines l
+         join public.invoices i on i.id = l.invoice_id and i.invoice_number = 'DEMO-2026-0001'
+        where l.crates_unloaded <> l.crates_bought
+           or l.total_weight_grams <> (select sum(g.grams_delta) from public.inventory_ledger g
+                                        join public.unloading_events e on e.id = g.reference_id
+                                       where g.movement_type = 'unloading' and e.invoice_line_id = l.id)`,
+    );
+    expect(mismatch).toEqual([]);
+  });
+
+  it("has a week of sales, never driving stock negative", async () => {
+    const sales = await one<{ n: number; days: number; recent: boolean }>(
+      db(),
+      `select count(*)::int as n,
+              count(distinct (created_at at time zone 'Europe/Madrid')::date)::int as days,
+              bool_and(created_at > now() - interval '8 days' and created_at < now()) as recent
+         from public.sales`,
+    );
+    expect(sales).toEqual({ n: 42, days: 7, recent: true });
+    expect(await value<number>(db(), "(select count(*)::int from public.v_shop_live_inventory where remaining_grams < 0)")).toBe(0);
+    expect(await value<number>(db(), "(select count(*)::int from public.sale_items where cost_per_kg_snapshot is null)")).toBe(0);
+  });
+
+  it("has a partly unloaded draft, a pending transfer, baselines and the holiday calendar", async () => {
+    expect(
+      await one(
+        db(),
+        "select l.crates_bought, l.crates_unloaded from public.invoice_lines l join public.products p on p.id = l.product_id where l.status = 'draft' and p.name = 'Uva Blanca'",
+      ),
+    ).toEqual({ crates_bought: 20, crates_unloaded: 8 });
+    expect(await value<boolean>(db(), "(select is_active from public.products where name = 'Caqui Persimon')")).toBe(false);
+
+    expect(
+      await one(db(), "select from_shop_id, to_shop_id, crates_requested, grams_amount::int as grams, status::text from public.stock_transfers"),
+    ).toEqual({ from_shop_id: 3, to_shop_id: 1, crates_requested: 2, grams: 12_000, status: "pending" });
+
+    expect(await value<number>(db(), "(select count(*)::int from public.purchase_baselines)")).toBe(30);
+
+    // The calendar is production data (20261216000100_calendar.sql): the seed adds no rows,
+    // and the grapes rule resolves to the demo 'Uva Blanca' by name pattern.
+    expect(await value<number>(db(), "(select count(*)::int from public.calendar_events)")).toBe(33);
+    expect(await value<number>(db(), "(select count(*)::int from public.calendar_events where cardinality(affected_product_ids) > 0)")).toBe(0);
+    const grapes = await rows<{ day: string; multiplier: string; products: string[]; closed: boolean }>(
+      db(),
+      "select event_date::text as day, demand_multiplier::text as multiplier, affected_product_ids::text[] as products, shops_closed as closed from public.v_calendar_events where event_name = 'Nochevieja – uvas' order by 1",
+    );
+    expect(grapes).toEqual([
+      { day: "2026-12-31", multiplier: "3.50", products: ["b1000000-0000-4000-8000-000000000006"], closed: false },
+      { day: "2027-12-31", multiplier: "3.50", products: ["b1000000-0000-4000-8000-000000000006"], closed: false },
+    ]);
+  });
+
+  it("uses fixed ids that satisfy the app's Zod UUID validation", async () => {
+    const ids = await rows<{ id: string }>(
+      db(),
+      "select id::text from public.products union all select id::text from public.suppliers union all select id::text from public.sales union all select id::text from public.stock_transfers",
+    );
+    expect(ids.length).toBeGreaterThan(60);
+    for (const { id } of ids) expect(z.uuid().safeParse(id).success, id).toBe(true);
+  });
+
+  it("serves a contract-valid inventory snapshot and forecast inputs", async () => {
+    const snap = z
+      .object({ max_ledger_id: z.number().int().positive(), rows: z.array(InventoryRowSchema).min(1) })
+      .parse(await value(db(), "public.inventory_snapshot()"));
+    expect(snap.rows.length % 3).toBe(0);
+    const forecast = await rows<{ product_name: string; grams: number }>(
+      db(),
+      "select product_name, grams_sold_7d::int as grams from public.forecast_inputs((now() at time zone 'Europe/Madrid')::date) where grams_sold_7d > 0",
+    );
+    expect(forecast.length).toBeGreaterThan(5);
+  });
+});

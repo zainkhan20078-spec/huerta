@@ -1,0 +1,179 @@
+"use client";
+
+import { PackagePlus } from "lucide-react";
+import { useState } from "react";
+import { createManualItem } from "@/app/admin/unloading/actions";
+import { CategoryIcon } from "@/components/product/CategoryIcon";
+import { Button } from "@/components/ui/Button";
+import { ErrorNotice } from "@/components/ui/ErrorNotice";
+import { Modal } from "@/components/ui/Modal";
+import { NumberStepper } from "@/components/ui/NumberStepper";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { TextField } from "@/components/ui/TextField";
+import { useMutation } from "@/hooks/useMutation";
+import { totalCrates } from "@/lib/admin/drafts";
+import { buildManualItemInput, initialManualItemForm, setManualCost, type ManualItemFieldErrors, type ManualItemForm } from "@/lib/admin/manual-item";
+import { CATEGORY_BRACKETS, type CategoryBracket } from "@/lib/contracts";
+import { CRATE_WORDS, formatInt, formatKg, kgToGrams, parseDecimalInput } from "@/lib/money";
+import type { Shop } from "@/lib/shops";
+import { PricingFields } from "./PricingFields";
+import { UNLOADING_SIGN_IN } from "./sign-in";
+
+export interface ManualItemModalProps {
+  shops: readonly Shop[];
+  onClose: () => void;
+  /** Created: the parent closes the modal and shows `message` as a toast. */
+  onDone: (message: string) => void;
+}
+
+const CATEGORY_OPTIONS = CATEGORY_BRACKETS.map((c) => ({ value: c, label: c, icon: <CategoryIcon category={c} className="size-5" /> }));
+
+/** "+ Add Manual Item": product, cost, weight, retail price and shop crate split without AI or factura. */
+export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps) {
+  const [form, setForm] = useState<ManualItemForm>(initialManualItemForm);
+  const [errors, setErrors] = useState<ManualItemFieldErrors>({});
+  const create = useMutation(createManualItem);
+
+  const update = (patch: Partial<ManualItemForm>) => setForm((f) => ({ ...f, ...patch }));
+  const crateTotal = totalCrates(form.crates);
+  const totalKg = parseDecimalInput(form.totalWeightInput);
+  const estimatedCrateGrams = form.crateWeightInput.trim() === "" && totalKg !== null && totalKg > 0 && crateTotal > 0 ? Math.round(kgToGrams(totalKg) / crateTotal) : null;
+
+  const submit = async () => {
+    create.reset();
+    const built = buildManualItemInput(form);
+    setErrors(built.ok ? {} : built.fieldErrors);
+    if (!built.ok) return;
+    const outcome = await create.run(built.input);
+    if (outcome.ok) onDone(`${built.input.product_name} añadido`);
+  };
+
+  return (
+    <Modal
+      open
+      size="lg"
+      dismissible={!create.pending}
+      onClose={onClose}
+      title="Añadir producto manual"
+      footer={
+        <div className="grid grid-cols-2 gap-3">
+          <Button variant="secondary" size="lg" disabled={create.pending} onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button variant="primary" size="lg" icon={<PackagePlus className="size-6" aria-hidden />} loading={create.pending} onClick={submit}>
+            Añadir
+          </Button>
+        </div>
+      }
+    >
+      <form
+        noValidate
+        className="flex flex-col gap-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        {create.error && <ErrorNotice title="No se ha podido añadir" error={create.error} signInHref={UNLOADING_SIGN_IN} />}
+
+        <TextField
+          id="manual-name"
+          label="Producto"
+          value={form.productName}
+          onValueChange={(v) => update({ productName: v })}
+          error={errors.product_name}
+          placeholder="Ej.: Tomate Daniela"
+          maxLength={80}
+          enterKeyHint="next"
+        />
+
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-sm font-semibold text-ink-muted">Categoría</legend>
+          <SegmentedControl<CategoryBracket>
+            label="Categoría"
+            options={CATEGORY_OPTIONS}
+            value={form.category}
+            onChange={(category) => update({ category })}
+            fullWidth
+            className="flex-wrap"
+          />
+        </fieldset>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <TextField
+            id="manual-cost"
+            label="Coste proveedor"
+            suffix="€/kg"
+            numeric
+            inputMode="decimal"
+            value={form.costInput}
+            onValueChange={(v) => setForm((f) => setManualCost(f, v))}
+            error={errors.cost_per_kg}
+            placeholder="0,00"
+          />
+          <TextField
+            id="manual-total-weight"
+            label="Peso total"
+            suffix="kg"
+            numeric
+            inputMode="decimal"
+            value={form.totalWeightInput}
+            onValueChange={(v) => update({ totalWeightInput: v })}
+            error={errors.total_weight_kg}
+            placeholder="0,000"
+          />
+          <TextField
+            id="manual-crate-weight"
+            label="Peso por caja (opcional)"
+            suffix="kg"
+            numeric
+            inputMode="decimal"
+            value={form.crateWeightInput}
+            onValueChange={(v) => update({ crateWeightInput: v })}
+            error={errors.crate_weight_kg}
+            hint={estimatedCrateGrams !== null ? `Si lo dejas vacío: ${formatKg(estimatedCrateGrams)} por caja` : undefined}
+          />
+          <TextField
+            id="manual-supplier"
+            label="Proveedor (opcional)"
+            value={form.supplierName}
+            onValueChange={(v) => update({ supplierName: v })}
+            error={errors.supplier_name}
+            maxLength={120}
+          />
+        </div>
+
+        <fieldset className="flex flex-col gap-3">
+          <legend className="mb-2 text-sm font-semibold text-ink-muted">
+            Cajas por tienda · total <span className="num">{formatInt(crateTotal)}</span>
+          </legend>
+          {shops.map((shop) => (
+            <div key={shop.id} className="flex flex-col gap-2">
+              <span className="text-lg font-semibold">{shop.name}</span>
+              <NumberStepper
+                label={`Cajas para ${shop.name}`}
+                unit={CRATE_WORDS}
+                min={0}
+                max={10_000}
+                value={form.crates[shop.id]}
+                onChange={(n) => setForm((f) => ({ ...f, crates: { ...f.crates, [shop.id]: n } }))}
+              />
+            </div>
+          ))}
+          {errors.crates_by_shop && <p className="text-sm font-semibold text-alert">{errors.crates_by_shop}</p>}
+        </fieldset>
+
+        <PricingFields
+          idPrefix="manual"
+          state={form.pricing}
+          onChange={(pricing) => update({ pricing })}
+          isPromo={form.isPromo}
+          onPromoChange={(isPromo) => update({ isPromo })}
+          disabled={create.pending}
+          showIssues={false}
+        />
+        {errors.pricing && <p className="text-sm font-semibold text-alert">{errors.pricing}</p>}
+      </form>
+    </Modal>
+  );
+}

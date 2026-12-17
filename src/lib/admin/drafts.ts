@@ -1,0 +1,220 @@
+import { CATEGORY_BRACKETS, SHOP_IDS, type AnalyzeCratePhotoResponse, type CategoryBracket } from "@/lib/contracts";
+import { initPricing, pricingFromInputs, withCost, type PricingSource, type PricingState } from "./pricing";
+import type { CratesByShop, DraftLineDto, UnloadingEventDto } from "./types";
+
+/** Below this AI confidence the owner must confirm which invoice line the crates belong to. */
+export const AUTO_MATCH_MIN_CONFIDENCE = 0.6;
+
+/**
+ * A published line with crates still on the van stays unloadable (crate scan) for this
+ * many days after publishing; older leftovers are no longer offered.
+ */
+export const OPEN_PUBLISHED_WINDOW_DAYS = 7;
+
+const collator = new Intl.Collator("es", { sensitivity: "base", numeric: true });
+
+// ---------------------------------------------------------------------------
+// Crates
+// ---------------------------------------------------------------------------
+
+export function emptyCratesByShop(): CratesByShop {
+  return { 1: 0, 2: 0, 3: 0 };
+}
+
+export function remainingCrates(line: Pick<DraftLineDto, "crates_bought" | "crates_unloaded">): number {
+  return Math.max(0, line.crates_bought - line.crates_unloaded);
+}
+
+export function sumCratesByShop(events: ReadonlyArray<Pick<UnloadingEventDto, "shop_id" | "confirmed_crates">>): CratesByShop {
+  const out = emptyCratesByShop();
+  for (const e of events) out[e.shop_id] += e.confirmed_crates;
+  return out;
+}
+
+export function totalCrates(byShop: CratesByShop): number {
+  return SHOP_IDS.reduce((acc, id) => acc + byShop[id], 0);
+}
+
+/** Grams that `crates` of this line represent (proportional, integer). */
+export function gramsForCrates(line: Pick<DraftLineDto, "crates_bought" | "total_weight_grams">, crates: number): number {
+  if (!(line.crates_bought > 0) || crates <= 0) return 0;
+  return Math.round((line.total_weight_grams * crates) / line.crates_bought);
+}
+
+// ---------------------------------------------------------------------------
+// Display
+// ---------------------------------------------------------------------------
+
+/** "Frutas Ebro SL · Marca Huerta Sol · Factura A-100" (supplier always, brand and number when known). */
+export function draftLineSubtitle(line: Pick<DraftLineDto, "supplier_name" | "invoice_source" | "brand_name" | "invoice_number">): string {
+  const supplier = line.supplier_name ?? (line.invoice_source === "manual" ? "Entrada manual" : "Proveedor desconocido");
+  const parts = [supplier];
+  if (line.brand_name) parts.push(`Marca ${line.brand_name}`);
+  if (line.invoice_number) parts.push(`Factura ${line.invoice_number}`);
+  return parts.join(" · ");
+}
+
+/** Picture of a draft card: the proposed crate crop, else the product's current POS image. */
+export function draftImageUrl(line: Pick<DraftLineDto, "proposed_image_url" | "product_image_url">): string | null {
+  return line.proposed_image_url ?? line.product_image_url;
+}
+
+// ---------------------------------------------------------------------------
+// Grouping (price review list)
+// ---------------------------------------------------------------------------
+
+export interface CategoryGroup<T> {
+  category: CategoryBracket;
+  items: T[];
+}
+
+export type Groupable = { category_bracket: CategoryBracket; product_name: string; created_at: string; invoice_line_id: string };
+
+export function compareDrafts(a: Groupable, b: Groupable): number {
+  return collator.compare(a.product_name, b.product_name) || a.created_at.localeCompare(b.created_at) || a.invoice_line_id.localeCompare(b.invoice_line_id);
+}
+
+/**
+ * Groups in the fixed order Fruta, Verdura, Hortaliza, Frutos Secos, Otros; empty groups
+ * omitted; items sorted by product name. `lineOf` reads the line fields from each item.
+ */
+export function groupDraftsByCategory<T>(items: readonly T[], lineOf: (item: T) => Groupable): CategoryGroup<T>[] {
+  return CATEGORY_BRACKETS.map((category) => ({
+    category,
+    items: items.filter((i) => lineOf(i).category_bracket === category).sort((a, b) => compareDrafts(lineOf(a), lineOf(b))),
+  })).filter((g) => g.items.length > 0);
+}
+
+// ---------------------------------------------------------------------------
+// Crate photo -> invoice line matching
+// ---------------------------------------------------------------------------
+
+export interface LineChoice {
+  invoice_line_id: string;
+  product_name: string;
+  brand_name: string | null;
+  supplier_name: string | null;
+  remaining: number;
+  /** AI similarity 0..1 (null for lines the AI did not consider). */
+  score: number | null;
+  /** Already published: its crates enter inventory as soon as they are unloaded. */
+  published: boolean;
+}
+
+function toChoice(line: DraftLineDto, score: number | null): LineChoice {
+  return {
+    invoice_line_id: line.invoice_line_id,
+    product_name: line.product_name,
+    brand_name: line.brand_name,
+    supplier_name: line.supplier_name,
+    remaining: remainingCrates(line),
+    score,
+    published: line.status === "published",
+  };
+}
+
+/** Lines (drafts and open published lines) that can still receive crates, alphabetically. */
+export function assignableDrafts(drafts: readonly DraftLineDto[]): DraftLineDto[] {
+  return drafts.filter((d) => remainingCrates(d) > 0).sort(compareDrafts);
+}
+
+/** The AI match is used directly only when confident AND the line still has crates left. */
+export function autoMatchedLineId(analysis: AnalyzeCratePhotoResponse, drafts: readonly DraftLineDto[]): string | null {
+  const id = analysis.matched_invoice_line_id;
+  if (id === null || analysis.confidence_score < AUTO_MATCH_MIN_CONFIDENCE) return null;
+  const line = drafts.find((d) => d.invoice_line_id === id);
+  return line && remainingCrates(line) > 0 ? id : null;
+}
+
+/** AI candidates (best first) resolved against the *current* drafts (fresher remaining counts). */
+export function candidateChoices(analysis: AnalyzeCratePhotoResponse, drafts: readonly DraftLineDto[]): LineChoice[] {
+  const seen = new Set<string>();
+  const out: LineChoice[] = [];
+  const push = (id: string | null, score: number | null) => {
+    if (id === null || seen.has(id)) return;
+    const line = drafts.find((d) => d.invoice_line_id === id);
+    if (!line || remainingCrates(line) <= 0) return;
+    seen.add(id);
+    out.push(toChoice(line, score));
+  };
+  push(analysis.matched_invoice_line_id, analysis.confidence_score);
+  for (const c of [...analysis.candidates].sort((a, b) => b.score - a.score)) push(c.invoice_line_id, c.score);
+  return out;
+}
+
+/** "Otro producto": every assignable draft not already offered. */
+export function otherChoices(drafts: readonly DraftLineDto[], excludeIds: ReadonlySet<string>): LineChoice[] {
+  return assignableDrafts(drafts)
+    .filter((d) => !excludeIds.has(d.invoice_line_id))
+    .map((d) => toChoice(d, null));
+}
+
+/**
+ * Why AssignShopModal asks the owner to pick the line (no line selected):
+ * the AI was unsure; the owner cleared a usable match ("Cambiar producto"); or the
+ * confidently matched line has no crates left.
+ */
+export function pickLineNotice(analysis: AnalyzeCratePhotoResponse, drafts: readonly DraftLineDto[]): string {
+  if (analysis.matched_invoice_line_id === null || analysis.confidence_score < AUTO_MATCH_MIN_CONFIDENCE) {
+    return "La IA no está segura de qué producto es. Elige la línea de la factura correcta.";
+  }
+  if (autoMatchedLineId(analysis, drafts) !== null) return "Elige la línea de la factura correcta.";
+  return "La línea que ha detectado la IA ya no tiene cajas pendientes. Elige otra línea.";
+}
+
+export interface InitialCrateCount {
+  value: number;
+  /** The AI saw more crates than remain on the factura. */
+  exceeded: boolean;
+  /** The AI saw no crates at all. */
+  noneDetected: boolean;
+}
+
+/** Pre-fill for the editable number: detected count clamped to [1, remaining]. */
+export function initialCrateCount(detected: number, remaining: number): InitialCrateCount {
+  const max = Math.max(1, remaining);
+  const value = Math.min(max, Math.max(1, Math.trunc(detected)));
+  return { value, exceeded: detected > remaining, noneDetected: detected <= 0 };
+}
+
+// ---------------------------------------------------------------------------
+// Client edits merged with server data
+// ---------------------------------------------------------------------------
+
+/** What the client persists per invoice line (raw inputs, so typing is never lost). */
+export interface DraftEdit {
+  cost: number;
+  markupInput: string;
+  priceInput: string;
+  source: PricingSource;
+  isPromo: boolean;
+  updatedAt: number;
+}
+
+export interface ResolvedDraft {
+  line: DraftLineDto;
+  pricing: PricingState;
+  isPromo: boolean;
+  edited: boolean;
+}
+
+/**
+ * Server row + optional local edit. An edit always wins over server values; if the
+ * server cost changed since the edit, the owner's driving field is kept (withCost).
+ */
+export function resolveDraft(line: DraftLineDto, edit: DraftEdit | undefined): ResolvedDraft {
+  if (!edit) {
+    return {
+      line,
+      pricing: initPricing(line.cost_per_kg, { markup: line.markup_percent, price: line.final_retail_price_per_kg }),
+      isPromo: line.is_promo,
+      edited: false,
+    };
+  }
+  const restored = pricingFromInputs(edit.cost, edit.markupInput, edit.priceInput, edit.source);
+  return { line, pricing: withCost(restored, line.cost_per_kg), isPromo: edit.isPromo, edited: true };
+}
+
+export function toDraftEdit(pricing: PricingState, isPromo: boolean, updatedAt: number): DraftEdit {
+  return { cost: pricing.cost, markupInput: pricing.markupInput, priceInput: pricing.priceInput, source: pricing.source, isPromo, updatedAt };
+}

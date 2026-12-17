@@ -1,0 +1,78 @@
+# The quality gate. Make the "check" job a required status check on main, so Vercel only
+# deploys commits that pass it (README.md, "Put it on GitHub").
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run; every commit on main is checked.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json # engines.node
+          cache: npm
+
+      - run: npm ci
+
+      # The same gate as `npm run check` locally: typecheck, lint, unit + SQL tests (PGlite runs
+      # Postgres in-process, no database service needed), db types --check, next build.
+      # No env vars are set on purpose: the build must pass without any (ARCHITECTURE.md §1, rule 3).
+      - run: npm run check
+
+      # Match package files only: the trace always lists Turbopack's small externals stub chunk
+      # ("chunks/[externals]_@electric-sql_pglite_….js"), which is not the package.
+      - name: PGlite is not in the production trace of the demo route
+        run: |
+          trace='.next/server/app/api/demo-supabase/[...path]/route.js.nft.json'
+          test -f "$trace" || { echo "::error::$trace not found: did the build output move?"; exit 1; }
+          if grep -q 'node_modules/@electric-sql' "$trace"; then
+            echo "::error::$trace lists @electric-sql/pglite: check outputFileTracingExcludes in next.config.ts"
+            exit 1
+          fi
+
+  migrations:
+    name: migrations are append-only
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # A migration that reached main may already be applied in production, where it never runs
+      # again: change the schema with a NEW file that sorts after every existing one
+      # (docs/DATABASE.md, "Changing the schema").
+      - name: Existing migrations are unchanged and new ones sort last
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          export LC_ALL=C # byte order, the order Supabase applies migrations in
+          changed=$(git diff --name-only --diff-filter=MDR "$BASE"...HEAD -- supabase/migrations)
+          if [ -n "$changed" ]; then
+            echo "::error::Existing migrations were edited, renamed or deleted: $changed"
+            exit 1
+          fi
+          last=$(git ls-tree --name-only "$BASE" supabase/migrations/ | sort | tail -n 1)
+          for added in $(git diff --name-only --diff-filter=A "$BASE"...HEAD -- supabase/migrations); do
+            if [ -n "$last" ] && [ "$(printf '%s\n%s\n' "$last" "$added" | sort | tail -n 1)" != "$added" ]; then
+              echo "::error::$added must sort after $last"
+              exit 1
+            fi
+          done

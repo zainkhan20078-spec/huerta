@@ -1,0 +1,279 @@
+# Fruterías — Database
+
+Supabase Postgres (PG 15+). This is the single document for the schema; `ARCHITECTURE.md` §3 points here.
+Spec: `docs/SPEC.md` §S1, §S7.
+
+| File | Purpose |
+|---|---|
+| `supabase/migrations/20261216000000_init.sql` | The whole schema. Re-runnable (every statement is guarded). |
+| `supabase/migrations/20261216000100_calendar.sql` | **Production data**: holiday / fiesta calendar 2026-12 … 2027-12 (§6). Re-runnable. |
+| `supabase/seed.sql` | **Demo data only** (fictional suppliers, catalogue, facturas, a week of sales, a transfer, baselines). Never run in production. |
+| `supabase/config.toml` | Supabase CLI config (`supabase start` / `supabase db reset`). |
+| `src/lib/supabase/database.types.ts` | Generated TypeScript mirror — the contract the app compiles against. |
+| `scripts/gen-db-types.mjs` | Offline type generator (PGlite + pg_catalog). |
+| `tests/sql/*.test.ts` | Vitest + PGlite suites for every table, trigger, view and function. |
+
+## 1. Entities
+
+```
+suppliers ─┬─< invoices ─< invoice_lines >── products ──< purchase_baselines
+           └──────────────────┘   │              │
+                                  │              ├──< sale_items >── sales >── shops (1, 2, 3)
+                     unloading_events >── shops  │
+                                  │              ├──< stock_transfers (from_shop → to_shop)
+                                  ▼              │
+                          inventory_ledger >─────┘  (+ shop_id)
+calendar_events · webhook_events · cron_runs · auth_pin_attempts   (stand-alone)
+```
+
+- **products** is readable by POS devices, so it holds **no cost**. Costs live in `invoice_lines.cost_per_kg`
+  and are copied into `sale_items.cost_per_kg_snapshot` at sale time.
+- **invoice_lines** are `draft` until the owner publishes prices. `crates_unloaded` is maintained by triggers.
+- **stock_transfers**: `from_shop_id` *gives*, `to_shop_id` (the requesting shop) *receives*.
+- **calendar_events** targets products by id (`affected_product_ids`) or by name pattern
+  (`affected_product_patterns`, case-insensitive `LIKE`, e.g. `'uva%blanca%'`). **Read it through
+  `v_calendar_events`** (§4), which resolves the patterns into `affected_product_ids`.
+- Internal helpers and trigger functions live in schema **`private`** (not exposed by the API, no grants).
+
+### Enums
+```sql
+create type public.product_category as enum ('Fruta','Verdura','Hortaliza','Frutos Secos','Otros');
+create type public.invoice_status   as enum ('draft','published');
+create type public.movement_type    as enum ('unloading','sale','transfer_in','transfer_out','spoilage');
+create type public.transfer_status  as enum ('pending','approved','rejected');
+create type public.payment_method   as enum ('cash','card','bizum');
+```
+
+### Tables (all in `public`, all with RLS enabled)
+
+**shops** — `id smallint PK check (id > 0)`, `name text not null`, `address text not null default ''`, `is_active boolean not null default true`, `created_at timestamptz not null default now()`. The migration inserts `(1,'Shop 1',…),(2,'Shop 2',…),(3,'Shop 3',…)` `on conflict do nothing` (address placeholder `'Zaragoza'`).
+
+**suppliers** — `id uuid PK default gen_random_uuid()`, `name text not null` (unique index on `lower(btrim(name))`), `tax_id text null` (unique index on `upper(btrim(tax_id))` where not null — Spanish CIF/NIF), `created_at`.
+
+**products** — `id uuid PK`, `name text not null` (unique index `lower(btrim(name))`), `category_bracket product_category not null default 'Otros'`, `image_url text null`, `default_crate_weight_grams int not null default 10000 check (> 0)`, `current_retail_price_per_kg numeric(10,2) not null default 0 check (>= 0)`, `is_promo boolean not null default false`, `is_active boolean not null default false` (AI-created products stay inactive until first publish), `created_at`, `updated_at` (trigger). **No cost column** (products is readable by POS devices; costs are confidential).
+
+**invoices** (`facturas`) — `id uuid PK`, `supplier_id uuid null → suppliers` (null for manual entries), `invoice_number text null`, `invoice_date date not null default (now() at time zone 'Europe/Madrid')::date`, `source text not null default 'ai' check (source in ('ai','manual'))`, `source_image_paths text[] not null default '{}'`, `status invoice_status not null default 'draft'`, `created_at`, `updated_at`. Unique index `(supplier_id, lower(invoice_number))` where both not null (re-scanning the same factura is detected).
+
+**invoice_lines** — `id uuid PK`, `invoice_id uuid not null → invoices on delete cascade`, `supplier_id uuid null → suppliers`, `product_id uuid not null → products`, `raw_product_name text not null default ''`, `brand_name text null` (printed on crates), `crates_bought int not null check (> 0)`, `crates_unloaded int not null default 0` with `check (crates_unloaded between 0 and crates_bought)`, `total_weight_grams bigint not null check (> 0)`, `weight_per_crate_grams bigint generated always as (total_weight_grams / crates_bought) stored`, `cost_per_kg numeric(10,4) not null check (>= 0)`, `markup_percent numeric(5,2) not null default 35.00 check (> -100)`, `final_retail_price_per_kg numeric(10,2) not null check (>= 0)`, `is_promo boolean not null default false`, `proposed_image_url text null` (cropped crate photo → becomes `products.image_url` on publish; written directly by `confirmUnloading`, a bookkeeping column), `needs_review boolean not null default false`, `status invoice_status not null default 'draft'`, `created_at`, `updated_at`, `published_at timestamptz null`, `check ((status = 'published') = (published_at is not null))`.
+
+**unloading_events** (`descargas`) — `id uuid PK`, `invoice_line_id uuid not null → invoice_lines on delete restrict`, `shop_id smallint not null → shops`, `ai_detected_crates int null check (>= 0)`, `confirmed_crates int not null check (> 0)`, `photo_url text null`, `created_at timestamptz not null default now()`, `posted_to_ledger_at timestamptz null`.
+Triggers: AFTER INSERT → `invoice_lines.crates_unloaded += confirmed_crates` (the line's CHECK rejects over-unloading). AFTER DELETE → decrement. BEFORE UPDATE → only `posted_to_ledger_at` (null → not null) and `photo_url` may change, else raise. BEFORE DELETE → raise if posted.
+
+**inventory_ledger** — append-only (§2). `id bigint generated always as identity PK`, `shop_id smallint not null → shops`, `product_id uuid not null → products`, `grams_delta bigint not null check (<> 0)`, `movement_type movement_type not null`, `reference_id uuid null`, `note text null`, `created_at timestamptz not null default now()`.
+
+**sales** — `id uuid PK default gen_random_uuid()` (the POS sends a client UUID = idempotency key), `shop_id smallint not null → shops`, `total_amount numeric(10,2) not null check (>= 0)`, `payment_method payment_method not null`, `device_id text null`, `created_at timestamptz not null default now()` (= time of sale; may be the device time for offline-queued sales), `received_at timestamptz not null default now()` (server time).
+
+**sale_items** — `id uuid PK`, `sale_id uuid not null → sales on delete restrict`, `product_id uuid not null → products`, `grams_sold bigint not null check (> 0)`, `price_per_kg_snapshot numeric(10,2) not null check (>= 0)`, `cost_per_kg_snapshot numeric(10,4) null` (latest published cost at sale time; null if never costed), `line_total numeric(10,2) not null check (>= 0)`, `created_at timestamptz not null default now()` (copy of the sale's created_at).
+
+**stock_transfers** — `id uuid PK`, `from_shop_id smallint not null → shops` (**gives** stock), `to_shop_id smallint not null → shops` (**receives**, i.e. the requesting shop), `check (from_shop_id <> to_shop_id)`, `product_id uuid not null → products`, `crates_requested int not null check (> 0)`, `grams_amount bigint not null check (> 0)`, `status transfer_status not null default 'pending'`, `requested_at timestamptz not null default now()`, `resolved_at timestamptz null`, `requested_by text null`, `resolution_note text null`, `notified_at timestamptz null`, `notification_channel text null`, `notification_message_ref text null` (e.g. `"<chat_id>:<message_id>"` to edit the Telegram message later), `check ((status = 'pending') = (resolved_at is null))`. The three `notif*` columns are bookkeeping written directly by `src/lib/notifications/transfer.ts`.
+
+**calendar_events** — `id uuid PK`, `event_date date not null`, `event_name text not null`, `demand_multiplier numeric(4,2) not null default 1.00 check (> 0)`, `affected_categories text[] not null default '{}'` (check: subset of the product_category labels), `affected_product_ids uuid[] not null default '{}'`, `affected_product_patterns text[] not null default '{}'` (case-insensitive `LIKE` patterns on `products.name`; no null/empty elements), `shops_closed boolean not null default false`, `created_at`, unique `(event_date, event_name)`. Read it through `v_calendar_events` (§4).
+
+**purchase_baselines** — the owner's usual order: `product_id uuid → products on delete cascade`, `weekday smallint check (between 0 and 6)` (0 = Sunday), `baseline_crates int not null check (>= 0)`, `updated_at`, PK `(product_id, weekday)`.
+
+**webhook_events** — `source text`, `event_id text`, `received_at timestamptz default now()`, PK `(source, event_id)` (bot webhook de-duplication).
+
+**cron_runs** — `job_name text`, `run_date date`, `status text not null default 'running'`, `started_at timestamptz default now()`, `finished_at timestamptz null`, `details jsonb null`, PK `(job_name, run_date)`.
+
+**auth_pin_attempts** — `id bigint identity PK`, `client_key text not null`, `succeeded boolean not null`, `created_at timestamptz default now()`, index `(client_key, created_at)`, index `(created_at)`.
+
+### Indexes
+Every foreign key column and every timestamp used in range filters is indexed: `sales(shop_id, created_at)`, `sales(created_at)`, `sale_items(sale_id)`, `sale_items(product_id, created_at)`, `inventory_ledger(shop_id, product_id) include (grams_delta)`, `inventory_ledger(product_id)`, `inventory_ledger(created_at)`, `inventory_ledger(reference_id)`, `invoice_lines(invoice_id)`, `invoice_lines(product_id, published_at desc) where status = 'published'`, `invoice_lines(status, created_at)`, `invoice_lines(supplier_id)`, `invoices(supplier_id)`, `invoices(invoice_date)`, `unloading_events(invoice_line_id)`, `unloading_events(shop_id, created_at)`, `stock_transfers(status, requested_at)`, `stock_transfers(from_shop_id)`, `stock_transfers(to_shop_id)`, `stock_transfers(product_id)`, `calendar_events(event_date)`. `tests/sql/security.test.ts` fails when a foreign key has no index.
+
+## 2. Inventory ledger
+
+Stock of (shop, product) = `sum(inventory_ledger.grams_delta)`. Grams are integers everywhere.
+
+| movement_type | sign | reference_id | written by |
+|---|---|---|---|
+| `unloading` | + | `unloading_events.id` | `publish_invoice_lines`, `record_unloading_event` (published line) |
+| `sale` | − | `sale_items.id` | `record_sale` |
+| `transfer_out` / `transfer_in` | − / + | `stock_transfers.id` | `approve_stock_transfer` |
+| `spoilage` | − | client-generated event id | `record_spoilage` (merma) |
+
+Invariants (enforced in the database, covered by tests):
+- **Append-only**: row triggers reject UPDATE/DELETE, a statement trigger rejects TRUNCATE
+  (`LEDGER_APPEND_ONLY`); UPDATE/DELETE/TRUNCATE are also revoked from every API role. Fix mistakes with
+  a compensating row.
+- **Sign check** per movement type; `grams_delta <> 0`.
+- **Posted at most once**: partial unique indexes on `reference_id` for `unloading`, `sale` and `spoilage`,
+  and on `(reference_id, movement_type)` for transfers.
+- **Sales never block** on negative stock (an offline ticket must always be recorded).
+
+### Unloading → publish (exact apportioning)
+
+Crates are unloaded shop by shop (`record_unloading_event`), before or after the owner publishes prices.
+Events are posted to the ledger when their line is published, in `(created_at, id)` order. With `c` the
+cumulative crates posted for the line:
+
+```
+grams(event) = floor(c_after × total_weight_grams / crates_bought) − floor(c_before × total_weight_grams / crates_bought)
+```
+
+so a fully unloaded line posts **exactly** `total_weight_grams` (e.g. 7 crates / 50 003 g split 3/2/2 →
+21 429 + 14 287 + 14 287). Events recorded on an already published line post immediately. A 0 g result
+(only possible with < 1 g per crate, which the RPCs reject) inserts no row but still marks the event posted.
+Posted events can never be deleted or edited; published lines have frozen product, quantities, cost and status.
+
+## 3. Functions (RPC)
+
+All are `SECURITY DEFINER`, `set search_path = ''`, executable **only by `service_role`**. The Next.js server
+authorises the caller first, validates with Zod, then calls them. Every jsonb result must be Zod-parsed.
+
+| Function | Returns | Notes / error codes |
+|---|---|---|
+| `record_sale(p_shop_id, p_payment_method, p_items, p_sale_id?, p_sold_at?, p_device_id?)` | `{sale_id, total_amount, duplicate}` | Idempotent on `p_sale_id` (checked before age/payload; concurrent replays resolved with `on conflict`). `created_at = least(p_sold_at, now())`. Server recomputes `line_total = round(g × €/kg / 1000, 2)`. Errors: `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`, `SALE_ID_CONFLICT`, `SALE_TOO_OLD` (> 30 days), `UNKNOWN_PRODUCT`. Inactive shops still accept sales. |
+| `approve_stock_transfer(transfer_id)` | transfer result¹ | Row lock; paired ledger rows. Already approved → `already_resolved:true`, no rows. `TRANSFER_NOT_FOUND`, `TRANSFER_ALREADY_REJECTED`. |
+| `reject_stock_transfer(transfer_id, p_reason?)` | transfer result¹ | Already rejected → `already_resolved:true`. `TRANSFER_NOT_FOUND`, `TRANSFER_ALREADY_APPROVED`. |
+| `request_stock_transfer(p_from_shop_id, p_to_shop_id, p_product_id, p_crates_requested, p_requested_by?)` | `{transfer, duplicate}` | grams = crates × crate weight. Identical pending request < 2 min → `duplicate:true` (advisory lock makes it exact under concurrency). `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`, `UNKNOWN_PRODUCT`. |
+| `ingest_parsed_invoice(p_payload)` | `{invoice_id, duplicate, lines[]}` | Supplier by tax id (normalised `B12345678`) else name (a missing tax id is filled in, except on the shared placeholder `Proveedor sin identificar` (`UNKNOWN_SUPPLIER_NAME`, any case or padding), which never gets one); same (supplier, number) → `duplicate:true`, nothing written. Products by case/space-insensitive name; new ones are **inactive** with `default_crate_weight_grams = round(total/crates)`. Lines keep payload order. `INVALID_PAYLOAD`. |
+| `record_unloading_event(p_invoice_line_id, p_shop_id, p_confirmed_crates, p_ai_detected_crates?, p_photo_url?)` | `{unloading_event_id, invoice_line_id, shop_id, crates_bought, crates_unloaded, remaining_unallocated_crates, posted_to_ledger}` | Line lock. `CRATES_EXCEED_REMAINING`, `INVOICE_LINE_NOT_FOUND`, `SHOP_NOT_FOUND`, `INVALID_PAYLOAD`. |
+| `delete_unloading_event(p_event_id)` | `{deleted, invoice_line_id, crates_unloaded}` | `UNLOADING_EVENT_NOT_FOUND`, `UNLOADING_ALREADY_POSTED`. |
+| `publish_invoice_lines(p_items)` | `{published[{invoice_line_id, product_id, ledger_rows, grams_posted}], skipped[{invoice_line_id, reason}]}` | Locks lines by id (deadlock-free). Skips `ALREADY_PUBLISHED` / `NOT_FOUND`. Updates product price, promo, image, `is_active`. Per product: price/promo from the latest-created published line; image = `proposed_image_url` of the latest-created published line **that has one** (else the product keeps its image). Invoice → `published` when all lines are. |
+| `create_manual_item(p_payload)` | `{invoice_id, invoice_line_id, product_id}` | Manual invoice + draft line + one event per shop with crates. Updates crate weight/category of an existing product. |
+| `record_spoilage(p_event_id, p_shop_id, p_product_id, p_grams, p_note?)` | `{ledger_id, duplicate, remaining_grams}` | Merma: one `spoilage` row of `-p_grams` with `reference_id = p_event_id` (client UUID). Idempotent on `p_event_id` (checked first; replay → `duplicate:true` + original `ledger_id`; concurrent replays resolved by the partial unique index). `remaining_grams` = that shop/product balance after it. Never blocks on stock. `INVALID_PAYLOAD` (grams 1..100 000, note ≤ 200), `SHOP_NOT_FOUND` (missing/inactive), `UNKNOWN_PRODUCT`, `SPOILAGE_ID_CONFLICT` (same id, other shop/product/grams). |
+| `inventory_snapshot()` | `{max_ledger_id, rows[{shop_id, product_id, remaining_grams, remaining_crates}]}` | Waits for in-flight ledger writers (`SHARE` lock, 5 s timeout) so no row ≤ `max_ledger_id` can appear later. **Call with POST** (supabase-js default), not `get: true`. |
+| `daily_shop_sales(p_from, p_to)` | rows like `v_daily_shop_sales` | Inclusive Madrid days. `gross_margin_eur` is **null** when no line of a (day, shop) has a cost — parse with `.nullable()`. |
+| `report_sales_by_product_shop(p_day)` | rows | Uncosted lines counted in `lines_without_cost`, excluded from `cost_eur`/`gross_margin_eur` (0 when none costed). `cost_known_revenue` = revenue of the costed lines only (0 when none): the margin-percent denominator. |
+| `daily_spoilage(p_day)` | rows `{shop_id, product_id, product_name, grams}` | Merma of one Madrid day per shop × product, `grams` positive. Ordered by shop, product name. |
+| `forecast_inputs(p_day)` | rows | Active products. Window = 7 Madrid days before `p_day`; `open_days_7d` excludes `shops_closed` dates (min 1); stock sums active shops, negative shop balances count as 0; historical baseline = avg crates per published invoice day on `p_day`'s weekday in the previous 28 days. |
+| `try_start_cron_run(p_job_name, p_run_date)` | boolean | First caller wins. Re-claimable after `finish_cron_run(..., 'failed'|'error')` or after 30 min stuck in `running`. |
+| `finish_cron_run(p_job_name, p_run_date, p_status, p_details?)` | void | Upsert; `p_status` must be terminal (not `running`); details ≤ 256 KB. |
+| `claim_webhook_event(p_source, p_event_id)` | boolean | true the first time; prunes events > 30 days. |
+| `begin_pin_attempt(p_client_key, p_trusted? = false)` | `{attempt_id: bigint \| null, locked: "client" \| "global" \| null}` | Call **before** comparing the PIN. Under `pg_advisory_xact_lock(hashtext('auth_pin_attempts'))`: client failures in 15 min ≥ 5 → `locked:"client"` (always); global failures in 60 min ≥ 50 → `locked:"global"` (skipped when `p_trusted`); else inserts a provisional **failed** attempt and returns its id. Provisional rows count as failures, so parallel bursts cannot pass the caps. Prunes > 7 days. `INVALID_PAYLOAD`. |
+| `mark_pin_attempt_succeeded(p_attempt_id)` | void | Correct PIN: flips the provisional row to `succeeded = true` (idempotent). `INVALID_PAYLOAD`, `PIN_ATTEMPT_NOT_FOUND`. |
+
+¹ `{transfer_id, status, from_shop_id, to_shop_id, product_id, product_name, crates_requested, grams_amount, already_resolved, from_remaining_grams, to_remaining_grams}`
+
+**Errors** are `raise exception '<CODE>' using detail = '<texto>', errcode = 'P0001'` → supabase-js
+`error.message === '<CODE>'`, `error.details` = Spanish detail. The server calls every function through
+`callRpc()` (`src/lib/supabase/rpc-errors.ts`), which turns each code into an HTTP status and Spanish message
+with `RPC_ERRORS` (ARCHITECTURE.md §3.6). **A new code needs an entry there**: `tests/lib/supabase/rpc-errors.test.ts`
+fails when the migrations raise a code `RPC_ERRORS` does not know.
+Trigger codes for direct table writes: `LEDGER_APPEND_ONLY`, `UNLOADING_ALREADY_POSTED`,
+`UNLOADING_EVENT_IMMUTABLE`, `INVOICE_LINE_PUBLISHED`, `TRANSFER_ALREADY_RESOLVED`.
+
+JSON numbers: numeric values come back as JSON numbers inside jsonb results; plain `numeric` columns read
+through PostgREST also arrive as numbers, but PostgREST and Realtime may send `numeric`/`bigint` as strings.
+Parse them with `DbNum` / `DbInt` / `DbId` (`src/lib/supabase/values.ts`), never `z.coerce`.
+
+## 4. Views
+
+- `v_shop_live_inventory` — active shops × (active products ∪ products with ledger rows), including
+  zero-stock rows: `remaining_grams`, `remaining_kg` (3 dp), `remaining_crates` (1 dp), `last_movement_at`.
+- `v_daily_shop_sales` — the §S7 query verbatim, per Madrid day and shop.
+- `v_calendar_events` — `calendar_events` (same columns, same order) with `affected_product_ids` = DISTINCT
+  (stored ids ∪ ids of products whose `lower(name) LIKE` any `lower(pattern)`). Rows that target products (ids
+  or patterns) but currently match none, have no category and are not closures are **omitted**, so "no ids and
+  no categories" always means "applies to everything" (e.g. `Nochevieja – uvas` stays out until a factura
+  creates `Uva Blanca`). The forecast must read this view, not the table.
+
+All three are `security_invoker`: callers only see what their own grants and RLS allow.
+
+## 5. Security model
+
+- **RLS enabled on every table; no write policies.** All writes go through the RPCs with the service role.
+- SELECT policies `to authenticated using ((auth.jwt() ->> 'app_role') in ('owner','staff'))` on `shops`,
+  `products`, `inventory_ledger`, `stock_transfers`, `calendar_events` — what the POS realtime client needs
+  with the 1 h JWT minted by `/api/auth/realtime-token`.
+- Grants: everything revoked from `anon` and `authenticated` (Supabase's default privileges would otherwise
+  allow e.g. `TRUNCATE`, which ignores RLS); `authenticated` gets SELECT on the 5 tables and the 3 views
+  (`v_daily_shop_sales` still fails for it: it cannot read `sales`). `service_role`: all tables, except
+  UPDATE/DELETE/TRUNCATE on the ledger.
+- `EXECUTE` revoked from `public, anon, authenticated` on every function, granted to `service_role`.
+  **Future migrations must do the same for each new function** (Supabase grants EXECUTE to the API roles on creation).
+- Realtime publication `supabase_realtime`: `products`, `inventory_ledger`, `stock_transfers`.
+- Storage buckets: `product-images` (public, 5 MB, webp/jpeg/png), `invoice-scans` (private, 10 MB,
+  images + pdf), `unloading-photos` (private, 10 MB, images). Uploads are server-side only.
+
+## 6. Applying
+
+**Supabase CLI (recommended)**
+```bash
+supabase start                 # local stack; applies migrations + seed
+supabase db reset              # re-create local DB from migrations + demo seed
+supabase link --project-ref <ref>
+supabase db push               # applies migrations to the hosted project (never the seed)
+```
+
+**SQL editor (hosted project)**: paste and run, in this order, `supabase/migrations/20261216000000_init.sql`
+and `supabase/migrations/20261216000100_calendar.sql` (re-running either is harmless). Run `supabase/seed.sql`
+only on a demo/staging project.
+
+The first production setup (region, sign-ups off, legacy JWT secret, checks) is the checklist in
+[DEPLOYMENT.md §1](DEPLOYMENT.md#1-supabase).
+
+### Changing the schema
+
+`20261216000000_init.sql` is the **baseline, frozen since the first production deploy**. Supabase records
+which migration files it has applied and never runs one again, so an edited file would leave production and
+the repository silently different. Every later change is a **new file** whose name sorts after every
+existing one (`supabase/migrations/<YYYYMMDDhhmmss>_<what>.sql`). The CI job "migrations are append-only"
+(`.github/workflows/ci.yml`, pull requests only) compares the branch with its base: it fails when an
+existing migration was edited, renamed or deleted, or when an added one does not sort (byte order, as
+Supabase applies them) after the base's last migration. Make it a required check on `main` (README.md).
+
+In the same pull request:
+- revoke `EXECUTE` on each new function from `public, anon, authenticated` and grant it to `service_role` (§5);
+- add each new `raise exception` code to `RPC_ERROR_CODES` and `RPC_ERRORS` (`src/lib/supabase/rpc-errors.ts`);
+  `tests/lib/supabase/rpc-errors.test.ts` fails until they hold exactly the codes the migrations raise;
+- run `npm run db:types` (§7) and the SQL tests;
+- keep it backward compatible with the deployed code (add first, remove in a later release), so a
+  rollback of the app still works ([DEPLOYMENT.md, Rollback](DEPLOYMENT.md#rollback)).
+
+Then `supabase db push` after merging.
+
+**Holiday calendar = production data.** `20261216000100_calendar.sql` runs in production with the schema
+(`supabase db push` / SQL editor) and covers **2026-12 … 2027-12**: national, Aragón and Zaragoza closures
+(`shops_closed = true`) and the §S5.3 d demand events (Nochebuena 1.40, Nochevieja 1.30 on Fruta,
+`Nochevieja – uvas` 3.50 via pattern `uva%blanca%`, Víspera de Reyes 1.30, Fiestas del Pilar week 1.20). It
+contains no product ids: product rules use `affected_product_patterns`, resolved by `v_calendar_events`.
+**It must be extended every year** (before December): verify the Aragón calendar (BOA, published in autumn;
+Sunday holidays may move to Monday) and Zaragoza's two local holidays (city council), then add a **new**
+migration (e.g. `supabase/migrations/20271201000000_calendar_2028.sql`) with the same
+`insert … on conflict (event_date, event_name) do nothing` shape. Never edit an applied migration: it is not
+re-run. Without next year's rows the forecast silently loses its fiesta multipliers and "Hoy cerrado".
+
+## 7. Regenerating the TypeScript types
+
+```bash
+npm run db:types                          # = node scripts/gen-db-types.mjs  (writes database.types.ts)
+node scripts/gen-db-types.mjs --check     # CI: exit 1 if the file is out of date
+```
+
+The generator runs PGlite, applies `schemaScripts()` (`scripts/lib/schema.mjs`: `supabase/local-stubs.sql`,
+then every migration in name order) and introspects `pg_catalog`. Tables/views/functions are emitted in creation order. Nullability of `RETURNS TABLE` columns is
+not in the catalog: list nullable ones in the function comment after `@nullable` (see `forecast_inputs`).
+Against a hosted project, `supabase gen types typescript --linked` produces equivalent types.
+
+## 8. Tests
+
+```bash
+npx vitest run tests/sql
+```
+
+Each suite builds a fresh in-process Postgres (PGlite) from `schemaScripts()` (`scripts/lib/schema.mjs`, the
+same SQL as the type generator and the demo): the Supabase stand-ins of `supabase/local-stubs.sql` (roles
+`anon` / `authenticated` / `service_role` with Supabase-like default privileges, `auth.jwt()`,
+`storage.buckets`, publication `supabase_realtime`; never applied to a real project), then **every migration
+in name order** (so the production calendar is present), and optionally the seed. RLS tests switch role with
+`set local role` + `request.jwt.claims`, exactly like PostgREST. PGlite has a single connection, so
+concurrent races (`record_sale` replays, duplicate factura uploads) are simulated with test-only triggers.
+
+| Suite | Covers |
+|---|---|
+| `migration.test.ts` | re-runnable migrations, shops, types in sync, seed idempotency and content |
+| `calendar.test.ts` | production calendar rows, `v_calendar_events` pattern resolution / omission rule, open days |
+| `sales.test.ts` | `record_sale`: rounding, idempotency, race path, cost snapshot, validation |
+| `invoices.test.ts` | ingest (incl. placeholder supplier), unloading triggers, undo, publish apportioning/idempotency/image rule, manual items |
+| `transfers.test.ts` | request dedupe, approve/reject idempotency and errors, resolution guard |
+| `inventory.test.ts` | append-only ledger, sign checks, `record_spoilage`, live view, `inventory_snapshot` |
+| `reports.test.ts` | §S7 view vs function vs literal query, per-product report (`cost_known_revenue`), `daily_spoilage`, forecast inputs |
+| `ops.test.ts` | cron claims, webhook de-dupe, PIN rate limiting (`begin_pin_attempt` caps, trusted bypass, lock) |
+| `security.test.ts` | RLS, grants, SECURITY DEFINER/search_path, FK indexes, realtime, buckets |
+
+## 9. Scaling notes
+
+`v_shop_live_inventory` aggregates the ledger on read, served by the covering index
+`(shop_id, product_id) include (grams_delta)`. At ~1 000 sale lines/day per shop this stays in the low
+milliseconds for years; if it ever does not, add a trigger-maintained balance table (same view contract).

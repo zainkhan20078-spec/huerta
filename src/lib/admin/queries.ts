@@ -1,0 +1,86 @@
+import "server-only";
+import { z } from "zod";
+import { readRows } from "@/lib/supabase/read";
+import { callRpc } from "@/lib/supabase/rpc-errors";
+import { getServiceClient } from "@/lib/supabase/server";
+import { loadShops } from "@/lib/supabase/shops";
+import { DbInt } from "@/lib/supabase/values";
+import { addDays, madridToday } from "@/lib/time";
+import { buildDashboardDays, DASHBOARD_DAYS } from "./dashboard";
+import { compareDrafts } from "./drafts";
+import {
+  DailySalesRowSchema,
+  DRAFT_LINES_SELECT,
+  DraftRowSchema,
+  mapDailySalesRows,
+  mapDraftRow,
+  mapPendingTransferRows,
+  openPublishedLines,
+  openPublishedSince,
+  PENDING_TRANSFERS_SELECT,
+  PendingTransferRowSchema,
+} from "./query-parsers";
+import type { DashboardDto, DraftWorkspaceDto } from "./types";
+
+/**
+ * Read models for the owner pages. Callers (pages) have already run requireOwnerPage().
+ * Every read goes through readRows / callRpc: a failed query or an unexpected row shape
+ * throws DbError, and the page's error boundary (src/app/admin/error.tsx) shows it.
+ */
+
+const MAX_DRAFT_LINES = 1000;
+/** Newest published lines scanned for leftover crates (PostgREST max_rows is 1000). */
+const MAX_RECENT_PUBLISHED_LINES = 1000;
+const MAX_PENDING_TRANSFERS = 100;
+
+const DraftRowsSchema = z.array(DraftRowSchema);
+const DailySalesRowsSchema = z.array(DailySalesRowSchema);
+const PendingTransferRowsSchema = z.array(PendingTransferRowSchema);
+
+/**
+ * Draft invoice lines with product/supplier/invoice info and their unloading events,
+ * plus the lines published in the last OPEN_PUBLISHED_WINDOW_DAYS that still have
+ * crates to unload (`openPublished`: unloadable, but not price cards).
+ */
+export async function loadDraftWorkspace(now: Date = new Date()): Promise<DraftWorkspaceDto> {
+  const db = getServiceClient();
+  const [shops, drafts, published] = await Promise.all([
+    loadShops(db),
+    db.from("invoice_lines").select(DRAFT_LINES_SELECT).eq("status", "draft").order("created_at", { ascending: true }).limit(MAX_DRAFT_LINES),
+    db
+      .from("invoice_lines")
+      .select(DRAFT_LINES_SELECT)
+      .eq("status", "published")
+      .gte("published_at", openPublishedSince(now))
+      .order("published_at", { ascending: false })
+      .limit(MAX_RECENT_PUBLISHED_LINES),
+  ]);
+  return {
+    drafts: readRows("invoice_lines.drafts", DraftRowsSchema, drafts).map(mapDraftRow),
+    openPublished: openPublishedLines(readRows("invoice_lines.open_published", DraftRowsSchema, published).map(mapDraftRow)).sort(compareDrafts),
+    shops,
+  };
+}
+
+/** §S7: today's sales per shop, the last 7 Madrid days, pending transfers and draft count. */
+export async function loadDashboard(now: Date = new Date()): Promise<DashboardDto> {
+  const db = getServiceClient();
+  const today = madridToday(now);
+  const from = addDays(today, -(DASHBOARD_DAYS - 1));
+
+  const [shops, sales, transfers, drafts] = await Promise.all([
+    loadShops(db),
+    callRpc(db, "daily_shop_sales", { p_from: from, p_to: today }, DailySalesRowsSchema),
+    db.from("stock_transfers").select(PENDING_TRANSFERS_SELECT).eq("status", "pending").order("requested_at", { ascending: true }).limit(MAX_PENDING_TRANSFERS),
+    db.from("invoice_lines").select("id", { count: "exact", head: true }).eq("status", "draft"),
+  ]);
+
+  return {
+    today,
+    shops,
+    days: buildDashboardDays(today, mapDailySalesRows(sales)),
+    pendingTransfers: mapPendingTransferRows(readRows("stock_transfers.pending", PendingTransferRowsSchema, transfers)),
+    // A head request answers with `count` instead of rows.
+    draftCount: readRows("invoice_lines.draft_count", DbInt, { data: drafts.count, error: drafts.error }),
+  };
+}

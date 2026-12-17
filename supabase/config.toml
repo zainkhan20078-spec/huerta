@@ -1,0 +1,42 @@
+# Supabase CLI configuration for local development (`supabase start`, `supabase db reset`).
+# Reference: https://supabase.com/docs/guides/local-development/cli/config
+project_id = "fruterias"
+
+[api]
+enabled = true
+port = 54321
+# Schema `private` (internal helpers, trigger functions) is intentionally NOT exposed.
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[db.seed]
+# DEMO data only — `supabase db reset` applies it locally; never run it in production.
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[realtime]
+enabled = true
+
+[studio]
+enabled = true
+port = 54323
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+# The app authenticates with PINs and mints its own short-lived JWTs; nobody should be
+# able to self-register a Supabase Auth user with the public anon key.
+enable_signup = false
+
+[auth.email]
+enable_signup = false

@@ -1,0 +1,188 @@
+import { gramsToCrates, roundHalfUp, sumEur, toCents } from "@/lib/money";
+import { shopLabel } from "@/lib/shops";
+import type { NightlyInputs, NightlySalesRow, NightlySpoilageRow } from "./nightly-data";
+
+/**
+ * Nightly gram-by-gram closing report (spec §S5.2). Pure: the inputs are the Zod-parsed rows
+ * of loadNightlyInputs (./nightly-data.ts); formatNightlyReport (./nightly-format.ts) turns
+ * the result into the owner message.
+ *
+ * Gross margin € per shop is the §S7 figure (daily_shop_sales, rounded ONCE per day and
+ * shop), not a sum of per-product rounded margins; the combined margin is the sum of the
+ * per-shop margins shown above it. Margin % is computed over the revenue of lines WITH a
+ * known cost only (cost_known_revenue); lines without a cost snapshot are counted and
+ * reported, never silently treated as 0 cost.
+ */
+
+/** A shop of the report: the 3 configured shops, plus any other id that appears in the sales. */
+export interface ShopInfo {
+  id: number;
+  name: string;
+}
+
+export interface MarginFigures {
+  grams_sold: number;
+  revenue: number;
+  /** Revenue of the lines whose cost is known (denominator of margin_percent). */
+  cost_known_revenue: number;
+  gross_margin_eur: number;
+  /** One decimal; null when no line had a known cost. */
+  margin_percent: number | null;
+  lines_without_cost: number;
+  tickets: number;
+  line_items: number;
+  avg_basket: number;
+}
+
+export interface ProductReportLine {
+  product_id: string;
+  product_name: string;
+  category_bracket: string;
+  /** One entry per report shop (same order as NightlyReport.shops), zeros included. */
+  by_shop: Array<{ shop_id: number; grams_sold: number; revenue: number }>;
+  total_grams: number;
+  total_revenue: number;
+  /** Unsold stock across all shops (negative per-shop balances count as 0). */
+  stock_grams: number;
+  stock_crates: number | null;
+}
+
+export interface ShopReportLine extends MarginFigures {
+  shop_id: number;
+  shop_name: string;
+}
+
+export interface SpoilageShopLine {
+  shop_id: number;
+  shop_name: string;
+  /** By product name. */
+  items: Array<{ product_id: string; product_name: string; grams: number }>;
+  total_grams: number;
+}
+
+export interface NightlyReport {
+  date: string;
+  shops: ShopInfo[];
+  products: ProductReportLine[];
+  shop_totals: ShopReportLine[];
+  combined: MarginFigures;
+  /** Merma of the day per shop (shops without merma omitted; empty when there is none). */
+  spoilage: SpoilageShopLine[];
+}
+
+function marginPercent(margin: number, knownRevenue: number): number | null {
+  const knownCents = toCents(knownRevenue);
+  if (knownCents <= 0) return null;
+  return roundHalfUp((toCents(margin) / knownCents) * 100, 1);
+}
+
+function avgBasket(revenue: number, tickets: number): number {
+  if (tickets <= 0) return 0;
+  return roundHalfUp(toCents(revenue) / tickets, 0) / 100;
+}
+
+/** `margin` comes from the caller: the §S7 per-shop figure, or the sum of those for the combined total. */
+function figures(rows: readonly NightlySalesRow[], tickets: number, lineItems: number, margin: number): MarginFigures {
+  const revenue = sumEur(rows.map((r) => r.revenue));
+  const known = sumEur(rows.map((r) => r.cost_known_revenue));
+  return {
+    grams_sold: rows.reduce((acc, r) => acc + r.grams_sold, 0),
+    revenue,
+    cost_known_revenue: known,
+    gross_margin_eur: margin,
+    margin_percent: marginPercent(margin, known),
+    lines_without_cost: rows.reduce((acc, r) => acc + r.lines_without_cost, 0),
+    tickets,
+    line_items: lineItems,
+    avg_basket: avgBasket(revenue, tickets),
+  };
+}
+
+export function buildNightlyReport(inputs: NightlyInputs): NightlyReport {
+  // Report shops: every known shop plus any shop id that only appears in sales (defensive).
+  const shopMap = new Map<number, string>(inputs.shops.map((s) => [s.id, s.name]));
+  for (const r of inputs.sales) if (!shopMap.has(r.shop_id)) shopMap.set(r.shop_id, shopLabel(r.shop_id));
+  const shops = [...shopMap.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.id - b.id);
+
+  const byProduct = new Map<string, NightlySalesRow[]>();
+  for (const r of inputs.sales) {
+    const list = byProduct.get(r.product_id) ?? [];
+    list.push(r);
+    byProduct.set(r.product_id, list);
+  }
+
+  const stockByProduct = new Map<string, { grams: number; crateWeight: number | null }>();
+  for (const inv of inputs.inventory) {
+    const cur = stockByProduct.get(inv.product_id) ?? { grams: 0, crateWeight: null };
+    cur.grams += Math.max(0, inv.remaining_grams);
+    cur.crateWeight = cur.crateWeight ?? inv.default_crate_weight_grams;
+    stockByProduct.set(inv.product_id, cur);
+  }
+
+  const products: ProductReportLine[] = [...byProduct.entries()].map(([productId, rows]) => {
+    const stock = stockByProduct.get(productId);
+    const stockGrams = stock?.grams ?? 0;
+    const by_shop = shops.map((s) => {
+      const shopRows = rows.filter((r) => r.shop_id === s.id);
+      return { shop_id: s.id, grams_sold: shopRows.reduce((acc, r) => acc + r.grams_sold, 0), revenue: sumEur(shopRows.map((r) => r.revenue)) };
+    });
+    return {
+      product_id: productId,
+      product_name: rows[0].product_name,
+      category_bracket: rows[0].category_bracket,
+      by_shop,
+      total_grams: by_shop.reduce((acc, s) => acc + s.grams_sold, 0),
+      total_revenue: sumEur(by_shop.map((s) => s.revenue)),
+      stock_grams: stockGrams,
+      stock_crates: stock?.crateWeight ? gramsToCrates(stockGrams, stock.crateWeight) : null,
+    };
+  });
+  products.sort((a, b) => toCents(b.total_revenue) - toCents(a.total_revenue) || a.product_name.localeCompare(b.product_name, "es"));
+
+  const dailyByShop = new Map(inputs.daily.map((d) => [d.shop_id, d]));
+  const shop_totals: ShopReportLine[] = shops.map((s) => {
+    const d = dailyByShop.get(s.id);
+    const rows = inputs.sales.filter((r) => r.shop_id === s.id);
+    // §S7: margin rounded once per (day, shop). The product-row sum is only a fallback for a
+    // shop with sales rows but no daily_shop_sales row (the two reads raced a late sale).
+    const margin = d ? d.gross_margin_eur : sumEur(rows.map((r) => r.gross_margin_eur));
+    return { shop_id: s.id, shop_name: s.name, ...figures(rows, d?.tickets ?? 0, d?.line_items ?? 0, margin) };
+  });
+
+  const tickets = shop_totals.reduce((acc, s) => acc + s.tickets, 0);
+  const lineItems = shop_totals.reduce((acc, s) => acc + s.line_items, 0);
+  const combinedMargin = sumEur(shop_totals.map((s) => s.gross_margin_eur));
+  return {
+    date: inputs.date,
+    shops,
+    products,
+    shop_totals,
+    combined: figures(inputs.sales, tickets, lineItems, combinedMargin),
+    spoilage: buildSpoilage(inputs.spoilage, shopMap),
+  };
+}
+
+type SpoilageItem = SpoilageShopLine["items"][number];
+
+function buildSpoilage(rows: readonly NightlySpoilageRow[], shopNames: ReadonlyMap<number, string>): SpoilageShopLine[] {
+  const byShop = new Map<number, Map<string, SpoilageItem>>();
+  for (const r of rows) {
+    if (r.grams <= 0) continue;
+    const items = byShop.get(r.shop_id) ?? new Map<string, SpoilageItem>();
+    const cur = items.get(r.product_id);
+    if (cur) cur.grams += r.grams;
+    else items.set(r.product_id, { product_id: r.product_id, product_name: r.product_name, grams: r.grams });
+    byShop.set(r.shop_id, items);
+  }
+  return [...byShop.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([shopId, items]) => {
+      const list = [...items.values()].sort((a, b) => a.product_name.localeCompare(b.product_name, "es"));
+      return {
+        shop_id: shopId,
+        shop_name: shopNames.get(shopId) ?? shopLabel(shopId),
+        items: list,
+        total_grams: list.reduce((acc, i) => acc + i.grams, 0),
+      };
+    });
+}
