@@ -5,7 +5,7 @@ the steps in order. Details live in [DATABASE.md](DATABASE.md) (schema, migratio
 [AUTOMATION.md](AUTOMATION.md) (owner bot, crons); this page links to them instead of repeating
 them. Day-to-day operation is in [OPERATIONS.md](OPERATIONS.md).
 
-You need: the GitHub repository (see the README, "Put it on GitHub"), the
+You need: the GitHub repository (see [SETUP.md, Put it on GitHub](SETUP.md#put-it-on-github)), the
 [Supabase CLI](https://supabase.com/docs/guides/cli), `openssl`, `curl`, and the owner's phone with
 Telegram (or WhatsApp).
 
@@ -48,6 +48,8 @@ Telegram (or WhatsApp).
    ```
 
 7. **Choose the PINs** with the owner: `OWNER_PIN` and `STAFF_PIN`, 4 digits each, different.
+   Choose new ones for production: never reuse the demo and CI test PINs (the README's Quick start,
+   `.github/workflows/e2e.yml`) or the ones in your local demo `.env.local`.
 8. **Set up the owner's channel**: Telegram ([AUTOMATION.md §2](AUTOMATION.md#2-telegram), steps 1
    and 2: bot token and chat id; invent a `TELEGRAM_WEBHOOK_SECRET` of 16 to 256 characters
    `A-Z a-z 0-9 _ -`) or WhatsApp through Twilio ([AUTOMATION.md §3](AUTOMATION.md#3-twilio-whatsapp)).
@@ -95,7 +97,7 @@ built into the pages.
 | `TWILIO_WHATSAPP_FROM` | WhatsApp | `whatsapp:+<number>` | Sandbox or approved sender. |
 | `OWNER_WHATSAPP_TO` | WhatsApp | `whatsapp:+<number>` | The owner's phone. |
 | `TWILIO_TRANSFER_CONTENT_SID` | no | `HX` + 32 hex when set | Quick-reply template (AUTOMATION.md §3.3). |
-| `PUBLIC_BASE_URL` | WhatsApp | URL | Exact public origin Twilio calls, e.g. `https://fruterias.example.es`. |
+| `PUBLIC_BASE_URL` | WhatsApp | URL | Exact public origin Twilio calls, e.g. `https://huerta.example.es`. |
 
 Never set `DEMO_MODE` or `DEMO_DATA_DIR` on Vercel (they are for the local demo and are ignored in
 production anyway). Vercel sets `VERCEL_GIT_COMMIT_SHA` itself; `/api/health` reports it.

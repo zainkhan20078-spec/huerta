@@ -33,9 +33,9 @@ production builds (`NODE_ENV=production`), where the route answers 404 to everyt
 3. Open <http://localhost:3100> and sign in with the `OWNER_PIN` or `STAFF_PIN` from your
    `.env.local`.
 
-The first request builds the database. This takes about 5–10 seconds, then the console shows
-the log line `{"level":"info","event":"demo.db_created","sql_files":…}`. After that, start-up is
-instant.
+The first request builds the database; when it is ready the console shows the log line
+`{"level":"info","event":"demo.db_created","sql_files":…}`. Later starts reuse it for as long as
+the SQL files are unchanged.
 
 Without `GEMINI_API_KEY` the AI answers with canned results (`src/lib/demo/ai-responder.ts`,
 `ai-fixtures.ts`), picked by the file's size, not its content: a factura scan returns a sample

@@ -1,5 +1,5 @@
-# The quality gate. Make the "check" job a required status check on main, so Vercel only
-# deploys commits that pass it (README.md, "Put it on GitHub").
+# The quality gate. Make the "check" job a required status check on main, so only commits that
+# pass it reach main (docs/SETUP.md, "Put it on GitHub").
 name: CI
 
 on:

@@ -1,4 +1,4 @@
-# Fruterías — Database
+# Huerta — Database
 
 Supabase Postgres (PG 15+). This is the single document for the schema; `ARCHITECTURE.md` §3 points here.
 Spec: `docs/SPEC.md` §S1, §S7.
@@ -275,5 +275,5 @@ concurrent races (`record_sale` replays, duplicate factura uploads) are simulate
 ## 9. Scaling notes
 
 `v_shop_live_inventory` aggregates the ledger on read, served by the covering index
-`(shop_id, product_id) include (grams_delta)`. At ~1 000 sale lines/day per shop this stays in the low
-milliseconds for years; if it ever does not, add a trigger-maintained balance table (same view contract).
+`(shop_id, product_id) include (grams_delta)`. This has not been load-tested. If reading it ever
+becomes slow as the ledger grows, add a trigger-maintained balance table (same view contract).

@@ -1,4 +1,8 @@
-# Original specification (verbatim transcription of the owner's brief)
+# Original specification (the owner's brief)
+
+This is the owner's original brief for the system, transcribed here verbatim. The owner, Zain
+Khan, designed the layout with AI's help (his words). The brief calls the system "Fruterías": the
+system is now named Huerta.
 
 The brief consists of six build prompts plus one analytics query. Section numbers below
 (§S1…§S7) are referenced from ARCHITECTURE.md and code comments.

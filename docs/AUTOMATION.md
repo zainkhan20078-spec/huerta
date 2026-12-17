@@ -28,7 +28,7 @@ right after inserting the pending transfer; the HTTP endpoint is for re-sends an
 | `TWILIO_WHATSAPP_FROM` | WhatsApp | `whatsapp:+14155238886` (sandbox) or your approved sender |
 | `OWNER_WHATSAPP_TO` | WhatsApp | `whatsapp:+34…` — only this number may approve |
 | `TWILIO_TRANSFER_CONTENT_SID` | WhatsApp (optional) | `HX…` Content template with quick-reply buttons (§3.3). Without it the owner types `APROBAR <código>` |
-| `PUBLIC_BASE_URL` | WhatsApp | Exact public origin Twilio calls, e.g. `https://fruterias.vercel.app` (used to verify signatures) |
+| `PUBLIC_BASE_URL` | WhatsApp | Exact public origin Twilio calls, e.g. `https://huerta.example.es` (used to verify signatures) |
 | `CRON_SECRET` | crons (required) | ≥ 16 chars. Vercel sends it automatically as `Authorization: Bearer …`. Without it the crons answer 503 `NOT_CONFIGURED` |
 | `INTERNAL_API_SECRET` | n8n (optional) | ≥ 16 chars. Lets machine callers use the cron and notification endpoints |
 
@@ -103,7 +103,7 @@ Only `OWNER_WHATSAPP_TO` may act; messages are de-duplicated by `MessageSid`.
 
 ### 3.3 Content template with quick replies (recommended)
 Twilio console → **Messaging → Content Template Builder → Create new**:
-- Name `fruterias_transfer_request`, language Spanish, type **Quick reply**.
+- Name `huerta_transfer_request`, language Spanish, type **Quick reply**.
 - Body: `{{1}}` (sample: `Shop 1 pide 2 cajas de Tomate Daniela a Shop 3 (≈ 20,000 kg · Stock en Shop 3: 5,0 cajas (50,000 kg))`).
 - Buttons:
   | Title | ID |

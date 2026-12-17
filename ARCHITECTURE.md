@@ -1,9 +1,9 @@
-# Fruterías — Architecture
+# Huerta — Architecture
 
 Till, stock and supplier-invoice system for **3 shops in Zaragoza** (Shop 1, Shop 2, Shop 3):
 AI-assisted wholesale unloading, owner price review, touchscreen POS with a serial scale,
 inter-shop transfers approved from Telegram/WhatsApp, nightly reports and a 04:30 buying advisor.
-The client's brief is [docs/SPEC.md](docs/SPEC.md).
+The owner's brief is [docs/SPEC.md](docs/SPEC.md).
 
 This document is for the people who maintain the code: how it is organised, the rules every
 change follows, and the contracts between browser, server and database. The schema is documented in
