@@ -124,6 +124,7 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
 
         {summary.lowMarkup.length > 0 && (
           <Notice tone="warn" title={`Markup por debajo del ${formatPercent(LOW_MARKUP_THRESHOLD_PERCENT)}`}>
+            Calculado sobre el coste con IVA + recargo.
             <ul className="mt-1 list-disc pl-5">
               {summary.lowMarkup.map((l) => (
                 <li key={l.invoice_line_id}>

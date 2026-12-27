@@ -127,16 +127,16 @@ describe("processExtractedLine", () => {
     expect(out.line.cost_per_kg).toBe(1.2346);
     expect(out.line.total_weight_grams).toBe(12345);
     expect(out.line.suggested_retail_price).toBe(applyMarkup(1.2346, 35));
-    expect(out.line.suggested_retail_price).toBe(1.67);
+    expect(out.line.suggested_retail_price).toBe(1.74);
     expect(out.line.needs_review).toBe(false);
     expect(out.line.review_reasons).toEqual([]);
   });
 
-  it("suggested price equals round(cost × 1.35, 2) half-up", () => {
+  it("suggested price is 35 % on the cost with IVA + recargo, half-up", () => {
     for (const [cost, price] of [
-      [2, 2.7],
-      [0.85, 1.15],
-      [1.1, 1.49],
+      [2, 2.82],
+      [0.85, 1.2],
+      [1.1, 1.55],
     ] as const) {
       const out = processExtractedLine(item({ cost_per_kg: cost, line_total_eur: null }), noExisting);
       expect(out.ok && out.line.suggested_retail_price).toBe(price);

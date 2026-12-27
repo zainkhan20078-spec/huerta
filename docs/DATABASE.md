@@ -6,6 +6,7 @@ Spec: `docs/SPEC.md` §S1, §S7.
 | File | Purpose |
 |---|---|
 | `supabase/migrations/20261216000000_init.sql` | The whole schema. Re-runnable (every statement is guarded). |
+| `supabase/migrations/20261227000000_cost_surcharge_price_check.sql` | Tax-inclusive cost and list price on every sale line, `daily_price_mismatches` (§1, §3). Re-runnable. |
 | `supabase/migrations/20261216000100_calendar.sql` | **Production data**: holiday / fiesta calendar 2026-12 … 2027-12 (§6). Re-runnable. |
 | `supabase/seed.sql` | **Demo data only** (fictional suppliers, catalogue, facturas, a week of sales, a transfer, baselines). Never run in production. |
 | `supabase/config.toml` | Supabase CLI config (`supabase start` / `supabase db reset`). |
@@ -63,7 +64,7 @@ Triggers: AFTER INSERT → `invoice_lines.crates_unloaded += confirmed_crates` (
 
 **sales** — `id uuid PK default gen_random_uuid()` (the POS sends a client UUID = idempotency key), `shop_id smallint not null → shops`, `total_amount numeric(10,2) not null check (>= 0)`, `payment_method payment_method not null`, `device_id text null`, `created_at timestamptz not null default now()` (= time of sale; may be the device time for offline-queued sales), `received_at timestamptz not null default now()` (server time).
 
-**sale_items** — `id uuid PK`, `sale_id uuid not null → sales on delete restrict`, `product_id uuid not null → products`, `grams_sold bigint not null check (> 0)`, `price_per_kg_snapshot numeric(10,2) not null check (>= 0)`, `cost_per_kg_snapshot numeric(10,4) null` (latest published cost at sale time; null if never costed), `line_total numeric(10,2) not null check (>= 0)`, `created_at timestamptz not null default now()` (copy of the sale's created_at).
+**sale_items** — `id uuid PK`, `sale_id uuid not null → sales on delete restrict`, `product_id uuid not null → products`, `grams_sold bigint not null check (> 0)`, `price_per_kg_snapshot numeric(10,2) not null check (>= 0)`, `cost_per_kg_snapshot numeric(10,4) null` (latest published cost at sale time **with IVA + recargo**, see below; null if never costed), `list_price_per_kg numeric(10,2) null` (see below), `line_total numeric(10,2) not null check (>= 0)`, `created_at timestamptz not null default now()` (copy of the sale's created_at).
 
 **stock_transfers** — `id uuid PK`, `from_shop_id smallint not null → shops` (**gives** stock), `to_shop_id smallint not null → shops` (**receives**, i.e. the requesting shop), `check (from_shop_id <> to_shop_id)`, `product_id uuid not null → products`, `crates_requested int not null check (> 0)`, `grams_amount bigint not null check (> 0)`, `status transfer_status not null default 'pending'`, `requested_at timestamptz not null default now()`, `resolved_at timestamptz null`, `requested_by text null`, `resolution_note text null`, `notified_at timestamptz null`, `notification_channel text null`, `notification_message_ref text null` (e.g. `"<chat_id>:<message_id>"` to edit the Telegram message later), `check ((status = 'pending') = (resolved_at is null))`. The three `notif*` columns are bookkeeping written directly by `src/lib/notifications/transfer.ts`.
 
@@ -78,6 +79,21 @@ Triggers: AFTER INSERT → `invoice_lines.crates_unloaded += confirmed_crates` (
 **auth_pin_attempts** — `id bigint identity PK`, `client_key text not null`, `succeeded boolean not null`, `created_at timestamptz default now()`, index `(client_key, created_at)`, index `(created_at)`.
 
 ### Indexes
+**True cost and list price.** `invoice_lines.cost_per_kg` is the supplier price **as printed (ex tax)**. The shops
+are under recargo de equivalencia and sell 4 % IVA produce, so a kilo costs them `cost_per_kg × 1.045`. The
+`BEFORE INSERT` trigger `sale_items_snapshot` therefore stores `private.true_cost_per_kg(cost)` (4 decimals) in
+`cost_per_kg_snapshot`, which makes every gross-margin report net of both taxes, and copies the product's current
+price (0 → null) into `list_price_per_kg`. `record_sale` accepts any till price (an offline till may sell at an
+older one); a difference is only reported. The same factor is `COST_SURCHARGE_PERCENT` in `src/lib/money.ts`
+(`tests/sql/true-cost.test.ts` asserts they agree).
+
+- **Not handled:** products at 10 % IVA (1,4 % recargo). Their cost is understated.
+- **Historic rows** (before `20261227000000`) are not rewritten: their cost snapshot is ex tax, so their margins
+  are overstated, and their `list_price_per_kg` is null, so they are never flagged.
+- `list_price_per_kg` is the price when the line reached the server. A sale made offline before a price change
+  and synced after it is listed as a mismatch.
+- An idempotent replay inserts nothing, so the first figures stay.
+
 Every foreign key column and every timestamp used in range filters is indexed: `sales(shop_id, created_at)`, `sales(created_at)`, `sale_items(sale_id)`, `sale_items(product_id, created_at)`, `inventory_ledger(shop_id, product_id) include (grams_delta)`, `inventory_ledger(product_id)`, `inventory_ledger(created_at)`, `inventory_ledger(reference_id)`, `invoice_lines(invoice_id)`, `invoice_lines(product_id, published_at desc) where status = 'published'`, `invoice_lines(status, created_at)`, `invoice_lines(supplier_id)`, `invoices(supplier_id)`, `invoices(invoice_date)`, `unloading_events(invoice_line_id)`, `unloading_events(shop_id, created_at)`, `stock_transfers(status, requested_at)`, `stock_transfers(from_shop_id)`, `stock_transfers(to_shop_id)`, `stock_transfers(product_id)`, `calendar_events(event_date)`. `tests/sql/security.test.ts` fails when a foreign key has no index.
 
 ## 2. Inventory ledger
@@ -136,6 +152,7 @@ authorises the caller first, validates with Zod, then calls them. Every jsonb re
 | `daily_shop_sales(p_from, p_to)` | rows like `v_daily_shop_sales` | Inclusive Madrid days. `gross_margin_eur` is **null** when no line of a (day, shop) has a cost — parse with `.nullable()`. |
 | `report_sales_by_product_shop(p_day)` | rows | Uncosted lines counted in `lines_without_cost`, excluded from `cost_eur`/`gross_margin_eur` (0 when none costed). `cost_known_revenue` = revenue of the costed lines only (0 when none): the margin-percent denominator. |
 | `daily_spoilage(p_day)` | rows `{shop_id, product_id, product_name, grams}` | Merma of one Madrid day per shop × product, `grams` positive. Ordered by shop, product name. |
+| `daily_price_mismatches(p_day)` | rows `{shop_id, product_id, product_name, sold_price_per_kg, list_price_per_kg, lines}` | Sale lines of one Madrid day whose price differs from the list price recorded with them, grouped by shop × product × both prices. Lines without a list price are left out. `INVALID_PAYLOAD` on a null day. |
 | `forecast_inputs(p_day)` | rows | Active products. Window = 7 Madrid days before `p_day`; `open_days_7d` excludes `shops_closed` dates (min 1); stock sums active shops, negative shop balances count as 0; historical baseline = avg crates per published invoice day on `p_day`'s weekday in the previous 28 days. |
 | `try_start_cron_run(p_job_name, p_run_date)` | boolean | First caller wins. Re-claimable after `finish_cron_run(..., 'failed'|'error')` or after 30 min stuck in `running`. |
 | `finish_cron_run(p_job_name, p_run_date, p_status, p_details?)` | void | Upsert; `p_status` must be terminal (not `running`); details ≤ 256 KB. |
@@ -196,8 +213,9 @@ supabase link --project-ref <ref>
 supabase db push               # applies migrations to the hosted project (never the seed)
 ```
 
-**SQL editor (hosted project)**: paste and run, in this order, `supabase/migrations/20261216000000_init.sql`
-and `supabase/migrations/20261216000100_calendar.sql` (re-running either is harmless). Run `supabase/seed.sql`
+**SQL editor (hosted project)**: paste and run, in this order, `supabase/migrations/20261216000000_init.sql`,
+`supabase/migrations/20261216000100_calendar.sql` and `supabase/migrations/20261227000000_cost_surcharge_price_check.sql`
+(re-running any of them is harmless). Run `supabase/seed.sql`
 only on a demo/staging project.
 
 The first production setup (region, sign-ups off, legacy JWT secret, checks) is the checklist in
@@ -221,7 +239,8 @@ In the same pull request:
 - keep it backward compatible with the deployed code (add first, remove in a later release), so a
   rollback of the app still works ([DEPLOYMENT.md, Rollback](DEPLOYMENT.md#rollback)).
 
-Then `supabase db push` after merging.
+Then `supabase db push` after merging, **before** deploying app code that calls a new function (the dashboard and
+the nightly report need `daily_price_mismatches`).
 
 **Holiday calendar = production data.** `20261216000100_calendar.sql` runs in production with the schema
 (`supabase db push` / SQL editor) and covers **2026-12 … 2027-12**: national, Aragón and Zaragoza closures
@@ -264,6 +283,7 @@ concurrent races (`record_sale` replays, duplicate factura uploads) are simulate
 |---|---|
 | `migration.test.ts` | re-runnable migrations, shops, types in sync, seed idempotency and content |
 | `calendar.test.ts` | production calendar rows, `v_calendar_events` pattern resolution / omission rule, open days |
+| `true-cost.test.ts` | TS/SQL tax factor agreement, sale-line snapshots, `daily_price_mismatches` |
 | `sales.test.ts` | `record_sale`: rounding, idempotency, race path, cost snapshot, validation |
 | `invoices.test.ts` | ingest (incl. placeholder supplier), unloading triggers, undo, publish apportioning/idempotency/image rule, manual items |
 | `transfers.test.ts` | request dedupe, approve/reject idempotency and errors, resolution guard |

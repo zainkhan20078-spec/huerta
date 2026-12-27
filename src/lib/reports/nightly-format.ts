@@ -6,8 +6,9 @@ import type { MarginFigures, NightlyReport } from "./nightly-report";
 /**
  * The closing report as the owner's 21:30 message (spec §S5.2), in Spanish (default) or
  * English: per product (grams and € per shop, unsold stock), per shop (revenue, margin,
- * tickets), the combined totals and the day's merma. Numbers sit in monospaced blocks so
- * the columns line up on a phone.
+ * tickets), the combined totals, the day's merma and, when there are any, the lines charged
+ * at another price than the list price. Numbers sit in monospaced blocks so the columns line
+ * up on a phone.
  */
 
 interface NightlyLabels {
@@ -28,6 +29,9 @@ interface NightlyLabels {
   marginUnknown: string;
   /** Header of the per-shop spoilage (merma) section. */
   spoilage: string;
+  /** Header of the price mismatch section, and the word before the list price. */
+  priceMismatches: string;
+  listPrice: string;
 }
 
 const NIGHTLY_LABELS: Record<BotLocale, NightlyLabels> = {
@@ -48,6 +52,8 @@ const NIGHTLY_LABELS: Record<BotLocale, NightlyLabels> = {
     linesWithoutCost: (n) => `${n} ${plural(n, "línea", "líneas")} sin coste (fuera del margen)`,
     marginUnknown: "s/d",
     spoilage: "Merma",
+    priceMismatches: "Precios distintos a la lista (€/kg)",
+    listPrice: "lista",
   },
   en: {
     title: (d) => `Closing report ${d}`,
@@ -66,6 +72,8 @@ const NIGHTLY_LABELS: Record<BotLocale, NightlyLabels> = {
     linesWithoutCost: (n) => `${n} ${plural(n, "line", "lines")} without cost (excluded from margin)`,
     marginUnknown: "n/a",
     spoilage: "Spoilage",
+    priceMismatches: "Sold at another price than listed (€/kg)",
+    listPrice: "list",
   },
 };
 
@@ -98,6 +106,23 @@ function spoilageParts(report: NightlyReport, locale: BotLocale, k: StyleKit): s
   return parts;
 }
 
+/** Per shop: product, sold price, list price, number of lines; nothing when every price matched. */
+function mismatchParts(report: NightlyReport, locale: BotLocale, k: StyleKit): string[] {
+  if (report.price_mismatches.length === 0) return [];
+  const L = NIGHTLY_LABELS[locale];
+  const parts = [k.bold(L.priceMismatches)];
+  for (const s of report.price_mismatches) {
+    const rows = s.items.map((i) => [
+      i.product_name,
+      fmtEur(i.sold_price_per_kg, locale),
+      `${L.listPrice} ${fmtEur(i.list_price_per_kg, locale)}`,
+      `×${fmtInt(i.lines, locale)}`,
+    ]);
+    parts.push(`${k.bold(s.shop_name)}\n${k.mono(alignColumns(rows, ["left", "right", "right", "right"]))}`);
+  }
+  return parts;
+}
+
 export function formatNightlyReport(report: NightlyReport, { locale, style }: FormatOptions): string {
   const k = styleKit(style);
   const L = NIGHTLY_LABELS[locale];
@@ -126,7 +151,7 @@ export function formatNightlyReport(report: NightlyReport, { locale, style }: Fo
 
   let combined = `${k.bold(combinedLabel)}\n${k.mono(marginBlock(report.combined, locale, true))}`;
   if (report.combined.lines_without_cost > 0) combined += `\n${k.italic(L.linesWithoutCost(report.combined.lines_without_cost))}`;
-  parts.push(combined, ...spoilageParts(report, locale, k));
+  parts.push(combined, ...spoilageParts(report, locale, k), ...mismatchParts(report, locale, k));
 
   return parts.join("\n\n");
 }

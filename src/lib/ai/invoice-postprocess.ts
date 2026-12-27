@@ -140,7 +140,7 @@ export interface ProcessedLine {
   total_weight_grams: number;
   /** €/kg, at most 4 decimals (numeric(10,4)). */
   cost_per_kg: number;
-  /** applyMarkup(cost_per_kg, 35) == round(cost_per_kg × 1.35, 2) */
+  /** applyMarkup(cost_per_kg, 35) == 35 % markup on the cost with IVA + recargo */
   suggested_retail_price: number;
   line_total_eur: number | null;
   needs_review: boolean;

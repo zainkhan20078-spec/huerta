@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PendingTransfers } from "@/components/admin/dashboard/PendingTransfers";
+import { PriceMismatches } from "@/components/admin/dashboard/PriceMismatches";
 import { TodayShopCards } from "@/components/admin/dashboard/TodayShopCards";
 import { UnloadingLink } from "@/components/admin/dashboard/UnloadingLink";
 import { WeekSalesTable } from "@/components/admin/dashboard/WeekSalesTable";
@@ -19,7 +20,7 @@ export const metadata: Metadata = { title: "Resumen" };
  */
 export default async function AdminDashboardPage() {
   await requireOwnerPage("/admin");
-  const { today, shops, days, pendingTransfers, draftCount } = await loadDashboard();
+  const { today, shops, days, priceMismatches, pendingTransfers, draftCount } = await loadDashboard();
 
   return (
     <div className="flex flex-col gap-8 pb-8">
@@ -43,6 +44,16 @@ export default async function AdminDashboardPage() {
           Hoy · <span className="num">{formatDateMadrid(`${today}T12:00:00Z`)}</span>
         </h2>
         <TodayShopCards day={days[0]} shops={shops} />
+      </section>
+
+      <section aria-labelledby="mismatch-heading" className="flex flex-col gap-3">
+        <h2 id="mismatch-heading" className="text-xl font-bold">
+          Precios distintos hoy{" "}
+          <Badge tone="neutral" className="align-middle">
+            {formatInt(priceMismatches.reduce((acc, m) => acc + m.lines, 0))}
+          </Badge>
+        </h2>
+        <PriceMismatches mismatches={priceMismatches} shops={shops} />
       </section>
 
       <section aria-labelledby="week-heading" className="flex flex-col gap-3">

@@ -11,6 +11,7 @@ const NBSP = " ";
 
 const fixture: NightlyInputs = {
   date: "2026-12-16",
+  priceMismatches: [],
   shops: [
     { id: 1, name: "Shop 1" },
     { id: 2, name: "Shop 2" },
@@ -246,6 +247,30 @@ describe("formatNightlyReport", () => {
   });
 });
 
+describe("price mismatches in the nightly report", () => {
+  const withMismatches: NightlyInputs = {
+    ...fixture,
+    priceMismatches: [
+      { shop_id: 1, product_id: TOMATE, product_name: "Tomate Daniela", sold_price_per_kg: 2.5, list_price_per_kg: 3, lines: 2 },
+      { shop_id: 3, product_id: UVA, product_name: "Uva Blanca", sold_price_per_kg: 3.2, list_price_per_kg: 3, lines: 1 },
+    ],
+  };
+
+  it("adds one block per shop with product, sold price, list price and line count", () => {
+    const text = formatNightlyReport(buildNightlyReport(withMismatches), { locale: "es", style: "plain" });
+    const section = text.slice(text.indexOf("Precios distintos a la lista"));
+    expect(section.replaceAll(NBSP, " ").split("\n\n")).toEqual([
+      "Precios distintos a la lista (€/kg)",
+      "Shop 1\nTomate Daniela  2,50 €  lista 3,00 €  ×2",
+      "Shop 3\nUva Blanca  3,20 €  lista 3,00 €  ×1",
+    ]);
+  });
+
+  it("says nothing when every line was sold at the list price", () => {
+    expect(formatNightlyReport(buildNightlyReport(fixture), { locale: "es", style: "plain" })).not.toContain("Precios distintos");
+  });
+});
+
 // ---------------------------------------------------------------------------
 // loadNightlyInputs
 // ---------------------------------------------------------------------------
@@ -266,6 +291,7 @@ function okHandlers(overrides: { sales?: unknown[]; spoilage?: unknown[] } = {})
     report_sales_by_product_shop: () => ({ data: overrides.sales ?? [fixture.sales[0]], error: null }),
     daily_shop_sales: () => ({ data: [], error: null }),
     daily_spoilage: () => ({ data: overrides.spoilage ?? [], error: null }),
+    daily_price_mismatches: () => ({ data: [], error: null }),
   };
 }
 
@@ -285,6 +311,10 @@ describe("loadNightlyInputs", () => {
             { shop_id: 1, product_id: LECHUGA, product_name: "Lechuga", grams: "1250" },
             { shop_id: 2, product_id: UVA, product_name: "Uva Blanca", grams: 0 },
           ],
+          error: null,
+        }),
+        daily_price_mismatches: () => ({
+          data: [{ shop_id: 1, product_id: LECHUGA, product_name: "Lechuga", sold_price_per_kg: "2.50", list_price_per_kg: 3, lines: "2" }],
           error: null,
         }),
       },
@@ -311,6 +341,7 @@ describe("loadNightlyInputs", () => {
       { name: "report_sales_by_product_shop", args: { p_day: "2026-12-16" } },
       { name: "daily_shop_sales", args: { p_from: "2026-12-16", p_to: "2026-12-16" } },
       { name: "daily_spoilage", args: { p_day: "2026-12-16" } },
+      { name: "daily_price_mismatches", args: { p_day: "2026-12-16" } },
     ]);
     expect(inputs.sales[0]).toMatchObject({ revenue: 45.67, grams_sold: 12345, cost_known_revenue: 45.67 });
     expect(inputs.inventory).toEqual([{ shop_id: 1, product_id: TOMATE, remaining_grams: 20000, default_crate_weight_grams: 10000 }]);
@@ -321,6 +352,7 @@ describe("loadNightlyInputs", () => {
       { id: 3, name: "Shop 3" },
     ]);
     expect(inputs.spoilage).toEqual([{ shop_id: 1, product_id: LECHUGA, product_name: "Lechuga", grams: 1250 }]);
+    expect(inputs.priceMismatches).toEqual([{ shop_id: 1, product_id: LECHUGA, product_name: "Lechuga", sold_price_per_kg: 2.5, list_price_per_kg: 3, lines: 2 }]);
 
     // One bounded, ordered, counted and paginated inventory read for the (deduplicated) sold ids.
     const inv = fake.queries.filter((q) => q.table === "v_shop_live_inventory");

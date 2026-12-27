@@ -23,13 +23,14 @@ import {
  *   of truth for publishing; the markup is informational (clamped to numeric(5,2)).
  * - Comma or dot decimals are accepted (parseDecimalInput).
  * - All arithmetic goes through src/lib/money.ts (integer sub-units, half-up).
+ * - `cost` is the printed (ex tax) supplier cost; money.ts adds IVA + recargo to it.
  */
 
 export type PublishItem = z.infer<typeof PublishItemSchema>;
 export type PricingSource = "markup" | "price";
 
 export interface PricingState {
-  /** Supplier cost €/kg (>= 0). */
+  /** Supplier cost €/kg as printed, ex tax (>= 0). */
   readonly cost: number;
   readonly markupInput: string;
   readonly priceInput: string;
@@ -113,10 +114,23 @@ export function initPricing(cost: number, saved?: { markup?: number | null; pric
 /**
  * Rebuilds a state from persisted raw inputs (client edit store). Because every
  * operation keeps both texts in sync with the parsed values, parsing them back
- * reproduces the exact state.
+ * reproduces the exact state. The field that does not drive is recomputed, so an
+ * edit stored under an older cost formula cannot show a stale pair.
  */
 export function pricingFromInputs(cost: number, markupInput: string, priceInput: string, source: PricingSource): PricingState {
-  return { cost: safeCost(cost), markupInput, priceInput, markup: parseRounded(markupInput), price: parseRounded(priceInput), source };
+  return syncDerived({ cost: safeCost(cost), markupInput, priceInput, markup: parseRounded(markupInput), price: parseRounded(priceInput), source });
+}
+
+/** Keeps whatever the owner drives (markup or price) and recomputes the other from the cost. */
+function syncDerived(state: PricingState): PricingState {
+  if (state.source === "markup") {
+    if (state.markup === null || !isMarkupInRange(state.markup)) return state;
+    const price = applyMarkup(state.cost, state.markup);
+    return price === state.price ? state : { ...state, price, priceInput: formatPriceInput(price) };
+  }
+  if (state.price === null || state.price < 0) return state;
+  const markup = markupFromPrice(state.cost, state.price);
+  return markup === state.markup ? state : { ...state, markup, markupInput: markup === null ? "" : formatMarkupInput(markup) };
 }
 
 // ---------------------------------------------------------------------------
@@ -155,16 +169,7 @@ export function applyPreset(state: PricingState, markupPercent: number): Pricing
  */
 export function withCost(state: PricingState, cost: number): PricingState {
   const c = safeCost(cost);
-  if (c === state.cost) return state;
-  const next: PricingState = { ...state, cost: c };
-  if (state.source === "markup") {
-    if (state.markup === null || !isMarkupInRange(state.markup)) return next;
-    const price = applyMarkup(c, state.markup);
-    return { ...next, price, priceInput: formatPriceInput(price) };
-  }
-  if (state.price === null || state.price < 0) return next;
-  const markup = markupFromPrice(c, state.price);
-  return { ...next, markup, markupInput: markup === null ? "" : formatMarkupInput(markup) };
+  return c === state.cost ? state : syncDerived({ ...state, cost: c });
 }
 
 /** On blur: rewrite the markup text canonically ("35," -> "35") when it parses. */

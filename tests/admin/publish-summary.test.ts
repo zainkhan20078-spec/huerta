@@ -39,16 +39,16 @@ describe("computePublishSummary", () => {
     const cheap = makeDraft({ product_name: "Limón", cost_per_kg: 2 });
     const flagged = makeDraft({ product_name: "Caqui", needs_review: true });
     const s = computePublishSummary([withPrice(cheap, "2,20"), resolveDraft(flagged, undefined)]);
-    expect(s.lowMarkup).toEqual([{ invoice_line_id: cheap.invoice_line_id, product_name: "Limón", markup: 10 }]);
+    expect(s.lowMarkup).toEqual([{ invoice_line_id: cheap.invoice_line_id, product_name: "Limón", markup: 5.26 }]);
     expect(s.needsReview.map((n) => n.product_name)).toEqual(["Caqui"]);
     expect(s.canPublish).toBe(true);
   });
 
   it("counts price changes, new products and OFERTA per product (latest line wins)", () => {
     const productId = uuid();
-    const older = makeDraft({ product_id: productId, created_at: "2026-12-16T06:00:00Z", product_current_price_per_kg: 2.7 });
-    const newer = makeDraft({ product_id: productId, created_at: "2026-12-16T08:00:00Z", product_current_price_per_kg: 2.7 });
-    const unchanged = makeDraft({ product_current_price_per_kg: 2.7 }); // server draft price 2.7
+    const older = makeDraft({ product_id: productId, created_at: "2026-12-16T06:00:00Z", product_current_price_per_kg: 2.82 });
+    const newer = makeDraft({ product_id: productId, created_at: "2026-12-16T08:00:00Z", product_current_price_per_kg: 2.82 });
+    const unchanged = makeDraft({ product_current_price_per_kg: 2.82 }); // server draft price 2.82
     const brandNew = makeDraft({ product_is_active: false });
     const drafts = [resolveDraft(older, undefined), withPrice(newer, "3,10", true), resolveDraft(unchanged, undefined), resolveDraft(brandNew, undefined)];
 

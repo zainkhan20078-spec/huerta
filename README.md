@@ -60,7 +60,8 @@ Shop-floor requirements in his brief, and where the code meets them:
 - Crates are matched to invoice lines by the brand printed on them as well as the produce (§S1, §S2;
   [matching.ts](src/lib/ai/matching.ts)).
 - Markup starts at 35 %, with 20 / 35 / 50 % presets, and turns red below 15 % (§S3;
-  [money.ts](src/lib/money.ts)).
+  [money.ts](src/lib/money.ts)). Markup and margin are computed on the supplier cost plus 4 % IVA and
+  0,5 % recargo de equivalencia; 10 % IVA products are not handled.
 - Fridays and Saturdays count +30 %, Mondays and Tuesdays −15 %, and white grapes 3.5× for
   Nochevieja (§S5.3; [advisor.ts](src/lib/forecast/advisor.ts),
   [calendar migration](supabase/migrations/20261216000100_calendar.sql)).

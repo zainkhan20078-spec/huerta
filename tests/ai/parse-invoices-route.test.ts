@@ -189,11 +189,11 @@ describe("POST /api/ai/parse-invoices", () => {
       crates_bought: 5,
       total_weight_kg: 30,
       cost_per_kg: 1.2,
-      suggested_retail_price: 1.62,
+      suggested_retail_price: 1.69,
       needs_review: false,
       review_reasons: [],
     });
-    expect(garcia.lines[1].suggested_retail_price).toBe(1.15);
+    expect(garcia.lines[1].suggested_retail_price).toBe(1.2);
     expect(ebro.source_files).toEqual(["albaran.pdf"]);
 
     // One RPC per merged invoice, payload exactly as the contract.
@@ -202,7 +202,7 @@ describe("POST /api/ai/parse-invoices", () => {
     expect(first).toMatchObject({ supplier_name: "Frutas García S.L.", supplier_tax_id: "B50123456", invoice_number: "F-2026/001", invoice_date: "2026-12-15" });
     expect(first.source_image_paths).toHaveLength(2);
     for (const ref of first.source_image_paths) expect(ref).toMatch(/^invoice-scans\/2026\/12\/16\/[0-9a-f-]{36}\.jpg$/);
-    expect(first.lines[0]).toMatchObject({ total_weight_grams: 30_000, cost_per_kg: 1.2, markup_percent: 35, final_retail_price_per_kg: 1.62 });
+    expect(first.lines[0]).toMatchObject({ total_weight_grams: 30_000, cost_per_kg: 1.2, markup_percent: 35, final_retail_price_per_kg: 1.69 });
 
     // Originals uploaded to the private bucket with the sniffed content type.
     expect(fake.uploads.map((u) => [u.bucket, (u.options as { contentType: string }).contentType])).toEqual([
