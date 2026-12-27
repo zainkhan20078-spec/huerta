@@ -66,10 +66,10 @@ describe("daily sales (spec §S7)", () => {
   it("v_daily_shop_sales reproduces the §S7 query per Madrid day", async () => {
     const view = await rows<DailyRow>(db(), `select ${DAILY_COLUMNS} from public.v_daily_shop_sales where day in ($1, $2) order by day, shop_id`, [d1, dMinus1]);
     expect(view).toEqual([
-      { day: d1, shop_id: 1, tickets: 2, line_items: 3, revenue: "9.00", avg_basket: "4.50", gross_margin_eur: "3.00" },
-      { day: d1, shop_id: 2, tickets: 1, line_items: 1, revenue: "3.60", avg_basket: "3.60", gross_margin_eur: "1.35" },
+      { day: d1, shop_id: 1, tickets: 2, line_items: 3, revenue: "9.00", avg_basket: "4.50", gross_margin_eur: "2.80" },
+      { day: d1, shop_id: 2, tickets: 1, line_items: 1, revenue: "3.60", avg_basket: "3.60", gross_margin_eur: "1.25" },
       { day: d1, shop_id: 3, tickets: 1, line_items: 1, revenue: "3.00", avg_basket: "3.00", gross_margin_eur: null },
-      { day: dMinus1, shop_id: 3, tickets: 1, line_items: 1, revenue: "0.25", avg_basket: "0.25", gross_margin_eur: "0.10" },
+      { day: dMinus1, shop_id: 3, tickets: 1, line_items: 1, revenue: "0.25", avg_basket: "0.25", gross_margin_eur: "0.09" },
     ]);
 
     // Literal §S7 text against the same data: identical numbers.
@@ -127,8 +127,8 @@ describe("report_sales_by_product_shop", () => {
       [d1],
     );
     expect(report).toEqual([
-      { product_name: "Aguacate", category_bracket: "Fruta", shop_id: 1, grams_sold: 3000, revenue: "7.50", cost_eur: "4.50", gross_margin_eur: "3.00", lines_without_cost: 0, cost_known_revenue: "7.50" },
-      { product_name: "Aguacate", category_bracket: "Fruta", shop_id: 2, grams_sold: 1500, revenue: "3.60", cost_eur: "2.25", gross_margin_eur: "1.35", lines_without_cost: 0, cost_known_revenue: "3.60" },
+      { product_name: "Aguacate", category_bracket: "Fruta", shop_id: 1, grams_sold: 3000, revenue: "7.50", cost_eur: "4.70", gross_margin_eur: "2.80", lines_without_cost: 0, cost_known_revenue: "7.50" },
+      { product_name: "Aguacate", category_bracket: "Fruta", shop_id: 2, grams_sold: 1500, revenue: "3.60", cost_eur: "2.35", gross_margin_eur: "1.25", lines_without_cost: 0, cost_known_revenue: "3.60" },
       { product_name: "Boniato", category_bracket: "Fruta", shop_id: 1, grams_sold: 500, revenue: "1.50", cost_eur: "0", gross_margin_eur: "0", lines_without_cost: 1, cost_known_revenue: "0" },
       { product_name: "Boniato", category_bracket: "Fruta", shop_id: 3, grams_sold: 1000, revenue: "3.00", cost_eur: "0", gross_margin_eur: "0", lines_without_cost: 1, cost_known_revenue: "0" },
     ]);
@@ -159,7 +159,7 @@ describe("report_sales_by_product_shop", () => {
         [day],
       );
       expect(row).toEqual([
-        { revenue: "3.34", cost_eur: "1.00", gross_margin_eur: "0.33", lines_without_cost: 1, cost_known_revenue: "1.34" },
+        { revenue: "3.34", cost_eur: "1.04", gross_margin_eur: "0.29", lines_without_cost: 1, cost_known_revenue: "1.34" },
       ]);
     } finally {
       await fresh.close();

@@ -6,10 +6,12 @@ import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { loadShops } from "@/lib/supabase/shops";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
+import { PriceMismatchRowsSchema, type PriceMismatchRow } from "./price-mismatch";
 
 /**
  * Loads the nightly report inputs for one Madrid day: report_sales_by_product_shop,
- * daily_shop_sales, daily_spoilage, the 3 shops and the stock of the products sold.
+ * daily_shop_sales, daily_spoilage, daily_price_mismatches, the 3 shops and the stock of
+ * the products sold.
  * Every row set is Zod-parsed; a failed read or an unexpected shape throws DbError (an
  * RPC error code throws AppError), and the cron runner records it in cron_runs.
  *
@@ -85,6 +87,7 @@ export interface NightlyInputs {
   inventory: readonly NightlyInventoryRow[];
   daily: readonly NightlyDailyRow[];
   spoilage: readonly NightlySpoilageRow[];
+  priceMismatches: readonly PriceMismatchRow[];
 }
 
 /** Every v_shop_live_inventory row of `productIds` (one chunk), page by page. */
@@ -118,10 +121,11 @@ async function loadSoldInventory(client: ServiceClient, productIds: readonly str
 }
 
 export async function loadNightlyInputs(client: ServiceClient, date: string): Promise<NightlyInputs> {
-  const [sales, daily, spoilage, shops] = await Promise.all([
+  const [sales, daily, spoilage, priceMismatches, shops] = await Promise.all([
     callRpc(client, "report_sales_by_product_shop", { p_day: date }, SalesRowsSchema),
     callRpc(client, "daily_shop_sales", { p_from: date, p_to: date }, DailyRowsSchema),
     callRpc(client, "daily_spoilage", { p_day: date }, SpoilageRowsSchema),
+    callRpc(client, "daily_price_mismatches", { p_day: date }, PriceMismatchRowsSchema),
     loadShops(client),
   ]);
 
@@ -129,5 +133,5 @@ export async function loadNightlyInputs(client: ServiceClient, date: string): Pr
   const soldIds = [...new Set(sales.map((r) => r.product_id))].sort();
   const inventory = soldIds.length === 0 ? [] : await loadSoldInventory(client, soldIds);
 
-  return { date, shops, sales, inventory, daily, spoilage: spoilage.filter((r) => r.grams > 0) };
+  return { date, shops, sales, inventory, daily, spoilage: spoilage.filter((r) => r.grams > 0), priceMismatches };
 }

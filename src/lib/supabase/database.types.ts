@@ -378,6 +378,7 @@ export type Database = {
           cost_per_kg_snapshot: number | null;
           line_total: number;
           created_at: string;
+          list_price_per_kg: number | null;
         };
         Insert: {
           id?: string;
@@ -388,6 +389,7 @@ export type Database = {
           cost_per_kg_snapshot?: number | null;
           line_total: number;
           created_at?: string;
+          list_price_per_kg?: number | null;
         };
         Update: {
           id?: string;
@@ -398,6 +400,7 @@ export type Database = {
           cost_per_kg_snapshot?: number | null;
           line_total?: number;
           created_at?: string;
+          list_price_per_kg?: number | null;
         };
         Relationships: [
           {
@@ -795,6 +798,17 @@ export type Database = {
       mark_pin_attempt_succeeded: {
         Args: { p_attempt_id: number };
         Returns: undefined;
+      };
+      daily_price_mismatches: {
+        Args: { p_day: string };
+        Returns: {
+          shop_id: number;
+          product_id: string;
+          product_name: string;
+          sold_price_per_kg: number;
+          list_price_per_kg: number;
+          lines: number;
+        }[];
       };
     };
     Enums: {

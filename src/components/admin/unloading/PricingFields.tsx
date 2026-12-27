@@ -18,7 +18,7 @@ import {
   type PricingIssue,
   type PricingState,
 } from "@/lib/admin/pricing";
-import { formatPercent, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS } from "@/lib/money";
+import { COST_SURCHARGE_PERCENT, formatPercent, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS } from "@/lib/money";
 
 export interface PricingFieldsProps {
   /** Unique per card, used for input ids. */
@@ -102,9 +102,15 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
         error={issueText(issues, "PRICE")}
       />
 
-      <p className="text-sm text-ink-muted">
-        Margen bruto sobre venta: <span className="num font-bold text-ink">{margin === null ? "—" : formatPercent(margin)}</span>
-      </p>
+      <div className="text-sm text-ink-muted">
+        <p>
+          Margen bruto sobre venta: <span className="num font-bold text-ink">{margin === null ? "—" : formatPercent(margin)}</span>
+        </p>
+        <p>
+          Markup y margen incluyen IVA + recargo de equivalencia (<span className="num">{formatPercent(COST_SURCHARGE_PERCENT)}</span>) sobre el coste
+          proveedor.
+        </p>
+      </div>
 
       <Toggle label="OFERTA" checked={isPromo} disabled={disabled} onChange={onPromoChange} className="self-start" />
     </div>

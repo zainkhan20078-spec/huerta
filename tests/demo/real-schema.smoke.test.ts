@@ -1,8 +1,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { loadDashboard } from "@/lib/admin/queries";
 import { DRAFT_LINES_SELECT, PENDING_TRANSFERS_SELECT } from "@/lib/admin/query-parsers";
 import { BASE_URL, ROOT, demoClient, demoFetch, setupDemoEnv, type DemoEnv } from "./helpers";
 
@@ -10,6 +11,12 @@ import { BASE_URL, ROOT, demoClient, demoFetch, setupDemoEnv, type DemoEnv } fro
  * The real supabase/migrations/*.sql + supabase/seed.sql through the demo backend, with the
  * query shapes the app actually sends. Skipped when the migrations are not there.
  */
+
+// loadDashboard builds its own client from the environment: hand it the in-process demo one.
+vi.mock("@/lib/supabase/server", async () => {
+  const { demoClient } = await import("./helpers");
+  return { getServiceClient: () => demoClient() };
+});
 
 /** supabase/seed.sql: 24 products, 22 of them active. */
 const SEED = { products: 24, activeProducts: 22 } as const;
@@ -88,6 +95,24 @@ describe.skipIf(!hasMigrations)("real migration + seed", () => {
     });
     expect(data).toBeNull();
     expect(error?.message).toBe("CRATES_EXCEED_REMAINING");
+  });
+
+  it("hands the owner dashboard today's sales at another price than the list price", async () => {
+    expect((await loadDashboard()).priceMismatches).toEqual([]); // the seed sells at list price
+
+    const product = await db.from("products").select("id, name").eq("name", "Lechuga").single();
+    const { id, name } = z.object({ id: z.string(), name: z.string() }).parse(product.data);
+    const sale = await db.rpc("record_sale", {
+      p_sale_id: "7c000000-0000-4000-8000-0000000000aa",
+      p_shop_id: 2,
+      p_payment_method: "cash",
+      p_items: [{ product_id: id, grams_sold: 500, price_per_kg: 1.5 }],
+    });
+    expect(sale.error).toBeNull();
+
+    expect((await loadDashboard()).priceMismatches).toEqual([
+      { shop_id: 2, product_id: id, product_name: name, sold_price_per_kg: 1.5, list_price_per_kg: 1.99, lines: 1 },
+    ]);
   });
 
   it("exposes the migration's storage buckets", async () => {

@@ -104,11 +104,22 @@ export interface PendingTransferDto {
   requested_by: string | null;
 }
 
+/** Today's lines of one shop × product charged at another price than the list price. */
+export interface PriceMismatchDto {
+  shop_id: number;
+  product_id: string;
+  product_name: string;
+  sold_price_per_kg: number;
+  list_price_per_kg: number;
+  lines: number;
+}
+
 export interface DashboardDto {
   today: string;
   shops: Shop[];
   /** Newest first, exactly 7 entries (today … today − 6), zero-filled. */
   days: DashboardDayDto[];
+  priceMismatches: PriceMismatchDto[];
   pendingTransfers: PendingTransferDto[];
   draftCount: number;
 }

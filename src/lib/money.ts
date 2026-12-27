@@ -15,6 +15,13 @@ export const MARKUP_PRESETS = [
   { value: 50, label: "50% Premium" },
 ] as const;
 
+/**
+ * What the shops pay on top of the invoice price: 4 % IVA + 0,5 % recargo de equivalencia.
+ * Mirrors private.true_cost_per_kg() (tests/sql/true-cost.test.ts). Products at 10 % IVA
+ * (1,4 % recargo) are NOT handled: their cost would be understated.
+ */
+export const COST_SURCHARGE_PERCENT = 4.5;
+
 export const MAX_PRICE_PER_KG = 999.99;
 export const MAX_COST_PER_KG = 999.9999;
 export const MIN_MARKUP_PERCENT = -99.99;
@@ -40,13 +47,24 @@ function toMicroEuros(costPerKg: number): number {
   return Math.round(Number((costPerKg * 10_000).toFixed(6)));
 }
 
+/*
+ * In the three functions below `costPerKg` is the supplier cost AS PRINTED on the invoice
+ * (ex tax); each one works on trueCostPerKg() of it. Do not pass an already taxed cost.
+ */
+
+/** Printed cost €/kg -> cost with IVA + recargo, 4 decimals half-up (exact integer math). */
+export function trueCostPerKg(costPerKg: number): number {
+  const perMille = 1000 + Math.round(COST_SURCHARGE_PERCENT * 10); // 1045
+  return Math.round((toMicroEuros(costPerKg) * perMille) / 1000) / 10_000;
+}
+
 /**
- * Retail €/kg = cost €/kg × (1 + markup/100), rounded half-up to cents.
+ * Retail €/kg = true cost €/kg × (1 + markup/100), rounded half-up to cents.
  * Integer arithmetic: cost in 1e-4 € × factor in 1e-4 units -> 1e-8 € -> cents.
  */
 export function applyMarkup(costPerKg: number, markupPercent: number): number {
   if (costPerKg < 0) throw new RangeError("costPerKg must be >= 0");
-  const costU = toMicroEuros(costPerKg); // 1e-4 €
+  const costU = toMicroEuros(trueCostPerKg(costPerKg)); // 1e-4 €
   const factorU = Math.round(Number(((100 + markupPercent) * 100).toFixed(6))); // 1e-4 (10000 = ×1.00)
   if (factorU < 0) return 0;
   const cents = Math.round((costU * factorU) / 1_000_000); // (1e-4 × 1e-4) € = 1e-8 € ; /1e6 -> 1e-2 €
@@ -54,18 +72,18 @@ export function applyMarkup(costPerKg: number, markupPercent: number): number {
 }
 
 /**
- * Markup % implied by a retail price: (price / cost − 1) × 100, 2 decimals.
+ * Markup % implied by a retail price: (price / true cost − 1) × 100, 2 decimals.
  * Returns null when cost is 0 (markup undefined).
  */
 export function markupFromPrice(costPerKg: number, pricePerKg: number): number | null {
   if (!(costPerKg > 0)) return null;
-  return roundHalfUp((pricePerKg / costPerKg - 1) * 100, 2);
+  return roundHalfUp((pricePerKg / trueCostPerKg(costPerKg) - 1) * 100, 2);
 }
 
-/** Gross margin on price: (price − cost) / price × 100, 2 decimals. Null when price is 0. */
+/** Gross margin on price: (price − true cost) / price × 100, 2 decimals. Null when price is 0. */
 export function grossMarginPercent(costPerKg: number, pricePerKg: number): number | null {
   if (!(pricePerKg > 0)) return null;
-  return roundHalfUp(((pricePerKg - costPerKg) / pricePerKg) * 100, 2);
+  return roundHalfUp(((pricePerKg - trueCostPerKg(costPerKg)) / pricePerKg) * 100, 2);
 }
 
 /** line_total = round((grams / 1000) × price_per_kg, 2), exact integer math. Mirrors record_sale(). */

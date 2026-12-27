@@ -36,30 +36,45 @@ describe("input formatting", () => {
 describe("initPricing", () => {
   it("defaults to the 35 % markup", () => {
     const s = initPricing(2);
-    expect(s).toMatchObject({ cost: 2, markup: 35, price: 2.7, markupInput: "35", priceInput: "2,70", source: "markup" });
+    expect(s).toMatchObject({ cost: 2, markup: 35, price: 2.82, markupInput: "35", priceInput: "2,82", source: "markup" });
   });
 
   it("keeps a consistent saved pair driven by the markup", () => {
-    const s = initPricing(1.2345, { markup: 35, price: 1.67 });
-    expect(s).toMatchObject({ markup: 35, price: 1.67, source: "markup" });
+    const s = initPricing(1.2345, { markup: 35, price: 1.74 });
+    expect(s).toMatchObject({ markup: 35, price: 1.74, source: "markup" });
   });
 
   it("treats a hand-set saved price as the source of truth", () => {
     const s = initPricing(2, { markup: 35, price: 2.99 });
-    expect(s).toMatchObject({ price: 2.99, markup: 49.5, markupInput: "49,5", source: "price" });
+    expect(s).toMatchObject({ price: 2.99, markup: 43.06, markupInput: "43,06", source: "price" });
+  });
+});
+
+describe("IVA + recargo de equivalencia", () => {
+  it("prices, derives markup and margin on the cost with tax, keeping the printed cost", () => {
+    const s = initPricing(2);
+    expect(s).toMatchObject({ cost: 2, markup: 35, price: 2.82 }); // 2 × 1.045 × 1.35 = 2.8215
+    expect(setPrice(s, "2,09").markup).toBe(0); // selling at cost with tax
+    expect(pricingGrossMargin(setPrice(s, "2,09"))).toBe(0);
+    expect(isLowMarkup(setPrice(s, "2,40"))).toBe(true); // 14,83 % with tax, 20 % without
+  });
+
+  it("recomputes the derived field of an edit stored before the change", () => {
+    expect(pricingFromInputs(2, "35", "2,70", "markup")).toMatchObject({ price: 2.82, priceInput: "2,82" });
+    expect(pricingFromInputs(2, "35", "2,70", "price")).toMatchObject({ price: 2.7, markup: 29.19, markupInput: "29,19" });
   });
 });
 
 describe("markup -> price", () => {
   it("recomputes the price and keeps the raw markup text", () => {
     const s = setMarkup(initPricing(2), "50");
-    expect(s).toMatchObject({ markup: 50, price: 3, priceInput: "3,00", markupInput: "50", source: "markup" });
+    expect(s).toMatchObject({ markup: 50, price: 3.14, priceInput: "3,14", markupInput: "50", source: "markup" });
   });
 
   it("accepts comma decimals without rewriting the field being typed", () => {
     const s = setMarkup(initPricing(2), "35,5");
     expect(s.markup).toBe(35.5);
-    expect(s.price).toBe(2.71);
+    expect(s.price).toBe(2.83);
     expect(s.markupInput).toBe("35,5");
 
     const typing = setMarkup(initPricing(2), "35,");
@@ -68,9 +83,9 @@ describe("markup -> price", () => {
   });
 
   it("rounds half-up exactly like PostgreSQL", () => {
-    expect(setMarkup(initPricing(1.1), "35").price).toBe(1.49); // 1.485
-    expect(setMarkup(initPricing(1.2345), "35").price).toBe(1.67); // 1.666575
-    expect(setMarkup(initPricing(0.85), "35").price).toBe(1.15); // 1.1475
+    expect(setMarkup(initPricing(1.1), "35").price).toBe(1.55); // 1.1495 × 1.35 = 1.551825
+    expect(setMarkup(initPricing(1.2345), "35").price).toBe(1.74); // 1.2901 × 1.35 = 1.741635
+    expect(setMarkup(initPricing(1), "0").price).toBe(1.05); // 1.045: a tie, rounded up
   });
 
   it("leaves the price alone when the markup is empty, invalid or out of range", () => {
@@ -78,11 +93,11 @@ describe("markup -> price", () => {
     for (const raw of ["", "abc", "-", "1.2.3"]) {
       const s = setMarkup(base, raw);
       expect(s.markup).toBeNull();
-      expect(s.price).toBe(2.7);
+      expect(s.price).toBe(2.82);
       expect(validatePricing(s)).toContain("MARKUP_REQUIRED");
     }
     const huge = setMarkup(base, "1500");
-    expect(huge.price).toBe(2.7);
+    expect(huge.price).toBe(2.82);
     expect(validatePricing(huge)).toEqual(["MARKUP_OUT_OF_RANGE"]);
     expect(validatePricing(setMarkup(base, "-100"))).toEqual(["MARKUP_OUT_OF_RANGE"]);
   });
@@ -91,15 +106,16 @@ describe("markup -> price", () => {
 describe("price -> markup", () => {
   it("recomputes the live markup", () => {
     const s = setPrice(initPricing(2), "2,29");
-    expect(s).toMatchObject({ price: 2.29, markup: 14.5, markupInput: "14,5", priceInput: "2,29", source: "price" });
+    expect(s).toMatchObject({ price: 2.29, markup: 9.57, markupInput: "9,57", priceInput: "2,29", source: "price" });
   });
 
   it("accepts a dot as decimal separator", () => {
-    expect(setPrice(initPricing(2), "2.7")).toMatchObject({ price: 2.7, markup: 35, markupInput: "35" });
+    // 2,82 is the rounded price of a 35 % markup: 2.82 / 2.09 is 34,93 %.
+    expect(setPrice(initPricing(2), "2.82")).toMatchObject({ price: 2.82, markup: 34.93, markupInput: "34,93" });
   });
 
   it("derives a 2-decimal markup from an awkward cost", () => {
-    expect(setPrice(initPricing(1.2345), "1,67").markup).toBe(35.28);
+    expect(setPrice(initPricing(1.2345), "1,74").markup).toBe(34.87);
   });
 
   it("rounds a 3-decimal price to cents but keeps the typed text", () => {
@@ -128,11 +144,11 @@ describe("price -> markup", () => {
 describe("presets and flags", () => {
   it("applies the quick-tap pills", () => {
     const base = initPricing(3);
-    expect(applyPreset(base, 20)).toMatchObject({ markup: 20, price: 3.6, markupInput: "20" });
-    expect(applyPreset(base, 50)).toMatchObject({ markup: 50, price: 4.5 });
+    expect(applyPreset(base, 20)).toMatchObject({ markup: 20, price: 3.76, markupInput: "20" });
+    expect(applyPreset(base, 50)).toMatchObject({ markup: 50, price: 4.7 });
     expect(isPresetActive(base, 35)).toBe(true);
     expect(isPresetActive(applyPreset(base, 20), 35)).toBe(false);
-    expect(isPresetActive(setPrice(base, "4,05"), 35)).toBe(true); // 4.05 / 3 = 1.35
+    expect(isPresetActive(setPrice(initPricing(4), "6,27"), 50)).toBe(true); // 6.27 / (4 × 1.045) = 1.5
   });
 
   it("flags markups below 15 % in red", () => {
@@ -143,17 +159,17 @@ describe("presets and flags", () => {
   });
 
   it("computes the gross margin on the selling price", () => {
-    expect(pricingGrossMargin(initPricing(2))).toBe(25.93);
+    expect(pricingGrossMargin(initPricing(2))).toBe(25.89);
     expect(pricingGrossMargin(setPrice(initPricing(2), ""))).toBeNull();
   });
 });
 
 describe("withCost", () => {
   it("keeps the markup when the markup drives", () => {
-    expect(withCost(initPricing(2), 3)).toMatchObject({ cost: 3, markup: 35, price: 4.05, priceInput: "4,05" });
+    expect(withCost(initPricing(2), 3)).toMatchObject({ cost: 3, markup: 35, price: 4.23, priceInput: "4,23" });
   });
   it("keeps the price when the price drives", () => {
-    expect(withCost(setPrice(initPricing(2), "3"), 2.5)).toMatchObject({ cost: 2.5, price: 3, markup: 20, markupInput: "20" });
+    expect(withCost(setPrice(initPricing(2), "3"), 2.5)).toMatchObject({ cost: 2.5, price: 3, markup: 14.83, markupInput: "14,83" });
   });
   it("is a no-op for the same cost and treats invalid costs as 0", () => {
     const s = initPricing(2);
@@ -190,7 +206,7 @@ describe("toPublishItem / resolvePricing", () => {
 
   it("publishes the price as source of truth with the visible markup", () => {
     const r = toPublishItem(id, setPrice(initPricing(2), "2,29"), true);
-    expect(r).toEqual({ ok: true, item: { invoice_line_id: id, markup_percent: 14.5, final_retail_price_per_kg: 2.29, is_promo: true } });
+    expect(r).toEqual({ ok: true, item: { invoice_line_id: id, markup_percent: 9.57, final_retail_price_per_kg: 2.29, is_promo: true } });
   });
 
   it("blocks a price of 0 and prices above the maximum", () => {

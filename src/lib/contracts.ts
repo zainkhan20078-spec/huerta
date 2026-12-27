@@ -228,7 +228,7 @@ export const ParsedInvoiceLineSchema = z.object({
   crates_bought: z.number().int(),
   total_weight_kg: z.number(),
   cost_per_kg: z.number(),
-  /** round(cost_per_kg × 1.35, 2) */
+  /** 35 % markup on the cost with IVA + recargo (applyMarkup); cost_per_kg stays as printed. */
   suggested_retail_price: z.number(),
 });
 export type ParsedInvoiceLine = z.infer<typeof ParsedInvoiceLineSchema>;

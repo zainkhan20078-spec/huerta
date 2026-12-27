@@ -1,6 +1,7 @@
 import { gramsToCrates, roundHalfUp, sumEur, toCents } from "@/lib/money";
 import { shopLabel } from "@/lib/shops";
 import type { NightlyInputs, NightlySalesRow, NightlySpoilageRow } from "./nightly-data";
+import type { PriceMismatchRow } from "./price-mismatch";
 
 /**
  * Nightly gram-by-gram closing report (spec §S5.2). Pure: the inputs are the Zod-parsed rows
@@ -60,6 +61,13 @@ export interface SpoilageShopLine {
   total_grams: number;
 }
 
+export interface MismatchShopLine {
+  shop_id: number;
+  shop_name: string;
+  /** In the order of daily_price_mismatches (product name, prices). */
+  items: PriceMismatchRow[];
+}
+
 export interface NightlyReport {
   date: string;
   shops: ShopInfo[];
@@ -68,6 +76,8 @@ export interface NightlyReport {
   combined: MarginFigures;
   /** Merma of the day per shop (shops without merma omitted; empty when there is none). */
   spoilage: SpoilageShopLine[];
+  /** Lines charged at another price than the list price, per shop (empty when there is none). */
+  price_mismatches: MismatchShopLine[];
 }
 
 function marginPercent(margin: number, knownRevenue: number): number | null {
@@ -159,7 +169,13 @@ export function buildNightlyReport(inputs: NightlyInputs): NightlyReport {
     shop_totals,
     combined: figures(inputs.sales, tickets, lineItems, combinedMargin),
     spoilage: buildSpoilage(inputs.spoilage, shopMap),
+    price_mismatches: buildMismatches(inputs.priceMismatches, shopMap),
   };
+}
+
+function buildMismatches(rows: readonly PriceMismatchRow[], shopNames: ReadonlyMap<number, string>): MismatchShopLine[] {
+  const ids = [...new Set(rows.map((r) => r.shop_id))].sort((a, b) => a - b);
+  return ids.map((id) => ({ shop_id: id, shop_name: shopNames.get(id) ?? shopLabel(id), items: rows.filter((r) => r.shop_id === id) }));
 }
 
 type SpoilageItem = SpoilageShopLine["items"][number];

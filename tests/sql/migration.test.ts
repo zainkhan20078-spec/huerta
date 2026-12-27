@@ -34,7 +34,7 @@ async function fingerprint(target: PGlite): Promise<Record<string, number>> {
 
 describe("migration", () => {
   it("applies the init schema first, then the production calendar", () => {
-    expect(migrationFiles()).toEqual([SQL_FILES.init, SQL_FILES.calendar]);
+    expect(migrationFiles()).toEqual([SQL_FILES.init, SQL_FILES.calendar, "supabase/migrations/20261227000000_cost_surcharge_price_check.sql"]);
   });
 
   it("is re-runnable: applying every migration again changes nothing", async () => {

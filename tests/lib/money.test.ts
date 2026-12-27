@@ -15,6 +15,7 @@ import {
   kgToGrams,
   lineTotal,
   markupFromPrice,
+  trueCostPerKg,
   parseDecimalInput,
   pluralWord,
   roundHalfUp,
@@ -60,24 +61,35 @@ describe("es-ES formatting", () => {
   });
 });
 
+describe("trueCostPerKg", () => {
+  it("adds 4 % IVA + 0,5 % recargo, 4 decimals half-up", () => {
+    expect(trueCostPerKg(2)).toBe(2.09);
+    expect(trueCostPerKg(1.2345)).toBe(1.2901); // 1.2900525
+    expect(trueCostPerKg(0.01)).toBe(0.0105);
+    expect(trueCostPerKg(0)).toBe(0);
+  });
+});
+
 describe("applyMarkup", () => {
   it("applies the default 35% markup with half-up rounding", () => {
-    expect(applyMarkup(2, 35)).toBe(2.7);
-    expect(applyMarkup(1.2345, 35)).toBe(1.67); // 1.666575
-    expect(applyMarkup(0.85, 35)).toBe(1.15); // 1.1475
-    expect(applyMarkup(1.1, 35)).toBe(1.49); // 1.485 -> half-up
+    expect(applyMarkup(2, 35)).toBe(2.82); // 2.09 × 1.35 = 2.8215
+    expect(applyMarkup(1.2345, 35)).toBe(1.74); // 1.2901 × 1.35 = 1.741635
+    expect(applyMarkup(0.85, 35)).toBe(1.2); // 0.8883 × 1.35 = 1.199205
+    expect(applyMarkup(1.1, 35)).toBe(1.55); // 1.1495 × 1.35 = 1.551825
+    expect(applyMarkup(1, 0)).toBe(1.05); // 1.045 -> half-up
   });
   it("supports promo/premium presets and zero cost", () => {
-    expect(applyMarkup(3, 20)).toBe(3.6);
-    expect(applyMarkup(3, 50)).toBe(4.5);
+    expect(applyMarkup(3, 20)).toBe(3.76);
+    expect(applyMarkup(3, 50)).toBe(4.7);
     expect(applyMarkup(0, 35)).toBe(0);
   });
 });
 
 describe("markupFromPrice", () => {
   it("is the inverse of applyMarkup (2 decimals)", () => {
-    expect(markupFromPrice(2, 2.7)).toBe(35);
-    expect(markupFromPrice(2, 2.29)).toBe(14.5);
+    expect(markupFromPrice(2, 2.82)).toBe(34.93); // 2,82 is 2.8215 rounded
+    expect(markupFromPrice(4, 6.27)).toBe(50); // exact: 4 × 1.045 × 1.5
+    expect(markupFromPrice(2, 2.29)).toBe(9.57);
     expect(markupFromPrice(0, 2)).toBeNull();
   });
 });

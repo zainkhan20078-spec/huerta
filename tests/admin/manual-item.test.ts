@@ -18,7 +18,7 @@ function filledForm(patch: Partial<ManualItemForm> = {}): ManualItemForm {
 describe("manual item form", () => {
   it("re-syncs the price when the cost is typed (markup drives by default)", () => {
     const form = setManualCost(initialManualItemForm(), "2");
-    expect(form.pricing).toMatchObject({ cost: 2, markup: 35, price: 2.7 });
+    expect(form.pricing).toMatchObject({ cost: 2, markup: 35, price: 2.82 });
     expect(setManualCost(form, "abc").pricing.cost).toBe(0);
   });
 
@@ -34,7 +34,7 @@ describe("manual item form", () => {
         crate_weight_kg: null,
         crates_by_shop: { "1": 2, "2": 0, "3": 3 },
         markup_percent: 35,
-        final_retail_price_per_kg: 3.24,
+        final_retail_price_per_kg: 3.39,
         is_promo: true,
         supplier_name: "Mercazaragoza",
       },
@@ -44,7 +44,7 @@ describe("manual item form", () => {
   it("uses the price typed by the owner as the source of truth", () => {
     const form = filledForm();
     const res = buildManualItemInput({ ...form, pricing: setPrice(form.pricing, "3") });
-    expect(res.ok && res.input).toMatchObject({ final_retail_price_per_kg: 3, markup_percent: 25 });
+    expect(res.ok && res.input).toMatchObject({ final_retail_price_per_kg: 3, markup_percent: 19.62 });
   });
 
   it("returns Spanish per-field errors", () => {
@@ -78,7 +78,7 @@ describe("manual item form", () => {
   it("keeps preset markups", () => {
     const form = filledForm();
     const res = buildManualItemInput({ ...form, pricing: applyPreset(form.pricing, 50) });
-    expect(res.ok && res.input).toMatchObject({ markup_percent: 50, final_retail_price_per_kg: 3.6 });
+    expect(res.ok && res.input).toMatchObject({ markup_percent: 50, final_retail_price_per_kg: 3.76 });
   });
 });
 

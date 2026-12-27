@@ -182,7 +182,7 @@ describe("record_sale", () => {
       [sale.sale_id],
     );
     expect(Object.fromEntries(costs.map((c) => [c.product_id, c.cost]))).toEqual({
-      [productId]: "1.8125",
+      [productId]: "1.8941", // 1.8125 with IVA + recargo
       [neverCosted]: null,
     });
     expect(lineId).not.toBe(second.lines[0].invoice_line_id);

@@ -142,7 +142,7 @@ begin
 
     v_publish := v_publish || jsonb_build_object(
       'invoice_line_id', v_line ->> 'invoice_line_id',
-      'markup_percent', round((v_demo.price / v_demo.cost - 1) * 100, 2),
+      'markup_percent', round((v_demo.price / private.true_cost_per_kg(v_demo.cost) - 1) * 100, 2),
       'final_retail_price_per_kg', v_demo.price,
       'is_promo', v_demo.promo
     );
@@ -167,19 +167,19 @@ begin
     'lines', jsonb_build_array(
       jsonb_build_object('raw_product_name', 'UVA BLANCA ALEDO EMBOLSADA', 'normalized_product_name', 'Uva Blanca',
         'category_bracket', 'Fruta', 'brand_on_invoice', 'Uvas Demo', 'crates_bought', 20,
-        'total_weight_grams', 100000, 'cost_per_kg', 2.20, 'final_retail_price_per_kg', 2.97),
+        'total_weight_grams', 100000, 'cost_per_kg', 2.20, 'final_retail_price_per_kg', 3.10),
       jsonb_build_object('raw_product_name', 'LECHUGA ROMANA', 'normalized_product_name', 'Lechuga',
         'category_bracket', 'Verdura', 'crates_bought', 10,
-        'total_weight_grams', 80000, 'cost_per_kg', 0.95, 'final_retail_price_per_kg', 1.28),
+        'total_weight_grams', 80000, 'cost_per_kg', 0.95, 'final_retail_price_per_kg', 1.34),
       jsonb_build_object('raw_product_name', 'ACELGA MANOJO', 'normalized_product_name', 'Acelga',
         'category_bracket', 'Verdura', 'crates_bought', 5,
-        'total_weight_grams', 40000, 'cost_per_kg', 0.80, 'final_retail_price_per_kg', 1.08),
+        'total_weight_grams', 40000, 'cost_per_kg', 0.80, 'final_retail_price_per_kg', 1.13),
       jsonb_build_object('raw_product_name', 'CALABACIN VERDE', 'normalized_product_name', 'Calabacín',
         'category_bracket', 'Hortaliza', 'crates_bought', 8,
-        'total_weight_grams', 64000, 'cost_per_kg', 0.90, 'final_retail_price_per_kg', 1.22),
+        'total_weight_grams', 64000, 'cost_per_kg', 0.90, 'final_retail_price_per_kg', 1.27),
       jsonb_build_object('raw_product_name', 'CAQUI PERSIMON RIBERA', 'normalized_product_name', 'Caqui Persimon',
         'category_bracket', 'Fruta', 'crates_bought', 6,
-        'total_weight_grams', 30000, 'cost_per_kg', 1.50, 'final_retail_price_per_kg', 2.03, 'needs_review', true)
+        'total_weight_grams', 30000, 'cost_per_kg', 1.50, 'final_retail_price_per_kg', 2.12, 'needs_review', true)
     )
   ));
 

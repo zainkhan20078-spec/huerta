@@ -10,8 +10,8 @@ import { findProduct, inventory, openTill, productButton, serverStock, TILL_SYNC
  */
 const PRODUCT = "Producto E2E";
 const PRICES = [
-  { typed: "2,60", markup: "30", onTill: new RegExp(`^${PRODUCT}, 2,60\\s€/kg$`) },
-  { typed: "2,70", markup: "35", onTill: new RegExp(`^${PRODUCT}, 2,70\\s€/kg$`) },
+  { typed: "2,60", markup: "24,4", onTill: new RegExp(`^${PRODUCT}, 2,60\\s€/kg$`) },
+  { typed: "2,82", markup: "34,93", onTill: new RegExp(`^${PRODUCT}, 2,82\\s€/kg$`) },
 ] as const;
 
 test("a manual item priced with the markup presets reaches the open till without a reload", async ({ till, owner }) => {
@@ -35,7 +35,8 @@ test("a manual item priced with the markup presets reaches the open till without
   const markup = form.getByLabel("Markup %", { exact: true });
   const retailPrice = form.getByLabel("Final Retail Price (€/kg)", { exact: true });
   await form.getByRole("button", { name: "50% Premium" }).click();
-  await expect(retailPrice).toHaveValue("3,00");
+  // 2,00 as printed -> 2,09 with IVA + recargo -> × 1,5.
+  await expect(retailPrice).toHaveValue("3,14");
   await retailPrice.fill(price.typed);
   await expect(markup).toHaveValue(price.markup);
   await expect(form.getByRole("button", { name: "50% Premium" })).toHaveAttribute("aria-pressed", "false");

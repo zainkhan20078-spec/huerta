@@ -42,6 +42,7 @@ Using Next.js 14+ (App Router, TypeScript) and the Google Gemini API (`gemini-2.
  - Accepts multiple uploaded images of supplier invoices/delivery notes (`facturas` / `albaranes`).
  - Uses Gemini Vision with a strict JSON schema to extract for each line item: `supplier_name`, `raw_product_name`, `normalized_product_name`, `category_bracket` ('Fruta', 'Verdura', 'Hortaliza', 'Otros'), `brand_on_invoice` (if mentioned), `crates_bought` (integer), `total_weight_kg` (float), `cost_per_kg` (float).
  - Auto-calculates `suggested_retail_price = round(cost_per_kg * 1.35, 2)` (default 35% markup).
+   (Since 2026-12-27 the cost includes IVA + recargo de equivalencia: `cost_per_kg * 1.045` first, see DATABASE.md §1.)
  - Saves items as `'draft'` rows in `invoice_lines` in Supabase.
 
 2. `POST /api/ai/analyze-crate-photo`:

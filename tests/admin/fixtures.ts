@@ -43,7 +43,7 @@ export function makeDraft(overrides: Partial<DraftLineDto> = {}): DraftLineDto {
     weight_per_crate_grams: 6_000,
     cost_per_kg: 2,
     markup_percent: 35,
-    final_retail_price_per_kg: 2.7,
+    final_retail_price_per_kg: 2.82,
     is_promo: false,
     proposed_image_url: null,
     needs_review: false,

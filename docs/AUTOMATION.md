@@ -217,14 +217,18 @@ Ref. 1a2b3c4d
 ```
 A warning line is added when the source shop has less stock on record than requested.
 
-**Nightly report** (`report_sales_by_product_shop`, `daily_shop_sales`, `daily_spoilage`, and
-`v_shop_live_inventory` for the products sold that day only):
+**Nightly report** (`report_sales_by_product_shop`, `daily_shop_sales`, `daily_spoilage`,
+`daily_price_mismatches`, and `v_shop_live_inventory` for the products sold that day only):
 title `Cierre dd/mm/yyyy`; one monospaced block per product sold with kg (3 decimals = exact grams)
 and € for Shop 1 / Shop 2 / Shop 3, `Total 3 tiendas`, and the unsold stock (kg + crates); then per
 shop revenue, gross margin € and %, tickets and average basket; then combined totals; then, only when
 something was written off that day, a **Merma** section (`Spoilage` in `en`): one block per shop with
 each product and the kg written off (`daily_spoilage(day)`, recorded with `record_spoilage`). The
-Merma section is also sent on a day without sales.
+Merma section is also sent on a day without sales. Last, only when a line was charged at another price
+than the list price, **Precios distintos a la lista**: one block per shop with product, sold price, list
+price and number of lines. A sale that reaches the server after the report was sent is not reported.
+- **Cost and margin** are on the supplier cost plus IVA + recargo de equivalencia (×1.045,
+  [DATABASE.md §1](DATABASE.md#1-entities)).
 - **Gross margin €** per shop is the §S7 figure from `daily_shop_sales` (rounded once per day and
   shop), not a sum of per-product rounded margins; the combined margin is the sum of the per-shop
   margins shown above it.

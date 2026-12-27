@@ -109,6 +109,7 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
             value={form.costInput}
             onValueChange={(v) => setForm((f) => setManualCost(f, v))}
             error={errors.cost_per_kg}
+            hint="Como en la factura, sin IVA ni recargo."
             placeholder="0,00"
           />
           <TextField
