@@ -63,7 +63,7 @@ deployment: open **Deployments**, press **⋯** on the latest one and choose **R
   Both tabs then show the same.
 - **Trade that is always up to date:** about 120 products in season, in shop hours, busier on Fridays
   and Saturdays and before a fiesta, and nothing on the real holidays of Zaragoza. Before 09:00
-  "today" is still empty.
+  "today" is still empty. The seven days before are there too, and a day that is over does not change.
 - **An invented answer for any photo they scan.** No photo is kept, and nothing is sent to anybody.
 - **A wait of a few seconds** if they are the first after a quiet while.
 

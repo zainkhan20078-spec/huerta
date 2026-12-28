@@ -545,10 +545,15 @@ to `VISITOR_RPCS`, or its change is lost at once.
 - Only a failure of the database itself replaces it, at most every ten seconds. Whatever is replaced is closed once
   its last request is answered, because an open one keeps some 100 MB. Never let anything a visitor sends lead there.
 
-**The trade is a pure function of the day** (`trade.ts`): every server invents the same week up to this minute and
-goes on with the clock. A visitor who switches a till off gets no more invented tickets there. After the last day of
-the holiday calendar it trades on holidays too. The first screens do not wait for it: their rows are made by the build
-(`first-screens.json`), and the shop opens once the first screen has been sent (`DemoShell`).
+**The trade is a pure function of the day** (`trade.ts`, `product-day.ts`): every server invents the same week up to
+this minute and goes on with the clock. A day that is over stays as it was, because nothing in it depends on the day
+it is looked at from; `tests/public-demo/past-days.test.ts` compares every day of the calendar. So give any new event a
+random sequence of its own, and carry nothing over from further back than the last count (`product-day.ts`). The two
+requests of a day can be approved at any hour, and those nobody answers are turned down when the shops open again (an
+approval from before that still counts: end of `supabase/demo/catalogue.sql`). A visitor who switches a till off gets
+no more invented tickets there. After the last day of the holiday calendar it trades on holidays too. The first screens
+do not wait for it: their rows are made by the build (`first-screens.json`), and the shop opens once the first screen
+has been sent (`DemoShell`).
 
 To run it, build it once (PowerShell: `$env:PUBLIC_DEMO = "1"` first, and `Remove-Item Env:PUBLIC_DEMO` after):
 

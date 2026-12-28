@@ -51,13 +51,10 @@ describe("the day close", () => {
   });
 
   it("gives every day something to look at: a count below zero, sell-outs, waste and an old price", () => {
-    for (const [i, { day, view }] of openDays().entries()) {
+    for (const { day, view } of openDays()) {
       const kinds = new Set(view.review.map((r) => r.kind));
       expect([day, [...kinds].filter((k) => ["money", "difference", "no_detail"].includes(k))]).toEqual([day, []]);
-      // The products planned to sell out get no delivery that morning, and the history starts with
-      // empty shelves: on its first day they have nothing to sell.
-      const planned = i === 0 ? (["negative", "high_waste", "off_list"] as const) : (["negative", "sold_out", "high_waste", "off_list"] as const);
-      for (const kind of planned) expect([day, kind, kinds.has(kind)]).toEqual([day, kind, true]);
+      for (const kind of ["negative", "sold_out", "high_waste", "off_list"] as const) expect([day, kind, kinds.has(kind)]).toEqual([day, kind, true]);
     }
   });
 
@@ -68,7 +65,9 @@ describe("the day close", () => {
   it("still adds up after a visitor has sold, thrown away and moved stock", async () => {
     const ana = new Browser();
     const db = ana.client(shop);
-    const [product] = await read<{ id: string }[]>(db.from("products").select("id").eq("name", "Naranja"));
+    // What Tienda 1 has most of: it can give a crate away after closing too.
+    const { rows } = await read<{ rows: { shop_id: number; product_id: string; remaining_grams: number }[] }>(db.rpc("inventory_snapshot"));
+    const product = { id: rows.filter((r) => r.shop_id === 1).reduce((a, b) => (b.remaining_grams > a.remaining_grams ? b : a)).product_id };
     await read(db.rpc("record_sale", { p_sale_id: crypto.randomUUID(), p_shop_id: 1, p_payment_method: "bizum", p_items: [{ product_id: product.id, grams_sold: 1230, price_per_kg: 1.45 }], p_sold_at: new Date(NOW - 60_000).toISOString() }));
     await read(db.rpc("record_spoilage", { p_event_id: crypto.randomUUID(), p_shop_id: 1, p_product_id: product.id, p_grams: 400 }));
     const { transfer } = await read<{ transfer: { id: string } }>(db.rpc("request_stock_transfer", { p_from_shop_id: 1, p_to_shop_id: 2, p_product_id: product.id, p_crates_requested: 1, p_requested_by: "Caja" }));

@@ -3,7 +3,7 @@ import { totalOf } from "@/lib/admin/shop-words";
 import type { SumSign } from "@/lib/admin/sum";
 import { roundHalfUp } from "@/lib/money";
 import type { DayCloseProduct, DayCloseView, Figures, KiloSum } from "./types";
-import { sumFigures } from "./view";
+import { otherKindWord, sumFigures } from "./view";
 
 /**
  * "Por tienda": the day's two sums with one column per shop and one for the shops together. The
@@ -46,7 +46,7 @@ function kiloRows(shops: readonly KiloSum[], total: KiloSum | null): ShopTableRo
     row("Había", "", (s) => quantity(s.opening)),
     row("Entró", "+", (s) => quantity(s.received)),
     row("Traspasos", "±", transfers),
-    ...kinds.map((kind) => row(`Otro: ${kind}`, "±", (s) => ((s.other[kind] ?? 0) === 0 ? NOTHING : signed(s.other[kind], kg)))),
+    ...kinds.map((kind) => row(`Otro: ${otherKindWord(kind)}`, "±", (s) => ((s.other[kind] ?? 0) === 0 ? NOTHING : signed(s.other[kind], kg)))),
     row("Vendido", "−", (s) => quantity(s.sold)),
     row("Merma", "−", (s) => quantity(s.waste)),
     ...(shops.some((s) => s.difference !== 0) ? [row("No coincide", "±", (s) => (s.difference === 0 ? NOTHING : signed(s.difference, kg)))] : []),

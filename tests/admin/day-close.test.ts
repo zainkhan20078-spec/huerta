@@ -3,6 +3,7 @@ import { buildCsv, csvEur, csvQuantity, guardText } from "@/lib/csv";
 import { buildDayClose } from "@/lib/day-close/build";
 import { dayCloseCsv, dayCloseFileName } from "@/lib/day-close/csv";
 import { defaultCloseDay, parseDayParam } from "@/lib/day-close/day";
+import { dayShopTable } from "@/lib/day-close/shop-table";
 import type { DayCloseProduct, Figures } from "@/lib/day-close/types";
 import { filterProducts, NO_FILTER, sortProducts, sumFigures, tableTotals, type TableFilter } from "@/lib/day-close/view";
 import { normalizeShops } from "@/lib/shops";
@@ -172,6 +173,12 @@ describe("day-close CSV", () => {
     const lines = dayCloseCsv(v, v.products, NO_FILTER).split("\r\n");
     expect(lines[0]).toContain('"Delicias · Otro movimiento: shelf_count"');
     expect(lines.find((l) => l.startsWith('"Limón"'))).toContain(";-0,020;");
+  });
+
+  it("calls a counted stock (after \"Empezar de cero\") a recuento, on the screen and in the file", () => {
+    const v = view({ other_movements: [{ shop_id: 1, product_id: A, kind: "count", grams: -20 }] });
+    expect(dayCloseCsv(v, v.products, NO_FILTER)).toContain('"Delicias · Otro movimiento: recuento"');
+    expect(dayShopTable(v)[0].rows.map((r) => r.label)).toContain("Otro: recuento");
   });
 
   it("names a filtered download as such", () => {

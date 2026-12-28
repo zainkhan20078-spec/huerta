@@ -232,7 +232,8 @@ describe("several weeks of trade", () => {
          union all select ${DAY("w.created_at")}, w.shop_id, w.product_id, w.grams_delta from public.inventory_ledger w where w.movement_type = 'spoilage'
        ),
        expected as (select day, shop_id, product_id, sum(grams) as grams from moves group by 1, 2, 3),
-       ledger as (select ${DAY("created_at")} as day, shop_id, product_id, sum(grams_delta) as grams from public.inventory_ledger group by 1, 2, 3)
+       -- Counted: what the shops had the evening before the history begins.
+       ledger as (select ${DAY("created_at")} as day, shop_id, product_id, sum(grams_delta) as grams from public.inventory_ledger where movement_type <> 'count' group by 1, 2, 3)
        select * from expected e full join ledger l using (day, shop_id, product_id) where e.grams is distinct from l.grams limit 5`,
     );
     expect(wrong).toEqual([]);
