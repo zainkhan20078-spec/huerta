@@ -182,6 +182,7 @@ describe("real data is never simulated over or wiped", () => {
     ["an unsigned transfer request", async () => `select public.request_stock_transfer(2::smallint, 3::smallint, ${await onlyProduct()}, 1, 'Caja Shop 3')`],
     ["a product of its own", async () => `insert into public.products (name) values ('Algo real')`],
     ["a supplier of its own", async () => `insert into public.suppliers (name) values ('Proveedor real')`],
+    ["a switch of Funciones", async () => `select public.set_feature_settings('[{"key":"waste","shop_id":1,"enabled":false}]', 0, 'owner')`],
     ["a sale without a device id", async () => `select public.record_sale(1::smallint, 'cash', jsonb_build_array(jsonb_build_object('product_id', ${await onlyProduct()}, 'grams_sold', 100, 'price_per_kg', 1)))`],
   ])("counts %s as real data", async (_what, statement) => {
     use(await loadedDemo());

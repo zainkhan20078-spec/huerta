@@ -13,6 +13,8 @@ import { requireOwnerPage } from "@/lib/auth/page-auth";
 import { loadDayClose } from "@/lib/day-close/data";
 import { defaultCloseDay, longDay, parseDayParam, YESTERDAY_UNTIL_HOUR } from "@/lib/day-close/day";
 import { REPORT_TIME } from "@/lib/day-close/types";
+import { isOn } from "@/lib/features/resolve";
+import { pageFeatureOverrides } from "@/lib/features/server";
 import { getServiceClient } from "@/lib/supabase/server";
 import { formatTimeMadrid, madridToday } from "@/lib/time";
 
@@ -63,7 +65,7 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
       )}
 
       {view.closingDaysUnset && (
-        <Notice tone="info" title="Di qué días cierra cada tienda" action={<ButtonLink href="/admin/compra#cierre-semanal">Elegir los días</ButtonLink>}>
+        <Notice tone="info" title="Di qué días cierra cada tienda" action={<ButtonLink href="/admin/ajustes#cierre-semanal">Elegir los días</ButtonLink>}>
           Sin eso, un día de descanso se lee como un día sin datos de ventas.
         </Notice>
       )}
@@ -73,9 +75,11 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
       <Incidents view={view} />
       <ProductTable view={view} />
       {/* The day is closed: next, what to buy for tomorrow. */}
-      <ButtonLink href="/admin/compra" variant="primary" size="xl" icon={<ShoppingCart className="size-6" aria-hidden />} className="self-start">
-        Compra para mañana
-      </ButtonLink>
+      {isOn(await pageFeatureOverrides(), "tomorrow_buying") && (
+        <ButtonLink href="/admin/compra" variant="primary" size="xl" icon={<ShoppingCart className="size-6" aria-hidden />} className="self-start">
+          Compra para mañana
+        </ButtonLink>
+      )}
     </div>
   );
 }

@@ -152,6 +152,20 @@ export function unauthorizedText(locale: BotLocale): string {
   return locale === "es" ? "No autorizado" : "Not authorized";
 }
 
+/** What the owner switched off in "Funciones" that stops the bot from acting. */
+export type BotSwitchOff = "alerts" | "transfers";
+
+export function switchedOffReply(locale: BotLocale, what: BotSwitchOff): string {
+  if (locale === "es") {
+    return what === "alerts"
+      ? "Los avisos por mensaje están apagados. No se ha hecho nada: resuélvelo en el panel del encargado."
+      : "Los traspasos están apagados en Funciones. No se ha hecho nada.";
+  }
+  return what === "alerts"
+    ? "Message alerts are switched off. Nothing was done: use the owner dashboard."
+    : "Transfers are switched off. Nothing was done.";
+}
+
 export type ToastKind = "approved" | "rejected" | "already_approved" | "already_rejected" | "not_found" | "conflict" | "error" | "unknown_action";
 
 /** Short callback-query toast (Telegram limit: 200 chars). */

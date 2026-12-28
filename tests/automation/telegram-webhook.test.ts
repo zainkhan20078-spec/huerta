@@ -60,6 +60,25 @@ describe("Telegram update parsing", () => {
   });
 });
 
+describe("switched off in Funciones", () => {
+  it.each([["alerts"], ["transfers"]] as const)("an old button says so and moves nothing (%s)", async (what) => {
+    const { deps, calls, store } = setup();
+    const outcome = await handleTelegramUpdate(callbackUpdate(), { ...deps, switchedOff: async () => what });
+    expect(outcome).toEqual({ kind: "switched_off" });
+    expect(calls.map(methodOf)).toEqual(["answerCallbackQuery"]);
+    expect(jsonBody(calls[0])).toMatchObject({ show_alert: true, text: expect.stringContaining("apagados") });
+    expect(store.claimed).toHaveLength(0);
+    expect(store.approveCalls).toHaveLength(0);
+  });
+
+  it("a message gets no reply", async () => {
+    const { deps, calls } = setup();
+    const message = { update_id: 7, message: { message_id: 1, date: 1765900000, from: { id: 42, is_bot: false, first_name: "Jefe" }, chat: { id: 42, type: "private" }, text: "hola" } };
+    expect(await handleTelegramUpdate(message, { ...deps, switchedOff: async () => "alerts" })).toEqual({ kind: "switched_off" });
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("authorization", () => {
   it("answers 'No autorizado' to anyone but the owner and touches nothing", async () => {
     const { deps, calls, store } = setup();

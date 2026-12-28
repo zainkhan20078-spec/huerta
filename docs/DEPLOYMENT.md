@@ -145,10 +145,14 @@ showcase deployment ([PUBLIC_DEMO.md](PUBLIC_DEMO.md)). Vercel sets `VERCEL_GIT_
     `https://<domain>/admin` with `OWNER_PIN`, scans the first facturas ("Escanear facturas"),
     assigns the crates to the shops and presses "Publicar en las 3 tiendas".
 17. **Pair each tablet.** On Shop 1's tablet open `https://<domain>/pos/1` and enter `STAFF_PIN`
-    (the tablet stays signed in for 30 days). Connect the scale from the till's settings. Repeat
-    with `/pos/2` and `/pos/3`.
-18. **First sale and a test transfer.** Sell one item on each till: its status must read
-    "En línea y al día" and the owner dashboard must show the sale. Request one crate from
+    (the tablet stays signed in for 30 days). Repeat with `/pos/2` and `/pos/3`.
+    A new installation starts with **every till off**: the tablets do waste, stock and transfers but
+    do not sell. To sell on a tablet, first confirm it with metrology (goods sold by weight) and the
+    gestor (tickets), then switch that shop's till on in `https://<domain>/admin/ajustes`
+    ("Funciones") and connect the scale from the till's settings. An installation that already had
+    sales when `20261228200000_feature_switches.sql` was applied keeps its tills on.
+18. **First sale and a test transfer.** Sell one item on each till that is switched on: its status must
+    read "En línea y al día" and the owner dashboard must show the sale. Request one crate from
     another shop ("Otras tiendas" → "Pedir traspaso"): the owner gets the message with
     Aprobar / Rechazar; approve it and check both shops' stock.
 

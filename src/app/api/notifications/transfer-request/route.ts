@@ -3,6 +3,7 @@ import { isInternalCaller } from "@/lib/auth/guards";
 import { assertShopAccess, requireSession, type Session } from "@/lib/auth/session";
 import { ShopIdSchema, UuidSchema } from "@/lib/contracts";
 import { AppError } from "@/lib/errors";
+import { requireFeature } from "@/lib/features/server";
 import { jsonOk, parseBody, route } from "@/lib/http";
 import { notificationSummary, notifyTransferRequest, type NotifyResult } from "@/lib/notifications/transfer";
 import { readRows } from "@/lib/supabase/read";
@@ -28,6 +29,7 @@ function respond(result: NotifyResult): Response {
   if (result.delivered) return jsonOk(notificationSummary(result));
   switch (result.reason) {
     case "not_configured":
+    case "switched_off":
       return jsonOk(notificationSummary(result));
     case "provider":
       return jsonOk(notificationSummary(result), { status: 502 });
@@ -55,5 +57,7 @@ export const POST = route("notifications/transfer-request", async (request) => {
   const session = isInternalCaller(request) ? null : await requireSession();
   const { transfer_id } = await parseBody(request, BodySchema, "Solicitud de aviso no válida");
   if (session) await assertTransferAccess(session, transfer_id);
+  await requireFeature("owner_messages");
+  await requireFeature("transfers");
   return respond(await notifyTransferRequest(transfer_id));
 });

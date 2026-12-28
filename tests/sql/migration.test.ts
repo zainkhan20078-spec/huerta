@@ -44,6 +44,7 @@ describe("migration", () => {
       "supabase/migrations/20261228100100_stock_history.sql",
       "supabase/migrations/20261228100150_stock_currency.sql",
       "supabase/migrations/20261228100200_weekly_closing_days.sql",
+      "supabase/migrations/20261228200000_feature_switches.sql",
     ]);
   });
 

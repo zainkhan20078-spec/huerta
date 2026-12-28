@@ -9,6 +9,7 @@ import { formatForecastMessage } from "./format";
 export function createMorningForecastJob(getClient: () => ServiceClient = getServiceClient): CronJobDefinition {
   return {
     name: "morning-forecast",
+    feature: "buying_advice",
     async compute(date) {
       const { rows, events } = await loadForecastInputs(getClient(), date);
       const forecast = computeForecast(date, rows, events);

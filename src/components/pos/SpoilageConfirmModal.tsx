@@ -10,7 +10,7 @@ import { playErrorTone } from "@/lib/audio/chime";
 import { loginHref } from "@/lib/auth/login-href";
 import type { ShopId } from "@/lib/contracts";
 import type { SpoilageResponse } from "@/lib/pos/schemas";
-import { SPOILAGE_OFFLINE_MESSAGE, spoilageSummary, submitSpoilage, type SpoilageTarget } from "@/lib/pos/spoilage-client";
+import { SPOILAGE_OFFLINE_MESSAGE, spoilageSummary, submitSpoilage, TYPED_WEIGHT_NOTE, type SpoilageTarget } from "@/lib/pos/spoilage-client";
 import { shopName, type Shop } from "@/lib/shops";
 
 /**
@@ -37,7 +37,8 @@ export function SpoilageConfirmModal({
   const shop = shopName(shops, shopId);
 
   const submit = async () => {
-    const outcome = await record.run({ event_id: target.eventId, shop_id: shopId, product_id: target.product.id, grams: target.grams }, { online });
+    const note = target.typed ? TYPED_WEIGHT_NOTE : undefined;
+    const outcome = await record.run({ event_id: target.eventId, shop_id: shopId, product_id: target.product.id, grams: target.grams, note }, { online });
     if (outcome.ok) onRecorded(outcome.data, target);
     else playErrorTone();
   };

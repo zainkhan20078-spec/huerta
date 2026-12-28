@@ -1,6 +1,8 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { isSessionError, requestJson, type FetchLike, type RequestError } from "@/lib/client/request";
-import { ProductSchema, StockTransferSchema } from "@/lib/contracts";
+import { ProductSchema, StockTransferSchema, type ShopId } from "@/lib/contracts";
+import type { FeatureOverride } from "@/lib/features/resolve";
+import { keepWithheld } from "@/lib/features/till";
 import { log, zodSummary } from "@/lib/log";
 import type { Database } from "@/lib/supabase/database.types";
 import { applyCatalogChange, applyLedgerToCatalog, catalogFromSnapshot, type CatalogChange, type CatalogState } from "./catalog";
@@ -34,6 +36,8 @@ export interface LiveCatalogSnapshot extends CatalogState {
    * A session error (isSessionError) means the PIN must be entered again.
    */
   syncError: RequestError | null;
+  /** The feature switches as last received from the server; undefined while none arrived. */
+  features: readonly FeatureOverride[] | undefined;
 }
 
 interface ChangePayload {
@@ -48,6 +52,8 @@ export interface LiveCatalogDeps {
   realtimeAvailable?: () => boolean;
   fetchImpl?: FetchLike;
   now?: () => number;
+  /** The till's shop: what a switch makes the server withhold is kept until the till applies it. */
+  shopId?: ShopId;
 }
 
 export class LiveCatalogStore {
@@ -69,7 +75,7 @@ export class LiveCatalogStore {
 
   constructor(initial: PosInventoryResponse, deps: LiveCatalogDeps = {}) {
     this.deps = deps;
-    this.snap = { ...catalogFromSnapshot(initial), mode: "connecting", lastSyncAt: null, syncError: null };
+    this.snap = { ...catalogFromSnapshot(initial), mode: "connecting", lastSyncAt: null, syncError: null, features: initial.features };
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -277,14 +283,21 @@ export class LiveCatalogStore {
     }
     if (!this.started) return;
     const current = this.snap;
-    const next = catalogFromSnapshot(result.data, current.recentEvents, this.inflightChanges ?? []);
-    this.emit({ ...next, mode: current.mode, lastSyncAt: (this.deps.now ?? Date.now)(), syncError: null });
+    // Unchanged switches keep the same array, so the till re-renders nothing for them.
+    const features = sameSwitches(current.features, result.data.features) ? current.features : result.data.features ?? current.features;
+    let next: CatalogState = catalogFromSnapshot(result.data, current.recentEvents, this.inflightChanges ?? []);
+    if (this.deps.shopId !== undefined && features !== undefined) next = keepWithheld(current, next, features, this.deps.shopId);
+    this.emit({ ...next, features, mode: current.mode, lastSyncAt: (this.deps.now ?? Date.now)(), syncError: null });
   }
 
   private setSyncError(error: RequestError): void {
     const current = this.snap.syncError;
     if (current?.code !== error.code || current.message !== error.message) this.emit({ ...this.snap, syncError: error });
   }
+}
+
+function sameSwitches(a: readonly FeatureOverride[] | undefined, b: readonly FeatureOverride[] | undefined): boolean {
+  return a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** The banner text for a failed reconciliation. The stock on screen stays as it was. */

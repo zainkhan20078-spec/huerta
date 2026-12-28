@@ -119,6 +119,46 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("sources switched off in Funciones", () => {
+  it("neither simulates nor lets a simulation go on when the simulator is off", () => {
+    const { ctl } = setup({ serial: null });
+    ctl.start();
+    ctl.enableSimulation();
+    ctl.setSimulatedGrams(500);
+    ctl.allowSources({ serial: true, simulator: false });
+    expect(ctl.getSnapshot()).toMatchObject({ status: "unsupported", grams: 0 });
+    ctl.enableSimulation();
+    expect(ctl.getSnapshot().status).toBe("unsupported");
+    ctl.allowSources({ serial: true, simulator: true });
+    ctl.enableSimulation();
+    expect(ctl.getSnapshot().status).toBe("simulated");
+    ctl.stop();
+  });
+
+  it("closes the scale while it is off and reconnects it when it is back", async () => {
+    const serial = new FakeSerial();
+    const port = new FakePort();
+    serial.ports = [port];
+    const { ctl } = setup({ serial });
+    ctl.allowSources({ serial: false, simulator: false });
+    ctl.start();
+    await settle();
+    ctl.connect();
+    await settle();
+    expect(port.opened).toHaveLength(0);
+    expect(serial.requestPort).not.toHaveBeenCalled();
+
+    ctl.allowSources({ serial: true, simulator: false });
+    await settle();
+    expect(ctl.getSnapshot().status).toBe("connected");
+    ctl.allowSources({ serial: false, simulator: false });
+    await settle();
+    expect(port.isOpen).toBe(false);
+    expect(ctl.getSnapshot()).toMatchObject({ status: "idle", grams: 0 });
+    ctl.stop();
+  });
+});
+
 describe("ScaleController", () => {
   it("reports unsupported browsers and still allows the simulator", () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
@@ -344,9 +384,9 @@ describe("the simulated scale", () => {
   it("refuses a tap while moving, as with a real scale, and takes it once still", () => {
     const ctl = simulated();
     ctl.setSimulatedGrams(500);
-    expect(checkScaleWeight(ctl.getSnapshot())).toMatchObject({ ok: false, problem: "unstable" });
+    expect(checkScaleWeight(ctl.getSnapshot(), { simulator: true })).toMatchObject({ ok: false, problem: "unstable" });
     vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
-    expect(checkScaleWeight(ctl.getSnapshot())).toEqual({ ok: true, grams: 500 });
+    expect(checkScaleWeight(ctl.getSnapshot(), { simulator: true })).toEqual({ ok: true, grams: 500 });
   });
 
   it("returns to zero when the goods are lifted off", () => {
@@ -367,7 +407,7 @@ describe("the simulated scale", () => {
     ctl.setSimulatedGrams(20_000);
     vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
     expect(reading(ctl)).toEqual({ grams: 15_500, stable: false, overload: true });
-    expect(checkScaleWeight(ctl.getSnapshot())).toMatchObject({ ok: false });
+    expect(checkScaleWeight(ctl.getSnapshot(), { simulator: true })).toMatchObject({ ok: false });
   });
 
   it("settles at once with reduced motion", () => {

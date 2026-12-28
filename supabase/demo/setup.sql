@@ -30,6 +30,7 @@ begin
      or exists (select 1 from public.invoices)
      or exists (select 1 from public.sales)
      or exists (select 1 from public.inventory_ledger)
+     or exists (select 1 from public.feature_setting_changes)
   then
     raise exception 'DEMO_SETUP_REFUSED: this database already has data. The demo needs its own empty project.';
   end if;
@@ -91,7 +92,8 @@ revoke all on public.public_demo_state, public.public_demo_writes, public.public
 -- public_demo_foreign_data -----------------------------------------------------
 -- The one question behind every guard: does this database hold anything the demo
 -- did not create? The demo signs all it writes: its till id on sales, a supplier
--- it seeded on every invoice, "Demo" on waste notes and transfer requests.
+-- it seeded on every invoice, "Demo" on waste notes and transfer requests. It never
+-- stores a switch of "Funciones": what a visitor switches stays in their browser.
 create or replace function public.public_demo_foreign_data()
 returns boolean
 language sql
@@ -110,6 +112,8 @@ as $$
       or exists (select 1 from public.invoices i where i.supplier_id is null)
       or exists (select 1 from public.inventory_ledger l where l.movement_type = 'spoilage' and coalesce(l.note, '') not like 'Demo:%')
       or exists (select 1 from public.stock_transfers t where coalesce(t.requested_by, '') not like 'Demo%')
+      or exists (select 1 from public.feature_setting_changes)
+      or exists (select 1 from public.feature_settings f where not f.baseline)
 $$;
 
 -- public_demo_marker -----------------------------------------------------------
@@ -1074,6 +1078,8 @@ begin
     public.webhook_events,
     public.cron_runs,
     public.auth_pin_attempts,
+    public.feature_settings,
+    public.feature_setting_changes,
     public.public_demo_writes,
     public.public_demo_own,
     public.public_demo_products

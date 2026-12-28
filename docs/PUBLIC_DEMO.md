@@ -166,6 +166,8 @@ Run `select public.public_demo_reset();`: if it answers `blocked`, replace the d
 - Each open day has something to look at when closing it (*Cierre*): waste, products that ran out, one
   count below zero and a few sales at an old price. The day still adds up to the gram.
 - *Compra para mañana* works from that week. The shops open every weekday, and visitors cannot change it.
+- *Funciones*: what a visitor switches changes only what they see, in their browser, for a day. Tiendas 1
+  and 2 always sell; Tienda 3 starts with its till off (waste and stock only), and a visitor can try it.
 - Every night (02:00 UTC) everything goes back to the start, with a week of history.
 - Visitors share the data until then: one can see what another did.
 - **A free Supabase project pauses after about a week without use.** The site then shows errors. In
