@@ -5,9 +5,11 @@ import { DayChips, PURCHASE_PATH } from "@/components/admin/purchase/DayChips";
 import { MarketList } from "@/components/admin/purchase/MarketList";
 import { PurchaseTable } from "@/components/admin/purchase/PurchaseTable";
 import { RefreshButton } from "@/components/admin/RefreshButton";
+import { ClosingDaysSettings } from "@/components/admin/settings/ClosingDaysSettings";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { Notice } from "@/components/ui/Notice";
 import { requireOwnerPage } from "@/lib/auth/page-auth";
+import { closingDaysUnset } from "@/lib/closing-days";
 import { longDay } from "@/lib/day-close/day";
 import { loadPurchase } from "@/lib/purchase/data";
 import { parsePurchaseDay } from "@/lib/purchase/day";
@@ -52,6 +54,11 @@ export default async function PurchasePage({ searchParams }: { searchParams: Sea
       </section>
 
       {problem !== null && <Notice tone="warn">{problem}</Notice>}
+      {closingDaysUnset(view.closingDays) && (
+        <Notice tone="warn" title="Di qué días cierra cada tienda" action={<ButtonLink href="#cierre-semanal">Elegir los días</ButtonLink>}>
+          Sin eso, la media de 7 días cuenta como abiertos los días que una tienda no abre, y la compra sale corta.
+        </Notice>
+      )}
       {view.closed !== null ? (
         <Notice
           tone="warn"
@@ -73,6 +80,8 @@ export default async function PurchasePage({ searchParams }: { searchParams: Sea
           <PurchaseTable view={view} />
         </>
       )}
+
+      <ClosingDaysSettings />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { closesWeekly, closingDaysUnset, WEEKLY_CLOSURE_NAME, type ShopClosingDays } from "@/lib/closing-days";
 import { toCents } from "@/lib/money";
 import type { Unit } from "@/lib/quantity";
 import type { PaymentMethod } from "@/lib/contracts";
@@ -57,6 +58,8 @@ export interface DayCloseRaw {
   payments: Array<{ shop_id: number; payment_method: PaymentMethod; tickets: number; total: number }>;
   /** Calendar holidays of the day that close the shops. */
   closures: string[];
+  /** Each shop's weekly closing days. */
+  closingDays: ShopClosingDays[];
   /** stock_currency(day): where the recorded stock is not current. */
   currency: {
     shops: Array<{ shop_id: number; gap_before: string | null; gap_on_day: boolean }>;
@@ -166,12 +169,12 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
   }));
 
   // A shop's state comes from its tickets and the calendar, never from a zero figure.
-  const closure = raw.closures[0] ?? null;
+  const closures = shops.map((s) => raw.closures[0] ?? (closesWeekly(raw.closingDays, s.id, day) ? WEEKLY_CLOSURE_NAME : null));
   const dayTotals = new Map((raw.day_totals ?? []).map((t) => [t.shop_id, t]));
-  const states = shops.map((s) =>
+  const states = shops.map((s, i) =>
     shopDayState({
       tickets: report.shop_totals.find((t) => t.shop_id === s.id)?.tickets ?? 0,
-      closed: raw.closures.length > 0,
+      closed: closures[i] !== null,
       totalOnly: dayTotals.has(s.id),
     }),
   );
@@ -301,7 +304,7 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
     shops: shops.map((s, i) => ({
       ...s,
       state: states[i],
-      closure: states[i] === "closed" ? closure : null,
+      closure: states[i] === "closed" ? closures[i] : null,
       verdict: verdicts[i],
       salesKnown: known[i],
     })),
@@ -316,6 +319,7 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
       laterDayTickets: raw.late_sales.reduce((acc, l) => acc + l.later_day_tickets, 0),
     },
     checks: { verdict, rowsChecked, rowsWithDifference, moneyGaps },
+    closingDaysUnset: closingDaysUnset(raw.closingDays),
     kilos: kiloSums(products, known, openDay),
   };
   return { ...view, review: reviewItems(view, { openDay }) };

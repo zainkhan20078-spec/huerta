@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { isWeeklyClosure } from "@/lib/closing-days";
 import { readRows } from "@/lib/supabase/read";
 import { callRpcAllRows } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
@@ -14,7 +15,8 @@ import { FIESTA_WINDOW_DAYS, type CalendarEventRow, type ForecastInputRow } from
  * → {uva%blanca%}) into affected_product_ids and omits targeted rows that match no product, so
  * "no ids and no categories" always means "applies to everything". Every view column is
  * nullable in the generated types; the event fields the table declares NOT NULL are still
- * required here (a null throws).
+ * required here (a null throws). Weekly closing days count only for D itself: a shop's usual
+ * day off needs no "buy for one more day" notice.
  */
 
 const ForecastRowsSchema = z.array(
@@ -54,5 +56,5 @@ export async function loadForecastInputs(client: ServiceClient, date: string): P
       .order("event_date")
       .order("event_name"),
   ]);
-  return { rows, events: readRows("v_calendar_events", EventRowsSchema, events) };
+  return { rows, events: readRows("v_calendar_events", EventRowsSchema, events).filter((e) => e.event_date === date || !isWeeklyClosure(e.affected_product_ids)) };
 }

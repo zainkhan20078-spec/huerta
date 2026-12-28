@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { loadClosingDays } from "@/lib/closing-days-data";
 import { PaymentMethodSchema } from "@/lib/contracts";
 import type { NightlyDailyRow, NightlySalesRow, NightlySpoilageRow } from "@/lib/reports/nightly-data";
 import { PriceMismatchRowsSchema } from "@/lib/reports/price-mismatch";
@@ -47,7 +48,7 @@ const CurrencySchema: z.ZodType<DayCloseRaw["currency"]> = z.object({
   since: z.array(z.object({ shop_id: DbInt, product_id: DbId, day: z.iso.date() })),
 });
 
-const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency">> = z.object({
+const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays">> = z.object({
   sales: z.array(SalesRow),
   daily: z.array(DailyRow),
   spoilage: z.array(SpoilageRow),
@@ -79,10 +80,11 @@ const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency">> = z.object({
 });
 
 export async function loadDayClose(client: ServiceClient, day: string, options: { openDay?: boolean } = {}): Promise<DayCloseView> {
-  const [raw, currency, shops] = await Promise.all([
+  const [raw, currency, closingDays, shops] = await Promise.all([
     callRpc(client, "day_close", { p_day: day, p_report_time: REPORT_TIME }, DayCloseSchema),
     callRpc(client, "stock_currency", { p_day: day }, CurrencySchema),
+    loadClosingDays(client),
     loadShops(client),
   ]);
-  return buildDayClose(day, shops, { ...raw, currency, spoilage: raw.spoilage.filter((r) => r.grams > 0) }, options);
+  return buildDayClose(day, shops, { ...raw, currency, closingDays, spoilage: raw.spoilage.filter((r) => r.grams > 0) }, options);
 }

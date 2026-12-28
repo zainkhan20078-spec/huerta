@@ -1,3 +1,4 @@
+import { closesWeekly, isWeeklyClosure, type ShopClosingDays } from "@/lib/closing-days";
 import { alertMagnitude, computeForecast, type CalendarEventRow, type ForecastInputRow } from "@/lib/forecast/advisor";
 import { CRATE_WORDS, formatCount, roundHalfUp } from "@/lib/money";
 import type { Unit } from "@/lib/quantity";
@@ -23,6 +24,7 @@ export interface CalendarEntry {
   event_date: string;
   event_name: string;
   shops_closed: boolean;
+  affected_product_ids: readonly string[];
 }
 
 export interface PurchaseInputs {
@@ -38,6 +40,7 @@ export interface PurchaseInputs {
   };
   /** Calendar events of [day − HISTORY_DAYS, day + CALENDAR_SEARCH_DAYS]. */
   calendar: readonly CalendarEntry[];
+  closingDays: ShopClosingDays[];
 }
 
 const UNIT: Unit = "g";
@@ -54,20 +57,22 @@ function warnings(stockByShop: ReadonlyArray<number | null>, shops: readonly Sho
   return out;
 }
 
-export function buildPurchase({ day, now, shops, forecast, history, currency, calendar }: PurchaseInputs): PurchaseView {
+export function buildPurchase({ day, now, shops, forecast, history, currency, calendar, closingDays }: PurchaseInputs): PurchaseView {
   const today = madridToday(now);
   const result = computeForecast(day, forecast.rows, forecast.events);
 
   const closedDays = new Set(calendar.filter((e) => e.shops_closed).map((e) => e.event_date));
   const lastCounted = addDays(day, -1) < today ? addDays(day, -1) : today;
-  const outDays = outOfStockDays(history, { from: addDays(day, -HISTORY_DAYS), countFrom: addDays(day, -7), countTo: lastCounted, closed: closedDays }, UNIT);
+  const closedShop = (shopId: number, d: string) => closesWeekly(closingDays, shopId, d);
+  const window = { from: addDays(day, -HISTORY_DAYS), countFrom: addDays(day, -7), countTo: lastCounted, closed: closedDays, closedShop };
+  const outDays = outOfStockDays(history, window, UNIT);
 
   // Days of the average already over (today is still selling), and each shop's days without sales.
   const sold = new Set(history.days.filter((d) => d.sold_grams > 0).map((d) => `${d.shop_id}:${d.day}`));
   const averaged: string[] = [];
   for (let d = addDays(day, -7); d < day && d < today; d = addDays(d, 1)) averaged.push(d);
   const missingSales = shops.flatMap((shop) => {
-    const states = averaged.map((d) => shopDayState({ tickets: sold.has(`${shop.id}:${d}`) ? 1 : 0, closed: closedDays.has(d) }));
+    const states = averaged.map((d) => shopDayState({ tickets: sold.has(`${shop.id}:${d}`) ? 1 : 0, closed: closedDays.has(d) || closedShop(shop.id, d) }));
     const days = states.filter((s) => s === "missing").length;
     return days > 0 ? [{ shop: shop.name, days, of: states.filter((s) => s !== "closed").length }] : [];
   });
@@ -131,7 +136,13 @@ export function buildPurchase({ day, now, shops, forecast, history, currency, ca
   const firstShown = addDays(day, -1) < today ? addDays(day, -1) : today;
   for (let d = firstShown; d <= addDays(day, CALENDAR_DAYS_AFTER); d = addDays(d, 1)) {
     const events = calendar.filter((e) => e.event_date === d);
-    if (events.length > 0) calendarDays.push({ date: d, names: [...new Set(events.map((e) => e.event_name))], closed: events.some((e) => e.shops_closed) });
+    if (events.length === 0) continue;
+    calendarDays.push({
+      date: d,
+      names: [...new Set(events.map((e) => e.event_name))],
+      closed: events.some((e) => e.shops_closed),
+      weekly: events.every((e) => isWeeklyClosure(e.affected_product_ids)),
+    });
   }
 
   let nextOpenDay: string | null = null;
@@ -148,6 +159,9 @@ export function buildPurchase({ day, now, shops, forecast, history, currency, ca
     nextOpenDay,
     calendar: calendarDays,
     missingSales,
+    closingDays,
+    closedThatDay: result.closed ? [] : shops.filter((s) => closedShop(s.id, day)).map((s) => s.name),
+    adjusted: closingDays.some((s) => (s.weekdays?.length ?? 0) > 0),
     rows,
     skipped: result.skipped,
   };

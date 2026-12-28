@@ -52,13 +52,16 @@ function Warnings({ row }: { row: PurchaseRow }) {
 /** average × weekday × fiesta, + 10 %, − stock, up to whole crates. */
 function Arithmetic({ row, view }: { row: PurchaseRow; view: PurchaseView }) {
   const lines: Array<[string, string]> = [
-    [`Vendido en los 7 días anteriores`, quantity(row, row.sold)],
+    [view.adjusted ? "Ventas de 7 días, ajustadas a los días que abre cada tienda" : "Vendido en los 7 días anteriores", quantity(row, row.sold)],
     [`Entre ${formatCount(row.openDays, { one: "día abierto", other: "días abiertos" })}: media diaria`, quantity(row, row.average)],
     [`× ${WEEKDAY_NAMES_ES[weekdayOf(view.day)]}`, factor(row.weekdayFactor)],
     [row.fiestaName ? `× ${row.fiestaName}` : "× sin fiesta cerca", factor(row.fiestaMultiplier)],
     ["Previsión del día", quantity(row, row.expected)],
     [`Con ${formatPercent(Math.round((row.safetyBuffer - 1) * 100))} de margen`, quantity(row, row.buffered)],
-    [row.stockShown === "full" ? "− Stock de las tiendas" : "− Stock registrado (puede no ser real)", quantity(row, row.stock)],
+    [
+      row.stockShown !== "full" ? "− Stock registrado (puede no ser real)" : view.closedThatDay.length > 0 ? "− Stock de las tiendas que abren" : "− Stock de las tiendas",
+      quantity(row, row.stock),
+    ],
     ["Falta", quantity(row, row.needed)],
     [`En cajas de ${quantity(row, row.crateSize)}, hacia arriba`, formatCount(row.crates, CRATE_WORDS)],
   ];
@@ -182,7 +185,7 @@ export function PurchaseTable({ view }: { view: PurchaseView }) {
         <Button
           icon={<Download className="size-5" aria-hidden />}
           disabled={rows.length === 0}
-          onClick={() => downloadTextFile(purchaseFileName(view.day, filtered), purchaseCsv(rows))}
+          onClick={() => downloadTextFile(purchaseFileName(view.day, filtered), purchaseCsv(rows, { adjusted: view.adjusted }))}
         >
           Descargar CSV
         </Button>

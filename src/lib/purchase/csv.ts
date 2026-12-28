@@ -26,7 +26,9 @@ const HEADER = [
   "Avisos",
 ];
 
-export function purchaseCsv(rows: readonly PurchaseRow[]): string {
+/** `adjusted`: a shop takes a weekday off, so the 7-day sales are adjusted to the days open. */
+export function purchaseCsv(rows: readonly PurchaseRow[], { adjusted = false }: { adjusted?: boolean } = {}): string {
+  const header = adjusted ? HEADER.map((h) => (h === "Vendido 7 días" ? "Ventas 7 días (ajustadas a días abiertos)" : h)) : HEADER;
   const body = rows.map((r): CsvCell[] => {
     const quantity = (amount: number) => csvQuantity({ amount, unit: r.unit });
     return [
@@ -51,7 +53,7 @@ export function purchaseCsv(rows: readonly PurchaseRow[]): string {
       r.warnings.join(" · "),
     ];
   });
-  return buildCsv([HEADER, ...body]);
+  return buildCsv([header, ...body]);
 }
 
 export function purchaseFileName(day: string, filtered: boolean): string {

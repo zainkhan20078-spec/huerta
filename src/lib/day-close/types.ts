@@ -188,6 +188,8 @@ export interface DayCloseView {
     rowsWithDifference: number;
     moneyGaps: MoneyGap[];
   };
+  /** True until the owner has set every shop's weekly closing days. */
+  closingDaysUnset: boolean;
   /**
    * Per shop, and the shops whose sum is complete added up; `leftOut` are the others, and
    * total is null when there is none. The day still running counts "nothing sold yet" as 0.

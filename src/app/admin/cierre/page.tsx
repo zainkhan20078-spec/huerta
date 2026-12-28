@@ -62,6 +62,12 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
         </Notice>
       )}
 
+      {view.closingDaysUnset && (
+        <Notice tone="info" title="Di qué días cierra cada tienda" action={<ButtonLink href="/admin/compra#cierre-semanal">Elegir los días</ButtonLink>}>
+          Sin eso, un día de descanso se lee como un día sin datos de ventas.
+        </Notice>
+      )}
+
       <Verdict view={view} openDay={isToday} />
       <DaySummary view={view} openDay={isToday} />
       <Incidents view={view} />

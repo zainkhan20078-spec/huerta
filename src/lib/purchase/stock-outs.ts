@@ -23,15 +23,17 @@ export interface OutOfStockWindow {
   countTo: string;
   /** Days the shops were closed: not counted. */
   closed: ReadonlySet<string>;
+  /** A shop's own closing days: not counted for that shop. */
+  closedShop?: (shopId: number, day: string) => boolean;
 }
 
 /** Product id -> number of days of the window on which some shop that sells it had none left. */
 export function outOfStockDays(history: StockHistory, window: OutOfStockWindow, unit: Unit = "g"): Map<string, number> {
-  const series = new Map<string, { productId: string; opening: number; net: Map<string, number>; sold: boolean }>();
+  const series = new Map<string, { shopId: number; productId: string; opening: number; net: Map<string, number>; sold: boolean }>();
   const entry = (shopId: number, productId: string) => {
     const key = `${shopId}:${productId}`;
     let s = series.get(key);
-    if (!s) series.set(key, (s = { productId, opening: 0, net: new Map(), sold: false }));
+    if (!s) series.set(key, (s = { shopId, productId, opening: 0, net: new Map(), sold: false }));
     return s;
   };
   for (const o of history.opening) entry(o.shop_id, o.product_id).opening = o.grams;
@@ -47,7 +49,7 @@ export function outOfStockDays(history: StockHistory, window: OutOfStockWindow, 
     let balance = s.opening;
     for (let day = window.from; day <= window.countTo; day = addDays(day, 1)) {
       balance += s.net.get(day) ?? 0;
-      if (day < window.countFrom || window.closed.has(day) || balance > SOLD_OUT_MAX[unit]) continue;
+      if (day < window.countFrom || window.closed.has(day) || window.closedShop?.(s.shopId, day) || balance > SOLD_OUT_MAX[unit]) continue;
       const days = outDays.get(s.productId) ?? new Set<string>();
       days.add(day);
       outDays.set(s.productId, days);

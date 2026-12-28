@@ -1,3 +1,4 @@
+import type { ShopClosingDays } from "@/lib/closing-days";
 import type { Unit } from "@/lib/quantity";
 
 /**
@@ -73,6 +74,8 @@ export interface CalendarDay {
   /** Holiday and fiesta names, in calendar order. */
   names: string[];
   closed: boolean;
+  /** Closed only because every shop takes that weekday off. */
+  weekly: boolean;
 }
 
 export interface PurchaseView {
@@ -89,6 +92,11 @@ export interface PurchaseView {
   calendar: CalendarDay[];
   /** Past days of the 7 on which a shop has no sales recorded: the average counts them as none. */
   missingSales: Array<{ shop: string; days: number; of: number }>;
+  closingDays: ShopClosingDays[];
+  /** Shops that take `day`'s weekday off (when not all do): their sales and stock are left out. */
+  closedThatDay: string[];
+  /** Some shop has a weekly closing day: the 7-day sales are adjusted to the days each one opens. */
+  adjusted: boolean;
   rows: PurchaseRow[];
   /** Products without sales in 7 days or a usual order, left out by computeForecast. */
   skipped: number;

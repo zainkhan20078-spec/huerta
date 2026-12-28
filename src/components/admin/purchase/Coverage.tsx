@@ -1,5 +1,6 @@
 import { Card } from "@/components/ui/Card";
 import { Notice } from "@/components/ui/Notice";
+import { weekdayList } from "@/lib/closing-days";
 import { longDay } from "@/lib/day-close/day";
 import { formatCount } from "@/lib/money";
 import { relativeDay, shortDay } from "@/lib/purchase/reasons";
@@ -14,8 +15,10 @@ export function Coverage({ view }: { view: PurchaseView }) {
   const daysAhead = daysBetween(view.today, view.day);
   // Days between today and the chosen day: no sales yet, but the average counts them.
   const missing = Math.max(0, daysAhead - 1);
-  const closures = view.calendar.filter((c) => c.closed && c.date >= view.today);
-  const closedNext = view.calendar.some((c) => c.closed && c.date === addDays(view.day, 1));
+  // Weekly days off are listed once, not date by date.
+  const closures = view.calendar.filter((c) => c.closed && !c.weekly && c.date >= view.today);
+  const closedNext = view.calendar.some((c) => c.closed && !c.weekly && c.date === addDays(view.day, 1));
+  const weekly = view.closingDays.filter((s) => (s.weekdays?.length ?? 0) > 0);
 
   return (
     <div className="flex flex-col gap-3">
@@ -58,6 +61,17 @@ export function Coverage({ view }: { view: PurchaseView }) {
           No cuenta la merma que habrá ni los pedidos ya hechos que aún no estén descargados y publicados. Es una recomendación: Huerta no hace ningún
           pedido.
         </p>
+        {view.closedThatDay.length > 0 && (
+          <p className="font-semibold">
+            {view.closedThatDay.join(", ")}: no abre ese día, ni sus ventas ni su stock cuentan.
+          </p>
+        )}
+        {weekly.length > 0 && (
+          <p>
+            <span className="font-semibold">Cierre semanal: </span>
+            {weekly.map((s) => `${s.name} ${weekdayList(s.weekdays ?? [])}`).join(" · ")}
+          </p>
+        )}
         {closures.length > 0 && (
           <p className="num">
             <span className="font-semibold">Cierres: </span>

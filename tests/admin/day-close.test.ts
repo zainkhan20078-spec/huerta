@@ -58,6 +58,7 @@ function raw(over: Partial<DayCloseRaw> = {}): DayCloseRaw {
       { shop_id: 2, payment_method: "card", tickets: 1, total: 1 },
     ],
     closures: [],
+    closingDays: [],
     price_differences: [],
     // Shops 3 and 7 had no sales on the day; their products arrived before it.
     currency: {

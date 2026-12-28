@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { loadClosingDays } from "@/lib/closing-days-data";
 import { loadForecastInputs } from "@/lib/forecast/data";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc } from "@/lib/supabase/rpc-errors";
@@ -30,21 +31,29 @@ const CurrencySchema = z.object({
   since: z.array(z.object({ shop_id: DbInt, product_id: DbId, day: z.iso.date() })),
 });
 
-const CalendarRows = z.array(z.object({ event_date: z.iso.date(), event_name: z.string(), shops_closed: z.boolean() }));
+const CalendarRows = z.array(
+  z.object({
+    event_date: z.iso.date(),
+    event_name: z.string(),
+    shops_closed: z.boolean(),
+    affected_product_ids: z.array(z.string()).nullable().transform((v) => v ?? []),
+  }),
+);
 
 export async function loadPurchase(client: ServiceClient, day: string, now: Date): Promise<PurchaseView> {
-  const [forecast, history, currency, calendar, shops] = await Promise.all([
+  const [forecast, history, currency, calendar, closingDays, shops] = await Promise.all([
     loadForecastInputs(client, day),
     callRpc(client, "stock_history", { p_from: addDays(day, -HISTORY_DAYS), p_to: addDays(day, -1) }, HistorySchema),
     callRpc(client, "stock_currency", { p_day: madridToday(now) }, CurrencySchema),
     client
       .from("v_calendar_events")
-      .select("event_date, event_name, shops_closed")
+      .select("event_date, event_name, shops_closed, affected_product_ids")
       .gte("event_date", addDays(day, -HISTORY_DAYS))
       .lte("event_date", addDays(day, CALENDAR_SEARCH_DAYS))
       .order("event_date")
       .order("event_name"),
+    loadClosingDays(client),
     loadShops(client),
   ]);
-  return buildPurchase({ day, now, shops, forecast, history, currency, calendar: readRows("v_calendar_events", CalendarRows, calendar) });
+  return buildPurchase({ day, now, shops, forecast, history, currency, closingDays, calendar: readRows("v_calendar_events", CalendarRows, calendar) });
 }

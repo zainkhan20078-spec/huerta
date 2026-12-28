@@ -1,4 +1,5 @@
 import { Notice } from "@/components/ui/Notice";
+import { WEEKLY_CLOSURE_NAME } from "@/lib/closing-days";
 import { SOURCE_TEXT } from "@/lib/day-close/review";
 import type { DayCloseProduct, DayCloseShop, DayCloseView, SourceGap } from "@/lib/day-close/types";
 import { formatCount, formatEur, formatInt } from "@/lib/money";
@@ -128,7 +129,8 @@ export function Verdict({ view, openDay }: { view: DayCloseView; openDay: boolea
   if (checks.rowsChecked === 0) {
     return (
       <Notice tone="info" title={closed.length === shops.length ? "Tiendas cerradas" : "Sin movimientos este día"}>
-        {closed[0]?.closure ? `Festivo: ${closed[0].closure}. ` : ""}No hay ventas, descargas, traspasos ni merma registrados, ni stock anterior.
+        {closed[0]?.closure ? `${closed[0].closure === WEEKLY_CLOSURE_NAME ? "" : "Festivo: "}${closed[0].closure}. ` : ""}No hay ventas, descargas,
+        traspasos ni merma registrados, ni stock anterior.
       </Notice>
     );
   }

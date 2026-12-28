@@ -134,8 +134,8 @@ describe("the buying screen and the 04:30 message", () => {
   it("says in plain Spanish why, and shows the closures and fiestas around the day", async () => {
     const before = await both("2027-03-24");
     expect(before.screen.calendar).toEqual([
-      { date: "2027-03-25", names: ["Jueves Santo"], closed: true },
-      { date: "2027-03-26", names: ["Viernes Santo"], closed: true },
+      { date: "2027-03-25", names: ["Jueves Santo"], closed: true, weekly: false },
+      { date: "2027-03-26", names: ["Viernes Santo"], closed: true, weekly: false },
     ]);
     expect(before.text).toContain("compra para 2 días más");
     expect(before.screen.nextOpenDay).toBe("2027-03-27");
