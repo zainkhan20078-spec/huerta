@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -105,6 +107,12 @@ describe("demo seed", () => {
     expect(sales).toEqual({ n: 42, days: 7, recent: true });
     expect(await value<number>(db(), "(select count(*)::int from public.v_shop_live_inventory where remaining_grams < 0)")).toBe(0);
     expect(await value<number>(db(), "(select count(*)::int from public.sale_items where cost_per_kg_snapshot is null)")).toBe(0);
+  });
+
+  it("gives every product a picture that is in public/demo/products", async () => {
+    const products = await rows<{ name: string; image_url: string | null }>(db(), "select name, image_url from public.products where id::text like 'b1000000-%' order by name");
+    expect(products).toHaveLength(24);
+    expect(products.filter((p) => !p.image_url?.startsWith("/demo/products/") || !existsSync(join(ROOT, "public", p.image_url)))).toEqual([]);
   });
 
   it("has a partly unloaded draft, a pending transfer, baselines and the holiday calendar", async () => {

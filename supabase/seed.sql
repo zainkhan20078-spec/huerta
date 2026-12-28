@@ -63,6 +63,13 @@ values
   ('b1000000-0000-4000-8000-000000000024', 'Caqui Persimon',           'Fruta',         5000,  2.03, false)
 on conflict do nothing;
 
+-- Pictures: public/demo/products/<name>.webp, named by the rule of supabase/demo/setup.sql
+-- ("Plátano de Canarias" -> platano-de-canarias). Every product above has its file
+-- (tests/sql/migration.test.ts).
+update public.products p
+   set image_url = '/demo/products/' || trim(both '-' from regexp_replace(translate(lower(p.name), 'áéíóúüñ', 'aeiouun'), '[^a-z0-9]+', '-', 'g')) || '.webp'
+ where p.id::text like 'b1000000-%' and p.image_url is null;
+
 -- -----------------------------------------------------------------------------
 -- PUBLISHED factura (8 days ago), unloaded across the 3 shops, then published.
 -- -----------------------------------------------------------------------------
