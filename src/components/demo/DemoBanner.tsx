@@ -1,18 +1,20 @@
-/** Height of the banner; the full-height screens (min-h-dvh, h-dvh) give it up. */
-const HEIGHT = "2.25rem";
-
-const STYLES = `.h-dvh{height:calc(100dvh - ${HEIGHT})}.min-h-dvh{min-height:calc(100dvh - ${HEIGHT})}`;
+/** Height of the strip; the full-height screens (min-h-dvh, h-dvh) give it up. */
+const STYLES = `:root{--demo-strip:2rem}body:has([data-demo-tag]){--demo-strip:0px}
+body:has([data-demo-tag]) [data-demo-strip]{display:none}
+.h-dvh{height:calc(100dvh - var(--demo-strip))}.min-h-dvh{min-height:calc(100dvh - var(--demo-strip))}`;
 
 /**
- * Shown on every screen of the public demo, and only there (src/app/layout.tsx). One quiet line:
- * amber and the slate of the price cards keep their meaning. Phones drop the second half.
+ * Shown on every screen of the public demo, also while its database is waking up, and only
+ * there (src/app/layout.tsx). One quiet 32 px line: amber and the slate of the price cards keep
+ * their meaning. Phones drop the second half. The till shows a tag beside the shop's name
+ * instead (PosTopBar, data-demo-tag), so it loses no height.
  */
 export function DemoBanner() {
   return (
     <aside
+      data-demo-strip
       aria-label="Aviso de demostración"
-      style={{ height: HEIGHT }}
-      className="sticky top-0 z-50 flex items-center gap-x-3 overflow-hidden border-b border-line bg-surface px-4 text-sm whitespace-nowrap text-ink max-sm:px-3"
+      className="sticky top-0 z-50 flex h-8 items-center gap-2 overflow-hidden border-b border-line bg-surface px-4 text-sm whitespace-nowrap text-ink lg:px-6"
     >
       <style>{STYLES}</style>
       <p>

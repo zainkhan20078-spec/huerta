@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { enableScaleSimulator, findProduct, inventory, nextPost, openTill, productButton, serverStock, ticket, TILL_SYNC_TIMEOUT, weighAndTap } from "./support/till";
+import { enableScaleSimulator, findProduct, inventory, nextPost, openTill, productButton, serverStock, ticket, TILL_SYNC_TIMEOUT, weighAndTap, showAllProducts } from "./support/till";
 
 /**
  * "Funciones" (/admin/ajustes) end to end: the owner stops selling on the tablets (he sells on
@@ -96,6 +96,7 @@ test("every till off: the open ticket is finished, waste and stock keep working,
     await till.reload();
     await expect(till.getByText("La caja está apagada en esta tablet: aquí no se vende.")).toBeVisible();
     await expect(till.getByRole("radio", { name: "Merma" })).toBeChecked();
+    await showAllProducts(till);
     const lechuga = await serverStock(till, 1, "Lechuga");
     await productButton(till, "Lechuga").click();
     const typed = till.getByRole("dialog", { name: "Peso de Lechuga" });
@@ -116,7 +117,7 @@ test("every till off: the open ticket is finished, waste and stock keep working,
     await request.getByRole("button", { name: "Cerrar", exact: true }).click();
 
     await page.goto("/");
-    await expect(page.getByText("Sin caja", { exact: true })).toHaveCount(SHOPS.length);
+    await expect(page.getByText("Vende en la balanza", { exact: true })).toHaveCount(SHOPS.length);
 
     // Off is refused by the server, not only hidden.
     await switchIn(owner, "Merma", "Tienda 1", false);
@@ -127,10 +128,10 @@ test("every till off: the open ticket is finished, waste and stock keep working,
 
     await restoreDefaults(owner);
     await page.reload();
-    await expect(page.getByText("Sin caja", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("Vende en la balanza", { exact: true })).toHaveCount(1);
     await till.reload();
     await expect(till.getByRole("heading", { level: 1, name: "Caja Tienda 1" })).toBeVisible();
-    await expect(till.getByRole("button", { name: "Merma", exact: true })).toBeVisible();
+    await expect(till.getByRole("radio", { name: "Merma" })).toBeVisible();
     await expect(ticket(till).getByRole("radio", { name: "Bizum" })).toBeVisible();
     await expect.poll(() => serverStock(till, 1, "Lechuga")).toBe(lechuga - 350);
   } finally {

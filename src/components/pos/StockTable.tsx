@@ -1,56 +1,41 @@
 "use client";
 
 import { ArrowRightLeft } from "lucide-react";
+import type { ReactNode } from "react";
 import { PromoBadge } from "@/components/ui/Badge";
 import { cn } from "@/lib/cn";
 import { SHOP_IDS, type Product, type ShopId } from "@/lib/contracts";
 import { useFeature } from "@/lib/features/client";
-import { formatCratesCount, formatStockKg, gramsToCrates } from "@/lib/money";
+import { formatCratesCount, formatKg, gramsToCrates } from "@/lib/money";
 import { stockGrams, stockLevel, type InventoryGrams, type StockLevel } from "@/lib/pos/catalog";
 import { shopName, type Shop } from "@/lib/shops";
 
+const CRATES = new Intl.NumberFormat("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
 /**
- * A calm table where only what needs a look is marked: "Agotado" in red words, "Bajo" with an
- * amber edge. This shop's ordinary cells sit on the canvas; another shop's stock is a key (⇄).
+ * One shop's stock of one product: crates (the unit is in the column head), kilos under it,
+ * the transfer arrows beside the crates. Colour is only this shop's ("Agotado" red, "Bajo"
+ * amber); another shop with nothing is "–".
  */
-function cellClass(level: StockLevel, isCurrent: boolean, requestable: boolean): string {
-  return cn(
-    "flex min-h-16 w-full flex-col items-start justify-center rounded-key px-3 py-1",
-    requestable && "border border-line shadow-key",
-    level === "low" && "border-l-4 border-l-warn",
-    isCurrent && level === "ok" ? "bg-canvas" : "bg-surface",
-  );
-}
-
-function StockCell({ product, grams, isCurrent, request }: { product: Product; grams: number; isCurrent: boolean; request: { from: string; onTap: () => void } | null }) {
-  const level = stockLevel(grams, product.default_crate_weight_grams);
-  const crates = formatCratesCount(gramsToCrates(grams, product.default_crate_weight_grams));
-  const inner =
-    level === "out" ? (
-      <span className="font-semibold text-alert-ink">Agotado</span>
-    ) : (
-      <>
-        <span className="num text-lg font-bold">{formatStockKg(grams)}</span>
-        <span className="num flex flex-wrap gap-x-2 text-sm text-ink-muted">
-          <span>{crates}</span> {level === "low" && <span className="font-semibold text-warn-ink">Bajo</span>}
-        </span>
-      </>
-    );
-  if (!request) return <div className={cellClass(level, isCurrent, false)}>{inner}</div>;
+function Figures({ grams, level, crates, here, arrows }: { grams: number; level: StockLevel; crates: number; here: boolean; arrows?: ReactNode }) {
+  if (level === "out") return here ? <span className="font-semibold text-alert-ink">Agotado</span> : <span className="text-ink-muted">–</span>;
   return (
-    <button
-      type="button"
-      onClick={request.onTap}
-      aria-label={`Pedir traspaso de ${product.name} desde ${request.from}: ${crates} disponibles`}
-      className={cn(cellClass(level, isCurrent, true), "relative pr-10 text-left active:scale-[0.98] active:bg-canvas active:shadow-none")}
-    >
-      {inner}
-      <ArrowRightLeft className="absolute right-3 top-1/2 size-5 -translate-y-1/2 text-primary" aria-hidden />
-    </button>
+    <span className="flex flex-col items-end">
+      <span className="num inline-flex items-center gap-2 text-lg font-bold">
+        {arrows}
+        {CRATES.format(crates)}
+      </span>
+      <span className="num text-sm whitespace-nowrap text-ink-muted">{formatKg(grams)}</span>
+      {here && level === "low" && <span className="text-sm font-semibold text-warn-ink">Bajo</span>}
+    </span>
   );
 }
 
-/** Live stock of every product in the 3 shops side by side; a tap on another shop's stock asks for a transfer. */
+/**
+ * Live stock of every product in the 3 shops side by side; a tap on another shop's stock asks
+ * for a transfer. The products this shop is short of and another has come first, with the
+ * arrows in green.
+ */
 export function StockTable({
   products,
   inventory,
@@ -65,47 +50,77 @@ export function StockTable({
   onRequestTransfer: (product: Product, fromShopId: ShopId) => void;
 }) {
   const transfers = useFeature("transfers");
+  const rows = products.map((p) => {
+    const short = stockLevel(stockGrams(inventory, shopId, p.id), p.default_crate_weight_grams) !== "ok";
+    const elsewhere = SHOP_IDS.some((id) => id !== shopId && stockGrams(inventory, id, p.id) > 0);
+    return { p, short, ask: transfers && short && elsewhere };
+  });
+  // The sort keeps the order by name within both groups.
+  const ordered = [...rows].sort((a, b) => Number(b.ask) - Number(a.ask));
+
   return (
-    // shrink-0: this box sits in StockHub's scrolling column, and overflow-x-auto lets a flex item
-    // shrink to nothing (a 2 px strip once the request list below grew). The column scrolls instead.
-    <div className="shrink-0 overflow-x-auto rounded-card border border-line bg-surface">
-      <table className="w-full min-w-[40rem] border-collapse">
+    // shrink-0: this box sits in StockHub's scrolling column, which scrolls instead.
+    <div className="shrink-0 rounded-card border border-line bg-surface">
+      <table className="w-full table-fixed border-collapse">
         <caption className="sr-only">Stock por tienda: kilos y cajas</caption>
+        <colgroup>
+          <col />
+          {SHOP_IDS.map((id) => (
+            <col key={id} className="w-20 sm:w-36" />
+          ))}
+        </colgroup>
         <thead>
-          <tr className="border-b border-line text-left">
-            <th scope="col" className="px-4 py-3 text-base font-semibold">
-              Producto
+          <tr className="border-b border-line">
+            <th scope="col" className="px-3 py-2 text-left text-sm font-semibold text-ink-muted">
+              Producto, en cajas
             </th>
             {SHOP_IDS.map((id) => (
-              <th key={id} scope="col" className="px-2 py-3 text-base font-semibold">
+              <th key={id} scope="col" className={cn("px-1 py-2 text-right text-sm font-semibold sm:px-2", id === shopId ? "text-ink" : "text-ink-muted")}>
                 {shopName(shops, id)}
-                {id === shopId && <span className="block text-sm font-semibold text-ink-muted">Esta tienda</span>}
+                {id === shopId && <span className="sr-only"> (esta tienda)</span>}
               </th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {products.map((p) => (
+          {ordered.map(({ p, short, ask }) => (
             <tr key={p.id} className="border-b border-line last:border-b-0">
-              <th scope="row" className="px-4 py-2 text-left font-semibold">
-                <span className="block">{p.name}</span>
+              <th scope="row" className="px-3 py-1 text-left font-semibold hyphens-auto wrap-break-word">
+                {p.name}
                 {p.is_promo && (
-                  <span className="mt-1 inline-block">
+                  <span className="mt-1 block">
                     <PromoBadge />
                   </span>
                 )}
               </th>
               {SHOP_IDS.map((id) => {
                 const grams = stockGrams(inventory, id, p.id);
-                const canRequest = transfers && id !== shopId && grams > 0;
+                const level = stockLevel(grams, p.default_crate_weight_grams);
+                const crates = gramsToCrates(grams, p.default_crate_weight_grams);
+                const here = id === shopId;
+                const canRequest = transfers && !here && grams > 0;
                 return (
-                  <td key={id} className="px-2 py-2 align-middle">
-                    <StockCell
-                      product={p}
-                      grams={grams}
-                      isCurrent={id === shopId}
-                      request={canRequest ? { from: shopName(shops, id), onTap: () => onRequestTransfer(p, id) } : null}
-                    />
+                  <td key={id} className={cn("p-0 align-middle", here && "bg-canvas")}>
+                    {canRequest ? (
+                      <button
+                        type="button"
+                        onClick={() => onRequestTransfer(p, id)}
+                        aria-label={`Pedir traspaso de ${p.name} desde ${shopName(shops, id)}: ${formatCratesCount(crates)} disponibles`}
+                        className="flex min-h-16 w-full items-center justify-end px-1 text-right transition-transform duration-75 active:scale-[0.98] active:bg-canvas sm:px-2"
+                      >
+                        <Figures
+                          grams={grams}
+                          level={level}
+                          crates={crates}
+                          here={false}
+                          arrows={<ArrowRightLeft className={cn("size-5 shrink-0 max-sm:size-4", ask && short ? "text-primary" : "text-ink-faint")} aria-hidden />}
+                        />
+                      </button>
+                    ) : (
+                      <div className="flex min-h-16 items-center justify-end px-1 text-right sm:px-2">
+                        <Figures grams={grams} level={level} crates={crates} here={here} />
+                      </div>
+                    )}
                   </td>
                 );
               })}
@@ -113,7 +128,7 @@ export function StockTable({
           ))}
           {products.length === 0 && (
             <tr>
-              <td colSpan={4} className="px-4 py-8 text-center text-ink-muted">
+              <td colSpan={4} className="px-3 py-4 text-ink-muted">
                 No hay productos en esta categoría.
               </td>
             </tr>

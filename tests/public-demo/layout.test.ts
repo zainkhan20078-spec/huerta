@@ -6,7 +6,7 @@ import type { ReactElement } from "react";
 const mocks = vi.hoisted(() => ({ after: vi.fn(), demo: vi.fn(), catchUp: vi.fn() }));
 vi.mock("next/server", () => ({ after: mocks.after, connection: async () => {} }));
 vi.mock("next/font/google", () => ({ Archivo: () => ({ variable: "archivo" }) }));
-vi.mock("@/lib/public-demo/state", () => ({ isPublicDemoForDisplay: mocks.demo }));
+vi.mock("@/lib/public-demo/state", () => ({ isPublicDemo: mocks.demo }));
 vi.mock("@/lib/public-demo/simulate", () => ({ runDemoCatchUp: mocks.catchUp }));
 
 const { default: RootLayout } = await import("@/app/layout");
@@ -32,6 +32,13 @@ describe("root layout", () => {
     expect(mocks.catchUp).not.toHaveBeenCalled();
     await (mocks.after.mock.calls[0][0] as () => unknown)();
     expect(mocks.catchUp).toHaveBeenCalledOnce();
+  });
+
+  it("shows the banner while the demo's database is waking up, without catching up", async () => {
+    vi.stubEnv("PUBLIC_DEMO", "1");
+    mocks.demo.mockRejectedValue(new Error("rpc:public_demo_marker: connection refused"));
+    expect((await render()).props).toHaveProperty("banner", expect.objectContaining({ type: expect.any(Function) }));
+    expect(mocks.after).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -26,7 +26,7 @@ function TransferRow({ t, productName, shops, direction }: { t: StockTransfer; p
   return (
     <li className="flex min-h-16 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2">
       <div className="min-w-0 flex-1">
-        <p className="truncate font-semibold">{productName}</p>
+        <p className="font-semibold">{productName}</p>
         <p className="text-sm text-ink-muted">
           <span className="num">{formatCount(t.crates_requested, CRATE_WORDS)}</span>{" "}
           {direction === "in" ? `desde ${shopName(shops, t.from_shop_id)}` : `para ${shopName(shops, t.to_shop_id)}`} a las{" "}

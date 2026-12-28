@@ -1,9 +1,9 @@
 "use client";
 
 import { ShoppingCart, Store, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { SegmentedControl, type SegmentOption } from "@/components/ui/SegmentedControl";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
+import type { RequestError } from "@/lib/client/request";
 import type { ShopId } from "@/lib/contracts";
 import { useFeature } from "@/lib/features/client";
 import type { ScaleController } from "@/lib/scale/controller";
@@ -13,17 +13,20 @@ import { WeightDisplay } from "./WeightDisplay";
 
 export type PosTab = "venta" | "stock";
 
+/** The screen keys: "Merma" is the selling screen in waste mode, so only one key is ever lit. */
+type ScreenKey = PosTab | "merma";
+
 // Phones drop the icons so the three keys of the second row fit.
-const TABS = [
-  { value: "venta" as const, label: "Venta", icon: <ShoppingCart className="size-6 max-sm:hidden" aria-hidden /> },
-  { value: "stock" as const, label: "Otras tiendas", icon: <Store className="size-6 max-sm:hidden" aria-hidden /> },
+const SCREENS: SegmentOption<ScreenKey>[] = [
+  { value: "venta", label: "Venta", icon: <ShoppingCart className="size-6 max-sm:hidden" aria-hidden /> },
+  { value: "stock", label: "Otras tiendas", icon: <Store className="size-6 max-sm:hidden" aria-hidden /> },
+  { value: "merma", label: "Merma", icon: <Trash2 className="size-6 max-sm:hidden" aria-hidden />, tone: "danger" },
 ];
 
-const MERMA_TAB = { value: "venta" as const, label: "Merma", icon: <Trash2 className="size-6 max-sm:hidden" aria-hidden /> };
 
 /**
- * Row 1: "Caja Tienda 1", the live weight and the scale controls.
- * Row 2: the screen switch, the "Merma" mode key (selling screen only) and the sync status.
+ * Row 1: "Caja Tienda 1" (with the demo tag in the public demo), the live weight and the
+ * scale controls. Row 2: Venta, Otras tiendas and Merma, and the one status that matters.
  */
 export function PosTopBar({
   shopId,
@@ -35,6 +38,9 @@ export function PosTopBar({
   onOpenScaleSettings,
   spoilageActive,
   onToggleSpoilage,
+  demo,
+  catalogError,
+  neverLoaded,
 }: {
   shopId: ShopId;
   shopName: string;
@@ -45,44 +51,60 @@ export function PosTopBar({
   onOpenScaleSettings: () => void;
   spoilageActive: boolean;
   onToggleSpoilage: () => void;
+  demo: boolean;
+  /** The stock could not be refreshed. */
+  catalogError: RequestError | null;
+  neverLoaded: boolean;
 }) {
   const till = useFeature("till");
   const otherShopStock = useFeature("other_shop_stock");
   const waste = useFeature("waste");
-  // With the till off the first screen is the merma, not the sale.
-  const tabs = TABS.map((t) => (t.value === "venta" && !till ? MERMA_TAB : t)).filter(
-    (t) => (t.value === "venta" ? till || waste : otherShopStock),
-  );
+  const [venta, stock, merma] = SCREENS;
+  // With the till off the product screen is the merma, so it comes first and stays selected.
+  const keys = [...(till ? [venta] : waste ? [merma] : []), ...(otherShopStock ? [stock] : []), ...(till && waste ? [merma] : [])];
+  const screen: ScreenKey = tab === "stock" ? "stock" : spoilageActive || !till ? "merma" : "venta";
+  // "Merma" turns the mode on (a second tap turns it off); any other key leaves it.
+  const choose = (key: ScreenKey) => {
+    if (key === "merma") {
+      onTabChange("venta");
+      if (till) onToggleSpoilage();
+      return;
+    }
+    if (till && spoilageActive) onToggleSpoilage();
+    onTabChange(key);
+  };
   return (
-    <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1.5 max-sm:px-3 max-sm:py-1.5">
+    <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1 max-sm:px-3 max-sm:py-1">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:flex-nowrap max-sm:gap-x-2">
-        {/* The shops are called "Tienda 1": with the till off the name alone says it. */}
-        <h1 className="shrink-0 text-2xl leading-tight font-bold max-sm:line-clamp-2 max-sm:w-16 max-sm:text-sm">{till ? `Caja ${shopName}` : shopName}</h1>
+        {/* The demo tag sits beside the heading, never inside it (the h1 stays "Caja Tienda 1").
+            With the till off the shop's name alone says it. */}
+        <div className="flex shrink-0 items-center gap-3 max-sm:w-16 max-sm:flex-col max-sm:items-start max-sm:gap-1">
+          <h1 className="text-2xl leading-tight font-bold max-sm:line-clamp-2 max-sm:text-sm">
+            {till && <span className="max-sm:sr-only">Caja </span>}
+            {shopName}
+          </h1>
+          {demo && (
+            <p data-demo-tag className="shrink-0 rounded-tag border border-field px-2 text-sm font-semibold">
+              <span aria-hidden>
+                Demo<span className="max-sm:hidden">: datos inventados</span>
+              </span>
+              <span className="sr-only">Demo pública: datos inventados, no es una tienda real.</span>
+            </p>
+          )}
+        </div>
         <WeightDisplay controller={scale} className="flex-1" />
-        <ScaleControls controller={scale} onOpenSettings={onOpenScaleSettings} />
+        <ScaleControls controller={scale} onOpenSettings={onOpenScaleSettings} demo={demo} />
       </div>
       <div className="flex flex-wrap items-center gap-2 max-sm:flex-nowrap">
-        <SegmentedControl<PosTab>
+        <SegmentedControl<ScreenKey>
           label="Pantalla"
           size="lg"
-          value={tab}
-          onChange={onTabChange}
-          options={tabs}
-          className="max-sm:min-w-0 max-sm:flex-2 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight"
+          value={screen}
+          onChange={choose}
+          options={keys}
+          className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight"
         />
-        {tab === "venta" && till && waste && (
-          <Button
-            size="lg"
-            variant={spoilageActive ? "danger" : "secondary"}
-            aria-pressed={spoilageActive}
-            icon={<Trash2 className="size-6 max-sm:hidden" aria-hidden />}
-            onClick={onToggleSpoilage}
-            className="max-sm:min-w-0 max-sm:flex-1 max-sm:px-2 max-sm:text-base"
-          >
-            Merma
-          </Button>
-        )}
-        <SyncStatus queue={queue} shopId={shopId} />
+        <SyncStatus queue={queue} shopId={shopId} catalogError={catalogError} neverLoaded={neverLoaded} />
       </div>
     </header>
   );

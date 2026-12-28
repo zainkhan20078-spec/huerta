@@ -5,9 +5,10 @@ import { useCallback, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import type { Product, ShopId } from "@/lib/contracts";
-import { filterProducts, type InventoryGrams, type PosCategory } from "@/lib/pos/catalog";
-import { CategoryTabs } from "./CategoryTabs";
+import type { InventoryGrams } from "@/lib/pos/catalog";
 import { ProductGrid } from "./ProductGrid";
+import { SaleTabBar } from "./SaleTabBar";
+import { initialOf, LONG_LIST, productsFor, type SaleTab } from "./sale-tabs";
 
 /** Why a tap was refused ("Esperando peso estable", "Máximo 200 líneas…"). */
 export interface TapNotice {
@@ -19,12 +20,16 @@ export interface SaleViewProps {
   products: readonly Product[];
   inventory: InventoryGrams;
   shopId: ShopId;
-  category: PosCategory;
-  onCategoryChange: (category: PosCategory) => void;
+  category: SaleTab;
+  onCategoryChange: (category: SaleTab) => void;
+  /** Ids for "Más vendidos", most sold first. */
+  popular: readonly string[];
   /** Merma mode: a tap records spoilage instead of adding a ticket line. */
   spoilageActive: boolean;
   /** Absent with the till off: the merma is then all there is, and it cannot be left. */
   onExitSpoilage?: () => void;
+  /** This tablet does not sell: the merma banner says so. */
+  tillOff?: boolean;
   notice: TapNotice | null;
   /** The card that just added a line (green check for a moment). */
   flashProductId: string | null;
@@ -35,28 +40,35 @@ export interface SaleViewProps {
 
 function emptyText(products: number, neverLoaded: boolean): string {
   if (products > 0) return "No hay productos en esta categoría.";
-  return neverLoaded ? "Sin catálogo todavía. Reintentando…" : "Todavía no hay productos publicados.";
+  return neverLoaded ? "Sin catálogo todavía. Reintentando…" : "Todavía no hay productos publicados. Publícalos en Descarga y precios.";
 }
 
 /** The "Venta" screen beside the ticket: category tabs, merma banner and the product grid. */
-export function SaleView({ products, inventory, shopId, category, onCategoryChange, spoilageActive, onExitSpoilage, notice, flashProductId, onSelect, neverLoaded = false }: SaleViewProps) {
-  const visible = useMemo(() => filterProducts(products, category), [products, category]);
+export function SaleView({ products, inventory, shopId, category, onCategoryChange, popular, spoilageActive, onExitSpoilage, tillOff = false, notice, flashProductId, onSelect, neverLoaded = false }: SaleViewProps) {
+  const visible = useMemo(() => productsFor(category, products, popular), [category, products, popular]);
+  // "Más vendidos" is short and ordered by sales; only long lists by name offer the jump.
+  const letters = useMemo(() => (category !== "top" && visible.length > LONG_LIST ? [...new Set(visible.map((p) => initialOf(p.name)))] : null), [category, visible]);
   // A tab tap starts at the top of its list (it is also the way back up from a long scroll).
   // Keeping the old offset would drop the cashier in the middle of the alphabet.
   const gridBox = useRef<HTMLDivElement>(null);
   const selectCategory = useCallback(
-    (next: PosCategory) => {
+    (next: SaleTab) => {
       if (gridBox.current) gridBox.current.scrollTop = 0;
       onCategoryChange(next);
     },
     [onCategoryChange],
   );
+  const jumpTo = useCallback((letter: string) => {
+    const box = gridBox.current;
+    const tile = box?.querySelector(`[data-initial="${letter}"]`);
+    if (box && tile) box.scrollTop += tile.getBoundingClientRect().top - box.getBoundingClientRect().top - 4;
+  }, []);
   return (
     // min-w-0: the grid and the tabs may never push the ticket column off-screen (1024 px tablets).
-    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-2 max-sm:p-2">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-1 max-sm:p-1">
       {/* A tap notice is drawn over the tabs, never above the grid: no product moves under a finger. */}
       <div className="relative">
-        <CategoryTabs value={category} onChange={selectCategory} />
+        <SaleTabBar value={category} onChange={selectCategory} letters={letters} onJump={jumpTo} />
         {notice && (
           // 2px past the bottom, to cover the tabs' key edge as well.
           <div className="pointer-events-none absolute inset-x-0 top-0 -bottom-0.5 z-10">
@@ -70,7 +82,7 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
         <div role="status" className="flex items-center gap-3 rounded-card border-2 border-alert bg-alert-soft py-1 pr-1 pl-4 text-alert-ink">
           <Trash2 className="size-7 shrink-0" aria-hidden />
           <p className="min-w-0 flex-1 text-xl font-semibold max-sm:text-base">
-            {onExitSpoilage ? "Modo merma: pesa y toca el producto" : "Merma: toca el producto y pesa o escribe los kilos"}
+            {tillOff ? "La caja está apagada en esta tablet: aquí no se vende. Merma: toca el producto y pesa o escribe los kilos." : "Modo merma: pesa y toca el producto"}
           </p>
           {onExitSpoilage && (
             <Button variant="ghost" icon={<X className="size-6" aria-hidden />} onClick={onExitSpoilage} className="shrink-0">
@@ -82,7 +94,7 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
       {/* The margin and padding leave room for the tiles' focus ring and edge. */}
       <div ref={gridBox} className="-m-1 min-h-0 flex-1 overflow-y-auto p-1">
         {visible.length === 0 ? (
-          <p className="p-8 text-center text-lg text-ink-muted">{emptyText(products.length, neverLoaded)}</p>
+          <p className="py-4 text-lg text-ink-muted">{emptyText(products.length, neverLoaded)}</p>
         ) : (
           <ProductGrid products={visible} inventory={inventory} shopId={shopId} flashProductId={flashProductId} onSelect={onSelect} />
         )}

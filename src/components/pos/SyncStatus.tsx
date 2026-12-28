@@ -7,6 +7,7 @@ import { buttonClass } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import { loginHref } from "@/lib/auth/login-href";
+import { isSessionError, type RequestError } from "@/lib/client/request";
 import { cn } from "@/lib/cn";
 import type { ShopId } from "@/lib/contracts";
 import { formatInt } from "@/lib/money";
@@ -33,39 +34,45 @@ function PhoneCount({ count }: { count: number | null }) {
 }
 
 /**
- * Sale queue status, at the right of the top bar's second row. Quiet while all is well (and
- * hidden on phones); amber while offline; a red key when sales were refused (opens the list) or
- * the session ended (goes to the PIN screen). Each key's name says what the tap does.
+ * The one status of the till, the worst first: session ended (to the PIN screen), sales refused
+ * (opens the list), offline, stock not refreshing, and otherwise all is well, said quietly (and
+ * hidden on phones). Each key's name says what the tap does.
  */
-export function SyncStatus({ queue, shopId }: { queue: SaleQueueApi; shopId: ShopId }) {
+export function SyncStatus({ queue, shopId, catalogError = null, neverLoaded = false }: { queue: SaleQueueApi; shopId: ShopId; catalogError?: RequestError | null; neverLoaded?: boolean }) {
   const [open, setOpen] = useState(false);
   const pill = queue.pill;
+  const sessionEnded = pill.action === "login" || (catalogError !== null && isSessionError(catalogError));
+  const failed = !sessionEnded && pill.action === "failed";
+  const offline = !sessionEnded && !failed && pill.tone === "warn";
+  // Selling goes on with the stock the till has; the cashier only needs to know it may be old.
+  const stale = !sessionEnded && !failed && !offline ? (neverLoaded ? "Sin catálogo: reintentando" : (catalogError?.message ?? null)) : null;
+  const sessionLabel = pill.action === "login" ? pill.label : "Sesión caducada";
 
   return (
     <>
-      {pill.tone === "ok" && (
+      {!sessionEnded && !failed && !offline && stale === null && (
         <div className="ml-auto inline-flex min-h-16 items-center max-sm:hidden">
           <StatusPill tone="ok" icon={pill.syncing ? <PillIcon pill={pill} /> : undefined}>
             {pill.label}
           </StatusPill>
         </div>
       )}
-      {pill.tone === "warn" && (
+      {(offline || stale !== null) && (
         <div className="ml-auto inline-flex min-h-16 items-center text-warn-ink max-sm:ml-0 max-sm:size-16 max-sm:shrink-0 max-sm:justify-center max-sm:gap-1 max-sm:rounded-key max-sm:border max-sm:border-warn/40 max-sm:bg-warn-soft">
-          <StatusPill tone="warn" icon={<PillIcon pill={pill} />} className="max-sm:border-0 max-sm:p-0 max-sm:[&>svg]:size-7">
-            <span className="max-sm:sr-only">{pill.label}</span>
+          <StatusPill tone="warn" icon={offline ? <PillIcon pill={pill} /> : <CloudOff aria-hidden />} className="max-sm:border-0 max-sm:p-0 max-sm:[&>svg]:size-7">
+            <span className="max-sm:sr-only">{offline ? pill.label : stale}</span>
           </StatusPill>
-          <PhoneCount count={pill.count} />
+          {offline && <PhoneCount count={pill.count} />}
         </div>
       )}
-      {pill.action === "login" && (
-        <Link href={loginHref(`/pos/${shopId}`)} aria-label={`${pill.label}. Introducir el PIN`} className={ALARM}>
+      {sessionEnded && (
+        <Link href={loginHref(`/pos/${shopId}`)} aria-label={`${sessionLabel}. Introducir el PIN`} className={ALARM}>
           <LogIn className="size-6 shrink-0" aria-hidden />
-          <span className="max-sm:sr-only">{pill.label}</span>
-          <PhoneCount count={pill.count} />
+          <span className="max-sm:sr-only">{sessionLabel}</span>
+          <PhoneCount count={pill.action === "login" ? pill.count : null} />
         </Link>
       )}
-      {pill.action === "failed" && (
+      {failed && (
         <button type="button" onClick={() => setOpen(true)} className={ALARM}>
           <TriangleAlert className="size-6 shrink-0" aria-hidden />
           <span className="max-sm:sr-only">{pill.label}</span>
@@ -74,7 +81,7 @@ export function SyncStatus({ queue, shopId }: { queue: SaleQueueApi; shopId: Sho
       )}
       {/* The red keys are not live regions themselves: announce the alarm when it appears. */}
       <span role="status" className="sr-only">
-        {pill.tone === "error" ? pill.label : ""}
+        {sessionEnded ? sessionLabel : failed ? pill.label : ""}
       </span>
       {/* Stays open when a retry empties the list, so the cashier sees what the retry did. */}
       {open && <FailedSalesModal queue={queue} onClose={() => setOpen(false)} />}

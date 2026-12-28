@@ -1,6 +1,6 @@
 "use client";
 
-import { RotateCcw, Trash2, X } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -119,16 +119,14 @@ export function FailedSalesModal({ queue, onClose }: { queue: Pick<SaleQueueApi,
               <p className="flex flex-wrap gap-x-4 text-sm text-ink-muted">
                 <span className="num">{formatCount(s.request.items.length, { one: "línea", other: "líneas" })}</span> <span>{PAYMENT_METHOD_LABELS[s.request.payment_method]}</span>
               </p>
-              <p className="font-semibold text-alert-ink">
-                {s.error_message} <span className="num block text-sm font-normal text-ink-muted">Ref.: {s.error_code}</span>
-              </p>
+              {/* The server's code stays in its log; here only the words. */}
+              <p className="font-semibold text-alert-ink">{s.error_message}</p>
               <div className="grid grid-cols-2 gap-3">
                 <Button variant="primary" icon={<RotateCcw className="size-5" aria-hidden />} loading={busyId === s.sale_id && retry.pending} disabled={busyId !== null} onClick={() => void onRetry(s.sale_id)}>
                   Reintentar
                 </Button>
                 <Button
                   variant={confirmDiscard === s.sale_id ? "danger" : "secondary"}
-                  icon={<Trash2 className="size-5" aria-hidden />}
                   loading={busyId === s.sale_id && discard.pending}
                   disabled={busyId !== null}
                   onClick={() => void onDiscard(s.sale_id)}

@@ -10,10 +10,16 @@ import { centsIn } from "./money";
  */
 export const TILL_SYNC_TIMEOUT = 2 * POLLING_RECONCILE_MS + 4_000;
 
-/** The Shop 1 till: the page the staff session (auth.setup.ts) unlocks. */
+/** Every product on screen: the till opens on "Más vendidos", which may not hold the one a test needs. */
+export async function showAllProducts(page: Page): Promise<void> {
+  await page.getByRole("radiogroup", { name: "Categoría" }).getByRole("radio", { name: "Todo" }).click();
+}
+
+/** The Shop 1 till: the page the staff session (auth.setup.ts) unlocks, on the "Todo" tab. */
 export async function openTill(page: Page): Promise<void> {
   await page.goto("/pos/1");
   await expect(page.getByRole("heading", { level: 1, name: /^Caja / })).toBeVisible();
+  await showAllProducts(page);
 }
 
 /**

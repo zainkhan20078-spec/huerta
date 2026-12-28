@@ -8,10 +8,9 @@ test("a merma of 250 g of Lechuga takes exactly 250 g off the shop's stock", asy
   await enableScaleSimulator(till);
   const before = await serverStock(till, 1, "Lechuga");
 
-  // exact: the merma confirmation toast is a button that also says "Merma".
-  const mermaMode = till.getByRole("button", { name: "Merma", exact: true });
+  const mermaMode = till.getByRole("radio", { name: "Merma" });
   await mermaMode.click();
-  await expect(mermaMode).toHaveAttribute("aria-pressed", "true");
+  await expect(mermaMode).toBeChecked();
   await expect(till.getByRole("status").filter({ hasText: "Modo merma: pesa y toca el producto" })).toBeVisible();
 
   await till.getByRole("button", { name: "0,250 kg", exact: true }).click();
@@ -21,6 +20,6 @@ test("a merma of 250 g of Lechuga takes exactly 250 g off the shop's stock", asy
 
   await expect(dialog).toBeHidden();
   await expect(till.getByRole("button", { name: "Merma registrada: 0,250 kg de Lechuga." })).toBeVisible();
-  await expect(mermaMode).toHaveAttribute("aria-pressed", "false");
+  await expect(till.getByRole("radio", { name: "Venta" })).toBeChecked();
   await expect.poll(() => serverStock(till, 1, "Lechuga")).toBe(before - 250);
 });

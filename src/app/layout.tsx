@@ -2,9 +2,9 @@ import type { Metadata, Viewport } from "next";
 import { Archivo } from "next/font/google";
 import { after, connection } from "next/server";
 import { DemoBanner } from "@/components/demo/DemoBanner";
+import { demoStatus } from "@/components/demo/demo-status";
 import { isPublicDemoRequested } from "@/lib/public-demo/config";
 import { runDemoCatchUp } from "@/lib/public-demo/simulate";
-import { isPublicDemoForDisplay } from "@/lib/public-demo/state";
 import "./globals.css";
 
 /**
@@ -42,13 +42,16 @@ function Document({ banner, children }: Readonly<{ banner?: React.ReactNode; chi
   );
 }
 
-/** Reached with PUBLIC_DEMO=1 only; the banner and the simulation also need the database's mark. */
+/**
+ * Reached with PUBLIC_DEMO=1 only. The simulation also needs the database's mark; the banner
+ * also shows while the database is waking up, so the demo never looks like a real shop.
+ */
 async function PublicDemoDocument({ children }: Readonly<{ children: React.ReactNode }>) {
   await connection();
-  const demo = await isPublicDemoForDisplay();
+  const status = await demoStatus();
   // Catch the fake trade up after the response: the visitor never waits for it.
-  if (demo) after(() => runDemoCatchUp());
-  return <Document banner={demo && <DemoBanner />}>{children}</Document>;
+  if (status === "demo") after(() => runDemoCatchUp());
+  return <Document banner={status !== "real" && <DemoBanner />}>{children}</Document>;
 }
 
 // Not async: with the flag off the layout renders exactly as it did without the demo.
