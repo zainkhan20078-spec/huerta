@@ -22,6 +22,11 @@ const DESK: ReadonlyArray<{ href: string; title: string; caption: string; en: st
   { href: "/admin/unloading", title: "Descarga y precios", caption: "Facturas, cajas y precios", en: "Deliveries", enMore: " and prices", Icon: Truck },
 ];
 
+/** The demo's key at the foot. "require", so that a real shop's build leaves it out (src/lib/public-demo/config.ts). */
+const RestartDemo =
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  process.env.PUBLIC_DEMO === "1" ? (require("@/components/demo/RestartDemo") as typeof import("@/components/demo/RestartDemo")).RestartDemo : null;
+
 /**
  * Launcher: the three shops as crates (their seasonal pictures in the public demo only, white
  * keys in a real shop) and the manager's keys below. A shop whose till is switched off says
@@ -40,7 +45,7 @@ export default async function Home() {
       className={cn(
         ENTRANCE_PAGE,
         "pb-5 lg:pb-7",
-        demo && "sm:h-[calc(100dvh-var(--demo-strip,0px))] sm:min-h-160 sm:grid-rows-[auto_auto_minmax(220px,46vw)_auto_auto] lg:min-h-150 lg:grid-rows-[auto_auto_minmax(240px,min(40vw,720px))_auto_auto]",
+        demo && "sm:h-[calc(100dvh-var(--demo-strip,0px))] sm:min-h-176 sm:grid-rows-[auto_auto_minmax(220px,46vw)_auto_auto_auto] lg:min-h-166 lg:grid-rows-[auto_auto_minmax(240px,min(40vw,720px))_auto_auto_auto]",
       )}
     >
       <header className={MAST}>
@@ -116,6 +121,12 @@ export default async function Home() {
           </Link>
         ))}
       </nav>
+
+      {RestartDemo && (
+        <div className="mt-1 -mb-3 -ml-4 lg:-mb-4 lg:-ml-5">
+          <RestartDemo />
+        </div>
+      )}
     </main>
   );
 }
