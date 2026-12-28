@@ -56,7 +56,9 @@ create table if not exists public.public_demo_state (
 insert into public.public_demo_state (id) values (true) on conflict do nothing;
 
 -- The screens are in Spanish: "Tienda 1", as in supabase/seed.sql (the migration says "Shop 1").
+-- Open every weekday, as the simulator trades: otherwise two screens ask for the closing days.
 update public.shops set name = 'Tienda ' || id where name like 'Shop %';
+update public.shops set closed_weekdays = '{}';
 
 -- Recent visitor writes, for the abuse limit. client_key is a keyed hash, never an IP.
 create table if not exists public.public_demo_writes (
@@ -284,8 +286,9 @@ create or replace trigger public_demo_trim_logins
 
 -- The simulated clock ------------------------------------------------------------
 -- record_sale and friends stamp "now". While the simulator fills in past days it
--- sets huerta.demo_clock, so that the ledger, the deliveries and the transfers
--- carry the simulated time and every day adds up. No request can set it.
+-- sets huerta.demo_clock, so that the ledger, the deliveries, the transfers and the
+-- tickets' arrival carry the simulated time and every day adds up. The day close
+-- compares them with each other (tests/public-demo/day-close.test.ts). No request can set it.
 create or replace function public.public_demo_stamp()
 returns trigger
 language plpgsql
@@ -298,8 +301,17 @@ begin
   if v_clock is null then
     return new;
   end if;
-  if tg_table_name in ('inventory_ledger', 'unloading_events') then
+  if tg_table_name = 'inventory_ledger' then
     new.created_at := v_clock;
+  elsif tg_table_name = 'unloading_events' then
+    if tg_op = 'INSERT' then
+      new.created_at := v_clock;
+    end if;
+    if new.posted_to_ledger_at is not null then
+      new.posted_to_ledger_at := v_clock;
+    end if;
+  elsif tg_table_name = 'sales' then
+    new.received_at := v_clock;
   elsif tg_table_name = 'invoices' then
     new.invoice_date := (v_clock at time zone 'Europe/Madrid')::date;
   elsif tg_op = 'INSERT' then
@@ -318,7 +330,10 @@ create or replace trigger public_demo_stamp
   before insert on public.invoices
   for each row execute function public.public_demo_stamp();
 create or replace trigger public_demo_stamp
-  before insert on public.unloading_events
+  before insert or update of posted_to_ledger_at on public.unloading_events
+  for each row execute function public.public_demo_stamp();
+create or replace trigger public_demo_stamp
+  before insert on public.sales
   for each row execute function public.public_demo_stamp();
 create or replace trigger public_demo_stamp
   before insert or update of resolved_at on public.stock_transfers
@@ -776,6 +791,15 @@ begin
     return jsonb_build_object('status', 'not_demo');
   end if;
   update public.public_demo_state set app_seen_at = clock_timestamp() where id;
+  -- Nobody came for longer than the history the simulator fills in: the days between would
+  -- stay without sales, and the day close would call every stock unknown. Start again; this
+  -- visit and the next fill in the week, as on the very first one.
+  if v_state.simulated_until < now() - interval '7 days' then
+    if not public.public_demo_wipe() then
+      return jsonb_build_object('status', 'not_demo');
+    end if;
+    select * into v_state from public.public_demo_state for update;
+  end if;
   if not exists (select 1 from public.products)
      and not exists (select 1 from public.suppliers)
      and not exists (select 1 from public.invoices)
@@ -1013,40 +1037,23 @@ begin
 end;
 $seed$;
 
--- public_demo_reset ------------------------------------------------------------
--- Back to the seed with a full week of history, in one transaction. Keeps the
--- shops, the holiday calendar and the demo marker. Run by pg_cron every night, or
--- by hand: select public.public_demo_reset();
---   'reset'    done
---   'idle'     nothing touched: the app has not called since the last reset
---   'blocked'  nothing touched, now or ever: there is data the demo did not create
-create or replace function public.public_demo_reset()
-returns text
+-- public_demo_wipe -------------------------------------------------------------
+-- Back to the seed, with no history yet. Keeps the shops (not their closing days), the
+-- holiday calendar and the demo marker. false, and nothing touched, when the database
+-- holds anything the demo did not create.
+create or replace function public.public_demo_wipe()
+returns boolean
 language plpgsql
 volatile
 security definer
 set search_path = ''
 as $$
-declare
-  v_state record;
-  v_result jsonb;
 begin
-  if not exists (select 1 from public.public_demo_state) then
-    raise exception 'DEMO_RESET_REFUSED: this database is not marked as a demo.';
-  end if;
-  perform pg_advisory_xact_lock(hashtext('public_demo_tick'));
-  select * into strict v_state from public.public_demo_state for update;
   -- No sale may slip in between the check and the wipe. The strongest lock at once:
   -- upgrading a weaker one later could deadlock with a sale in progress.
   lock table public.sales in access exclusive mode;
-
   if not public.public_demo_marker() then
-    -- pg_cron records a return value as success: say it in the log too.
-    raise warning 'public demo: reset blocked, this database holds data the demo did not create';
-    return 'blocked';
-  end if;
-  if v_state.app_seen_at is null or v_state.app_seen_at <= coalesce(v_state.last_reset_at, '-infinity') then
-    return 'idle';
+    return false;
   end if;
 
   -- The ledger rejects TRUNCATE by trigger: off for this transaction only.
@@ -1072,11 +1079,51 @@ begin
     public.public_demo_products
   restart identity;
   alter table public.inventory_ledger enable trigger inventory_ledger_no_truncate;
+  update public.shops set closed_weekdays = '{}' where closed_weekdays is distinct from '{}';
 
   update public.public_demo_state
      set simulated_until = null, last_tick_at = null, last_reset_at = clock_timestamp()
    where id;
   perform public.public_demo_seed();
+  return true;
+end;
+$$;
+
+-- public_demo_reset ------------------------------------------------------------
+-- Back to the seed with a full week of history, in one transaction. Run by pg_cron every night, or
+-- by hand: select public.public_demo_reset();
+--   'reset'    done
+--   'idle'     nothing touched: the app has not called since the last reset
+--   'blocked'  nothing touched, now or ever: there is data the demo did not create
+create or replace function public.public_demo_reset()
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_state record;
+  v_result jsonb;
+begin
+  if not exists (select 1 from public.public_demo_state) then
+    raise exception 'DEMO_RESET_REFUSED: this database is not marked as a demo.';
+  end if;
+  perform pg_advisory_xact_lock(hashtext('public_demo_tick'));
+  select * into strict v_state from public.public_demo_state for update;
+  lock table public.sales in access exclusive mode; -- as in public_demo_wipe
+
+  if not public.public_demo_marker() then
+    -- pg_cron records a return value as success: say it in the log too.
+    raise warning 'public demo: reset blocked, this database holds data the demo did not create';
+    return 'blocked';
+  end if;
+  if v_state.app_seen_at is null or v_state.app_seen_at <= coalesce(v_state.last_reset_at, '-infinity') then
+    return 'idle';
+  end if;
+  if not public.public_demo_wipe() then
+    return 'blocked';
+  end if;
   -- Fill the whole week now, so the first visitor of the morning sees it all.
   for i in 1 .. 100 loop
     v_result := public.public_demo_simulate(300);
@@ -1103,6 +1150,7 @@ revoke all on function public.public_demo_apply_images() from public, anon, auth
 revoke all on function public.public_demo_tick(integer, text[]) from public, anon, authenticated;
 revoke all on function public.public_demo_simulate(integer) from public, anon, authenticated, service_role;
 revoke all on function public.public_demo_seed() from public, anon, authenticated, service_role;
+revoke all on function public.public_demo_wipe() from public, anon, authenticated, service_role;
 revoke all on function public.public_demo_reset() from public, anon, authenticated, service_role;
 grant execute on function public.public_demo_marker() to service_role;
 grant execute on function public.public_demo_installed() to service_role;

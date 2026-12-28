@@ -8,6 +8,7 @@ import { POST as postSale } from "@/app/api/pos/sales/route";
 import { POST as postSpoilage } from "@/app/api/pos/spoilage/route";
 import { POST as postTransfer } from "@/app/api/pos/transfers/route";
 import { loginWithPin } from "@/app/login/actions";
+import { saveClosingDays } from "@/components/admin/settings/actions";
 import { loadDraftWorkspace } from "@/lib/admin/queries";
 import { getSession } from "@/lib/auth/session";
 import { DEVICE_COOKIE } from "@/lib/auth/device-token";
@@ -188,6 +189,17 @@ describe("real data is never simulated over or wiped", () => {
     await pg.exec(await statement());
     expect(await scalar<boolean>(pg, "public.public_demo_marker()")).toBe(false);
     expect(await scalar<string>(pg, "public.public_demo_reset()")).toBe("blocked");
+  });
+
+  it("keeps the shops' closing days, which every visitor's advice depends on", async () => {
+    use(await markedProject());
+    await asOwner();
+    expect(await saveClosingDays({ shops: [{ shop_id: 1, weekdays: [0, 1] }] })).toMatchObject({ ok: false, error: { code: "DEMO_LIMIT", message: expect.stringContaining("días de cierre") } });
+    expect(await count(pg, "shops", "closed_weekdays = '{}'")).toBe(3);
+    // A real shop sets them.
+    flag(false);
+    await asOwner();
+    expect(await saveClosingDays({ shops: [{ shop_id: 1, weekdays: [0, 1] }] })).toMatchObject({ ok: true });
   });
 
   it("never takes anything a visitor can do for real data", async () => {

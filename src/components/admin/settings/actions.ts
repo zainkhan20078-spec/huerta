@@ -5,6 +5,7 @@ import { z } from "zod";
 import { action } from "@/lib/actions";
 import { ShopIdSchema, type ActionResult } from "@/lib/contracts";
 import { parseInput } from "@/lib/errors";
+import { refuseDemoClosingDays } from "@/lib/public-demo/limits";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import { getServiceClient } from "@/lib/supabase/server";
 
@@ -21,6 +22,7 @@ export type ClosingDaysInput = z.input<typeof ClosingDaysInputSchema>;
 export async function saveClosingDays(input: ClosingDaysInput): Promise<ActionResult<{ saved: number }>> {
   return action("admin/saveClosingDays", "owner", async () => {
     const { shops } = parseInput(ClosingDaysInputSchema, input);
+    await refuseDemoClosingDays();
     const db = getServiceClient();
     for (const shop of shops) await callRpc(db, "set_shop_closed_weekdays", { p_shop_id: shop.shop_id, p_weekdays: shop.weekdays }, z.unknown());
     revalidatePath("/admin/compra");

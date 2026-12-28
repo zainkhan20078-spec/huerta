@@ -28,6 +28,7 @@ export const DEMO_MESSAGES = {
   saleTooOld: "Demo pública: no se admiten ventas de hace más de 24 horas.",
   spoilageTooBig: "Demo pública: máximo 15 kg por merma.",
   tooManyCrates: "Demo pública: máximo 20 cajas por solicitud.",
+  sharedSetting: "Demo pública: los días de cierre no se pueden cambiar, porque los comparten todos los visitantes.",
   deliverySize: "Demo pública: máximo 100 cajas y 2.000 kg por producto, y al menos 0,1 kg por caja.",
 } as const;
 
@@ -56,6 +57,11 @@ export async function limitDemoWrite({ transferTo, addsDrafts }: DemoWrite = {})
   if (verdict === "transfers") throw demoRefusal(DEMO_MESSAGES.tooManyPending);
   if (verdict === "starting") throw demoRefusal(DEMO_MESSAGES.starting);
   if (verdict === "drafts") throw demoRefusal(DEMO_MESSAGES.tooManyDrafts);
+}
+
+/** The weekly closing days change the advice of every visitor, so in the demo they stay as they are. */
+export async function refuseDemoClosingDays(): Promise<void> {
+  if (await isPublicDemo()) throw demoRefusal(DEMO_MESSAGES.sharedSetting);
 }
 
 function assertDemoPrice(price: number): void {
