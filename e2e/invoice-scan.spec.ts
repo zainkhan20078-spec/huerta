@@ -1,5 +1,6 @@
 import { ParseInvoicesResponseSchema } from "@/lib/contracts";
 import { expect, test } from "./support/fixtures";
+import { openUnloading } from "./support/owner";
 import { nextPost } from "./support/till";
 
 /**
@@ -17,7 +18,7 @@ const INVOICE_PHOTO = {
 };
 
 test("a scanned factura adds its lines to the price review", async ({ owner }) => {
-  await owner.goto("/admin/unloading");
+  await openUnloading(owner);
   const cards = owner.getByRole("article");
   const cardsBefore = await cards.count();
 

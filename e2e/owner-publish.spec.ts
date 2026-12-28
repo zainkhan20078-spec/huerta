@@ -1,4 +1,5 @@
 import { expect, test } from "./support/fixtures";
+import { openUnloading } from "./support/owner";
 import { findProduct, inventory, openTill, productButton, serverStock, TILL_SYNC_TIMEOUT } from "./support/till";
 
 /**
@@ -20,7 +21,7 @@ test("a manual item priced with the markup presets reaches the open till without
   const price = current?.current_retail_price_per_kg === 2.6 ? PRICES[1] : PRICES[0];
   const stockBefore = current === null ? 0 : await serverStock(till, 1, PRODUCT);
 
-  await owner.goto("/admin/unloading");
+  await openUnloading(owner);
   const drafts = owner.getByRole("article", { name: PRODUCT, exact: true });
   const draftsBefore = await drafts.count();
   await owner.getByRole("button", { name: "Añadir a mano" }).click();

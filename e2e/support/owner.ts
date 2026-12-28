@@ -7,6 +7,16 @@ export interface DayFigures {
 }
 
 /**
+ * Opens the unloading and price review screen (/admin/unloading). The page streams in behind
+ * src/app/admin/loading.tsx, which has no buttons: right after goto() there may be no cards yet,
+ * so a count taken then says 0.
+ */
+export async function openUnloading(owner: Page): Promise<void> {
+  await owner.goto("/admin/unloading");
+  await expect(owner.getByRole("main").getByRole("button").first()).toBeVisible();
+}
+
+/**
  * One shop's row of the "Hoy" table on the owner dashboard (/admin, already open). Before the
  * first sale of the day the table is replaced by "Todavía no hay ventas hoy.".
  */
