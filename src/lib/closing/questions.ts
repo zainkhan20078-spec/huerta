@@ -26,15 +26,11 @@ export interface StockContext {
   waiting?: number;
 }
 
-/**
- * "¿Seguro?": more than half a crate above what there is, or more than 2 crates where nobody knows
- * how much there is. Kilos typed by hand also above half a crate, whatever the record says: 3,500
- * for 0,350. That last one only the tablet asks, and it is no mark.
- */
-export function wasteQuestion(amount: number, entry: TillEventPayload<"waste">["entry"], { row, caseSize }: StockContext): Question | null {
+/** "¿Seguro?": more than half a crate above what there is, or more than 2 crates where nobody knows how much there is. */
+export function wasteQuestion(amount: number, { row, caseSize }: StockContext): Question | null {
   const known = row !== undefined && row.basis === undefined;
   const most = known ? Math.max(mostThereCanBe(row), 0) + caseSize / 2 : 2 * caseSize;
-  return amount > most || (entry === "typed" && amount > caseSize / 2) ? { question: "over_stock", data: {} } : null;
+  return amount > most ? { question: "over_stock", data: {} } : null;
 }
 
 /**

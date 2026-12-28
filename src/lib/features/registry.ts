@@ -308,6 +308,14 @@ const definitions = {
     locked: "Sin él, el margen de lo que no lleva el 4 % saldría mal.",
     pending: true,
   },
+  keep_price: {
+    name: "Mantener el precio de venta",
+    description: "Con una entrega nueva, un producto a la venta empieza con el precio que ya tiene. Apagado: coste más 35 %.",
+    group: "compras",
+    defaultOn: true,
+    perShop: false,
+    pending: true,
+  },
   direct_price: {
     name: "Cambiar un precio",
     description: "Cambia un precio publicado sin esperar a la próxima entrega.",

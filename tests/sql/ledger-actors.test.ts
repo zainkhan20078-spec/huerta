@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ago, approveTransfer, broken, count, delivery, lockShops, poll, product, publish, requestTransfer, sale, stock, voidCount, voidWaste, waste, type Connection } from "../pg/actors";
+import { ago, approveTransfer, broken, count, delivery, lockShops, poll, product, publish, requestTransfer, restart, sale, stock, voidCount, voidWaste, waste, type Connection } from "../pg/actors";
 import { expectPgError, setupTestDb } from "./helpers";
 
 /**
@@ -42,6 +42,16 @@ describe("each writer of the ledger, in both orders", () => {
     await voidCount(connection(), counted);
     expect([await stock(connection(), 1, tomato), await stock(connection(), 2, tomato)]).toEqual([60_000, 10_000]);
     expect((await poll(connection())).max_ledger_id).toBeGreaterThan(0);
+    expect(await broken(connection())).toEqual([]);
+  });
+
+  it("starting a shop from nothing leaves nothing, and a count from before it still says what was counted", async () => {
+    await count(connection(), 1, tomato, 20_000, ago(5));
+    await restart(connection(), 1);
+    expect(await stock(connection(), 1, tomato)).toBe(0);
+    // It was still on its way: the count takes it back, and the shop stays at nothing.
+    await waste(connection(), 1, tomato, 500, ago(30));
+    expect(await stock(connection(), 1, tomato)).toBe(0);
     expect(await broken(connection())).toEqual([]);
   });
 
