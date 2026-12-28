@@ -45,6 +45,9 @@ next-env.d.ts
 # local demo database & storage (docs/DEMO.md)
 .demo/
 
+# made by `npm run build` for the public demo (docs/PUBLIC_DEMO.md)
+/.public-demo/
+
 # Playwright (npm run test:e2e): results, report, saved sessions and the e2e demo database
 /test-results/
 /playwright-report/

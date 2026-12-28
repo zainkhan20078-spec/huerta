@@ -44,8 +44,8 @@ Without `GEMINI_API_KEY` the AI answers with canned results (`src/lib/demo/ai-re
 `ai-fixtures.ts`), picked by the file's size, not its content: a factura scan returns a sample
 invoice from one of two demo suppliers with 4–6 lines (some files also bring a product the
 catalogue does not have yet), and a crate photo reports 1 to all remaining crates of one candidate
-line. Add a real key to `.env.local` to use Gemini instead. The canned answers exist only in demo
-mode, never in production.
+line. Add a real key to `.env.local` to use Gemini instead. The canned answers exist only here and in
+the [public demo](PUBLIC_DEMO.md), never in a real shop.
 
 The products' pictures are the files in `public/demo/products/` (`supabase/seed.sql` sets their paths).
 

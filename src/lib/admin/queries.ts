@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { WEEKLY_CLOSURE_NAME } from "@/lib/closing-days";
 import { loadClosingDays } from "@/lib/closing-days-data";
+import { isPublicDemo } from "@/lib/public-demo/config";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import { getServiceClient } from "@/lib/supabase/server";
@@ -34,6 +35,8 @@ import type { DashboardDto, DraftWorkspaceDto } from "./types";
 const MAX_DRAFT_LINES = 1000;
 /** Newest published lines scanned for leftover crates (PostgREST max_rows is 1000). */
 const MAX_RECENT_PUBLISHED_LINES = 1000;
+/** The public demo's database shares the web server's CPU, and a day's deliveries are fewer than this. */
+const DEMO_RECENT_PUBLISHED_LINES = 150;
 const MAX_PENDING_TRANSFERS = 100;
 
 const DraftRowsSchema = z.array(DraftRowSchema);
@@ -57,7 +60,7 @@ export async function loadDraftWorkspace(now: Date = new Date()): Promise<DraftW
       .eq("status", "published")
       .gte("published_at", openPublishedSince(now))
       .order("published_at", { ascending: false })
-      .limit(MAX_RECENT_PUBLISHED_LINES),
+      .limit(isPublicDemo() ? DEMO_RECENT_PUBLISHED_LINES : MAX_RECENT_PUBLISHED_LINES),
   ]);
   return {
     drafts: readRows("invoice_lines.drafts", DraftRowsSchema, drafts).map(mapDraftRow),

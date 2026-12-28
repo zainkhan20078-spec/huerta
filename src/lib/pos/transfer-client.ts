@@ -7,7 +7,7 @@ import {
   type TransferRequestResponse,
 } from "@/lib/contracts";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
-import { DEMO_NOTIFICATION_CODE } from "@/lib/public-demo/config";
+import { isPublicDemo } from "@/lib/public-demo/config";
 
 /** Client side of POST /api/pos/transfers ("Pedir Traspaso"). Never throws. */
 
@@ -36,7 +36,7 @@ export async function submitTransferRequest(input: TransferRequestInput, fetchIm
 
 /** Did the owner get the Telegram/WhatsApp alert? */
 export function describeNotification(n: TransferRequestResponse["notification"]): string {
-  if (n.error === DEMO_NOTIFICATION_CODE) return "En la demo no se envía ningún aviso: apruébalo tú en el Resumen del encargado.";
+  if (isPublicDemo()) return "En la demo no se envía ningún aviso: apruébalo tú en el Resumen del encargado.";
   if (n.delivered) return n.channel === "whatsapp" ? "Aviso enviado al encargado por WhatsApp." : "Aviso enviado al encargado por Telegram.";
   if (n.error === "FEATURE_OFF") return "Los avisos automáticos están apagados: díselo al encargado para que lo apruebe.";
   return "No se pudo avisar al encargado automáticamente: llámale para que lo apruebe.";

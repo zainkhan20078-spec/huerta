@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { useScaleSnapshot, useSimulatorGrams } from "@/hooks/useSerialScale";
 import { cn } from "@/lib/cn";
 import { formatKg } from "@/lib/money";
-import { SIMULATOR_MAX_GRAMS, type ScaleController } from "@/lib/scale/controller";
+import { COUNTER_SCALE_MAX_GRAMS, SIMULATOR_MAX_GRAMS, type ScaleController } from "@/lib/scale/controller";
 
 const QUICK_WEIGHTS = [
   { grams: 250, label: "0,250 kg" },
@@ -19,7 +19,8 @@ const QUICK_KEY = "num shrink-0 whitespace-nowrap max-sm:min-w-16 max-sm:shrink 
 const QUICK_ICON = "size-5 max-sm:hidden";
 
 /**
- * Slider fallback when there is no scale (testing / unsupported browsers). 0–15 kg in 5 g steps.
+ * Slider fallback when there is no scale (testing / unsupported browsers). 0–15 kg in 5 g steps, a
+ * little further in the public demo to show the overload.
  * Renders nothing unless the simulator is on (Ajustes de la balanza → Usar simulador). In a real
  * shop it is amber and headed by a warning that stays on every screen; in the public demo the
  * demo tag already says the weights are invented, so only the controls show. `controls` is false
@@ -51,7 +52,7 @@ export function ScaleSimulatorPanel({ controller, demo = false, controls = true 
         <input
           type="range"
           min={0}
-          max={SIMULATOR_MAX_GRAMS}
+          max={demo ? COUNTER_SCALE_MAX_GRAMS : SIMULATOR_MAX_GRAMS}
           step={5}
           value={chosen}
           onChange={(e) => controller.setSimulatedGrams(Number(e.target.value))}

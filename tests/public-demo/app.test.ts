@@ -1,0 +1,214 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { gzipSync } from "node:zlib";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { approveTransfer } from "@/app/admin/actions";
+import { changeFeatureSwitches } from "@/app/admin/ajustes/actions";
+import { createManualItem, publishDrafts } from "@/app/admin/unloading/actions";
+import { POST as parseInvoices } from "@/app/api/ai/parse-invoices/route";
+import { GET as morningForecast } from "@/app/api/cron/morning-forecast/route";
+import { GET as nightlyReport } from "@/app/api/cron/nightly-report/route";
+import { GET as getInventory } from "@/app/api/pos/inventory/route";
+import { POST as postSale } from "@/app/api/pos/sales/route";
+import { POST as postTransfer } from "@/app/api/pos/transfers/route";
+import { POST as botWebhook } from "@/app/api/webhooks/bot/route";
+import { loginWithPin } from "@/app/login/actions";
+import { LoginForm } from "@/app/login/LoginForm";
+import LoginPage from "@/app/login/page";
+import { saveClosingDays } from "@/components/admin/settings/actions";
+import { loadDashboard, loadDraftWorkspace } from "@/lib/admin/queries";
+import { requireOwner } from "@/lib/auth/session";
+import { demoDefaults, isOn } from "@/lib/features/resolve";
+import { loadFeatureMenu, loadFeatureOverrides } from "@/lib/features/server";
+import { PosInventoryResponseSchema } from "@/lib/pos/schemas";
+import { restartDemo } from "@/lib/public-demo/actions";
+import { createDemoClient, openDemoShop } from "@/lib/public-demo/client";
+import { forgetShop, isShopOpen } from "@/lib/public-demo/engine";
+import { VISITOR_COOKIES } from "@/lib/public-demo/visitor";
+import { loadShops, loadShopsOrLabels } from "@/lib/supabase/shops";
+import { buildShop } from "../../scripts/build-public-demo.mjs";
+import { elements } from "../support/elements";
+import { cookieJar, resetRequest } from "../support/session";
+
+/** The app's own routes, actions and loaders as a visitor of the public demo uses them. */
+
+const h = vi.hoisted(() => ({ client: null as unknown, responseEnded: false }));
+vi.mock("@/lib/supabase/server", async (original) => ({
+  ...(await original<typeof import("@/lib/supabase/server")>()),
+  getServiceClient: () => h.client, // what a demo build's getServiceClient() is
+}));
+vi.mock("next/headers", async () => {
+  const request = (await import("../support/session")).nextHeadersMock();
+  return {
+    ...request,
+    cookies: async () => {
+      if (h.responseEnded) throw new Error("Route /admin used `cookies()` inside `after()` while rendering. This is not supported."); // as Next does
+      return request.cookies();
+    },
+  };
+});
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  redirect: () => {},
+}));
+
+let folder: string;
+const outside = vi.fn();
+
+type Cookies = Array<[string, { value: string }]>;
+const browser = (): Cookies => [...cookieJar.entries()];
+function visit(cookies: Cookies = []): void {
+  cookieJar.clear();
+  for (const [name, cookie] of cookies) cookieJar.set(name, cookie);
+}
+const post = (body: unknown) => new Request("http://demo.test/", { method: "POST", body: JSON.stringify(body) });
+const asManager = async () => expect(await loginWithPin({ pin: "1234", next: null })).toMatchObject({ ok: true, data: { redirectTo: "/admin" } });
+/** What a till shows (max_ledger_id only says up to which moment). */
+const stock = async () => ({ ...PosInventoryResponseSchema.parse(await (await getInventory(new Request("http://demo.test/"))).json()), max_ledger_id: 0 });
+const changesInBrowser = () => VISITOR_COOKIES.map((name) => cookieJar.get(name)?.value ?? "").join("").length;
+
+beforeAll(async () => {
+  // A deployment: what the build leaves in .public-demo, next to the running server.
+  folder = mkdtempSync(path.join(tmpdir(), "huerta-demo-"));
+  mkdirSync(path.join(folder, ".public-demo"));
+  const built = await buildShop();
+  writeFileSync(path.join(folder, ".public-demo/shop.tar.gz"), gzipSync(built.folder, { level: 1 }));
+  writeFileSync(path.join(folder, ".public-demo/first-screens.json"), JSON.stringify(built.firstScreens));
+  vi.spyOn(process, "cwd").mockReturnValue(folder);
+});
+afterAll(() => {
+  forgetShop();
+  rmSync(folder, { recursive: true, force: true });
+});
+beforeEach(() => {
+  resetRequest();
+  vi.stubEnv("PUBLIC_DEMO", "1");
+  vi.stubEnv("PUBLIC_DEMO_SECRET", "secret-of-this-test-build-0123456789");
+  vi.stubGlobal("fetch", outside);
+  h.client = createDemoClient();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  expect(outside).not.toHaveBeenCalled(); // nothing ever leaves the server
+});
+
+describe("the first screens", () => {
+  it("are answered before the shop is open, with what the shop would say", async () => {
+    forgetShop();
+    const [shops, switches] = [await loadShopsOrLabels(createDemoClient(), "launcher"), await loadFeatureOverrides()];
+    expect(isShopOpen()).toBe(false);
+    expect(shops.map((s) => s.name)).toEqual(["Tienda 1", "Tienda 2", "Tienda 3"]);
+    expect(([1, 2, 3] as const).map((shop) => isOn(switches, "till", shop))).toEqual([true, true, false]);
+
+    await openDemoShop();
+    expect(isShopOpen()).toBe(true);
+    expect(await loadShops(createDemoClient())).toEqual(shops);
+    expect(await loadFeatureOverrides()).toEqual(switches);
+    expect(switches).toHaveLength(demoDefaults().length);
+  });
+});
+
+describe("the PIN screen", () => {
+  const offered = async (next: string) => elements(await LoginPage({ searchParams: Promise.resolve({ next }) })).find((e) => e.type === LoginForm)?.props.demoPin;
+
+  it("offers the published PIN of the door it stands at, and none in a real shop", async () => {
+    expect([await offered("/pos/2"), await offered("/admin")]).toEqual(["5678", "1234"]);
+    vi.stubEnv("PUBLIC_DEMO", "");
+    expect([await offered("/pos/2"), await offered("/admin")]).toEqual([null, null]);
+  });
+});
+
+describe("a visitor", () => {
+  it("enters with the published PINs only, however often anybody mistypes them", async () => {
+    vi.stubEnv("OWNER_PIN", "9999");
+    for (let i = 0; i < 8; i++) expect(await loginWithPin({ pin: "9999", next: null })).toMatchObject({ ok: false, error: { code: "WRONG_PIN" } });
+    await asManager();
+    await expect(requireOwner()).resolves.toMatchObject({ role: "owner" });
+    expect(await loginWithPin({ pin: "5678", next: "/pos/2" })).toMatchObject({ ok: true, data: { redirectTo: "/pos/2" } });
+  });
+
+  it("sells, asks for crates and approves them, publishes prices and sets the shop up, and nobody else sees it", async () => {
+    await asManager();
+    const before = await stock();
+    const product = before.products.find((p) => p.name === "Naranja")!;
+    const grams = (s: typeof before, shop: number) => s.inventory.find((r) => r.shop_id === shop && r.product_id === product.id)!.remaining_grams;
+
+    const sale = { sale_id: crypto.randomUUID(), shop_id: 1, payment_method: "card", sold_at: new Date().toISOString(), device_id: "tablet", items: [{ product_id: product.id, grams_sold: 1230, price_per_kg: product.current_retail_price_per_kg }] };
+    expect((await postSale(post(sale))).status).toBe(200);
+    expect(await (await postSale(post(sale))).json()).toMatchObject({ duplicate: true });
+    const asked = await postTransfer(post({ from_shop_id: 1, to_shop_id: 2, product_id: product.id, crates_requested: 1 }));
+    expect(asked.status).toBe(201);
+    const { transfer, notification } = (await asked.json()) as { transfer: { id: string }; notification: { delivered: boolean } };
+    expect(notification.delivered).toBe(false);
+    expect(await approveTransfer({ transfer_id: transfer.id })).toMatchObject({ ok: true, data: { status: "approved" } });
+
+    const drafts = (await loadDraftWorkspace()).drafts;
+    expect(drafts.length).toBeGreaterThan(3);
+    const items = drafts.map((d) => ({ invoice_line_id: d.invoice_line_id, markup_percent: 40, final_retail_price_per_kg: 4.5, is_promo: false }));
+    expect(await publishDrafts({ items })).toMatchObject({ ok: true });
+    const typed = { product_name: "Kumquat <b>de casa</b>", category_bracket: "Fruta", cost_per_kg: 2, total_weight_kg: 12, crate_weight_kg: 6, crates_by_shop: { "1": 1, "2": 1, "3": 0 }, markup_percent: 50, final_retail_price_per_kg: 3.13, is_promo: false, supplier_name: null } as const;
+    expect(await createManualItem(typed)).toMatchObject({ ok: true });
+    expect(await saveClosingDays({ shops: [{ shop_id: 1, weekdays: [0] }, { shop_id: 2, weekdays: [0, 1] }, { shop_id: 3, weekdays: [] }] })).toMatchObject({ ok: true });
+    const { revision } = await loadFeatureMenu(5);
+    expect(await changeFeatureSwitches({ expected_revision: revision, changes: [{ key: "waste", shop_id: 1, enabled: false }] })).toMatchObject({ ok: true });
+
+    const mine = await stock();
+    expect([grams(mine, 1), grams(mine, 2)]).toEqual([grams(before, 1) - 1230 - product.default_crate_weight_grams, grams(before, 2) + product.default_crate_weight_grams]);
+    expect((await loadDraftWorkspace()).drafts.map((d) => d.product_name)).toEqual(["Kumquat <b>de casa</b>"]);
+    expect((await loadFeatureMenu(5)).changes).toHaveLength(1);
+    const me = browser();
+
+    visit();
+    await asManager();
+    expect(await stock()).toEqual(before);
+    expect((await loadDraftWorkspace()).drafts).toHaveLength(drafts.length);
+    expect(await loadFeatureMenu(5)).toMatchObject({ changes: [] });
+
+    visit(me); // the same browser, on a server that has just started
+    forgetShop();
+    expect(await stock()).toEqual(mine);
+    expect(await restartDemo()).toEqual({ ok: true, data: null });
+    expect(changesInBrowser()).toBe(0);
+    expect(await stock()).toEqual(before);
+  });
+
+  it("who leaves before a page is complete makes none of its last reads fail", async () => {
+    h.responseEnded = true;
+    try {
+      expect((await loadDraftWorkspace()).drafts.length).toBeGreaterThan(0);
+    } finally {
+      h.responseEnded = false;
+    }
+  });
+
+  it("gets a canned scan of any photo, and nothing of it is kept", async () => {
+    await asManager();
+    const before = (await loadDraftWorkspace()).drafts.length;
+    const form = new FormData();
+    const jpeg = Buffer.from("ffd8ffe000104a46494600010100000100010000ffd9", "hex");
+    form.append("files", new File([jpeg], "factura.jpg", { type: "image/jpeg" }));
+    const answer = await parseInvoices(new Request("http://demo.test/", { method: "POST", body: form }));
+    expect(answer.status).toBe(200);
+    expect((await loadDraftWorkspace()).drafts.length).toBeGreaterThan(before);
+    expect(JSON.stringify(await createDemoClient().from("invoices").select("source_image_paths"))).not.toContain("invoice-scans");
+  });
+
+  it("finds two requests waiting on the dashboard, signed by the shop that asks", async () => {
+    const { pendingTransfers } = await loadDashboard();
+    expect(pendingTransfers.map((t) => t.requested_by)).toEqual(pendingTransfers.map((t) => `Caja Tienda ${t.to_shop_id}`));
+    expect(pendingTransfers).toHaveLength(2);
+  });
+});
+
+describe("machines", () => {
+  it("cannot run the scheduled jobs or the bot, even with a shop's own secrets", async () => {
+    vi.stubEnv("CRON_SECRET", "a-shop-cron-secret-0001");
+    const cron = new Request("http://demo.test/", { headers: { authorization: "Bearer a-shop-cron-secret-0001" } });
+    expect((await nightlyReport(cron)).status).toBe(401);
+    expect((await morningForecast(cron)).status).toBe(401);
+    expect((await botWebhook(new Request("http://demo.test/", { method: "POST", headers: { "x-telegram-bot-api-secret-token": "x" }, body: "{}" }))).status).toBeGreaterThanOrEqual(400);
+  });
+});

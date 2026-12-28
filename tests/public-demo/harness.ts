@@ -1,84 +1,51 @@
 /**
- * The real app code against PGlite with the real migrations and supabase/demo/setup.sql,
- * through supabase-js and the repo's own PostgREST emulation. No network.
+ * The public demo's shop as a hosted server runs it: the build's own data folder, the
+ * real migrations and supabase-js. Each DemoShop here is a separate "server instance".
  */
-import type { PGlite } from "@electric-sql/pglite";
-import { createClient } from "@supabase/supabase-js";
-import type { DemoDb } from "@/lib/demo/db";
-import { handleRest } from "@/lib/demo/postgrest";
-import { createTestDb, one, readSql, value } from "../sql/helpers";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { DemoShop } from "@/lib/public-demo/engine";
+import { buildShop } from "../../scripts/build-public-demo.mjs";
 
-export const SETUP = "supabase/demo/setup.sql";
+export const SECRET = "test-secret";
+/** Saturday 23 January 2027, 12:30 in Zaragoza. */
+export const NOON = Date.parse("2027-01-23T11:30:00Z");
 
-/** The file as shipped, and as the owner runs it after editing the confirmation line. */
-export const SHIPPED_SETUP = readSql(SETUP);
-export const CONFIRMED_SETUP = SHIPPED_SETUP.replace("'huerta.demo_confirmation', 'NO'", "'huerta.demo_confirmation', 'THIS IS THE DEMO PROJECT'");
+let folder: Promise<Uint8Array<ArrayBuffer>> | undefined;
+const opened: DemoShop[] = [];
+export const closeAll = (): Promise<unknown> => Promise.all(opened.map((shop) => shop.close()));
 
-/** pg_cron is not in PGlite: a stand-in that records what would be scheduled. */
-export const FAKE_CRON = `
-  create schema cron;
-  create table cron.job (jobname text primary key, schedule text, command text);
-  create function cron.schedule(p_name text, p_schedule text, p_command text) returns bigint language sql as
-    'insert into cron.job values (p_name, p_schedule, p_command)
-       on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command;
-     select 1::bigint';
-`;
-
-/** setup.sql run on a project that has the migrations and nothing else. */
-export async function markedProject(): Promise<PGlite> {
-  const pg = await createTestDb();
-  await pg.exec("set time zone 'UTC'");
-  await pg.exec(FAKE_CRON);
-  await pg.exec(CONFIRMED_SETUP);
-  return pg;
+/** A new server instance at `at` (built once per test file, as a deployment is). */
+export async function open(at: number | (() => number) = NOON, history?: number): Promise<DemoShop> {
+  folder ??= buildShop().then((built) => new Uint8Array(built.folder));
+  const shop = await DemoShop.open(await folder, SECRET, typeof at === "number" ? () => at : at, history);
+  opened.push(shop);
+  return shop;
 }
 
-/** A demo that has loaded its week, as after the first visit and the first night. */
-export async function loadedDemo(): Promise<PGlite> {
-  const pg = await markedProject();
-  await pg.exec("select public.public_demo_tick(10)");
-  await pg.exec("select public.public_demo_reset()");
-  return pg;
-}
-
-function demoDbOf(pg: PGlite): DemoDb {
-  let tail: Promise<unknown> = Promise.resolve();
-  const exclusive = <T>(fn: () => Promise<T>): Promise<T> => {
-    const run = tail.then(fn);
-    tail = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
-  };
-  return {
-    dataDir: "test",
-    query: <T>(sql: string, params: readonly unknown[] = []) => exclusive(async () => (await pg.query<T>(sql, [...params])).rows),
-    transaction: (fn) => exclusive(() => pg.transaction(fn)),
-    close: () => pg.close(),
-  };
-}
-
-/** A supabase-js client on `pg`. `latencyMs`: the round trip of a hosted database, so requests overlap. */
-export function clientFor(pg: PGlite, latencyMs = 0) {
-  const db = demoDbOf(pg);
-  return createClient("http://demo.invalid", "service-role-test", {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: {
-      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-        const req = new Request(input, init);
-        if (latencyMs > 0) await new Promise((r) => setTimeout(r, latencyMs));
-        const url = new URL(req.url);
-        const segments = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
-        if (segments[0] !== "rest") return new Response("no storage in this harness", { status: 404 });
-        return handleRest(db, { method: req.method, segments: segments.slice(2), url, headers: req.headers, readBody: () => req.text(), role: "service_role" });
+/** One browser: keeps its cookie, and may be answered by any instance. */
+export class Browser {
+  cookie = "";
+  client(shop: DemoShop): SupabaseClient {
+    return createClient("http://demo.invalid", "demo", {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: {
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+          const segments = url.pathname.split("/").filter(Boolean).slice(2).map(decodeURIComponent);
+          const answer = await shop.request({ method: request.method, segments, url, headers: request.headers, readBody: () => request.text(), role: "service_role" }, this.cookie);
+          if (answer.cookie !== null) this.cookie = answer.cookie;
+          return answer.response;
+        },
       },
-    },
-  });
+    });
+  }
 }
 
-export async function count(pg: PGlite, table: string, where = "true"): Promise<number> {
-  return (await one<{ n: number }>(pg, `select count(*)::int as n from public.${table} where ${where}`)).n;
+export async function read<T>(query: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T> {
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return data as T;
 }
 
-export const scalar = <T>(pg: PGlite, expression: string) => value<T>(pg, expression);
+export const sql = async <T>(shop: DemoShop, text: string): Promise<T[]> => (await (shop as unknown as { pg: { query: (q: string) => Promise<{ rows: T[] }> } }).pg.query(text)).rows;

@@ -11,7 +11,6 @@ import {
   openPublishedSince,
   PendingTransferRowSchema,
 } from "@/lib/admin/query-parsers";
-import { demoRequestedBy } from "@/lib/public-demo/config";
 import { uuid } from "./fixtures";
 
 describe("draft row parsing", () => {
@@ -112,14 +111,5 @@ describe("sales and transfer rows", () => {
       { id: uuid(), from_shop_id: 9, to_shop_id: 1, product_id: uuid(), crates_requested: 1, grams_amount: 1, requested_at: "2026-12-16T10:00:00Z", requested_by: null, products: null },
     ]);
     expect(mapPendingTransferRows(rows)).toEqual([expect.objectContaining({ id, from_shop_id: 3, to_shop_id: 1, product_name: "Tomate Daniela", grams_amount: 12000 })]);
-  });
-
-  it("says who asked for a transfer, but never the public demo's own signature", () => {
-    const row = { id: uuid(), from_shop_id: 3, to_shop_id: 1, product_id: uuid(), crates_requested: 1, grams_amount: 6000, requested_at: "2026-12-16T10:00:00Z", products: { name: "Kiwi" } };
-    const asked = (requested_by: string) => mapPendingTransferRows([PendingTransferRowSchema.parse({ ...row, requested_by })])[0].requested_by;
-    expect(asked("Pilar")).toBe("Pilar");
-    // The app signs a visitor's request, supabase/demo/setup.sql a simulated one.
-    expect(asked(demoRequestedBy("Caja Shop 1"))).toBeNull();
-    expect(asked("Demo · Caja 3")).toBeNull();
   });
 });

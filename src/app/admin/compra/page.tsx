@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ClosedPurchase } from "@/components/admin/purchase/ClosedPurchase";
 import { PurchaseWorkspace } from "@/components/admin/purchase/PurchaseWorkspace";
 import { requireOwnerPage } from "@/lib/auth/page-auth";
-import { isPublicDemoForDisplay } from "@/lib/public-demo/state";
+import { isPublicDemo } from "@/lib/public-demo/config";
 import { loadPurchase } from "@/lib/purchase/data";
 import { defaultPurchaseDay, parsePurchaseDay, PURCHASE_PATH } from "@/lib/purchase/day";
 import { getServiceClient } from "@/lib/supabase/server";
@@ -24,5 +24,5 @@ export default async function PurchasePage({ searchParams }: { searchParams: Pro
   const view = await loadPurchase(getServiceClient(), day, now);
 
   if (view.closed !== null) return <ClosedPurchase view={view} problem={problem} />;
-  return <PurchaseWorkspace key={day} view={view} problem={problem} demo={await isPublicDemoForDisplay()} />;
+  return <PurchaseWorkspace key={day} view={view} problem={problem} demo={isPublicDemo()} />;
 }

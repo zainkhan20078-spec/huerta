@@ -4,10 +4,10 @@ body:has([data-demo-tag]) [data-demo-strip]{display:none}
 .h-dvh{height:calc(100dvh - var(--demo-strip))}.min-h-dvh{min-height:calc(100dvh - var(--demo-strip))}`;
 
 /**
- * Shown on every screen of the public demo, also while its database is waking up, and only
- * there (src/app/layout.tsx). One quiet 32 px line: amber and the slate of the price cards keep
- * their meaning. Phones drop the second half. The till shows a tag beside the shop's name
- * instead (PosTopBar, data-demo-tag), so it loses no height.
+ * Shown on every screen of the public demo, and only there (DemoShell). One quiet 32 px line:
+ * amber and the slate of the price cards keep their meaning. Phones drop the second half. The
+ * till shows a tag beside the shop's name instead (PosTopBar, data-demo-tag), so it loses no
+ * height. Nothing in it is for tapping: "Empezar de nuevo" is on the launcher (RestartDemo).
  */
 export function DemoBanner() {
   return (

@@ -1,7 +1,6 @@
 import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
 import { ShopIdSchema, type ShopId } from "../contracts";
-import { tokenAudience } from "../public-demo/config";
 
 /**
  * Session token primitives. Pure (no next/headers), so it is safe to import from
@@ -20,17 +19,16 @@ export const SESSION_AUDIENCE = "fruterias-app";
 export const OWNER_SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 h
 export const STAFF_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days: shop tablets stay paired
 
-/** `demo`: granted by a published demo PIN, so valid only while the database is a demo (session.ts). */
 export type Session =
-  | { role: "owner"; sid: string; exp: number; demo?: true }
-  | { role: "staff"; shopId: ShopId; sid: string; exp: number; demo?: true };
+  | { role: "owner"; sid: string; exp: number }
+  | { role: "staff"; shopId: ShopId; sid: string; exp: number };
 
 /** What a new session grants (sid and exp are added when it is signed). */
-export type SessionClaims = ({ role: "owner" } | { role: "staff"; shopId: ShopId }) & { demo?: true };
+export type SessionClaims = { role: "owner" } | { role: "staff"; shopId: ShopId };
 
 const ClaimsSchema = z.discriminatedUnion("role", [
-  z.object({ role: z.literal("owner"), sid: z.uuid(), exp: z.number(), demo: z.literal(true).optional() }),
-  z.object({ role: z.literal("staff"), shopId: ShopIdSchema, sid: z.uuid(), exp: z.number(), demo: z.literal(true).optional() }),
+  z.object({ role: z.literal("owner"), sid: z.uuid(), exp: z.number() }),
+  z.object({ role: z.literal("staff"), shopId: ShopIdSchema, sid: z.uuid(), exp: z.number() }),
 ]);
 
 function key(secret: string): Uint8Array {
@@ -42,7 +40,7 @@ export async function signSessionToken(claims: SessionClaims, secret: string): P
   const token = await new SignJWT({ ...claims, sid: crypto.randomUUID() })
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setIssuer(SESSION_ISSUER)
-    .setAudience(tokenAudience(SESSION_AUDIENCE))
+    .setAudience(SESSION_AUDIENCE)
     .setIssuedAt()
     .setExpirationTime(`${maxAge}s`)
     .sign(key(secret));
@@ -55,7 +53,7 @@ export async function verifySessionToken(token: string | undefined | null, secre
   try {
     const { payload } = await jwtVerify(token, key(secret), {
       issuer: SESSION_ISSUER,
-      audience: tokenAudience(SESSION_AUDIENCE),
+      audience: SESSION_AUDIENCE,
       algorithms: ["HS256"],
     });
     const parsed = ClaimsSchema.safeParse(payload);

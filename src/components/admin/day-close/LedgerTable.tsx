@@ -166,8 +166,13 @@ export function LedgerTable({ view, ledger, shown, all, open, onToggle, caption,
             const label = isShop(column) ? view.shops[shopOf(column)].name : column === "sold" && !oneShop ? ledger.soldHead : LABELS[column];
             const active = key !== undefined && sort?.key === key;
             return (
-              <th key={column} scope="col" aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined} // A shop with a long name takes two lines.
-              className="pl-3 text-right align-bottom leading-4 font-semibold wrap-break-word last:pr-4">
+              // A shop with a long name takes two lines.
+              <th
+                key={column}
+                scope="col"
+                aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
+                className="pl-3 text-right align-bottom leading-4 font-semibold wrap-break-word last:pr-4"
+              >
                 {key === undefined ? label : <SortHead label={label} active={active} direction={sort?.direction ?? "desc"} onSort={() => onSort(key)} />}
               </th>
             );

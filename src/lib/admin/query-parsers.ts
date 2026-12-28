@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { CategoryBracketSchema, INVOICE_STATUSES, isShopId, type ShopId } from "@/lib/contracts";
-import { isDemoRequester } from "@/lib/public-demo/config";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
 import { OPEN_PUBLISHED_WINDOW_DAYS, remainingCrates, sumCratesByShop } from "./drafts";
 import type { DailyShopSalesDto, DraftLineDto, PendingTransferDto } from "./types";
@@ -191,7 +190,7 @@ export function mapPendingTransferRows(rows: ReadonlyArray<z.infer<typeof Pendin
       crates_requested: r.crates_requested,
       grams_amount: r.grams_amount,
       requested_at: r.requested_at,
-      requested_by: isDemoRequester(r.requested_by) ? null : r.requested_by,
+      requested_by: r.requested_by,
     });
   }
   return out;

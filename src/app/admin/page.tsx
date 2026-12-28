@@ -5,7 +5,7 @@ import { requireOwnerPage } from "@/lib/auth/page-auth";
 import { DAY_CLOSE_PATH } from "@/lib/day-close/day";
 import { isOn } from "@/lib/features/resolve";
 import { pageFeatureOverrides } from "@/lib/features/server";
-import { isPublicDemoForDisplay } from "@/lib/public-demo/state";
+import { isPublicDemo } from "@/lib/public-demo/config";
 import { purchaseHref } from "@/lib/purchase/day";
 import { addDays } from "@/lib/time";
 
@@ -20,7 +20,7 @@ export default async function AdminDashboardPage() {
   const overrides = await pageFeatureOverrides();
   const show = { transfers: isOn(overrides, "transfers"), priceMismatches: isOn(overrides, "price_mismatch") };
   const now = new Date();
-  const [data, demo] = await Promise.all([loadDashboard(now, show), isPublicDemoForDisplay()]);
+  const data = await loadDashboard(now, show);
   return (
     <DashboardScreen
       data={data}
@@ -29,7 +29,7 @@ export default async function AdminDashboardPage() {
         dayClose: isOn(overrides, "day_close") ? DAY_CLOSE_PATH : null,
         buying: isOn(overrides, "tomorrow_buying") ? purchaseHref(addDays(data.today, 1), now) : null,
       }}
-      demo={demo}
+      demo={isPublicDemo()}
     />
   );
 }
