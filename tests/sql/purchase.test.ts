@@ -221,8 +221,8 @@ async function undone(run: (tx: Db) => Promise<void>): Promise<void> {
   });
 }
 
-/** Every shop says that it opens every day: a day without tickets is a day without a record. */
-const openEveryDay = (on: Db) => on.query("update public.shops set closed_weekdays = '{}'");
+/** Every shop has long said that it opens every day: a day without tickets is a day without a record. */
+const openEveryDay = (on: Db) => on.query("update public.shops set closed_weekdays = '{}', closed_weekdays_since = '2027-01-01'");
 
 /** Takes away a shop's tickets from one Madrid day to another, as if its scale had sold without a record. */
 async function silence(on: Db, shop: number, from: string, to: string): Promise<void> {
