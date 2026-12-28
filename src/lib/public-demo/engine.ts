@@ -42,7 +42,7 @@ interface Job {
 const rowNumber = (at: number): number => at * 1_000;
 /** What the till reads. */
 const STOCK_SNAPSHOTS: ReadonlySet<string | undefined> = new Set(["till_snapshot", "inventory_snapshot"]);
-/** No visitor's key: the open copy holds changes its visitor has just forgotten. */
+/** No visitor's key: the open copy is not (or no longer) exactly what one visitor should see. */
 const OUTDATED = "outdated";
 /** Rolled-back rows stay in the tables until a VACUUM. */
 const VACUUM_AFTER_CHANGES = 1_000;
@@ -216,7 +216,8 @@ export class DemoShop {
     if (this.mounted === visitor.key) return;
     await this.unmount();
     await this.pg.exec("begin");
-    this.mounted = "";
+    // Nobody's until every change is in: if one breaks, the next visitor must not get the rest.
+    this.mounted = OUTDATED;
     for (const change of visitor.changes) {
       const response = await this.apply(change);
       // Yesterday's change may no longer fit today's shop: the rest still counts.

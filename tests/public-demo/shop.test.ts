@@ -1,4 +1,5 @@
-import { afterAll, describe, expect, it } from "vitest";
+import type { PGlite } from "@electric-sql/pglite";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import type { InventoryRow } from "@/lib/contracts";
 import { demoDefaults, isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { applyLedgerToCatalog, catalogFromSnapshot, stockGrams, type CatalogState } from "@/lib/pos/catalog";
@@ -106,6 +107,24 @@ describe("visitors", () => {
     expect(await look(ana, two)).toEqual(here); // another instance that never heard of Ana
     expect(await look(luis, one)).toEqual(untouched);
     expect(await look(ana, one)).toEqual(here); // and back again
+  });
+
+  it("leave nothing for the next one when applying their changes breaks half-way", async () => {
+    const shop = await open();
+    const [ana, luis] = [new Browser(), new Browser()];
+    const product = await orange(shop);
+    const stock = async (browser: Browser) =>
+      (await read<Snapshot>(browser.client(shop).rpc("inventory_snapshot"))).rows.find((row) => row.shop_id === 1 && row.product_id === product)!.remaining_grams;
+    await waste(ana, shop, product, 1_000);
+    await waste(ana, shop, product, 500);
+    const untouched = await stock(luis); // the open copy is his: Ana's next request applies both again
+    const { pg } = shop as unknown as { pg: PGlite };
+    const query = pg.query.bind(pg);
+    let applied = 0;
+    vi.spyOn(pg, "query").mockImplementation((text, ...rest) => (text.includes("set_config('demo.now', $1") && ++applied === 2 ? Promise.reject(new Error("Postgres broke")) : query(text, ...rest)));
+    const [hers, his] = await Promise.allSettled([stock(ana), stock(luis)]);
+    expect(hers.status).toBe("rejected");
+    expect(his).toEqual({ status: "fulfilled", value: untouched });
   });
 
   it("can send the same sale twice, and a refused change leaves no trace", async () => {
