@@ -115,6 +115,8 @@ describe("visitors", () => {
     ]);
 
   const orange = async (shop: DemoShop) => (await read<{ id: string }[]>(new Browser().client(shop).from("products").select("id").eq("name", "Naranja")))[0].id;
+  /** What Tienda 1 has most of: a crate of it can be given away, also after many sales. */
+  const plenty = ({ rows }: Snapshot) => rows.filter((row) => row.shop_id === 1).sort((a, b) => b.remaining_grams - a.remaining_grams)[0].product_id;
   /** Throws produce away in Tienda 1. Returns the number of its ledger row. */
   const waste = async (browser: Browser, shop: DemoShop, product: string, grams: number) =>
     (await read<{ ledger_id: number }>(browser.client(shop).rpc("record_spoilage", { p_event_id: crypto.randomUUID(), p_shop_id: 1, p_product_id: product, p_grams: grams }))).ledger_id;
@@ -123,7 +125,7 @@ describe("visitors", () => {
     const [one, two] = [await open(), await open()];
     const [ana, luis] = [new Browser(), new Browser()];
     const untouched = await look(luis, one);
-    const product = untouched[0].rows[0].product_id;
+    const product = plenty(untouched[0]);
     const db = ana.client(one);
 
     await read(db.rpc("record_sale", { p_shop_id: 1, p_payment_method: "cash", p_items: [{ product_id: product, grams_sold: 1230, price_per_kg: 1.5 }], p_sale_id: "11111111-1111-4111-8111-111111111111", p_sold_at: new Date(NOON).toISOString(), p_device_id: "till" }));
@@ -184,7 +186,8 @@ describe("visitors", () => {
     const [one, two, ana] = [await open(), await open(), new Browser()];
     const db = ana.client(one);
     const products = await read<{ id: string }[]>(db.from("products").select("id").eq("is_active", true).order("name"));
-    const asked = await read<{ transfer: { id: string } }>(db.rpc("request_stock_transfer", { p_from_shop_id: 1, p_to_shop_id: 3, p_product_id: products[0].id, p_crates_requested: 1, p_requested_by: "Caja" }));
+    const given = plenty(await read<Snapshot>(db.rpc("inventory_snapshot")));
+    const asked = await read<{ transfer: { id: string } }>(db.rpc("request_stock_transfer", { p_from_shop_id: 1, p_to_shop_id: 3, p_product_id: given, p_crates_requested: 1, p_requested_by: "Caja" }));
     const sales: string[] = [];
     // Big tickets, so that the list is full after a few dozen.
     for (let made = 0; made < 60; made++) {
