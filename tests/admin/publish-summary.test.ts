@@ -82,8 +82,8 @@ describe("computePublishSummary", () => {
 
 describe("publishedMessage", () => {
   it("counts what was published, in Spanish singular and plural", () => {
-    expect(publishedMessage(1, [])).toBe("1 producto publicado en las 3 cajas");
-    expect(publishedMessage(5, [])).toBe("5 productos publicados en las 3 cajas");
+    expect(publishedMessage(1, [])).toBe("1 producto publicado en las 3 tiendas");
+    expect(publishedMessage(5, [])).toBe("5 productos publicados en las 3 tiendas");
   });
 
   it("names the lines the server skipped and why", () => {
@@ -92,6 +92,6 @@ describe("publishedMessage", () => {
         { product_name: "Naranja", message: "ya estaba publicada" },
         { product_name: "Kiwi", message: "ya no existe" },
       ]),
-    ).toBe("2 productos publicados en las 3 cajas · omitidos: Naranja (ya estaba publicada), Kiwi (ya no existe)");
+    ).toBe("2 productos publicados en las 3 tiendas. Omitidos: Naranja (ya estaba publicada), Kiwi (ya no existe)");
   });
 });

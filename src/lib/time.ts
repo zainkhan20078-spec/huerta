@@ -72,6 +72,16 @@ export const WEEKDAY_NAMES_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Th
 const timeFmt = new Intl.DateTimeFormat("es-ES", { timeZone: APP_TIME_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const dateFmt = new Intl.DateTimeFormat("es-ES", { timeZone: APP_TIME_ZONE, day: "2-digit", month: "2-digit", year: "numeric" });
 
+const monthFmt = new Intl.DateTimeFormat("es-ES", { timeZone: "UTC", month: "long" });
+
+/** "lunes 28 de diciembre" for the business day "2026-12-28". */
+export function formatLongDayEs(isoDate: string): string {
+  const [, month, day] = isoDate.split("-").map(Number);
+  if (!month || !day) throw new RangeError(`Invalid ISO date: ${isoDate}`);
+  const monthName = monthFmt.format(new Date(Date.UTC(2000, month - 1, 1)));
+  return `${WEEKDAY_NAMES_ES[weekdayOf(isoDate)]} ${day} de ${monthName}`;
+}
+
 /** "14:05" in Madrid time. */
 export function formatTimeMadrid(at: Date | string): string {
   return timeFmt.format(typeof at === "string" ? new Date(at) : at);

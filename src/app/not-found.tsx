@@ -11,6 +11,7 @@ export default function NotFound() {
   return (
     <ErrorScreen
       fullPage
+      tone="info"
       title="No existe esta pantalla"
       message="La dirección no corresponde a ninguna caja ni pantalla del encargado. Vuelve al inicio y elige dónde trabajas."
       homeHref="/"

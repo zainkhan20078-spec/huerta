@@ -2,10 +2,11 @@
 
 import { Check } from "lucide-react";
 import { memo } from "react";
-import { ProductTile } from "@/components/product/ProductTile";
+import { NAME_BELOW_PHOTO, ProductTile } from "@/components/product/ProductTile";
 import { cn } from "@/lib/cn";
 import type { Product, ShopId } from "@/lib/contracts";
-import { formatCrates, formatKg, formatPricePerKg, gramsToCrates } from "@/lib/money";
+import { isSafeImageSrc } from "@/lib/images";
+import { formatCratesCount, formatPricePerKg, gramsToCrates } from "@/lib/money";
 import { stockGrams, stockLevel, type InventoryGrams } from "@/lib/pos/catalog";
 
 const ADDED_MARKER = (
@@ -28,13 +29,15 @@ const ProductCard = memo(function ProductCard({
 }) {
   const price = product.current_retail_price_per_kg;
   const out = stockLevel(stock, product.default_crate_weight_grams) === "out";
+  // At a glance: how many crates are left, not how many grams.
+  const stockText = out ? "Sin stock" : formatCratesCount(gramsToCrates(stock, product.default_crate_weight_grams));
   return (
     <button
       type="button"
       onClick={() => onSelect(product)}
-      aria-label={`${product.name}, ${formatPricePerKg(price)}${product.is_promo ? ", oferta" : ""}`}
+      aria-label={`${product.name}, ${formatPricePerKg(price)}${product.is_promo ? ", oferta" : ""}, ${out ? "sin stock" : stockText}`}
       className={cn(
-        "flex min-h-16 flex-col overflow-hidden rounded-2xl border bg-surface text-left transition-transform duration-75 active:scale-[0.98]",
+        "flex min-h-16 flex-col overflow-hidden rounded-card border bg-surface text-left shadow-key transition-transform duration-75 active:scale-[0.98] active:shadow-none",
         flashing ? "border-primary ring-4 ring-primary" : "border-line",
       )}
     >
@@ -46,10 +49,13 @@ const ProductCard = memo(function ProductCard({
         pricePerKg={price}
         promo={product.is_promo}
         marker={flashing ? ADDED_MARKER : undefined}
+        soldOut={out}
       />
-      {/* The name is on the tile; out-of-stock products stay sellable (the ledger may go negative). */}
-      <span className={cn("num px-3 py-2 text-sm", out ? "text-ink-faint" : "text-ink-muted")}>
-        {out ? "Sin stock" : `${formatKg(stock)} · ${formatCrates(gramsToCrates(stock, product.default_crate_weight_grams))} cajas`}
+      {/* A tile without a photo already carries the name. Out-of-stock products stay sellable (the ledger may go negative). */}
+      <span className="flex flex-col px-2 py-1.5 leading-snug">
+        {NAME_BELOW_PHOTO && isSafeImageSrc(product.image_url) && <span className={cn("truncate text-lg font-semibold", out && "text-ink-muted")}>{product.name}</span>}
+        {/* One line height for both states, so a product running out never moves the rows below it. */}
+        <span className={cn("num leading-5", out ? "text-base font-bold text-alert-ink" : "text-sm text-ink-muted")}>{stockText}</span>
       </span>
     </button>
   );
@@ -73,7 +79,7 @@ export const ProductGrid = memo(function ProductGrid({
   onSelect: (product: Product) => void;
 }) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 pb-3">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 pb-3 max-sm:grid-cols-2 max-sm:gap-2">
       {products.map((p) => (
         <ProductCard key={p.id} product={p} stock={stockGrams(inventory, shopId, p.id)} flashing={flashProductId === p.id} onSelect={onSelect} />
       ))}

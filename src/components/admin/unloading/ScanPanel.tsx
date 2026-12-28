@@ -26,9 +26,9 @@ export interface ScanPanelProps {
 }
 
 /**
- * The ways goods come in: "Scan Facturas" (AI reads the invoices into draft lines),
- * "Scan Crates (Descarga)" (AI counts the crates, then AssignShopModal records the
- * unloading) and "+ Add Manual Item". Owns both scan pipelines and their notices.
+ * The ways goods come in: "Escanear facturas" (AI reads the invoices into draft lines),
+ * "Escanear cajas" (AI counts the crates, then AssignShopModal records the unloading) and
+ * "Añadir a mano". Owns both scan pipelines and their notices.
  */
 export function ScanPanel({ lines, shops, primary, onAddManual, onDone }: ScanPanelProps) {
   const router = useRouter();
@@ -80,14 +80,14 @@ export function ScanPanel({ lines, shops, primary, onAddManual, onDone }: ScanPa
             disabled={scanBusy}
             onClick={() => invoiceInputRef.current?.click()}
           >
-            Scan Facturas
+            Escanear facturas
           </Button>
           <Button variant={variant} size="xl" icon={<Camera className={iconClass} aria-hidden />} loading={crateScan.busy} disabled={scanBusy} onClick={openCamera}>
-            Scan Crates (Descarga)
+            Escanear cajas
           </Button>
         </div>
         <Button variant="secondary" size="lg" fullWidth icon={<ClipboardPlus className="size-6" aria-hidden />} onClick={onAddManual}>
-          + Add Manual Item
+          Añadir a mano
         </Button>
       </section>
 

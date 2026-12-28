@@ -5,12 +5,16 @@ import {
   formatCostPerKg,
   formatCount,
   formatCrates,
+  formatCratesCount,
   formatEur,
   formatInt,
   formatKg,
   formatKgNumber,
   formatPercent,
+  formatPercentWhole,
+  formatPriceNumber,
   formatPricePerKg,
+  formatStockKg,
   gramsToCrates,
   kgToGrams,
   lineTotal,
@@ -58,6 +62,39 @@ describe("es-ES formatting", () => {
   it("pluralWord gives the noun alone by the same rule (NumberStepper's unit: «1 caja», «2 cajas»)", () => {
     expect([0, 1, 2, 1234].map((n) => pluralWord(n, CRATE_WORDS))).toEqual(["cajas", "caja", "cajas", "cajas"]);
     expect(pluralWord(1, { one: "línea", other: "líneas" })).toBe("línea");
+  });
+});
+
+describe("screen-only forms", () => {
+  it("writes a price card figure with two decimals", () => {
+    expect(formatPriceNumber(1.79)).toBe("1,79");
+    expect(formatPriceNumber(14.9)).toBe("14,90");
+    expect(formatPriceNumber(1234.5)).toBe("1.234,50");
+  });
+
+  it("rounds stock to one decimal under 10 kg and to whole kilos from there", () => {
+    expect(formatStockKg(3762)).toBe("3,8 kg");
+    expect(formatStockKg(9960)).toBe("10 kg");
+    expect(formatStockKg(38928)).toBe("39 kg");
+    expect(formatStockKg(20000)).toBe("20 kg");
+    expect(formatStockKg(1234500)).toBe("1.235 kg");
+    expect(formatStockKg(0)).toBe("0 kg");
+    expect(formatStockKg(-20)).toBe("0 kg");
+  });
+
+  it("drops a trailing ,0 from crates and agrees the noun", () => {
+    expect(formatCratesCount(2)).toBe("2 cajas");
+    expect(formatCratesCount(1)).toBe("1 caja");
+    expect(formatCratesCount(0.8)).toBe("0,8 cajas");
+    expect(formatCratesCount(4.8)).toBe("4,8 cajas");
+    expect(formatCratesCount(0.96)).toBe("1 caja");
+    expect(formatCratesCount(0)).toBe("0 cajas");
+  });
+
+  it("shows margins as whole percentages with a space", () => {
+    expect(formatPercentWhole(41.67)).toBe("42 %");
+    expect(formatPercentWhole(25.93)).toBe("26 %");
+    expect(formatPercentWhole(-0.2)).toBe("0 %");
   });
 });
 

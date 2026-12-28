@@ -19,7 +19,7 @@ export const INVOICE_UNREADABLE_MESSAGES_ES: Record<InvoiceUnreadableReason, str
   glare: "Hay reflejos sobre el papel. Repite la foto sin flash directo ni brillos.",
   cut_off: "La factura sale cortada. Repite la foto con el documento completo.",
   too_small: "El texto se ve demasiado pequeño. Acércate más al documento.",
-  handwriting_illegible: "La letra manuscrita no se puede leer. Añade estas líneas con «+ Add Manual Item».",
+  handwriting_illegible: "La letra manuscrita no se puede leer. Añade estas líneas con «Añadir a mano».",
   other: "No se puede leer el documento. Repite la foto con buena luz, de frente y sin cortes.",
 };
 

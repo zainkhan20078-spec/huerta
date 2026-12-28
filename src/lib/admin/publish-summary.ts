@@ -4,7 +4,7 @@ import { gramsForCrates, remainingCrates, type ResolvedDraft } from "./drafts";
 import { isLowMarkup, toPublishItem, type PricingIssue, type PublishItem } from "./pricing";
 
 /**
- * Preview of "Approve & Push to All 3 Cajas" (publish_invoice_lines): what enters
+ * Preview of "Publicar en las 3 tiendas" (publish_invoice_lines): what enters
  * each shop's inventory, how many POS prices change, and what blocks / deserves a warning.
  */
 
@@ -124,9 +124,9 @@ export interface SkippedLine {
   message: string;
 }
 
-/** The toast after "Publicar": "5 productos publicados en las 3 cajas", plus what was skipped and why. */
+/** The toast after "Publicar": "5 productos publicados en las 3 tiendas", plus what was skipped and why. */
 export function publishedMessage(published: number, skipped: readonly SkippedLine[]): string {
-  const done = `${formatCount(published, { one: "producto publicado", other: "productos publicados" })} en las 3 cajas`;
+  const done = `${formatCount(published, { one: "producto publicado", other: "productos publicados" })} en las 3 tiendas`;
   if (skipped.length === 0) return done;
-  return `${done} · omitidos: ${skipped.map((s) => `${s.product_name} (${s.message})`).join(", ")}`;
+  return `${done}. Omitidos: ${skipped.map((s) => `${s.product_name} (${s.message})`).join(", ")}`;
 }

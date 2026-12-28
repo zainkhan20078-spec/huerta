@@ -2,48 +2,46 @@
 
 import { ArrowRightLeft } from "lucide-react";
 import { PromoBadge } from "@/components/ui/Badge";
-import { TONE_CLASSES } from "@/components/ui/tones";
 import { cn } from "@/lib/cn";
 import { SHOP_IDS, type Product, type ShopId } from "@/lib/contracts";
-import { formatCrates, formatKgNumber, gramsToCrates } from "@/lib/money";
+import { formatCratesCount, formatStockKg, gramsToCrates } from "@/lib/money";
 import { stockGrams, stockLevel, type InventoryGrams, type StockLevel } from "@/lib/pos/catalog";
 import { shopName, type Shop } from "@/lib/shops";
 
-const LEVEL_NOTE: Record<StockLevel, string> = { ok: "", low: " · Bajo", out: " · Agotado" };
-
 /**
- * Colour by stock level only: low is amber, out is red. Otherwise this shop's cells are a
- * neutral canvas and another shop's cells (requestable) are white. Green is not used here.
+ * A calm table where only what needs a look is marked: "Agotado" in red words, "Bajo" with an
+ * amber edge. This shop's ordinary cells sit on the canvas; another shop's stock is a key (⇄).
  */
-function cellColours(level: StockLevel, isCurrent: boolean, requestable: boolean): string {
-  if (level === "low") return cn(TONE_CLASSES.warn.bg, TONE_CLASSES.warn.text);
-  if (level === "out") return cn(TONE_CLASSES.alert.bg, TONE_CLASSES.alert.text);
-  return cn("text-ink", requestable ? "bg-surface" : isCurrent && "bg-canvas");
+function cellClass(level: StockLevel, isCurrent: boolean, requestable: boolean): string {
+  return cn(
+    "flex min-h-16 w-full flex-col items-start justify-center rounded-key px-3 py-1",
+    requestable && "border border-line shadow-key",
+    level === "low" && "border-l-4 border-l-warn",
+    isCurrent && level === "ok" ? "bg-canvas" : "bg-surface",
+  );
 }
 
 function StockCell({ product, grams, isCurrent, request }: { product: Product; grams: number; isCurrent: boolean; request: { from: string; onTap: () => void } | null }) {
   const level = stockLevel(grams, product.default_crate_weight_grams);
-  const crates = formatCrates(gramsToCrates(grams, product.default_crate_weight_grams));
-  const inner = (
-    <>
-      <span className="num text-lg font-bold">{formatKgNumber(grams)} kg</span>
-      <span className="num text-sm">
-        {crates} cajas{LEVEL_NOTE[level]}
-      </span>
-    </>
-  );
-  const base = cn(
-    "flex min-h-16 w-full flex-col items-start justify-center rounded-xl px-3 py-1",
-    request && "border border-line", // another shop's stock: a bordered button with ⇄
-    cellColours(level, isCurrent, request !== null),
-  );
-  if (!request) return <div className={base}>{inner}</div>;
+  const crates = formatCratesCount(gramsToCrates(grams, product.default_crate_weight_grams));
+  const inner =
+    level === "out" ? (
+      <span className="font-semibold text-alert-ink">Agotado</span>
+    ) : (
+      <>
+        <span className="num text-lg font-bold">{formatStockKg(grams)}</span>
+        <span className="num flex flex-wrap gap-x-2 text-sm text-ink-muted">
+          <span>{crates}</span> {level === "low" && <span className="font-semibold text-warn-ink">Bajo</span>}
+        </span>
+      </>
+    );
+  if (!request) return <div className={cellClass(level, isCurrent, false)}>{inner}</div>;
   return (
     <button
       type="button"
       onClick={request.onTap}
-      aria-label={`Pedir traspaso de ${product.name} desde ${request.from}: ${crates} cajas disponibles`}
-      className={cn(base, "relative pr-10 text-left active:scale-[0.98] active:bg-canvas")}
+      aria-label={`Pedir traspaso de ${product.name} desde ${request.from}: ${crates} disponibles`}
+      className={cn(cellClass(level, isCurrent, true), "relative pr-10 text-left active:scale-[0.98] active:bg-canvas active:shadow-none")}
     >
       {inner}
       <ArrowRightLeft className="absolute right-3 top-1/2 size-5 -translate-y-1/2 text-primary" aria-hidden />
@@ -68,7 +66,7 @@ export function StockTable({
   return (
     // shrink-0: this box sits in StockHub's scrolling column, and overflow-x-auto lets a flex item
     // shrink to nothing (a 2 px strip once the request list below grew). The column scrolls instead.
-    <div className="shrink-0 overflow-x-auto rounded-2xl border border-line bg-surface">
+    <div className="shrink-0 overflow-x-auto rounded-card border border-line bg-surface">
       <table className="w-full min-w-[40rem] border-collapse">
         <caption className="sr-only">Stock por tienda: kilos y cajas</caption>
         <thead>

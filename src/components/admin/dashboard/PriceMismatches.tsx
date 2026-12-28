@@ -17,10 +17,10 @@ export function PriceMismatches({ mismatches, shops }: { mismatches: readonly Pr
             <TriangleAlert className="mt-1 size-5 shrink-0 text-alert" aria-hidden />
             <div className="min-w-0">
               <p className="font-bold">
-                {m.product_name} · {shopName(shops, m.shop_id)}
+                {m.product_name} en {shopName(shops, m.shop_id)}
               </p>
               <p className="num text-sm text-ink-muted">
-                Cobrado {formatPricePerKg(m.sold_price_per_kg)} · lista {formatPricePerKg(m.list_price_per_kg)} · {formatCount(m.lines, LINE_WORDS)}
+                Cobrado a {formatPricePerKg(m.sold_price_per_kg)} en vez de {formatPricePerKg(m.list_price_per_kg)} en {formatCount(m.lines, LINE_WORDS)}
               </p>
             </div>
           </li>

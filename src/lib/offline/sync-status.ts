@@ -2,14 +2,18 @@ import { formatCount } from "@/lib/money";
 import type { FlushResult, SaleQueueSnapshot } from "./sale-queue";
 
 /**
- * What the till tells the cashier about the sale queue (pure): the status pill with the
- * spec's labels ("Online • Sincronizado", "Modo Offline • Pendiente") and the outcome of a
+ * What the till tells the cashier about the sale queue (pure): the top-bar status, in plain
+ * Spanish (the spec's "Online • Sincronizado" / "Modo Offline • Pendiente"), and the outcome of a
  * "Reintentar" in the failed-sales dialog.
  */
 
+const SALE_WORDS = { one: "venta", other: "ventas" } as const;
+
 export interface QueuePill {
   tone: "ok" | "warn" | "error";
+  /** The whole text to show, counts included. */
   label: string;
+  /** Sales waiting (or refused), when there are any. */
   count: number | null;
   /** What tapping the pill does. */
   action: "none" | "failed" | "login";
@@ -17,17 +21,22 @@ export interface QueuePill {
 }
 
 export function queuePill(s: SaleQueueSnapshot, browserOnline: boolean): QueuePill {
-  if (s.authError) return { tone: "error", label: "Sesión caducada", count: s.pendingCount || null, action: "login", syncing: false };
-  if (s.failedCount > 0) return { tone: "error", label: "Error de sincronización", count: s.failedCount, action: "failed", syncing: false };
+  if (s.authError) {
+    const label = s.pendingCount > 0 ? `Sesión caducada: ${formatCount(s.pendingCount, SALE_WORDS)} por enviar` : "Sesión caducada";
+    return { tone: "error", label, count: s.pendingCount || null, action: "login", syncing: false };
+  }
+  if (s.failedCount > 0) {
+    return { tone: "error", label: `${formatCount(s.failedCount, SALE_WORDS)} sin enviar: revisar`, count: s.failedCount, action: "failed", syncing: false };
+  }
   const offline = !browserOnline || s.offline;
   if (s.pendingCount > 0) {
     if (offline || (s.nextRetryAt !== null && !s.syncing)) {
-      return { tone: "warn", label: "Modo Offline • Pendiente", count: s.pendingCount, action: "none", syncing: false };
+      return { tone: "warn", label: `Sin conexión: ${formatCount(s.pendingCount, SALE_WORDS)} por enviar`, count: s.pendingCount, action: "none", syncing: false };
     }
-    return { tone: "ok", label: "Online • Sincronizando", count: s.pendingCount, action: "none", syncing: true };
+    return { tone: "ok", label: "Enviando ventas", count: s.pendingCount, action: "none", syncing: true };
   }
-  if (offline) return { tone: "warn", label: "Modo Offline • Sincronizado", count: null, action: "none", syncing: false };
-  return { tone: "ok", label: "Online • Sincronizado", count: null, action: "none", syncing: false };
+  if (offline) return { tone: "warn", label: "Sin conexión, nada pendiente", count: null, action: "none", syncing: false };
+  return { tone: "ok", label: "En línea y al día", count: null, action: "none", syncing: false };
 }
 
 /** What a "Reintentar" in the failed-sales dialog achieved (that retry also sends any other pending sale). */

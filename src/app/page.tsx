@@ -1,5 +1,6 @@
 import { LayoutDashboard, ShoppingBasket, Truck } from "lucide-react";
 import { connection } from "next/server";
+import { BrandMark } from "@/components/ui/BrandMark";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { loadShopsOrLabels } from "@/lib/supabase/shops";
 import { getServiceClient } from "@/lib/supabase/server";
@@ -14,11 +15,14 @@ export default async function Home() {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-3xl flex-col justify-center gap-8 p-6">
-      <h1 className="text-3xl font-bold">¿Dónde trabajas hoy?</h1>
+      <div className="flex flex-col gap-6">
+        <BrandMark />
+        <h1 className="text-3xl font-bold">¿Dónde trabajas hoy?</h1>
+      </div>
 
       <section aria-labelledby="cajas" className="flex flex-col gap-3">
         <h2 id="cajas" className="text-lg font-bold text-ink-muted">
-          Cajas (TPV)
+          Tiendas
         </h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {shops.map((shop) => (

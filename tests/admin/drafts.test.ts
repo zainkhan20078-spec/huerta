@@ -49,9 +49,9 @@ describe("card display", () => {
   });
 
   it("names the supplier always, and the brand and factura when known", () => {
-    expect(draftLineSubtitle(makeDraft())).toBe("Frutas Ebro SL · Marca Huerta Sol · Factura A-100");
+    expect(draftLineSubtitle(makeDraft())).toBe("Frutas Ebro SL, marca Huerta Sol, factura A-100");
     expect(draftLineSubtitle(makeDraft({ supplier_name: null, brand_name: null, invoice_number: null, invoice_source: "manual" }))).toBe("Entrada manual");
-    expect(draftLineSubtitle(makeDraft({ supplier_name: null, invoice_number: null }))).toBe("Proveedor desconocido · Marca Huerta Sol");
+    expect(draftLineSubtitle(makeDraft({ supplier_name: null, invoice_number: null }))).toBe("Proveedor desconocido, marca Huerta Sol");
   });
 });
 
@@ -136,7 +136,7 @@ describe("crate photo matching", () => {
     expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: null }), drafts)).toMatch(/no está segura/);
     expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: tomato.invoice_line_id, confidence_score: 0.59 }), drafts)).toMatch(/no está segura/);
     // Confident match that still has crates: the owner tapped "Cambiar producto".
-    expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: tomato.invoice_line_id, confidence_score: 0.9 }), drafts)).toBe("Elige la línea de la factura correcta.");
+    expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: tomato.invoice_line_id, confidence_score: 0.9 }), drafts)).toBe("Elige la línea correcta de la factura.");
     // Confident match on a line with no crates left (or no longer offered).
     expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: done.invoice_line_id, confidence_score: 0.9 }), drafts)).toMatch(/ya no tiene cajas pendientes/);
     expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: makeDraft().invoice_line_id, confidence_score: 0.9 }), drafts)).toMatch(/ya no tiene cajas pendientes/);

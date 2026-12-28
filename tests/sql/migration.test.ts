@@ -49,11 +49,12 @@ describe("migration", () => {
     }
   });
 
+  // The migration creates "Shop 1" to "Shop 3"; the demo seed gives them Spanish names.
   it("seeds the three shops", async () => {
     expect(await rows(db(), "select id, name, address, is_active from public.shops order by id")).toEqual([
-      { id: 1, name: "Shop 1", address: "Zaragoza", is_active: true },
-      { id: 2, name: "Shop 2", address: "Zaragoza", is_active: true },
-      { id: 3, name: "Shop 3", address: "Zaragoza", is_active: true },
+      { id: 1, name: "Tienda 1", address: "Zaragoza", is_active: true },
+      { id: 2, name: "Tienda 2", address: "Zaragoza", is_active: true },
+      { id: 3, name: "Tienda 3", address: "Zaragoza", is_active: true },
     ]);
   });
 

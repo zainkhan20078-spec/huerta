@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { draftImageUrl, draftLineSubtitle, type ResolvedDraft } from "@/lib/admin/drafts";
 import { validatePricing, type PricingState } from "@/lib/admin/pricing";
-import { formatCostPerKg, formatInt, formatKg, formatPricePerKg } from "@/lib/money";
+import { formatCostPerKg, formatInt, formatPricePerKg, formatStockKg } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
 import { formatDateMadrid } from "@/lib/time";
 import { CrateChips } from "./CrateChips";
@@ -23,7 +23,7 @@ export interface DraftProductCardProps {
 
 /**
  * One draft invoice line in the price review list. From sm up the left column previews
- * the till button (photo or tinted tile, €/kg band, OFERTA); on phones a small thumbnail
+ * the till button (photo or name, with its price card); on phones a small thumbnail
  * sits beside the name so the price fields come first.
  */
 export function DraftProductCard({ draft, shops, onPricingChange, onPromoChange, onCorrect }: DraftProductCardProps) {
@@ -35,11 +35,11 @@ export function DraftProductCard({ draft, shops, onPricingChange, onPromoChange,
   return (
     <Card tone={invalid ? "alert" : "default"} className="p-4">
       <article aria-labelledby={`${id}-name`} className="grid gap-4 sm:grid-cols-[minmax(0,15rem)_1fr]">
-        <ProductTile size="card" {...tile} pricePerKg={pricing.price ?? undefined} promo={isPromo} className="hidden self-start rounded-xl border border-line sm:block" />
+        <ProductTile size="card" {...tile} pricePerKg={pricing.price ?? undefined} promo={isPromo} className="hidden self-start rounded-card border border-line sm:block" />
 
         <div className="flex min-w-0 flex-col gap-4">
           <header className="grid grid-cols-[5rem_1fr] items-start gap-3 sm:grid-cols-1">
-            <ProductTile size="thumb" {...tile} className="rounded-lg border border-line sm:hidden" />
+            <ProductTile size="thumb" {...tile} className="rounded-card border border-line sm:hidden" />
             <div className="flex min-w-0 flex-col gap-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 id={`${id}-name`} className="text-xl font-bold">
@@ -55,12 +55,12 @@ export function DraftProductCard({ draft, shops, onPricingChange, onPromoChange,
                 )}
               </div>
               <p className="text-sm text-ink-muted">{draftLineSubtitle(line)}</p>
-              {line.raw_product_name && line.raw_product_name !== line.product_name && <p className="text-sm text-ink-faint">En factura: {line.raw_product_name}</p>}
+              {line.raw_product_name && line.raw_product_name !== line.product_name && <p className="text-sm text-ink-faint">En la factura: {line.raw_product_name}</p>}
               <p className="num text-sm text-ink-faint">{formatDateMadrid(`${line.invoice_date}T12:00:00Z`)}</p>
             </div>
           </header>
 
-          <dl className="grid grid-cols-2 gap-3">
+          <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
             <div>
               <dt className="text-sm font-semibold text-ink-muted">Coste proveedor</dt>
               <dd className="num text-lg font-bold">{formatCostPerKg(line.cost_per_kg)}</dd>
@@ -71,12 +71,12 @@ export function DraftProductCard({ draft, shops, onPricingChange, onPromoChange,
                 <span className="num">
                   {formatInt(line.crates_unloaded)} / {formatInt(line.crates_bought)}
                 </span>
-                <span className="num block text-sm font-normal text-ink-muted">{formatKg(line.total_weight_grams)}</span>
+                <span className="num block text-sm font-normal text-ink-muted">{formatStockKg(line.total_weight_grams)}</span>
               </dd>
             </div>
-            <div className="col-span-2">
-              <dt className="text-sm font-semibold text-ink-muted">Precio actual en caja</dt>
-              <dd className="num font-bold">{line.product_is_active ? formatPricePerKg(line.product_current_price_per_kg) : "— (producto nuevo)"}</dd>
+            <div className="col-span-2 md:col-span-1">
+              <dt className="text-sm font-semibold text-ink-muted">Precio actual en tienda</dt>
+              <dd className="num text-lg font-bold">{line.product_is_active ? formatPricePerKg(line.product_current_price_per_kg) : "Producto nuevo"}</dd>
             </div>
           </dl>
 

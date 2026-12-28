@@ -6,7 +6,7 @@ import { initPricing, PRICING_ISSUE_MESSAGES, resolvePricing, withCost, type Pri
 import type { CratesByShop } from "./types";
 
 /**
- * "+ Add Manual Item" — form model, client-side validation with Spanish messages and
+ * "Añadir a mano": form model, client-side validation with Spanish messages and
  * the server-side schema. The same ManualItemFormSchema runs on the client (UX) and
  * in the createManualItem server action (trust).
  */

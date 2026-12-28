@@ -30,14 +30,14 @@ export interface AssignShopModalProps {
 
 function CratePhotoSummary({ analysis, photoUrl }: { analysis: AnalyzeCratePhotoResponse; photoUrl: string }) {
   const facts = [
-    ["Marca detectada", analysis.detected_crate_brand ?? "—"],
-    ["Producto visto", analysis.detected_produce ?? "—"],
+    ["Marca detectada", analysis.detected_crate_brand ?? "ninguna"],
+    ["Producto visto", analysis.detected_produce ?? "no se reconoce"],
     ["Cajas contadas", formatInt(analysis.detected_crate_count)],
     ["Confianza", formatPercent(roundHalfUp(analysis.confidence_score * 100, 0))],
   ] as const;
   return (
     <div className="flex gap-3">
-      <div className="relative aspect-[4/3] w-32 shrink-0 overflow-hidden rounded-xl border border-line bg-canvas">
+      <div className="relative aspect-[4/3] w-32 shrink-0 overflow-hidden rounded-card border border-line bg-canvas">
         <Image src={photoUrl} alt="Foto de las cajas" fill sizes="128px" unoptimized className="object-cover" />
       </div>
       <dl className="grid min-w-0 content-start gap-1 text-sm">
@@ -53,7 +53,7 @@ function CratePhotoSummary({ analysis, photoUrl }: { analysis: AnalyzeCratePhoto
 }
 
 /**
- * After "Scan Crates (Descarga)": confirm the product (ProductPickStep, when the AI is
+ * After "Escanear cajas": confirm the product (ProductPickStep, when the AI is
  * unsure), then the crate count and the shop being unloaded at (CrateCountStep), which
  * runs confirmUnloading (record_unloading_event).
  */
@@ -91,8 +91,8 @@ export function AssignShopModal({ analysis, photoUrl, lines, shops, onClose, onR
     });
     setPendingShop(null);
     if (!outcome.ok) return;
-    const posted = outcome.data.posted_to_ledger ? " · ya en inventario" : "";
-    onDone(`${formatCount(crateValue, CRATE_WORDS)} → ${shopName(shops, shopId)}${posted}`);
+    const posted = outcome.data.posted_to_ledger ? ", ya en inventario" : "";
+    onDone(`${formatCount(crateValue, CRATE_WORDS)} en ${shopName(shops, shopId)}${posted}`);
   };
 
   return (

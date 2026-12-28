@@ -14,6 +14,11 @@ function TabIcon({ tab }: { tab: PosCategory }) {
   return <CategoryIcon category={tab} className={TAB_ICON_CLASS} />;
 }
 
+/**
+ * The five category keys. Phones: narrower, semi-condensed labels (smaller below 368 px) so all
+ * five fit without a swipe, each still 64 px wide; they scroll if they ever do not fit. The
+ * padding leaves room for the key edge and the focus ring inside the scroll box.
+ */
 export function CategoryTabs({ value, onChange, label = "Categoría" }: { value: PosCategory; onChange: (value: PosCategory) => void; label?: string }) {
   return (
     <SegmentedControl
@@ -22,7 +27,7 @@ export function CategoryTabs({ value, onChange, label = "Categoría" }: { value:
       onChange={onChange}
       fullWidth
       size="lg"
-      className="overflow-x-auto"
+      className="-m-1 overflow-x-auto p-1 max-sm:gap-1 max-sm:*:min-w-16 max-sm:*:flex-auto max-sm:*:px-1 max-sm:*:text-base max-sm:*:font-stretch-semi-condensed max-[23rem]:*:text-sm"
       options={POS_CATEGORIES.map((c) => ({ value: c, label: c, icon: <TabIcon tab={c} /> }))}
     />
   );

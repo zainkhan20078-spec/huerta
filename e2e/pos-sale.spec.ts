@@ -44,7 +44,7 @@ test("a two-line ticket paid by card is recorded with the till's total and takes
   const confirmation = ticket(till).getByText(/^Cobrado /);
   await expect(confirmation).toBeVisible();
   expect(centsIn(await confirmation.innerText())).toBe(expectedCents);
-  await expect(till.getByText("Online • Sincronizado", { exact: true })).toBeVisible();
+  await expect(till.getByText("En línea y al día", { exact: true })).toBeVisible();
   await expect(ticket(till).getByRole("radio", { name: "Efectivo" })).toBeChecked();
 
   for (const [i, line] of LINES.entries()) {

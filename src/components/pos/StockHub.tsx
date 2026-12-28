@@ -27,8 +27,8 @@ function TransferRow({ t, productName, shops, direction }: { t: StockTransfer; p
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold">{productName}</p>
         <p className="text-sm text-ink-muted">
-          <span className="num">{formatCount(t.crates_requested, CRATE_WORDS)}</span> ·{" "}
-          {direction === "in" ? `De ${shopName(shops, t.from_shop_id)}` : `Para ${shopName(shops, t.to_shop_id)}`} ·{" "}
+          <span className="num">{formatCount(t.crates_requested, CRATE_WORDS)}</span>{" "}
+          {direction === "in" ? `desde ${shopName(shops, t.from_shop_id)}` : `para ${shopName(shops, t.to_shop_id)}`} a las{" "}
           <span className="num">{formatTimeMadrid(t.requested_at)}</span>
         </p>
       </div>
@@ -50,7 +50,7 @@ function TransferSection({ id, title, transfers, productNames, shops, direction,
 }) {
   if (transfers.length === 0 && empty === null) return null;
   return (
-    <section aria-labelledby={id} className="rounded-2xl border border-line bg-surface">
+    <section aria-labelledby={id} className="rounded-card border border-line bg-surface">
       <h2 id={id} className="border-b border-line px-4 py-3 text-lg font-bold">
         {title}
       </h2>
@@ -67,7 +67,7 @@ function TransferSection({ id, title, transfers, productNames, shops, direction,
   );
 }
 
-/** "Stock Otras Tiendas": live stock of every product in the 3 shops side by side, "Pedir Traspaso" and the requests. */
+/** "Otras tiendas": live stock of every product in the 3 shops side by side, "Pedir traspaso" and the requests. */
 export function StockHub({
   products,
   inventory,
@@ -98,7 +98,7 @@ export function StockHub({
         <CategoryTabs value={category} onChange={setCategory} label="Categoría (stock)" />
         <p className="inline-flex items-center gap-2 text-sm font-semibold text-ink-muted">
           {mode === "live" ? <Radio className="size-4 text-primary" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
-          {mode === "live" ? "En directo" : "Actualización periódica"}
+          {mode === "live" ? "En directo" : "Se actualiza cada pocos segundos"}
         </p>
       </div>
 

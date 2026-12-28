@@ -13,9 +13,9 @@ export default function PosLoading() {
         <Spinner label="Abriendo la caja…" />
       </header>
       <div className="flex min-h-0 flex-1">
-        <div aria-hidden className="grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 overflow-hidden p-3">
+        <div aria-hidden className="grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 overflow-hidden p-3 max-sm:grid-cols-2 max-sm:gap-2 max-sm:p-2">
           {Array.from({ length: TILE_COUNT }, (_, i) => (
-            <div key={i} className="aspect-[4/3] rounded-2xl bg-line motion-safe:animate-pulse" />
+            <div key={i} className="aspect-[4/3] rounded-card bg-line motion-safe:animate-pulse" />
           ))}
         </div>
         <div aria-hidden className="hidden border-l border-line bg-surface lg:block lg:w-[24rem] xl:w-[26rem]" />

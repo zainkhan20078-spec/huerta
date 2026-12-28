@@ -14,7 +14,7 @@ import { useMutation } from "@/hooks/useMutation";
 import { totalCrates } from "@/lib/admin/drafts";
 import { buildManualItemInput, initialManualItemForm, setManualCost, type ManualItemFieldErrors, type ManualItemForm } from "@/lib/admin/manual-item";
 import { CATEGORY_BRACKETS, type CategoryBracket } from "@/lib/contracts";
-import { CRATE_WORDS, formatInt, formatKg, kgToGrams, parseDecimalInput } from "@/lib/money";
+import { CRATE_WORDS, formatInt, formatStockKg, kgToGrams, parseDecimalInput } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
 import { PricingFields } from "./PricingFields";
 import { UNLOADING_SIGN_IN } from "./sign-in";
@@ -28,7 +28,7 @@ export interface ManualItemModalProps {
 
 const CATEGORY_OPTIONS = CATEGORY_BRACKETS.map((c) => ({ value: c, label: c, icon: <CategoryIcon category={c} className="size-5" /> }));
 
-/** "+ Add Manual Item": product, cost, weight, retail price and shop crate split without AI or factura. */
+/** "Añadir a mano": product, cost, weight, retail price and shop crate split without AI or factura. */
 export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps) {
   const [form, setForm] = useState<ManualItemForm>(initialManualItemForm);
   const [errors, setErrors] = useState<ManualItemFieldErrors>({});
@@ -54,7 +54,7 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
       size="lg"
       dismissible={!create.pending}
       onClose={onClose}
-      title="Añadir producto manual"
+      title="Añadir producto a mano"
       footer={
         <div className="grid grid-cols-2 gap-3">
           <Button variant="secondary" size="lg" disabled={create.pending} onClick={onClose}>
@@ -132,7 +132,7 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
             value={form.crateWeightInput}
             onValueChange={(v) => update({ crateWeightInput: v })}
             error={errors.crate_weight_kg}
-            hint={estimatedCrateGrams !== null ? `Si lo dejas vacío: ${formatKg(estimatedCrateGrams)} por caja` : undefined}
+            hint={estimatedCrateGrams !== null ? `Si lo dejas vacío: ${formatStockKg(estimatedCrateGrams)} por caja` : undefined}
           />
           <TextField
             id="manual-supplier"
@@ -146,7 +146,7 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
 
         <fieldset className="flex flex-col gap-3">
           <legend className="mb-2 text-sm font-semibold text-ink-muted">
-            Cajas por tienda · total <span className="num">{formatInt(crateTotal)}</span>
+            Cajas por tienda (<span className="num">{formatInt(crateTotal)}</span> en total)
           </legend>
           {shops.map((shop) => (
             <div key={shop.id} className="flex flex-col gap-2">
@@ -161,7 +161,7 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
               />
             </div>
           ))}
-          {errors.crates_by_shop && <p className="text-sm font-semibold text-alert">{errors.crates_by_shop}</p>}
+          {errors.crates_by_shop && <p className="text-sm font-semibold text-alert-ink">{errors.crates_by_shop}</p>}
         </fieldset>
 
         <PricingFields
@@ -173,7 +173,7 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
           disabled={create.pending}
           showIssues={false}
         />
-        {errors.pricing && <p className="text-sm font-semibold text-alert">{errors.pricing}</p>}
+        {errors.pricing && <p className="text-sm font-semibold text-alert-ink">{errors.pricing}</p>}
       </form>
     </Modal>
   );

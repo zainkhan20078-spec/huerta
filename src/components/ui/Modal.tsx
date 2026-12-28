@@ -54,8 +54,8 @@ export function Modal({ open, onClose, title, children, footer, size = "md", dis
         if (dismissible && e.target === ref.current) onClose();
       }}
       className={cn(
-        "m-0 mt-auto max-h-[100dvh] w-full rounded-t-3xl border border-line bg-surface p-0 text-ink max-sm:max-w-none",
-        "sm:m-auto sm:max-h-[90dvh] sm:w-[calc(100%-2rem)] sm:rounded-3xl",
+        "m-0 mt-auto max-h-[100dvh] w-full rounded-t-sheet border border-line bg-surface p-0 text-ink shadow-sheet max-sm:max-w-none",
+        "sm:m-auto sm:max-h-[90dvh] sm:w-[calc(100%-2rem)] sm:rounded-sheet",
         SIZES[size],
       )}
     >
