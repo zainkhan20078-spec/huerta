@@ -6,7 +6,7 @@ import { boliche } from "../lib/pulses.mjs";
 import { brush, smooth } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.granate,
+  ground: INK.coral,
   draw(r) {
     const white = { skin: INK.paja, lit: INK.cream, scar: INK.cuero };
     const jar = smooth([[512, 86, 1], [724, 86, 1], [728, 124], [790, 162], [802, 240], [802, 440], [786, 496], [720, 516], [516, 516], [450, 496], [434, 440], [434, 240], [446, 162], [508, 124]]);

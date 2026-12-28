@@ -7,7 +7,7 @@ import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";
 const FIG = [[0, -92, 1], [20, -66], [66, -46], [98, -4], [92, 42], [56, 70], [4, 78], [-52, 70], [-92, 40], [-98, -6], [-66, -46], [-20, -66]];
 
 const art = {
-  ground: INK.bosque,
+  ground: INK.cobalto,
   draw(r) {
     return [
       ink(brush([[360, 30], [520, 122], [660, 208], [840, 250]], () => 13), INK.paja),

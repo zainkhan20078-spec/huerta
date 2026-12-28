@@ -10,7 +10,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.cielo,
+  ground: INK.indigo,
   draw(r) {
     const [x, y] = [498, 234];
     const at = (pts) => pts.map(([px, py]) => [x + px, y + py]);

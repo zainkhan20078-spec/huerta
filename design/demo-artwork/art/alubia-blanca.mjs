@@ -6,7 +6,7 @@ import { kidney } from "../lib/pulses.mjs";
 import { brush } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.turquesa,
+  ground: INK.bosque,
   draw(r) {
     const white = { skin: INK.paja, lit: INK.paper, scar: INK.canela };
     return [

@@ -9,19 +9,23 @@ const KIDNEY = [[-62, -2], [-50, -27], [-22, -38], [10, -41], [40, -35], [59, -1
 
 const shadow = (d) => ink(d, INK.key, 'opacity="0.34"');
 
-/** A kidney bean. `speckle` paints it freckled, as judía pinta is. */
-export function kidney(r, id, at, rot, scale, { skin, lit, scar, speckle = null }) {
+/**
+ * A kidney bean. `speckle` paints it freckled, as judía pinta is, with `freckles`
+ * large and small spots; `edge` rims it, so that heaped beans stay separate.
+ */
+export function kidney(r, id, at, rot, scale, { skin, lit, scar, speckle = null, freckles = [60, 40], edge = null }) {
   const P = (pts) => place(pts, at, rot, scale);
   const body = smooth(P(KIDNEY));
   const box = [at[0] - 66 * scale, at[1] - 60 * scale, at[0] + 66 * scale, at[1] + 60 * scale];
   return [
     shadow(smooth(P(KIDNEY.map(([x, y]) => [x + 8, y + 13])))),
+    edge ? ink(smooth(P(KIDNEY.map(([x, y]) => [x * 1.13, y * 1.18]))), edge) : "",
     ink(body, skin),
     inside(
       id,
       body,
       ink(smooth(P(KIDNEY.map(([x, y]) => [x * 0.92 - 6, y * 0.86 - 8]))), lit) +
-        (speckle ? ink(dots(r, 60, box, [2.4 * scale, 6 * scale]), speckle) + ink(dots(r, 40, box, [1.6, 3]), speckle) : ""),
+        (speckle ? ink(dots(r, freckles[0], box, [2.4 * scale, 6 * scale]), speckle) + ink(dots(r, freckles[1], box, [1.6, 3]), speckle) : ""),
     ),
     ink(brush(P([[-20, 18], [0, 14], [20, 19]]), (t) => 8 * scale * Math.sin(Math.PI * t), 16), scar),
   ].join("");
