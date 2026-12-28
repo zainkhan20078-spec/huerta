@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { InEnglish, type InEnglishProps } from "@/components/demo/InEnglish";
 
-const render = (props: Omit<InEnglishProps, "children">) => renderToStaticMarkup(createElement(InEnglish, { ...props, children: "Choose a shop" }));
+const render = (props: Omit<InEnglishProps, "children">) => renderToStaticMarkup(createElement(InEnglish, props as InEnglishProps, "Choose a shop"));
 
 afterEach(() => {
   vi.unstubAllEnvs();
