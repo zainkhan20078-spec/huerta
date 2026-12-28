@@ -42,8 +42,17 @@ describe("the day a shop's stock is restarted", () => {
     expect(withGapDays(restarted, ["2027-02-09"], "2027-02-10")).toMatchObject({ restarted: true });
   });
 
-  it("keeps a part day of the restart day unknown at its end", () => {
+  it("keeps a gap of the restart day unknown at its end", () => {
     expect(stockKnownAtEnd("2027-02-10", { ...restarted, gapOnDay: true }, "2027-02-10", false)).toBe(false);
+  });
+
+  // The usual use: a till off for weeks is switched on at noon and the stock restarted that day.
+  it("is not undone by the till switched on that same day, or by anything before", () => {
+    const partDays = ["2027-02-08", "2027-02-10"];
+    expect(withGapDays({ gapBefore: null, gapOnDay: false, restartDay: "2027-02-10" }, partDays, "2027-02-10")).toMatchObject({ gapBefore: null, gapOnDay: false });
+    const later = withGapDays({ gapBefore: null, gapOnDay: false, restartDay: "2027-02-10" }, [...partDays, "2027-02-12"], "2027-02-15");
+    expect(later).toMatchObject({ gapBefore: "2027-02-12" });
+    expect(stockKnownAtStart("2027-02-10", withGapDays({ gapBefore: null, gapOnDay: false, restartDay: "2027-02-10" }, partDays, "2027-02-11"))).toBe(true);
   });
 });
 

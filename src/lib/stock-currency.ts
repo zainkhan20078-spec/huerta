@@ -21,6 +21,8 @@ export interface ShopGaps {
   gapOnDay: boolean;
   /** The shop's stock was restarted on the asked day ("Empezar de cero"). */
   restarted?: boolean;
+  /** The last restart up to the asked day: the stock is counted afresh from it. */
+  restartDay?: string | null;
 }
 
 /** Stock at the start of the asked day. `since`: the day the product's stock is counted from. */
@@ -49,11 +51,18 @@ export function stockKnownNow(since: string | undefined, gaps: ShopGaps | undefi
   return today.tillOn || !today.opens || madridParts(today.now).hour < SCALE_SELLS_FROM_HOUR;
 }
 
-/** `gaps` of the asked day with other days without complete sales added (say, a till switched halfway). */
+/**
+ * `gaps` of the asked day with other days without complete sales added (say, a till switched
+ * halfway). Days up to the last restart are no gap: the stock is counted afresh. That includes
+ * the restart day itself, on which a till off for weeks is typically switched on; only a till
+ * switched off and on again after the restart, that same day, goes unnoticed.
+ */
 export function withGapDays(gaps: ShopGaps | undefined, days: Iterable<string>, asked: string): ShopGaps {
   let gapBefore = gaps?.gapBefore ?? null;
   let gapOnDay = gaps?.gapOnDay ?? false;
+  const restartDay = gaps?.restartDay ?? null;
   for (const day of days) {
+    if (restartDay !== null && day <= restartDay) continue;
     if (day === asked) gapOnDay = true;
     else if (day < asked && (gapBefore === null || day > gapBefore)) gapBefore = day;
   }
