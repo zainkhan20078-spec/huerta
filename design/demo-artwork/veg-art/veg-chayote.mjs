@@ -36,9 +36,10 @@ function chayote(r, at, rot, scale) {
   ];
   const groove = (pts, dx, w) => brush(P(pts.map(([x, y]) => [x + dx, y])), (t) => w * Math.sin(Math.PI * Math.min(1, t * 0.82 + 0.12)) + 1, 36);
   let bristles = "";
-  for (const [x, y] of [[-150, 40], [-138, 110], [-106, -44], [152, 36], [134, 138], [96, -68], [-70, 176], [80, 176], [-76, -112], [82, -108], [156, 90], [-156, 82]]) {
+  // only a sparse, soft down: most chayote sold here is nearly smooth
+  for (const [x, y] of [[-150, 40], [-138, 110], [-106, -44], [152, 36], [134, 138], [96, -68], [-70, 176]]) {
     const a = Math.atan2(y * 0.7, x);
-    bristles += brush(P([[x * 0.96, y * 0.96], [x + Math.cos(a) * 26, y + Math.sin(a) * 20]]), [8, 1], 6);
+    bristles += brush(P([[x * 0.96, y * 0.96], [x + Math.cos(a) * 16, y + Math.sin(a) * 13]]), [7, 1], 6);
   }
   const box = [at[0] - 200, at[1] - 220, at[0] + 200, at[1] + 220];
   return [

@@ -3,7 +3,7 @@
 // the green jelly it keeps round the seeds.
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
-import { brush, dots, glint, smooth } from "../lib/shapes.mjs";
+import { brush, dots, glint, oval, smooth } from "../lib/shapes.mjs";
 import { calyx, pip, plated, stalk } from "../veg-lib.mjs";
 
 const art = {
@@ -50,12 +50,12 @@ function whole(r, cx, cy, rx, ry) {
       body,
       INK.granate,
       ink(smooth(P(BODY.map(([x, y, c]) => [x * 0.95 - 0.06, y * 0.94 - 0.05, c]))), INK.rojo) +
-        // the green cap, ragged where the red comes through
-        ink(smooth(P([[-1.2, -1.2], [1.2, -1.2], [1.2, -0.1], [0.78, 0.2], [0.56, 0.02], [0.36, 0.36], [0.1, 0.18], [-0.16, 0.44], [-0.4, 0.14], [-0.7, 0.3], [-1.2, 0]])), INK.verde) +
+        // the green cap comes further down on the crest of each rib; the red climbs the grooves
+        ink(smooth(P([[-1.2, -1.2], [1.2, -1.2], [1.2, 0.02], [0.86, 0.1], [0.7, 0.46], [0.48, 0.12], [0.3, 0.3], [0.08, 0.58], [-0.14, 0.2], [-0.32, 0.22], [-0.6, 0.52], [-0.8, 0.12], [-1.2, 0.06]])), INK.verde) +
         ink(smooth(P([[-1.2, -1.2], [0.5, -1.2], [0.3, -0.5], [-0.3, -0.16], [-0.7, -0.04], [-1.2, -0.1]])), INK.hoja) +
-        // green running down into the red in tongues, the way the fruit colours
-        ink(tongues(r, P), INK.verde) +
-        ink(dots(r, 150, box, [2, 4], (x, y) => Math.max(0, 1 - Math.abs((y - cy) / ry - 0.34) / 0.22)), INK.aceite) +
+        // where the two meet, patches of brown-olive that break up into freckles
+        ink([[0.72, 0.4], [0.06, 0.52], [-0.6, 0.46], [0.38, 0.22], [-0.24, 0.24], [-0.88, 0.14]].map(([x, y]) => smooth(oval(cx + x * rx, cy + y * ry, 26, 15, { count: 13, jitter: 0.42, r }))).join(""), INK.aceite) +
+        ink(dots(r, 110, box, [2, 4.4], (x, y) => Math.max(0, 1 - Math.abs((y - cy) / ry - 0.36 - Math.sin(x / 36) * 0.1) / 0.2)), INK.aceite) +
         // the ribs carry on through the red underside
         ink(
           [[[-0.84, -0.04], [-0.9, 0.12], [-0.86, 0.3]], [[-0.42, 0.36], [-0.42, 0.6], [-0.4, 0.84]], [[0.26, 0.38], [0.32, 0.6], [0.34, 0.86]], [[0.8, 0.08], [0.9, 0.2], [0.92, 0.34]]]
@@ -72,17 +72,6 @@ function whole(r, cx, cy, rx, ry) {
     calyx(r, top, { count: 6, length: 108, width: 17, rot: -72, squash: 0.56, fill: INK.olivo, rib: INK.lima }),
     stalk([top, [top[0] + 2, top[1] - 28], [top[0] + 20, top[1] - 44]], [17, 12], INK.olivo, INK.lima),
   ].join("");
-}
-
-function tongues(r, P) {
-  let d = "";
-  for (let i = 0; i < 12; i++) {
-    const x = -0.94 + i * 0.17 + (r() - 0.5) * 0.06;
-    const from = 0.04 + Math.sin(i * 1.9) * 0.07;
-    const to = from + 0.1 + r() * 0.2;
-    d += brush(P([[x, from - 0.12], [x * 1.01, (from + to) / 2], [x * 1.02, to]]), [44, 13], 12);
-  }
-  return d;
 }
 
 /** Cut across: a lobed outline, red-pink walls, green jelly and pale seeds. */

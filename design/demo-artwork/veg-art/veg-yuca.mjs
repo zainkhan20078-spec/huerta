@@ -8,9 +8,9 @@ const art = {
   ground: INK.coral,
   draw(r) {
     return [
-      root(r, "b", [[846, 210], [760, 270], [660, 356], [582, 384], [508, 426]], 128),
-      root(r, "a", [[824, 40], [704, 100], [582, 168], [480, 254], [348, 306]], 158),
-      round(r, 660, 462, 122),
+      root(r, "b", [[850, 256], [762, 306], [664, 384], [590, 406], [524, 440]], 148),
+      root(r, "a", [[816, 76], [692, 122], [580, 196], [482, 272], [366, 316]], 188),
+      round(r, 668, 464, 126),
     ].join("");
   },
 };
@@ -18,7 +18,7 @@ const art = {
 export default art;
 
 function root(r, id, line, width) {
-  const w = (t) => width * Math.min(1, 0.86 + t) * Math.pow(Math.max(0, 1 - Math.pow(t, 2.6) * 0.84), 0.85) * (1 + 0.05 * Math.sin(t * 15 + width));
+  const w = (t) => width * Math.min(1, 0.86 + t) * Math.pow(Math.max(0, 1 - Math.pow(t, 3) * 0.76), 0.85) * (1 + 0.05 * Math.sin(t * 15 + width));
   const body = brush(line, w, 64);
   const points = spine(line, 80);
   let cracks = "";

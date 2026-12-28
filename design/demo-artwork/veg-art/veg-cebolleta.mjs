@@ -1,5 +1,5 @@
-// Cebolleta: a bunch of spring onions, small white bulbs with their beards of root and long
-// hollow green leaves, held by a rubber band.
+// Cebolleta: a bunch of spring onions, small round white bulbs with their beards of root and long
+// hollow green leaves, held by a blue rubber band.
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, oval, smooth } from "../lib/shapes.mjs";
@@ -16,9 +16,9 @@ const art = {
     ];
     return [
       ...onions.map((o, i) => onion(r, i, o)),
-      // the band
-      ink(brush([[600, 414], [662, 388], [716, 344], [752, 296]], [26, 24], 30), INK.oro),
-      ink(brush([[600, 406], [660, 380], [712, 338], [746, 292]], [6, 5], 30), INK.paja),
+      // the band, snug round the shafts
+      ink(brush([[604, 408], [668, 396], [724, 356], [758, 300]], [30, 28], 30), INK.cielo),
+      ink(brush([[604, 408], [668, 396], [724, 356], [758, 300]].map(([x, y]) => [x + 3, y + 7]), [7, 7], 30), INK.cobalto),
     ].join("");
   },
 };
@@ -27,9 +27,9 @@ export default art;
 
 function onion(r, i, { base, neck, tips, w }) {
   const mid = [(base[0] + neck[0]) / 2, (base[1] + neck[1]) / 2];
-  const white = [base, mid, neck, [neck[0] - (base[0] - neck[0]) * 0.3, neck[1] - (base[1] - neck[1]) * 0.3]];
-  // swollen just above the roots, slimming into the neck
-  const bulb = brush(white, (t) => w * (t < 0.26 ? 0.62 + t * 1.5 : Math.max(0.56, 1.01 - (t - 0.26) * 1.05)), 40);
+  const white = [base, mid, neck];
+  // a round little bulb just above the roots, pinched into a straight shaft
+  const bulb = brush(white, (t) => w * (t < 0.46 ? 0.54 + 0.66 * Math.sin(Math.PI * Math.min(1, (t / 0.46) * 0.9 + 0.1)) : 0.54), 40);
   const [dx, dy] = [base[0] - neck[0], base[1] - neck[1]];
   const m = Math.hypot(dx, dy);
   const at = (f, side) => [base[0] + (dx / m) * f - (dy / m) * side, base[1] + (dy / m) * f + (dx / m) * side];
@@ -39,9 +39,11 @@ function onion(r, i, { base, neck, tips, w }) {
     const len = 34 + r() * 40;
     roots += brush([at(4, u * w * 0.18), at(len * 0.6, u * w * 0.34 + (r() - 0.5) * 14), at(len, u * w * 0.5 + (r() - 0.5) * 30)], [6, 1.4], 10);
   }
+  // each leaf is a tube that starts where the white ends
   const leaves = tips.map(([via, tip], k) => {
-    const line = [mid, neck, via, tip];
-    const width = (t) => (t < 0.24 ? w * 0.56 : w * 0.56 * (1 - Math.pow((t - 0.24) / 0.76, 1.6) * 0.86));
+    const start = [neck[0] + dx * 0.04 + (k ? 7 : -7), neck[1] + dy * 0.04];
+    const line = [start, via, tip];
+    const width = (t) => w * 0.52 * (1 - Math.pow(t, 1.7) * 0.88);
     const tube = brush(line, width, 56);
     const shade = [INK.verde, INK.hoja, INK.hoja, INK.olivo][(i + k) % 4];
     const lit = [INK.hoja, INK.oliva, INK.lima, INK.hoja][(i + k) % 4];
@@ -49,15 +51,15 @@ function onion(r, i, { base, neck, tips, w }) {
   });
   return [
     ink(roots, INK.cream),
-    ...leaves,
     ink(bulb, INK.cream),
     inside(
       `bulb-${i}`,
       bulb,
       ink(brush(white.map(([x, y]) => [x - w * 0.18, y - w * 0.14]), (t) => w * 0.7 * (t < 0.26 ? 0.66 + t : 1 - t * 0.6), 40), INK.paper) +
-        ink(brush([mid, neck, white[3]], (t) => w * 0.6 * t, 24), INK.brote) +
+        ink(brush([mid, neck], (t) => w * 0.7 * t, 24), INK.brote) +
         ink(brush([at(-6, w * 0.1), mid, neck], [5, 2], 20), INK.salvia),
     ),
+    ...leaves,
     ink(smooth(oval(...at(2, 0), w * 0.2, w * 0.14, { count: 8, rot: (Math.atan2(dy, dx) * 180) / Math.PI + 90, jitter: 0.2, r })), INK.arcilla),
   ].join("");
 }

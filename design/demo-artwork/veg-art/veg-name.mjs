@@ -5,11 +5,11 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";
 import { lifted, plated } from "../veg-lib.mjs";
 
-// a heavy, uneven club: thicker at one end, lumpy all the way round
+// a heavy log of a tuber: thick all along, never waisted, with lumps and a stubby offshoot
 const TUBER = [
-  [-236, -12], [-216, -54], [-160, -66], [-112, -60], [-60, -84], [6, -88], [56, -120], [120, -138], [180, -116],
-  [224, -62], [228, 14], [206, 70], [216, 106], [166, 128], [112, 104], [52, 108], [-8, 80], [-66, 88], [-108, 62],
-  [-170, 70], [-224, 40],
+  [-236, -16], [-214, -74], [-160, -94], [-108, -88], [-50, -106], [4, -102], [48, -122], [104, -124], [142, -104],
+  [190, -102], [228, -58], [234, 12], [210, 58], [224, 110], [186, 136], [140, 108], [86, 100], [28, 110], [-34, 96],
+  [-96, 104], [-158, 92], [-214, 60],
 ];
 
 const art = {

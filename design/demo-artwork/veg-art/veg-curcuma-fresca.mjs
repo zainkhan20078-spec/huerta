@@ -1,5 +1,5 @@
-// Cúrcuma fresca: loose little fingers, much finer than ginger, ringed all along, brown-orange
-// outside and a fierce orange wherever they are snapped or sliced.
+// Cúrcuma fresca: short, slim, knobby fingers, much finer than ginger, with flaking brown-orange
+// skin and a fierce orange wherever they are snapped or sliced.
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, smooth, spine } from "../lib/shapes.mjs";
@@ -7,61 +7,76 @@ import { brush, dots, oval, smooth, spine } from "../lib/shapes.mjs";
 const art = {
   ground: INK.ciruela,
   draw(r) {
-    // [name, spine, width, side buds as [where along, which side], snapped end]
     return [
-      finger(r, "a", [[516, 92], [596, 58], [686, 72], [792, 44]], 62, [[0.42, -1]], false),
-      finger(r, "b", [[676, 188], [752, 224], [774, 306], [838, 352]], 66, [[0.3, 1]], false),
-      finger(r, "c", [[366, 188], [448, 146], [536, 178], [618, 150]], 68, [[0.56, -1]], true),
-      finger(r, "d", [[714, 140], [652, 228], [556, 250], [490, 320]], 76, [[0.34, 1], [0.66, -1]], true),
-      finger(r, "e", [[738, 298], [680, 378], [592, 372], [528, 424]], 72, [[0.3, -1]], true),
-      coin(r, 720, 466, 76, 68),
-      coin(r, 602, 512, 66, 58),
-      coin(r, 798, 548, 58, 52),
+      // [name, spine, width, side knobs as [where along, which side, length], snapped ends]
+      finger(r, "a", [[466, 148], [550, 108], [646, 116]], 78, [[0.4, -1, 1], [0.8, 1, 0.6]], [true, false]),
+      finger(r, "b", [[672, 96], [732, 164], [810, 182]], 74, [[0.5, 1, 0.8]], [false, false]),
+      finger(r, "c", [[370, 262], [444, 214], [540, 220]], 70, [[0.62, -1, 0.7]], [true, false]),
+      finger(r, "d", [[690, 230], [606, 270], [534, 350]], 88, [[0.24, -1, 0.9], [0.6, 1, 1]], [false, true]),
+      finger(r, "e", [[774, 244], [742, 332], [672, 390]], 78, [[0.55, -1, 0.8]], [false, true]),
+      coin(r, 700, 478, 78, 70),
+      coin(r, 584, 508, 66, 58),
+      coin(r, 778, 556, 60, 54),
     ].join("");
   },
 };
 
 export default art;
 
-function finger(r, id, line, width, buds, snapped) {
-  const w = (t) => width * (0.98 - 0.1 * t + 0.07 * Math.sin(t * 17 + width));
+function finger(r, id, line, width, knobs, snapped) {
+  const w = (t) => width * (0.96 + 0.13 * Math.sin(t * 13 + width));
   const points = spine(line, 60);
-  // stubby side shoots, each joined to the finger
-  const shoots = buds.map(([at, side]) => {
+  // stubby side knobs, each joined to the finger
+  const shoots = knobs.map(([at, side, long]) => {
     const p = points[Math.round(at * 60)];
     const h = w(p.t) / 2;
-    const from = [p.x, p.y];
-    const to = [p.x - p.ty * side * h * 1.9 + p.tx * 12, p.y + p.tx * side * h * 1.9 + p.ty * 12];
-    return brush([from, to], [width * 0.66, width * 0.46], 12);
+    const to = [p.x - p.ty * side * h * 2 * long + p.tx * 16, p.y + p.tx * side * h * 2 * long + p.ty * 16];
+    return brush([[p.x, p.y], to], [width * 0.66, width * 0.5], 12);
   });
   const body = brush(line, w, 48) + shoots.join("");
+  // broken scale rings: short arcs from one edge or the other, never quite level
   let rings = "";
-  for (let i = 5; i < 56; i += 6 + Math.floor(r() * 3)) {
+  for (let i = 4; i < 58; i += 5 + Math.floor(r() * 4)) {
     const p = points[i];
     const h = w(p.t) / 2;
-    rings += brush([[p.x - p.ty * h, p.y + p.tx * h], [p.x + p.tx * 9, p.y + p.ty * 9], [p.x + p.ty * h, p.y - p.tx * h]], (t) => 6.5 * Math.sin(Math.PI * t) + 1, 16);
+    const side = r() > 0.5 ? 1 : -1;
+    const at = (s, along) => [p.x - p.ty * h * s + p.tx * along, p.y + p.tx * h * s + p.ty * along];
+    rings += brush([at(side * 1.15, (r() - 0.5) * 10), at(side * 0.4, 7), at(-side * (r() * 0.7), 2)], [8, 1.4], 14);
   }
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
   const box = [Math.min(...xs) - 70, Math.min(...ys) - 70, Math.max(...xs) + 70, Math.max(...ys) + 70];
-  const end = points[points.length - 1];
-  const angle = (Math.atan2(end.ty, end.tx) * 180) / Math.PI;
-  const tip = [end.x + end.tx * w(1) * 0.3, end.y + end.ty * w(1) * 0.3];
+  const ends = [points[0], points[points.length - 1]];
+  const faces = snapped
+    .map((broken, k) => {
+      if (!broken) return "";
+      const p = ends[k];
+      const dir = k ? 1 : -1;
+      const tip = [p.x + p.tx * dir * w(p.t) * 0.3, p.y + p.ty * dir * w(p.t) * 0.3];
+      const angle = (Math.atan2(p.ty, p.tx) * 180) / Math.PI;
+      return (
+        ink(smooth(oval(tip[0], tip[1], width * 0.2, width * 0.38, { count: 9, rot: angle, jitter: 0.08, r })), INK.oro) +
+        ink(smooth(oval(tip[0], tip[1], width * 0.12, width * 0.25, { count: 8, rot: angle, jitter: 0.1, r })), INK.naranja)
+      );
+    })
+    .join("");
   return [
+    // the shadow that parts it from the finger underneath
+    ink(brush(line.map(([x, y]) => [x + 8, y + 12]), w, 48), INK.nogal),
     ink(body, INK.siena),
     inside(
       `turmeric-${id}`,
       body,
-      ink(brush(line.map(([x, y]) => [x - width * 0.1, y - width * 0.14]), (t) => w(t) * 0.72, 48), INK.teja) +
-        ink(brush(line.map(([x, y]) => [x - width * 0.18, y - width * 0.24]), (t) => w(t) * 0.24, 48), INK.naranja) +
+      ink(brush(line.map(([x, y]) => [x - width * 0.1, y - width * 0.14]), (t) => w(t) * 0.7, 48), INK.teja) +
+        // flakes where the thin skin has rubbed away
+        ink([0.2, 0.55, 0.82].map((t) => {
+          const p = points[Math.round(t * 60)];
+          return smooth(oval(p.x - width * 0.12, p.y - width * 0.2, width * 0.3, width * 0.14, { count: 11, rot: (Math.atan2(p.ty, p.tx) * 180) / Math.PI, jitter: 0.36, r }));
+        }).join(""), INK.naranja) +
         ink(rings, INK.siena) +
-        ink(dots(r, 44, box, [1.8, 3]), INK.canela),
+        ink(dots(r, 50, box, [1.8, 3.2]), INK.canela),
     ),
-    // a snapped end shows the colour inside
-    snapped
-      ? ink(smooth(oval(tip[0], tip[1], width * 0.2, width * 0.38, { count: 9, rot: angle, jitter: 0.08, r })), INK.oro) +
-        ink(smooth(oval(tip[0], tip[1], width * 0.12, width * 0.25, { count: 8, rot: angle, jitter: 0.1, r })), INK.naranja)
-      : "",
+    faces,
   ].join("");
 }
 

@@ -9,9 +9,9 @@ const art = {
   ground: INK.vino,
   draw(r) {
     return [
-      split(r, [[746, 140], [758, 262], [732, 382], [672, 470], [590, 534]], 122),
-      chilli(r, "b", [[690, 66], [656, 170], [596, 268], [546, 368], [488, 420]], 104),
-      chilli(r, "a", [[648, 46], [552, 92], [486, 184], [414, 232], [346, 330]], 112),
+      split(r, [[718, 142], [730, 262], [704, 382], [646, 470], [566, 534]], 124),
+      chilli(r, "b", [[662, 66], [628, 170], [568, 268], [520, 368], [464, 420]], 104),
+      chilli(r, "a", [[620, 46], [526, 92], [462, 184], [392, 232], [326, 330]], 112),
     ].join("");
   },
 };
@@ -67,18 +67,22 @@ function chilli(r, id, line, width) {
 function split(r, line, width) {
   const w = taper(width);
   const points = spine(line, 60);
+  // chilli seeds crowd round the placenta under the stalk and straggle out from there
   let seeds = "";
-  for (let i = 3; i < 36; i += 2) {
-    const p = points[i];
-    const side = (i % 4 === 1 ? 1 : -1) * w(p.t) * (0.1 + r() * 0.1);
-    seeds += pip(p.x - p.ty * side, p.y + p.tx * side, 11.5, 9, r() * 90);
+  for (let i = 0; i < 17; i++) {
+    const p = points[4 + Math.floor(Math.pow(i / 17, 1.5) * 22)];
+    const side = ((i % 3) - 1) * w(p.t) * 0.15 + (r() - 0.5) * 12;
+    seeds += pip(p.x - p.ty * side + (r() - 0.5) * 8, p.y + p.tx * side + (r() - 0.5) * 8, 8, 6.6, r() * 180);
   }
+  // pale veins running on down the hollow
+  const vein = (k) => brush(line.map(([x, y]) => [x + width * k * 0.7, y + width * k * 0.4]).slice(0, 4), [11, 1.5], 40);
   return [
     ink(brush(line.map(([x, y]) => [x + 9, y + 14]), w, 64), INK.ladrillo),
     ink(brush(line, w, 64), INK.teja),
-    ink(brush(line, (t) => w(t) * 0.78, 64), INK.oro),
-    ink(brush(line, (t) => w(t) * 0.56, 64), INK.naranja),
-    ink(brush(line.slice(0, 4), (t) => 36 * (1 - t) + 4, 40), INK.paja),
+    ink(brush(line, (t) => w(t) * 0.8, 64), INK.oro),
+    ink(brush(line, (t) => w(t) * 0.6, 64), INK.teja),
+    ink(vein(0.12) + vein(-0.11), INK.oro),
+    ink(brush(line.slice(0, 3), (t) => 40 * (1 - t) + 4, 40), INK.paja),
     ink(seeds, INK.cream),
     top(line, width),
   ].join("");
