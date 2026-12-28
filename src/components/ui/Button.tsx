@@ -5,8 +5,10 @@ export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 export type ButtonSize = "md" | "lg" | "xl";
 
 /*
- * Keys have a lower edge that goes away while pressed. A disabled key is flat grey (a faded
- * colour looked like a rendering fault); a key that is only busy keeps its colour.
+ * One green primary per view (the next step), white secondary, red danger only inside the
+ * confirming step, and quiet (ghost) text for "Vaciar". Keys that act have a lower edge that
+ * goes away while pressed. A disabled key is flat grey (a faded colour looked like a rendering
+ * fault); a key that is only busy keeps its colour.
  */
 const DISABLED_KEY = "disabled:not-aria-busy:border-line disabled:not-aria-busy:bg-line disabled:not-aria-busy:text-ink-muted disabled:shadow-none";
 
@@ -17,11 +19,11 @@ const VARIANTS: Record<ButtonVariant, string> = {
   ghost: "border border-transparent bg-transparent text-ink active:bg-line disabled:not-aria-busy:text-ink-faint",
 };
 
-/** Every size satisfies the 64 px minimum touch target. "icon" is the square IconButton. */
+/** Every size satisfies the 64 px minimum touch target, and a worded key is at least 96 px wide. "icon" is the square IconButton. */
 const SIZES: Record<ButtonSize | "icon", string> = {
-  md: "min-h-16 px-5 text-base gap-2",
-  lg: "min-h-16 px-6 text-lg gap-3",
-  xl: "min-h-20 px-8 text-xl gap-3",
+  md: "min-h-16 min-w-24 px-5 text-base gap-2",
+  lg: "min-h-16 min-w-24 px-6 text-lg gap-3",
+  xl: "min-h-20 min-w-24 px-8 text-xl gap-3",
   icon: "size-16 shrink-0 [&>svg]:size-7",
 };
 
@@ -31,7 +33,7 @@ const SIZES: Record<ButtonSize | "icon", string> = {
  */
 export function buttonClass({ variant, size, fullWidth }: { variant: ButtonVariant; size: ButtonSize | "icon"; fullWidth?: boolean }): string {
   return cn(
-    "inline-flex select-none items-center justify-center rounded-key font-semibold transition-transform duration-75 active:scale-[0.98]",
+    "inline-flex select-none items-center justify-center rounded-key font-semibold transition-transform duration-75 active:scale-[0.98] [&>svg]:shrink-0",
     "disabled:cursor-not-allowed disabled:active:scale-100",
     VARIANTS[variant],
     SIZES[size],

@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { addDays, madridToday } from "@/lib/time";
 import { expect, test } from "../support/fixtures";
 import { enterPin } from "../support/login";
-import { nextPost, productButton, serverStock, ticket, weighAndTap } from "../support/till";
+import { nextPost, productButton, serverStock, showAllProducts, ticket, weighAndTap } from "../support/till";
 import { DEMO_SERVERS, SHOP_KEYS } from "./servers";
 
 /**
@@ -24,7 +24,8 @@ function complaintsOf(page: Page): string[] {
 
 async function openTill(page: Page, shop: number): Promise<void> {
   await page.goto(`/login?next=/pos/${shop}`);
-  await enterPin(page, "5678");
+  await page.getByRole("button", { name: "Entrar con el PIN 5678" }).click();
+  await showAllProducts(page);
   await expect(productButton(page, "Naranja")).toBeVisible();
 }
 

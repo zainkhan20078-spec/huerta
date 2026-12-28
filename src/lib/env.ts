@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEMO_PINS, demoSecret, isPublicDemo } from "./public-demo/config";
+import { DEMO_PINS, demoSecret } from "./public-demo/config";
 
 /**
  * Lazy, per-feature environment access.
@@ -128,7 +128,7 @@ export function getGeminiEnv(): { apiKey: string; model: string } {
 }
 
 export function getAuthEnv(): { authSecret: string; ownerPin: string; staffPin: string } {
-  if (isPublicDemo()) return { authSecret: demoSecret(), ...DEMO_PINS };
+  if (process.env.PUBLIC_DEMO === "1") return { authSecret: demoSecret(), ...DEMO_PINS };
   return parseEnv(
     "auth",
     z
@@ -148,7 +148,7 @@ export function getAuthEnv(): { authSecret: string; ownerPin: string; staffPin: 
 
 /** Only the signing secret (session.ts and proxy.ts), so the proxy does not fail on unrelated PIN config. */
 export function getAuthSecret(): string {
-  if (isPublicDemo()) return demoSecret();
+  if (process.env.PUBLIC_DEMO === "1") return demoSecret();
   return parseEnv("auth-secret", z.object({ authSecret: atLeast(32) }), {
     authSecret: process.env.AUTH_SECRET,
   }).authSecret;
@@ -156,7 +156,7 @@ export function getAuthSecret(): string {
 
 export function getCronSecret(): string {
   // Nobody knows it: the scheduled jobs of vercel.json are refused in the demo.
-  if (isPublicDemo()) return demoSecret();
+  if (process.env.PUBLIC_DEMO === "1") return demoSecret();
   return parseEnv("cron", z.object({ cronSecret: atLeast(16) }), {
     cronSecret: process.env.CRON_SECRET,
   }).cronSecret;

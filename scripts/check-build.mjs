@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * What did `npm run build` pack? Reads the finished build in .next and fails when
- *   shop  anything of the public demo is in it: PGlite, the invented shop, or the demo's code
+ *   shop  anything of the public demo is in it: PGlite, the invented shop, the demo's code or PINs,
+ *         or a question about PUBLIC_DEMO. The build has decided it: setting it later does nothing
  *   demo  a server function lacks the invented shop or PGlite, the build has a client for a real
  *         database, or the secret that signs the demo's cookies is in a file the browser gets
  *
@@ -36,6 +37,8 @@ if (functions.length < 15) problems.push(`only ${functions.length} functions fou
 
 /** Written by the demo's own modules, one each: client.ts, visitor.ts, engine.ts, DemoShell.tsx. */
 const DEMO_MARKS = ["demo.invalid", "demo_changes_1", "huerta.public-demo.shop", "Opening the demo shop"];
+/** In config.ts beside the published PINs, and wherever the code would ask for the flag when it runs. */
+const FLAG = "PUBLIC_DEMO";
 /** Sent by the only client for a real database (src/lib/supabase/server.ts). */
 const REAL_CLIENT_MARK = "fruterias-server";
 
@@ -44,7 +47,7 @@ if (kind === "shop") {
     const demo = packed.filter((file) => file.includes("node_modules/@electric-sql/pglite/") || file.includes("/.public-demo/"));
     if (demo.length > 0) problems.push(`${route} packs ${demo[0]}`);
   }
-  for (const mark of DEMO_MARKS) for (const file of containing(code, mark)) problems.push(`${file} has the demo's code ("${mark}")`);
+  for (const mark of [...DEMO_MARKS, FLAG]) for (const file of containing(code, mark)) problems.push(`${file} has the demo's code ("${mark}")`);
   if (containing(code, REAL_CLIENT_MARK).length === 0) problems.push(`no client for the database ("${REAL_CLIENT_MARK}")`);
 } else {
   for (const { route, files: packed } of functions) {

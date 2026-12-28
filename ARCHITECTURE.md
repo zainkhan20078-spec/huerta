@@ -370,67 +370,60 @@ reported in `notification`, never as a failed request.
 
 ## 8. Design system (touchscreen POS standard)
 
-### 8.1 Palette and rules
-The direction is "el cartel": the price card is the one loud element; everything else is quiet. Colour
-means state: green go or saved, red stopped, amber check, yellow offer. Nothing moves under a finger.
+One idea: Huerta shows its sums. On the till the price card is loud; on the owner's screens the day's
+sum is loud; everything else is quiet. Nothing moves under a finger.
 
-- Palette (tokens in `globals.css`): canvas `#F4F4F5` (`bg-canvas`), cards `#FFFFFF` (`bg-surface`),
-  card borders `#E4E4E7` (`border-line`, decorative), primary `#15803D` (`bg-primary`), red fills and
-  borders `#DC2626` (`bg-alert`), red **text** `#B91C1C` (`text-alert-ink`), amber marks `#B45309`,
-  amber **text** `#92400E` (`text-warn-ink`), ink `#18181B`, muted `#52525B`, field borders `#8A8A93`
-  (`border-field`: inputs, steppers, toggle, PIN dots), key edge `#CFCFD4`, price card `#1F2623`
-  (`bg-pizarra`, unit in `text-tiza`), OFERTA card `#FFD21F` (`bg-cartel`).
-- **Type** is Archivo with its width axis, in two voices: *caja* (normal width) for the interface and
-  *cartel* (the `cartel` utility: 75 % width, weight 800) for prices, the weight, totals and the name
-  on a photo-less tile.
-- **Type scale** (`@theme` in `globals.css`, which names the role of each step): the only font sizes.
-  Tailwind's defaults are cleared (`--text-*: initial`), so `text-xs` or `text-5xl` generate nothing.
-  Steps: `text-sm` (14 px, the floor), `text-base`, `text-lg` (till body copy, tile names), `text-xl`,
-  `text-2xl`, `text-3xl` (price card), `text-4xl`, and the till readouts `text-readout` (56 px: ticket
-  total, weight below `lg`) and `text-readout-lg` (64 px: weight from `lg` up). Weight follows the role,
-  not the size: `font-bold` for headings and figures, `font-semibold` for controls and labels, none for
-  body copy.
-- **Radius by role:** `rounded-tag` (4: price cards, badges), `rounded-card` (8: static cards, tiles,
-  notices), `rounded-key` (10: anything pressable), `rounded-sheet` (16: dialogs), full for the sync
-  pill and counts only. Static content is flat; keys have a 2 px lower edge (`shadow-key*`) that goes
-  away while pressed; dialogs and toasts cast a shadow.
-- **Forbidden:** gradients, glassmorphism / `backdrop-blur`, decorative emojis, `hover:`-dependent UI
-  (no hover-only affordances, no tooltips), native `<select>`/dropdowns, decorative shadows and icons on
-  headings or tiles, dark mode, **text smaller than `text-sm` and arbitrary font sizes** (`text-[13px]`).
-- **Required:** `num` (or `tabular-nums`) on **every** weight, price, percentage and counter;
-  `lucide-react` icons on buttons and navigation (phones may drop a tab's icon to fit); at least
-  **64 px** height on every action (`min-h-16`; the primitives comply); press feedback
-  `active:scale-[0.98]`; segmented controls instead of dropdowns; steppers for counts.
-- Status colours come from `src/components/ui/tones.ts` (`Tone`, `TONE_CLASSES`, `toneClass`), never
-  from local maps.
+### 8.1 Palette, type and rules
+- Tokens in `globals.css`: canvas `#F4F4F5`, cards white, lines `#E4E4E7` (decorative), ink `#18181B`,
+  muted `#52525B`, field borders `#8A8A93`, key edge `#CFCFD4`, price card and day sum `#1F2623`
+  (`bg-pizarra`, unit in `text-tiza`), OFERTA `#FFD21F` (`bg-cartel`), green `#15803D`, red `#DC2626`
+  (text `#B91C1C`), amber text `#92400E` on `#FEF3C7`.
+- **Colour is state.** Green the next step or confirmed; red impossible, rejected or delete; amber
+  needs a look, nothing lost; yellow OFERTA only. Normal has no colour: a sold-out tile is grey with a
+  muted "Sin stock" (the till still sells it). Categories have no colour.
+- **Type** is Archivo with its width axis: normal width for the interface, *cartel* (the `cartel`
+  utility, 75 % and weight 800) for prices, the weight, totals and names on tiles and shop keys.
+- **Type scale** (`@theme`, `--text-*: initial`, checked by `tests/ui/type-scale.test.ts`): `text-sm`
+  (14/20, the floor), `text-base` (16/24), `text-lg` (18/24: keys, navigation, ticket lines),
+  `text-xl` (20/28: h2, tile names), `text-2xl` (24/32: h1 on phones), `text-3xl` (30/36: h1, price),
+  `text-4xl`, `text-readout` (56) and `text-readout-lg` (64: the scale).
+- **One left edge per page:** 24 px from `lg`, 16 px below. Only dialogs and the PIN pad are centred.
+- **Radius by role:** 4 price card and tag, 8 panel and tile, 10 key, 16 dialog. Keys that act now
+  have a 2 px lower edge (primary 3 px) that goes while pressed; a chooser is flat and joined, the
+  selected part ink (red for "Merma"). One green key per view at most.
+- At least **64 px** both ways for every action, no hover-only affordance, no sideways scroll at
+  390 px, `num` on every figure, press `scale .98` for 75 ms (none with reduced motion).
+- **Forbidden:** gradients, glass, shadows under still things, coloured stripes, decorative icons,
+  cards in cards, floating centred pages, "Shop 1" (a shop without a name is "Tienda 1" on screen).
 
 ### 8.2 Primitives (`src/components/ui/`)
-`Button` (+ `buttonClass`), `ButtonLink` (a button-looking `next/link`), `IconButton` (64 px square,
-required `label`), `Badge` / `PromoBadge` / `StatusPill` (quiet text while all is well), `BrandMark`,
-`Card` (`tone='alert'` for an invalid card), `Notice` (`fill` covers its parent, for the till's tap
-notices), `ErrorNotice` (shows "Introducir PIN" for session errors when given `signInHref`), `Toast`
-(with `useTransient`; required `placement`: `"bottom"` on the till so the live weight readout stays
-visible, `"ticket-header"` over the ticket on wide tills, `"owner"` on owner screens just above the
-fixed Publicar bar), `Modal` (sizes md/lg/xl; full-width sheet on phones), `SegmentedControl`
-(+ `segmentGroupClass` / `segmentClass`), `TextField`, `NumberStepper` (`unit` is a fixed text such as
-"kg" or a `CountWords` such as `CRATE_WORDS`, which agrees with the number: "1 caja", "2 cajas"; the stepper keeps one width as the word changes),
-`Toggle`, `PinPad`, `Spinner`, `ErrorScreen`. Product visuals: `src/components/product/ProductTile` and
-`CategoryIcon`.
+`Button` (+ `buttonClass`; worded keys are at least 96 px wide), `ButtonLink`, `IconButton`,
+`Badge` / `PromoBadge` / `StatusPill` (muted words while all is well), `BrandMark` (the "La coma"
+wordmark; icons in `src/app/icon.svg`, `apple-icon.png`, `manifest.ts`), `Card`, `Notice`,
+`ErrorNotice`, `Toast` (ink, on the page's left edge, at most 560 px, `TOAST_MS`; placements
+`bottom`, `ticket-header`, `owner`), `Modal`, `SegmentedControl` (joined; `tone: "danger"` option),
+`TextField`, `NumberStepper`, `Toggle`, `PinPad` (circles or a message in one 48 px row, a slot for
+"Volver"), `Spinner`, `Blank` (loading placeholder at final size), `ErrorScreen`.
+`cn()` does **not** resolve Tailwind conflicts: change a primitive with its variant props.
 
-`cn()` joins classes but does **not** resolve Tailwind conflicts: change a primitive's look with its
-variant props; `className` is for layout only (margin, width, grid placement, `shrink-0`, padding on `Card`).
-
-### 8.3 POS cards and product images
-- POS product cards are **4:3** (`ProductTile size="card"`): the price card sits bottom left (30 px
-  condensed figure and "€/kg" on `bg-pizarra`; on `bg-cartel` headed "OFERTA" when `is_promo`). With a
-  photo, the name and the crates left go **under** it; without one, the tile is white with a 6 px strip
-  in the category colour (`CATEGORY_VISUAL`) and the name in condensed type just above the price card,
-  on the same left edge, at most two lines (the size steps down with the name's length). The accessible
-  name is "{name}, {price} €/kg[, oferta], {stock}".
-- A sold-out card stays a button (the till still sells it) but turns grey: strip and price card in
-  `line`, name muted, photo greyed, and "Sin stock" in bold red where the crates were.
-- Tapping a category tab, the selected one included, puts the grid back at its top.
-- Phones (below `sm`): the ticket shows only payment, a total key that opens the lines, and "Cobrar".
+### 8.3 Entrance and till
+- **Launcher and PIN** (`src/app/page.tsx`, `login/`, `entrance-styles.ts`): wordmark, shops and the
+  manager's keys on one edge. In the public demo each shop is a crate with its seasonal picture
+  (`src/lib/public-demo/entrance.ts`; the ground colour names the shop all year) and the PIN screen
+  shows the same crate and one green key with the published PIN. A real shop has the same keys in
+  white. A shop with its till off says "Vende en la balanza"; a switched-off owner screen has no key.
+  While the demo's database is waking up the demo strip stays and no PIN is offered.
+- **Demo:** a 32 px strip on every screen (`components/demo/DemoBanner.tsx`, height in `--demo-strip`);
+  the till shows a tag beside the shop's name instead, and no simulator warning (real shops keep it).
+- **Till:** Venta, Otras tiendas and Merma in one chooser; one status, the worst first (session, sales
+  refused, offline, stock not refreshing, fine). Tabs (`components/pos/sale-tabs.ts`): "Más vendidos"
+  first (the 24 most sold in the previous seven days, fixed for the visit; the first twelve on the
+  first screen), Fruta, Verdura, Hortaliza, "Secos y otros", Ofertas, Todo; long lists offer "A–Z".
+  Choosing a tab goes back to the top. "Otras tiendas" has the same tabs, a search over every
+  product, and no simulator; rows this shop is short of and another has come first.
+- **Tiles** are 4:3 plus one 32 px line, all one height: the price card bottom left, the name in that
+  line (photo tiles) or above the price card (without one), the stock only under one crate.
+- **Ticket:** × on the left, the whole name, amounts, total and "Cobrar" on one edge.
 - Only https public objects of **this project's `product-images` bucket** (the host of
   `NEXT_PUBLIC_SUPABASE_URL`) are optimised by `/_next/image` (`isOptimizableProductImage` in
   `src/lib/images.ts`, mirrored by `images.remotePatterns` in `next.config.ts` and checked by
@@ -447,12 +440,13 @@ for the noun alone; the words are a `CountWords` (`{ one, other }`, e.g. `CRATE_
 Screens round for reading at a glance; bot messages and reports keep the exact forms above.
 `formatStockKg` (stock and intake: "3,8 kg", "39 kg"), `formatCratesCount` ("2 cajas", "0,8 cajas"),
 `formatPercentWhole` (margins) and `formatPriceNumber` (the price card). The scale, the ticket and
-merma always show grams (`formatKg`).
+merma always show grams (`formatKg`). "Otras tiendas" shows crates with one decimal and grams under them.
 
-### 8.5 Error and loading screens
+### 8.5 Error, empty and loading screens
 Boundaries: root `not-found.tsx`, `error.tsx`, `global-error.tsx`; `pos/[shopId]/error.tsx` and
-`loading.tsx`; `admin/error.tsx` and `loading.tsx`. Every error screen is `<ErrorScreen>` (it shows only
-the digest as "Ref.", logged by `onRequestError`), every loading state `<Spinner label="Cargando…" />`.
+`loading.tsx`; `admin/error.tsx` and `loading.tsx`. `<ErrorScreen>`: on the left edge, what failed,
+what is safe, one key; no codes (`onRequestError` logs the digest). Loading draws the real frame with
+`<Blank>` at final size; empty states are one muted sentence where the content would start.
 Every screen allows pinch-zoom; `touch-action: manipulation` stops double-tap zoom on the till.
 
 ---

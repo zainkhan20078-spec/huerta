@@ -14,6 +14,20 @@ it("knows every variable a real shop can have", () => {
   expect(SHOP_VARIABLES).toEqual(documented);
 });
 
+describe("the flag", () => {
+  /** What next.config.ts writes into the code in place of process.env.X. */
+  async function writtenIntoTheCode(flag: string | undefined) {
+    vi.resetModules();
+    vi.stubEnv("PUBLIC_DEMO", flag);
+    return (await import("../../next.config")).default.env;
+  }
+
+  it("is decided by the build: a shop that is started with it by mistake is still a shop", async () => {
+    // scripts/check-build.mjs checks in the built files that nothing asks for it any more.
+    for (const flag of [undefined, "", "0", "off"]) expect(await writtenIntoTheCode(flag)).toEqual({ PUBLIC_DEMO: "" });
+  });
+});
+
 describe("npm run build", () => {
   it.each([undefined, "", "0", "false", "off"])("builds a shop with PUBLIC_DEMO=%j, whatever else is set", (flag) => {
     expect(decideBuild({ PUBLIC_DEMO: flag, SUPABASE_SERVICE_ROLE_KEY: "x", GEMINI_API_KEY: "y" })).toEqual({ kind: "shop" });

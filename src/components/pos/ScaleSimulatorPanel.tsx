@@ -1,9 +1,9 @@
 "use client";
 
-import { RotateCcw, SlidersHorizontal, Weight } from "lucide-react";
+import { RotateCcw, SlidersHorizontal, TriangleAlert, Weight } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Notice } from "@/components/ui/Notice";
 import { useScaleSnapshot, useSimulatorGrams } from "@/hooks/useSerialScale";
+import { cn } from "@/lib/cn";
 import { formatKg } from "@/lib/money";
 import { SIMULATOR_MAX_GRAMS, type ScaleController } from "@/lib/scale/controller";
 
@@ -15,26 +15,36 @@ const QUICK_WEIGHTS = [
 ] as const;
 
 // Phones: one row that scrolls sideways, quick weights first, so the grid keeps its height.
-const QUICK_KEY = "num shrink-0 max-sm:min-w-16 max-sm:gap-1 max-sm:px-3";
+const QUICK_KEY = "num shrink-0 whitespace-nowrap max-sm:min-w-16 max-sm:shrink max-sm:gap-1 max-sm:px-1 max-sm:text-sm";
 const QUICK_ICON = "size-5 max-sm:hidden";
 
 /**
  * Slider fallback when there is no scale (testing / unsupported browsers). 0–15 kg in 5 g steps.
- * Renders nothing unless the simulator is on (Ajustes de la balanza → Usar simulador).
+ * Renders nothing unless the simulator is on (Ajustes de la balanza → Usar simulador). In a real
+ * shop it is amber and headed by a warning that stays on every screen; in the public demo the
+ * demo tag already says the weights are invented, so only the controls show. `controls` is false
+ * where nothing is weighed ("Otras tiendas"). Phones keep the quick weights only.
  */
-export function ScaleSimulatorPanel({ controller }: { controller: ScaleController }) {
+export function ScaleSimulatorPanel({ controller, demo = false, controls = true }: { controller: ScaleController; demo?: boolean; controls?: boolean }) {
   const scale = useScaleSnapshot(controller);
   const chosen = useSimulatorGrams(controller);
-  if (scale.status !== "simulated") return null;
+  if (scale.status !== "simulated" || (demo && !controls)) return null;
   return (
-    <section aria-label="Simulador de balanza" className="border-b border-warn/40 bg-warn-soft">
-      {/* Permanent while simulating: nobody may take these weights for real ones. One line from
-          tablets up, so the ticket below keeps its room at 1024x768. */}
-      <div className="px-4 pt-2 max-sm:px-2 max-sm:pt-1.5">
-        <Notice tone="error" fill title={<span className="max-sm:text-sm">SIMULADOR: LOS PESOS SON INVENTADOS. No cobres ni apuntes nada real.</span>} />
-      </div>
-      <div className="flex flex-wrap items-center gap-3 px-4 py-2 max-sm:flex-nowrap max-sm:gap-2 max-sm:overflow-x-auto max-sm:px-2 max-sm:py-1.5">
-        <span className="inline-flex items-center gap-2 font-semibold text-warn-ink max-sm:sr-only">
+    <section aria-label="Simulador de balanza" className={cn("border-b", demo ? "border-line bg-surface" : "border-warn/40 bg-warn-soft")}>
+      {/* A real shop, permanently while simulating: nobody may take these weights for real ones.
+          One thin line (two on phones), so the products keep their room. */}
+      {!demo && (
+        <p role="alert" className="flex items-center gap-2 border-b border-alert/40 bg-alert-soft px-4 py-1 text-sm font-semibold text-alert-ink max-sm:px-2">
+          <TriangleAlert className="size-5 shrink-0" aria-hidden />
+          {/* Phones drop the second sentence from sight, not from the announcement. */}
+          <span>
+            SIMULADOR: LOS PESOS SON INVENTADOS. <span className="max-sm:sr-only">No cobres ni apuntes nada real.</span>
+          </span>
+        </p>
+      )}
+      {controls && (
+      <div className="flex flex-wrap items-center gap-3 px-4 py-1 max-sm:flex-nowrap max-sm:gap-2 max-sm:px-2 max-sm:py-0.5">
+        <span className={cn("inline-flex items-center gap-2 font-semibold max-sm:sr-only", demo ? "text-ink-muted" : "text-warn-ink")}>
           <SlidersHorizontal className="size-5" aria-hidden />
           Simulador
         </span>
@@ -47,9 +57,9 @@ export function ScaleSimulatorPanel({ controller }: { controller: ScaleControlle
           onChange={(e) => controller.setSimulatedGrams(Number(e.target.value))}
           aria-label="Peso simulado"
           aria-valuetext={formatKg(chosen)}
-          className="h-16 min-w-48 flex-1 cursor-pointer accent-primary max-sm:order-last max-sm:min-w-40 max-sm:shrink-0"
+          className="h-16 min-w-48 flex-1 cursor-pointer accent-primary max-sm:hidden"
         />
-        <div className="flex flex-wrap gap-2 max-sm:shrink-0 max-sm:flex-nowrap max-sm:gap-1.5">
+        <div className="flex flex-wrap gap-2 max-sm:flex-1 max-sm:flex-nowrap max-sm:gap-1.5 max-sm:*:flex-1">
           {QUICK_WEIGHTS.map((q) => (
             <Button key={q.grams} className={QUICK_KEY} icon={<Weight className={QUICK_ICON} aria-hidden />} onClick={() => controller.setSimulatedGrams(q.grams)}>
               {q.label}
@@ -60,6 +70,7 @@ export function ScaleSimulatorPanel({ controller }: { controller: ScaleControlle
           </Button>
         </div>
       </div>
+      )}
     </section>
   );
 }

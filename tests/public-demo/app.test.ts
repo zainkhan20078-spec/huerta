@@ -14,6 +14,8 @@ import { POST as postSale } from "@/app/api/pos/sales/route";
 import { POST as postTransfer } from "@/app/api/pos/transfers/route";
 import { POST as botWebhook } from "@/app/api/webhooks/bot/route";
 import { loginWithPin } from "@/app/login/actions";
+import { LoginForm } from "@/app/login/LoginForm";
+import LoginPage from "@/app/login/page";
 import { saveClosingDays } from "@/components/admin/settings/actions";
 import { loadDashboard, loadDraftWorkspace } from "@/lib/admin/queries";
 import { requireOwner } from "@/lib/auth/session";
@@ -26,6 +28,7 @@ import { forgetShop, isShopOpen } from "@/lib/public-demo/engine";
 import { VISITOR_COOKIES } from "@/lib/public-demo/visitor";
 import { loadShops, loadShopsOrLabels } from "@/lib/supabase/shops";
 import { buildShop } from "../../scripts/build-public-demo.mjs";
+import { elements } from "../support/elements";
 import { cookieJar, resetRequest } from "../support/session";
 
 /** The app's own routes, actions and loaders as a visitor of the public demo uses them. */
@@ -96,6 +99,16 @@ describe("the first screens", () => {
     expect(await loadShops(createDemoClient())).toEqual(shops);
     expect(await loadFeatureOverrides()).toEqual(switches);
     expect(switches).toHaveLength(demoDefaults().length);
+  });
+});
+
+describe("the PIN screen", () => {
+  const offered = async (next: string) => elements(await LoginPage({ searchParams: Promise.resolve({ next }) })).find((e) => e.type === LoginForm)?.props.demoPin;
+
+  it("offers the published PIN of the door it stands at, and none in a real shop", async () => {
+    expect([await offered("/pos/2"), await offered("/admin")]).toEqual(["5678", "1234"]);
+    vi.stubEnv("PUBLIC_DEMO", "");
+    expect([await offered("/pos/2"), await offered("/admin")]).toEqual([null, null]);
   });
 });
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, PowerOff } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import type { ShopId } from "@/lib/contracts";
@@ -13,10 +13,10 @@ import { SyncStatus } from "./SyncStatus";
  */
 export function TillOff({ shopId, shopName, queue }: { shopId: ShopId; shopName: string; queue: SaleQueueApi }) {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-canvas p-6 text-center">
-      <PowerOff className="size-14 text-ink-muted" aria-hidden />
-      <h1 className="text-2xl font-bold">Tablet de {shopName} apagada</h1>
-      <p className="max-w-md text-lg text-ink-muted">
+    // The page's left edge and no decoration: what is off, what still happens, the way out.
+    <main className="flex min-h-dvh flex-col items-start gap-4 bg-canvas px-4 py-6 lg:px-6 lg:py-8">
+      <h1 className="text-2xl font-bold lg:text-3xl">Tablet de {shopName} apagada</h1>
+      <p className="max-w-[40rem] text-lg text-ink-muted">
         El encargado ha apagado la venta, la merma y el stock en esta tablet. Las ventas ya cobradas se siguen enviando.
       </p>
       <SyncStatus queue={queue} shopId={shopId} />

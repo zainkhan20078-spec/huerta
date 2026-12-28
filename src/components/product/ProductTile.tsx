@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import type { CategoryBracket } from "@/lib/contracts";
 import { isOptimizableProductImage, isSafeImageSrc } from "@/lib/images";
 import { formatPriceNumber } from "@/lib/money";
-import { CATEGORY_VISUAL, CategoryIcon } from "./CategoryIcon";
+import { CategoryIcon } from "./CategoryIcon";
 
 /**
  * Owner decision 3 (spec §S4/§S6 put the name and the price together on a scrim): the name goes
@@ -37,7 +37,7 @@ export type ProductTileProps =
       pricePerKg?: number;
       /** A yellow price card headed OFERTA. */
       promo?: boolean;
-      /** Top-right overlay (the till's "added" check). */
+      /** Bottom-right overlay (the till's "added" check). */
       marker?: ReactNode;
       /** The shop has none left: the whole face turns grey (the till still sells it). */
       soldOut?: boolean;
@@ -47,10 +47,9 @@ export type ProductTileProps =
 /**
  * The 4:3 product picture, identical on the till and on the owner's screens.
  * - With a loadable photo: the photo, with the price card bottom left.
- * - Without one (or when it fails to load): white, a strip in the category colour, the product
- *   NAME in large condensed type just above the price card, both on the same left edge. Most
- *   tiles look like this until photos are published, so it must read well on its own.
- * - Sold out: grey strip, grey price card and muted name (grey photo), seen from arm's length.
+ * - Without one (or when it fails to load): white, the product NAME in condensed type just above
+ *   the price card, both on the same left edge.
+ * - Sold out: grey photo, grey price card and muted name, seen from arm's length.
  * Purely visual (aria-hidden): the caller names the product (button aria-label or heading).
  */
 export function ProductTile(props: ProductTileProps) {
@@ -73,7 +72,6 @@ export function ProductTile(props: ProductTileProps) {
           className={cn("object-cover", soldOut && "opacity-60 grayscale")}
         />
       )}
-      {!photo && <span className={cn("absolute inset-x-0 top-0 h-1.5", soldOut ? "bg-line" : CATEGORY_VISUAL[category].strip)} />}
       {card ? (
         <CardFace name={name} hasPhoto={photo !== null} pricePerKg={card.pricePerKg} promo={card.promo ?? false} marker={card.marker} soldOut={soldOut} />
       ) : (
@@ -83,17 +81,11 @@ export function ProductTile(props: ProductTileProps) {
   );
 }
 
-/**
- * Type size by name length, so a name reads whole on two lines of the narrowest tile. The
- * OFERTA card is taller, so the name above it stops one size down.
- */
-function nameSize(name: string, promo: boolean): string {
-  const length = name.length;
-  if (length > 37) return "text-base";
-  if (length > 31) return "text-lg";
-  if (length > 21) return "text-xl";
-  if (length > 17 || (promo && length > 12)) return "text-2xl @max-[11rem]:text-xl";
-  return "text-3xl @max-[11rem]:text-2xl";
+/** The tile name, condensed 20/24; long names step down so they read whole on two lines. */
+function nameSize(name: string): string {
+  if (name.length > 37) return "text-base leading-5";
+  if (name.length > 31) return "text-lg leading-6";
+  return "text-xl leading-6";
 }
 
 function CardFace({
@@ -115,12 +107,13 @@ function CardFace({
   return (
     <>
       {hasPhoto && !NAME_BELOW_PHOTO && <p className="absolute inset-x-0 top-0 truncate bg-scrim px-2.5 py-1 text-base font-semibold text-white">{name}</p>}
-      {marker && <div className="absolute top-3 right-2">{marker}</div>}
       {/* One left edge: without a photo the name sits just above the price card. */}
       <div className="absolute inset-x-2 bottom-2 flex flex-col items-start gap-1">
-        {!hasPhoto && <p className={cn("cartel line-clamp-2 max-w-full leading-none hyphens-auto wrap-break-word", nameSize(name, promo), soldOut && "text-ink-muted")}>{name}</p>}
+        {!hasPhoto && <p className={cn("cartel line-clamp-2 max-w-full hyphens-auto wrap-break-word", nameSize(name), soldOut && "text-ink-muted")}>{name}</p>}
         {tagged && <PriceCard pricePerKg={pricePerKg} promo={promo} soldOut={soldOut} />}
       </div>
+      {/* Bottom right, clear of the name. */}
+      {marker && <div className="absolute right-2 bottom-2">{marker}</div>}
     </>
   );
 }
