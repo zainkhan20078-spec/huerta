@@ -38,11 +38,11 @@ export function MarketList({ day, rows, backHref }: { day: string; rows: readonl
         if (items.length === 0) return null;
         return (
           <div key={category} className="break-inside-avoid-page">
-            <h3 className="border-b border-line-strong pb-1 text-lg font-bold">{category}</h3>
+            <h3 className="border-b border-field pb-1 text-lg font-bold">{category}</h3>
             <ul className="divide-y divide-line">
               {items.map((r) => (
                 <li key={r.id} className="flex break-inside-avoid items-center gap-3 py-2">
-                  <span aria-hidden className="size-5 shrink-0 rounded border border-line-strong" />
+                  <span aria-hidden className="size-5 shrink-0 rounded-tag border border-field" />
                   <span className="grow">{r.name}</span>
                   <span className="num shrink-0 font-bold">{formatCount(r.crates, CRATE_WORDS)}</span>
                 </li>

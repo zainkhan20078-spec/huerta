@@ -33,14 +33,14 @@ const stockText = (row: PurchaseRow, format: (row: PurchaseRow, amount: number) 
 function Difference({ row }: { row: PurchaseRow }) {
   if (row.deltaCrates === null) return <span className="text-ink-muted">sin pedido habitual</span>;
   if (row.deltaCrates === 0) return <span className="text-ink-muted">igual</span>;
-  return <span className={cn("font-bold", row.alert === "action" && "text-warn")}>{signed(row.deltaCrates)}</span>;
+  return <span className={cn("font-bold", row.alert === "action" && "text-warn-ink")}>{signed(row.deltaCrates)}</span>;
 }
 
 function Warnings({ row }: { row: PurchaseRow }) {
   return (
     <>
       {row.warnings.map((w) => (
-        <span key={w} className="flex items-start gap-1 text-warn">
+        <span key={w} className="flex items-start gap-1 text-warn-ink">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           {w}
         </span>
@@ -69,7 +69,7 @@ function Arithmetic({ row, view }: { row: PurchaseRow; view: PurchaseView }) {
     <div className="flex flex-col gap-2">
       <dl className="num flex max-w-md flex-col text-base">
         {lines.map(([label, value], i) => (
-          <div key={label} className={cn("flex justify-between gap-4 py-0.5", i === lines.length - 1 && "border-t border-line-strong font-bold")}>
+          <div key={label} className={cn("flex justify-between gap-4 py-0.5", i === lines.length - 1 && "border-t border-field font-bold")}>
             <dt className="text-ink-muted">{label}</dt>
             <dd>{value}</dd>
           </div>
@@ -222,7 +222,7 @@ export function PurchaseTable({ view }: { view: PurchaseView }) {
         <Card className="p-4 text-ink-muted">Ningún producto con estos filtros.</Card>
       ) : (
         <>
-          <div className="hidden max-h-[75dvh] overflow-auto rounded-2xl border border-line bg-surface md:block">
+          <div className="hidden max-h-[75dvh] overflow-auto rounded-card border border-line bg-surface md:block">
             <table className="w-full border-separate border-spacing-0 text-sm">
               <caption className="sr-only">Compra recomendada por producto, en cajas y kilos</caption>
               <thead>

@@ -29,7 +29,9 @@ function Group({ title, tone, rule, items }: { title: string; tone: Tone; rule?:
     <Card className="flex flex-col gap-2 p-4">
       <h3 className="flex items-center gap-2 text-lg font-bold">
         {title}
-        <Badge tone={tone}>{formatInt(items.length)}</Badge>
+        <Badge tone={tone} shape="pill">
+          {formatInt(items.length)}
+        </Badge>
       </h3>
       {rule && <p className="text-sm text-ink-muted">{rule}</p>}
       <ul className="flex flex-col divide-y divide-line">{items.slice(0, SHOWN).map(row)}</ul>

@@ -128,7 +128,7 @@ function Balance({ product, figures, shopIndex, known }: { product: DayCloseProd
     );
   }
   return (
-    <span className="num inline-flex items-center justify-end gap-1 font-bold text-alert">
+    <span className="num inline-flex items-center justify-end gap-1 font-bold text-alert-ink">
       <TriangleAlert className="size-4 shrink-0" aria-hidden />
       {known.sales === "unknown" || figures.difference === 0 ? "Revisar" : `${figures.difference > 0 ? "+" : ""}${formatQuantityNumber({ amount: figures.difference, unit: product.unit })}`}
     </span>
@@ -164,7 +164,7 @@ function notes(product: DayCloseProduct, shops: DayCloseView["shops"]): string[]
 
 const CELL = "border-b border-line px-2 py-2 text-right whitespace-nowrap";
 const HEAD = "sticky top-0 z-10 border-b border-line bg-surface px-2 py-3 text-right text-sm font-semibold text-ink-muted whitespace-nowrap";
-const FOOT = "sticky bottom-0 z-10 border-t border-line-strong bg-surface px-2 py-3 text-right font-bold whitespace-nowrap";
+const FOOT = "sticky bottom-0 z-10 border-t border-field bg-surface px-2 py-3 text-right font-bold whitespace-nowrap";
 
 function FigureCells({
   product,
@@ -190,7 +190,7 @@ function FigureCells({
             CELL,
             "num",
             strong && column.key === "closing" && "font-bold",
-            column.key === "closing" && known.closing !== "unknown" && figures.closing < 0 && "text-alert",
+            column.key === "closing" && known.closing !== "unknown" && figures.closing < 0 && "text-alert-ink",
             shownOf(column, known) === "unknown" && "text-ink-muted",
           )}
         >
@@ -291,7 +291,7 @@ function DesktopTable({
 }) {
   const known = knownOfRows(view.shops, rows, scope);
   return (
-    <div className="hidden max-h-[75dvh] overflow-auto rounded-2xl border border-line bg-surface md:block">
+    <div className="hidden max-h-[75dvh] overflow-auto rounded-card border border-line bg-surface md:block">
       <table className="w-full border-separate border-spacing-0 text-sm">
         <caption className="sr-only">Movimientos del día por producto</caption>
         <thead>
@@ -335,7 +335,7 @@ function DesktopTable({
               {totals.figures.difference === 0 || known.sales === "unknown" ? (
                 ""
               ) : (
-                <span className="num text-alert">{formatQuantityNumber({ amount: totals.figures.difference, unit: rows[0].unit })}</span>
+                <span className="num text-alert-ink">{formatQuantityNumber({ amount: totals.figures.difference, unit: rows[0].unit })}</span>
               )}
             </td>
             <td className={cn(FOOT, "num")}>{salesText(totals.figures, known)}</td>
@@ -357,7 +357,7 @@ function EquationList({ figures, columns, unit, known }: { figures: Figures; col
       {columns.map((column) => (
         <div
           key={column.key}
-          className={cn("flex justify-between gap-2", column.key === "closing" && "font-bold", column.key === "closing" && known.closing !== "unknown" && figures.closing < 0 && "text-alert")}
+          className={cn("flex justify-between gap-2", column.key === "closing" && "font-bold", column.key === "closing" && known.closing !== "unknown" && figures.closing < 0 && "text-alert-ink")}
         >
           <dt className="text-ink-muted">
             {column.sign ? `${column.sign} ` : ""}
@@ -406,7 +406,7 @@ function PhoneCard({
           </span>
           <span className="num block text-sm text-ink-muted">
             Vendido {known.sales === "unknown" ? UNKNOWN : formatQuantity({ amount: figures.sold, unit: product.unit })} · Quedan{" "}
-            <span className={cn(known.closing !== "unknown" && figures.closing < 0 && "text-alert")}>
+            <span className={cn(known.closing !== "unknown" && figures.closing < 0 && "text-alert-ink")}>
               {known.closing === "unknown" ? UNKNOWN : `${formatQuantity({ amount: figures.closing, unit: product.unit })}${known.closing === "partial" ? " †" : ""}`}
             </span>
           </span>
@@ -427,7 +427,7 @@ function PhoneCard({
             </div>
           ))}
           {scope === "all" && (
-            <div className="border-t border-line-strong pt-2">
+            <div className="border-t border-field pt-2">
               <h4 className="font-bold">Total</h4>
               <EquationList figures={product.total} columns={columns} unit={product.unit} known={knownOf(shops, product, "all")} />
             </div>
@@ -498,7 +498,7 @@ export function ProductTable({ view }: { view: DayCloseView }) {
           leading={<Search className="size-5" aria-hidden />}
           className="grow basis-56"
         />
-        <Toggle checked={onlyIssues} onChange={setOnlyIssues} label="Solo incidencias" />
+        <Toggle checked={onlyIssues} onChange={setOnlyIssues} label="Solo incidencias" tone="primary" />
       </div>
       <div className="max-w-full overflow-x-auto">
         <SegmentedControl

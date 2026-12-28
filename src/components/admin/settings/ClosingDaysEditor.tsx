@@ -43,7 +43,7 @@ export function ClosingDaysEditor({ shops }: { shops: readonly ShopClosingDays[]
                 aria-label={`${shop.name}, ${WEEKDAY_NAMES_ES[day]}`}
                 onClick={() => toggle(i, day)}
                 className={cn(
-                  "min-h-16 min-w-16 rounded-xl border px-2 font-semibold transition-transform duration-75 active:scale-[0.98]",
+                  "min-h-16 min-w-16 rounded-key border px-2 font-semibold transition-transform duration-75 active:scale-[0.98]",
                   closed[i].includes(day) ? "border-primary bg-primary text-on-primary" : "border-line bg-surface text-ink",
                 )}
               >
@@ -58,7 +58,7 @@ export function ClosingDaysEditor({ shops }: { shops: readonly ShopClosingDays[]
         Guardar días de cierre
       </Button>
       {result !== null && (
-        <p role="status" className={cn("font-semibold", result.ok ? "text-primary" : "text-alert")}>
+        <p role="status" className={cn("font-semibold", result.ok ? "text-primary-press" : "text-alert-ink")}>
           {result.text}
         </p>
       )}
