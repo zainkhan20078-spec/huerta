@@ -22,6 +22,7 @@ export type Database = {
           address: string;
           is_active: boolean;
           created_at: string;
+          closed_weekdays: number[] | null;
         };
         Insert: {
           id: number;
@@ -29,6 +30,7 @@ export type Database = {
           address?: string;
           is_active?: boolean;
           created_at?: string;
+          closed_weekdays?: number[] | null;
         };
         Update: {
           id?: number;
@@ -36,6 +38,7 @@ export type Database = {
           address?: string;
           is_active?: boolean;
           created_at?: string;
+          closed_weekdays?: number[] | null;
         };
         Relationships: [];
       };
@@ -809,6 +812,22 @@ export type Database = {
           list_price_per_kg: number;
           lines: number;
         }[];
+      };
+      day_close: {
+        Args: { p_day: string; p_report_time?: string };
+        Returns: Json;
+      };
+      stock_history: {
+        Args: { p_from: string; p_to: string };
+        Returns: Json;
+      };
+      stock_currency: {
+        Args: { p_day: string };
+        Returns: Json;
+      };
+      set_shop_closed_weekdays: {
+        Args: { p_shop_id: number; p_weekdays: number[] };
+        Returns: undefined;
       };
     };
     Enums: {

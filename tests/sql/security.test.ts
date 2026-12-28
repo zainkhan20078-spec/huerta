@@ -12,10 +12,11 @@ const PUBLIC_TABLES = [
 ];
 /** Every function in `public`, i.e. the whole RPC surface PostgREST exposes. */
 const PUBLIC_RPCS = [
-  "approve_stock_transfer", "begin_pin_attempt", "claim_webhook_event", "create_manual_item", "daily_price_mismatches", "daily_shop_sales", "daily_spoilage",
+  "approve_stock_transfer", "begin_pin_attempt", "claim_webhook_event", "create_manual_item", "daily_price_mismatches", "daily_shop_sales", "daily_spoilage", "day_close",
   "delete_unloading_event", "finish_cron_run", "forecast_inputs", "ingest_parsed_invoice", "inventory_snapshot",
   "mark_pin_attempt_succeeded", "publish_invoice_lines", "record_sale", "record_spoilage", "record_unloading_event",
-  "reject_stock_transfer", "report_sales_by_product_shop", "request_stock_transfer", "try_start_cron_run",
+  "reject_stock_transfer", "report_sales_by_product_shop", "request_stock_transfer", "set_shop_closed_weekdays", "stock_currency",
+  "stock_history", "try_start_cron_run",
 ];
 const APP_READABLE =["shops", "products", "inventory_ledger", "stock_transfers", "calendar_events"];
 const RECORD_SALE = "public.record_sale(smallint, public.payment_method, jsonb, uuid, timestamptz, text)";

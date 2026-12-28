@@ -1,0 +1,54 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { createClient } from "@supabase/supabase-js";
+import type { DemoDb } from "@/lib/demo/db";
+import { handleRest } from "@/lib/demo/postgrest";
+import type { Database } from "@/lib/supabase/database.types";
+import type { ServiceClient } from "@/lib/supabase/server";
+
+/**
+ * A real supabase-js client whose requests are answered from a PGlite test database by the
+ * demo backend's PostgREST emulation, so the app's loaders run unchanged.
+ *
+ * `maxRows` adds what the emulation does not do and PostgREST does (db-max-rows, 1000 on
+ * Supabase, supabase/config.toml): an answer that is a list of rows is cut to that many,
+ * silently, while an exact count still reports them all.
+ */
+export function supabaseOver(db: PGlite, options: { maxRows?: number } = {}): ServiceClient {
+  const demo: DemoDb = {
+    dataDir: "",
+    query: async <T>(sql: string, params: readonly unknown[] = []) => (await db.query<T>(sql, [...params])).rows,
+    transaction: (fn) => db.transaction(fn),
+    close: async () => undefined,
+  };
+
+  const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const segments = url.pathname.split("/rest/v1/")[1]?.split("/") ?? [];
+    const response = await handleRest(demo, {
+      method: request.method,
+      segments,
+      url,
+      headers: request.headers,
+      readBody: () => request.text(),
+      role: "service_role",
+    });
+    return options.maxRows === undefined ? response : capRows(response, url, options.maxRows);
+  };
+
+  return createClient<Database>("http://pglite.test", "test-service-key", {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: answer },
+  });
+}
+
+async function capRows(response: Response, url: URL, maxRows: number): Promise<Response> {
+  if (!response.ok) return response;
+  const body: unknown = await response.clone().json().catch(() => null);
+  if (!Array.isArray(body) || body.length <= maxRows) return response;
+  const offset = Number(url.searchParams.get("offset") ?? 0);
+  const total = response.headers.get("content-range")?.split("/")[1] ?? "*";
+  const headers = new Headers(response.headers);
+  headers.set("content-range", `${offset}-${offset + maxRows - 1}/${total}`);
+  return new Response(JSON.stringify(body.slice(0, maxRows)), { status: response.status, headers });
+}

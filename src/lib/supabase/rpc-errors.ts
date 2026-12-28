@@ -113,3 +113,33 @@ export async function callRpc<F extends RpcName, S extends z.ZodType>(db: Servic
   if (error) throw toThrowable(fn, error);
   return readRows(`rpc:${fn}`, schema, { data, error: null });
 }
+
+/**
+ * callRpc() for a function that returns rows. PostgREST cuts any answer at max_rows (1000,
+ * supabase/config.toml) without an error, so when the exact count says rows are missing the
+ * rest is read page by page. The function must order its rows totally, so that pages follow
+ * one order; `keyOf` drops a row read twice when rows were added between two pages. Under
+ * the cap this is one request, exactly as callRpc().
+ */
+export async function callRpcAllRows<F extends RpcName, Row>(
+  db: ServiceClient,
+  fn: F,
+  args: Functions[F]["Args"],
+  schema: z.ZodType<Row[]>,
+  keyOf: (row: Row) => string,
+): Promise<Row[]> {
+  const first = await db.rpc(fn, args, { count: "exact" });
+  if (first.error) throw toThrowable(fn, first.error);
+  const rows = readRows(`rpc:${fn}`, schema, { data: first.data, error: null });
+  const cap = rows.length;
+  if (typeof first.count !== "number" || cap === 0 || cap >= first.count) return rows;
+
+  const byKey = new Map(rows.map((r) => [keyOf(r), r]));
+  for (let from = cap; ; from += cap) {
+    const next = await db.rpc(fn, args).range(from, from + cap - 1);
+    if (next.error) throw toThrowable(fn, next.error);
+    const page = readRows(`rpc:${fn}`, schema, { data: next.data, error: null });
+    for (const r of page) byKey.set(keyOf(r), r);
+    if (page.length < cap) return [...byKey.values()];
+  }
+}

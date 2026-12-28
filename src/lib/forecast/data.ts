@@ -1,7 +1,8 @@
 import "server-only";
 import { z } from "zod";
+import { isWeeklyClosure } from "@/lib/closing-days";
 import { readRows } from "@/lib/supabase/read";
-import { callRpc } from "@/lib/supabase/rpc-errors";
+import { callRpcAllRows } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
 import { addDays } from "@/lib/time";
@@ -14,7 +15,8 @@ import { FIESTA_WINDOW_DAYS, type CalendarEventRow, type ForecastInputRow } from
  * → {uva%blanca%}) into affected_product_ids and omits targeted rows that match no product, so
  * "no ids and no categories" always means "applies to everything". Every view column is
  * nullable in the generated types; the event fields the table declares NOT NULL are still
- * required here (a null throws).
+ * required here (a null throws). Weekly closing days count only for D itself: a shop's usual
+ * day off needs no "buy for one more day" notice.
  */
 
 const ForecastRowsSchema = z.array(
@@ -44,7 +46,8 @@ const EventRowsSchema = z.array(
 
 export async function loadForecastInputs(client: ServiceClient, date: string): Promise<{ rows: ForecastInputRow[]; events: CalendarEventRow[] }> {
   const [rows, events] = await Promise.all([
-    callRpc(client, "forecast_inputs", { p_day: date }, ForecastRowsSchema),
+    // In pages: PostgREST would silently drop the products past its max_rows.
+    callRpcAllRows(client, "forecast_inputs", { p_day: date }, ForecastRowsSchema, (r) => r.product_id),
     client
       .from("v_calendar_events")
       .select("event_date, event_name, demand_multiplier, affected_categories, affected_product_ids, shops_closed")
@@ -53,5 +56,5 @@ export async function loadForecastInputs(client: ServiceClient, date: string): P
       .order("event_date")
       .order("event_name"),
   ]);
-  return { rows, events: readRows("v_calendar_events", EventRowsSchema, events) };
+  return { rows, events: readRows("v_calendar_events", EventRowsSchema, events).filter((e) => e.event_date === date || !isWeeklyClosure(e.affected_product_ids)) };
 }

@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { Shop } from "@/lib/shops";
 import { readRows } from "@/lib/supabase/read";
-import { callRpc } from "@/lib/supabase/rpc-errors";
+import { callRpc, callRpcAllRows } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { loadShops } from "@/lib/supabase/shops";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
@@ -14,6 +14,9 @@ import { PriceMismatchRowsSchema, type PriceMismatchRow } from "./price-mismatch
  * the products sold.
  * Every row set is Zod-parsed; a failed read or an unexpected shape throws DbError (an
  * RPC error code throws AppError), and the cron runner records it in cron_runs.
+ *
+ * The per-product row sets are read in pages: with hundreds of products they pass
+ * PostgREST's max_rows, which drops rows without an error.
  *
  * Stock is read from v_shop_live_inventory ONLY for the products sold that day, in
  * chunks of INVENTORY_ID_CHUNK ids, each paginated with an exact count: PostgREST
@@ -122,10 +125,12 @@ async function loadSoldInventory(client: ServiceClient, productIds: readonly str
 
 export async function loadNightlyInputs(client: ServiceClient, date: string): Promise<NightlyInputs> {
   const [sales, daily, spoilage, priceMismatches, shops] = await Promise.all([
-    callRpc(client, "report_sales_by_product_shop", { p_day: date }, SalesRowsSchema),
+    callRpcAllRows(client, "report_sales_by_product_shop", { p_day: date }, SalesRowsSchema, (r) => `${r.product_id}:${r.shop_id}`),
     callRpc(client, "daily_shop_sales", { p_from: date, p_to: date }, DailyRowsSchema),
-    callRpc(client, "daily_spoilage", { p_day: date }, SpoilageRowsSchema),
-    callRpc(client, "daily_price_mismatches", { p_day: date }, PriceMismatchRowsSchema),
+    callRpcAllRows(client, "daily_spoilage", { p_day: date }, SpoilageRowsSchema, (r) => `${r.shop_id}:${r.product_id}`),
+    callRpcAllRows(client, "daily_price_mismatches", { p_day: date }, PriceMismatchRowsSchema, (r) =>
+      [r.shop_id, r.product_id, r.sold_price_per_kg, r.list_price_per_kg].join(":"),
+    ),
     loadShops(client),
   ]);
 
