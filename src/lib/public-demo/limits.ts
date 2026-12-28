@@ -6,7 +6,7 @@ import { getAuthSecret } from "../env";
 import { AppError } from "../errors";
 import { readRows } from "../supabase/read";
 import { getServiceClient } from "../supabase/server";
-import { DEMO_LIMITS } from "./config";
+import { DEMO_LIMITS, DEMO_SUPPLIER_NAME, visitorNetwork } from "./config";
 import { demoDb, isPublicDemo } from "./state";
 
 /**
@@ -23,7 +23,8 @@ export const DEMO_MESSAGES = {
   cost: "Demo pública: el coste no puede ser mayor que el precio de venta.",
   catalogueOnly: "Demo pública: elige un producto que ya esté en el catálogo.",
   price: "Demo pública: usa un precio entre 0,10 y 60 €/kg.",
-  saleTooBig: "Demo pública: el ticket es demasiado grande (máximo 30 líneas, 15 kg por línea y 60 kg en total).",
+  saleTooBig: "Demo pública: el ticket es demasiado grande (máximo 15 líneas, 15 kg por línea y 40 kg en total).",
+  tooManyDrafts: "Demo pública: ya hay muchas líneas sin publicar. Publícalas antes de añadir más.",
   saleTooOld: "Demo pública: no se admiten ventas de hace más de 24 horas.",
   spoilageTooBig: "Demo pública: máximo 15 kg por merma.",
   tooManyCrates: "Demo pública: máximo 20 cajas por solicitud.",
@@ -34,19 +35,27 @@ function demoRefusal(message: string, status: 422 | 429 = 422): AppError {
   return new AppError(status, status === 429 ? "DEMO_RATE_LIMITED" : "DEMO_LIMIT", message);
 }
 
-const AllowWriteSchema = z.enum(["ok", "rate", "full", "transfers", "starting"]);
+const AllowWriteSchema = z.enum(["ok", "rate", "full", "transfers", "starting", "drafts"]);
 
-/** Call before every visitor write, after authorization. `transferTo`: the shop asking for crates. */
-export async function limitDemoWrite(transferTo?: ShopId): Promise<void> {
+export interface DemoWrite {
+  /** The shop asking for crates. */
+  transferTo?: ShopId;
+  /** The write adds invoice lines waiting to be published. */
+  addsDrafts?: boolean;
+}
+
+/** Call before every visitor write, after authorization. */
+export async function limitDemoWrite({ transferTo, addsDrafts }: DemoWrite = {}): Promise<void> {
   if (!(await isPublicDemo())) return;
-  // Keyed by IP as the PIN limiter derives it (not by a droppable cookie), hashed with AUTH_SECRET.
-  const key = await clientKey(getAuthSecret(), null);
-  const args = { p_client_key: key, ...(transferTo === undefined ? {} : { p_transfer_to: transferTo }) };
+  // Keyed by network as the PIN limiter derives it (not by a droppable cookie), hashed with AUTH_SECRET.
+  const key = await clientKey(getAuthSecret(), null, visitorNetwork);
+  const args = { p_client_key: key, ...(transferTo === undefined ? {} : { p_transfer_to: transferTo }), ...(addsDrafts ? { p_drafts: true } : {}) };
   const verdict = readRows("rpc:public_demo_allow_write", AllowWriteSchema, await demoDb().rpc("public_demo_allow_write", args));
   if (verdict === "rate") throw demoRefusal(DEMO_MESSAGES.tooMany, 429);
   if (verdict === "full") throw demoRefusal(DEMO_MESSAGES.full, 429);
   if (verdict === "transfers") throw demoRefusal(DEMO_MESSAGES.tooManyPending);
   if (verdict === "starting") throw demoRefusal(DEMO_MESSAGES.starting);
+  if (verdict === "drafts") throw demoRefusal(DEMO_MESSAGES.tooManyDrafts);
 }
 
 function assertDemoPrice(price: number): void {
@@ -78,7 +87,7 @@ export async function assertDemoSpoilage(grams: number): Promise<boolean> {
 export async function assertDemoTransfer(crates: number, toShop: ShopId): Promise<boolean> {
   if (!(await isPublicDemo())) return false;
   if (crates > DEMO_LIMITS.maxCratesPerRequest) throw demoRefusal(DEMO_MESSAGES.tooManyCrates);
-  await limitDemoWrite(toShop);
+  await limitDemoWrite({ transferTo: toShop });
   return true;
 }
 
@@ -125,12 +134,13 @@ export async function demoManualItem(input: ManualItemInput): Promise<ManualItem
   if (!product) throw demoRefusal(DEMO_MESSAGES.catalogueOnly);
   const supplier =
     input.supplier_name === null ? undefined : readRows("suppliers", SupplierSchema, suppliers).find((s) => fold(s.name) === fold(input.supplier_name ?? ""));
-  await limitDemoWrite();
+  await limitDemoWrite({ addsDrafts: true });
   return {
     ...input,
     product_name: product.name,
     category_bracket: product.category_bracket as ManualItemInput["category_bracket"],
     crate_weight_kg: product.default_crate_weight_grams / 1000,
-    supplier_name: supplier?.name ?? null,
+    // Never without a supplier: an unsigned invoice counts as real data (setup.sql).
+    supplier_name: supplier?.name ?? DEMO_SUPPLIER_NAME,
   };
 }

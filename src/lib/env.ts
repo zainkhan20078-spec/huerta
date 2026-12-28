@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isPublicDemoRequested } from "./public-demo/config";
+import { isPublicDemoRequested, PUBLIC_DEMO_OFF } from "./public-demo/config";
 
 /**
  * Lazy, per-feature environment access.
@@ -246,8 +246,8 @@ export function assertProductionEnv(): void {
   // A mistyped flag must not be read as "a real shop": that would ask for the shop's own PINs
   // and bot secrets, and someone would copy them into the public demo. Checked before anything.
   const flag = process.env.PUBLIC_DEMO;
-  if (flag !== undefined && flag !== "" && flag !== "1") {
-    throw new ConfigError("Production environment is not valid:\n- PUBLIC_DEMO: must be exactly 1 (the public demo) or not set at all");
+  if (flag !== undefined && flag !== "1" && !PUBLIC_DEMO_OFF.includes(flag)) {
+    throw new ConfigError("Production environment is not valid:\n- PUBLIC_DEMO: must be exactly 1 (the public demo), or not set, 0, false or off");
   }
   // The public demo (docs/PUBLIC_DEMO.md) calls no Gemini or bot, so it needs none of their
   // secrets (src/lib/public-demo/startup.ts even refuses them).

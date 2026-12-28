@@ -12,7 +12,7 @@ import type { ActionResult } from "@/lib/contracts";
 import { getAuthEnv, getAuthSecret } from "@/lib/env";
 import { AppError, parseInput } from "@/lib/errors";
 import { getServiceClient } from "@/lib/supabase/server";
-import { DEMO_PINS } from "@/lib/public-demo/config";
+import { DEMO_PINS, visitorNetwork } from "@/lib/public-demo/config";
 import { isPublicDemo } from "@/lib/public-demo/state";
 
 const LoginInputSchema = z.object({
@@ -38,7 +38,8 @@ export async function loginWithPin(input: { pin: string; next: string | null }):
     const device = await getTrustedDevice();
     // Public demo (its PINs are published): limit per IP only, never per droppable device
     // cookie and without the global cap, so one visitor cannot lock everyone else out.
-    const attempt = await reserveAttempt(db, await clientKey(authSecret, demo ? null : device), demo ? null : device, demo);
+    const key = await clientKey(authSecret, demo ? null : device, demo ? visitorNetwork : undefined);
+    const attempt = await reserveAttempt(db, key, demo ? null : device, demo);
 
     // Both comparisons, always: constant work whichever PIN was typed.
     const matchesOwner = safeEqual(pin, ownerPin);
@@ -48,8 +49,9 @@ export async function loginWithPin(input: { pin: string; next: string | null }):
     switch (decision.kind) {
       case "grant":
         await markSucceeded(db, attempt.attemptId);
-        await setSessionCookie(decision.session);
-        await setTrustedDeviceCookie({ deviceId: device?.deviceId ?? randomUUID(), scope: decision.session.role });
+        await setSessionCookie(demo ? { ...decision.session, demo: true } : decision.session);
+        // The demo trusts no device: its cookie would skip a real shop's global lockout.
+        if (!demo) await setTrustedDeviceCookie({ deviceId: device?.deviceId ?? randomUUID(), scope: decision.session.role });
         return { redirectTo: decision.redirectTo };
       case "choose_shop":
         // Right PIN, but it only unlocks a specific till: not a failure, and no session.

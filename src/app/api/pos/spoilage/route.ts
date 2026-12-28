@@ -1,5 +1,6 @@
 import { assertShopAccess, requireSession } from "@/lib/auth/session";
 import { jsonOk, parseBody, route } from "@/lib/http";
+import { DEMO_SPOILAGE_NOTE } from "@/lib/public-demo/config";
 import { assertDemoSpoilage } from "@/lib/public-demo/limits";
 import { SpoilageRequestSchema, SpoilageResponseSchema } from "@/lib/pos/schemas";
 import { callRpc } from "@/lib/supabase/rpc-errors";
@@ -24,8 +25,8 @@ export const POST = route("pos/spoilage", async (request) => {
       p_shop_id: input.shop_id,
       p_product_id: input.product_id,
       p_grams: input.grams,
-      // No free text from anonymous visitors.
-      ...(input.note && !demo ? { p_note: input.note } : {}),
+      // No free text from anonymous visitors: the demo signs the entry instead.
+      ...(demo ? { p_note: DEMO_SPOILAGE_NOTE } : input.note ? { p_note: input.note } : {}),
     },
     SpoilageResponseSchema,
   );

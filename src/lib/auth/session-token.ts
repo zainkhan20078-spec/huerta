@@ -20,16 +20,17 @@ export const SESSION_AUDIENCE = "fruterias-app";
 export const OWNER_SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 h
 export const STAFF_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days: shop tablets stay paired
 
+/** `demo`: granted by a published demo PIN, so valid only while the database is a demo (session.ts). */
 export type Session =
-  | { role: "owner"; sid: string; exp: number }
-  | { role: "staff"; shopId: ShopId; sid: string; exp: number };
+  | { role: "owner"; sid: string; exp: number; demo?: true }
+  | { role: "staff"; shopId: ShopId; sid: string; exp: number; demo?: true };
 
 /** What a new session grants (sid and exp are added when it is signed). */
-export type SessionClaims = { role: "owner" } | { role: "staff"; shopId: ShopId };
+export type SessionClaims = ({ role: "owner" } | { role: "staff"; shopId: ShopId }) & { demo?: true };
 
 const ClaimsSchema = z.discriminatedUnion("role", [
-  z.object({ role: z.literal("owner"), sid: z.uuid(), exp: z.number() }),
-  z.object({ role: z.literal("staff"), shopId: ShopIdSchema, sid: z.uuid(), exp: z.number() }),
+  z.object({ role: z.literal("owner"), sid: z.uuid(), exp: z.number(), demo: z.literal(true).optional() }),
+  z.object({ role: z.literal("staff"), shopId: ShopIdSchema, sid: z.uuid(), exp: z.number(), demo: z.literal(true).optional() }),
 ]);
 
 function key(secret: string): Uint8Array {

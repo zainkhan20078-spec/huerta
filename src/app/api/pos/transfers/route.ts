@@ -3,7 +3,7 @@ import { TransferRequestInputSchema, TransferRequestResponseSchema } from "@/lib
 import { jsonOk, parseBody, route } from "@/lib/http";
 import { notificationSummary, notifyTransferRequest, type NotificationSummary } from "@/lib/notifications/transfer";
 import { RequestTransferRpcResultSchema } from "@/lib/pos/schemas";
-import { DEMO_NOTIFICATION_CODE } from "@/lib/public-demo/config";
+import { DEMO_NOTIFICATION_CODE, demoRequestedBy } from "@/lib/public-demo/config";
 import { assertDemoTransfer } from "@/lib/public-demo/limits";
 import { shopLabel } from "@/lib/shops";
 import { callRpc } from "@/lib/supabase/rpc-errors";
@@ -34,7 +34,7 @@ export const POST = route("pos/transfers", async (request) => {
       p_to_shop_id: input.to_shop_id,
       p_product_id: input.product_id,
       p_crates_requested: input.crates_requested,
-      p_requested_by: `Caja ${shopLabel(input.to_shop_id)}`,
+      p_requested_by: demo ? demoRequestedBy(`Caja ${shopLabel(input.to_shop_id)}`) : `Caja ${shopLabel(input.to_shop_id)}`,
     },
     RequestTransferRpcResultSchema,
   );

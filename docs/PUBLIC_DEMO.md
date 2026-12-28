@@ -127,18 +127,31 @@ Run nothing else: not `supabase/seed.sql` and not `supabase/local-stubs.sql`.
 
 ## If something is wrong
 
-**Every page shows an error.** In Vercel open `huerta-demo` → **Logs** and find
-`Production environment is not valid` (the free plan keeps logs for one hour, so reload the site
-first).
+**Every page shows an error.** In Vercel open the project → **Logs** and look for the message (the
+free plan keeps logs for one hour, so reload the site first). Check which project you are in:
+`huerta-demo`, or the real shop's.
 
-- It lists `OWNER_PIN`, `GEMINI_API_KEY` or `TELEGRAM_…`: **do not add them.** `PUBLIC_DEMO` is
-  missing or empty. Add it with the value `1`.
-- It names `PUBLIC_DEMO`: change its value to exactly `1`.
-- It says `must not hold real credentials`: delete the variable it names.
-- Any other name: correct that variable.
+| The log says | What to do |
+| --- | --- |
+| `Production environment is not valid`, listing `OWNER_PIN`, `GEMINI_API_KEY` or `TELEGRAM_…` (on `huerta-demo`) | **Do not add them.** `PUBLIC_DEMO` is missing or empty: add it with the value `1`. |
+| It names `PUBLIC_DEMO` | In `huerta-demo` set it to exactly `1`. In the real shop delete that variable. |
+| `PUBLIC_DEMO=1 is set together with real credentials` | In the real shop: delete `PUBLIC_DEMO` and **keep** the keys. In `huerta-demo`: delete the keys it names. |
+| `This database was set up as a public demo` | On `huerta-demo`, `PUBLIC_DEMO` must be `1`. On the real shop, see below. |
+| Any other variable name | Correct that variable. |
 
-**The site opens with no banner.** The database is not marked: do step 2.6 in the demo project, wait
-a few seconds and reload.
+**The real shop says its database was set up as a demo.** First check its
+`NEXT_PUBLIC_SUPABASE_URL`: if it is the demo project's address, put the shop's own address and keys
+back. If it really is the shop's database, `setup.sql` was run there by mistake. Stop and ask for
+help. Whoever helps removes the mark in that database's SQL Editor and then redeploys the shop:
+
+```sql
+select cron.unschedule('huerta-public-demo-reset');
+delete from public.public_demo_state where id;
+```
+
+**The demo opens with no banner.** Either the database is not marked (do step 2.6, wait a few seconds
+and reload), or it holds something the demo did not create and has switched itself off for good.
+Run `select public.public_demo_reset();`: if it answers `blocked`, replace the demo project.
 
 **After changing any variable:** check the project is `huerta-demo`, open **Deployments**, press the
 **⋯** button on the latest one, then **Redeploy**.
@@ -165,7 +178,7 @@ select public.public_demo_reset();
 | --- | --- |
 | `reset` | Done. |
 | `idle` | Nothing to do: nobody has opened the site since the last reset. |
-| `blocked` | A sale that no demo till made is in the database, so it will never be wiped. If the name at the top is not your demo project, stop and ask for help. If it is, replace the demo project. |
+| `blocked` | The database holds something the demo did not create. It will never be wiped, nothing more is invented and the demo PINs stop working. If the name at the top is not your demo project, stop and ask for help. If it is, replace the demo project. |
 
 ### Updates and replacing the demo
 
@@ -179,9 +192,13 @@ Delete project**), redo parts 1 and 2, put the new address and both new keys int
 ## What protects the real shop and the demo
 
 - The demo needs **both** `PUBLIC_DEMO=1` in Vercel **and** the mark that only `setup.sql` puts in the
-  database. With one of them alone, nothing is invented or wiped.
+  database. With one of them alone, nothing is invented or wiped. `PUBLIC_DEMO` unset, empty, `0`,
+  `false` or `off` means a normal shop.
 - `setup.sql` will not run without your edit, or on a database that already has data.
-- The nightly reset stops for good if it finds a single sale that no demo till made.
+- As soon as the database holds a sale, product, supplier, delivery, waste entry or transfer that the
+  demo did not create, the demo switches itself off: nothing is invented or wiped, ever again.
+- A shop without `PUBLIC_DEMO=1` refuses to start on a database marked as a demo.
 - Visitors cannot get uploads stored, reach Gemini, Telegram or WhatsApp, or type text others read.
-  Prices stay between 0,10 and 60 €/kg, quantities and changes per hour are capped, and wrong PINs
-  only block the person typing them.
+  Prices stay between 0,10 and 60 €/kg; a ticket holds at most 15 lines and 40 kg; a shop has at most
+  5 transfer requests and the unloading screen about 100 lines waiting; each visitor gets 120 changes
+  an hour; wrong PINs only block the person typing them.

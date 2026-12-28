@@ -39,7 +39,7 @@ async function readInvoiceFiles(request: Request): Promise<File[]> {
 export const POST = route("ai/parse-invoices", async (request) => {
   const startedAt = Date.now();
   await requireOwner();
-  await limitDemoWrite();
+  await limitDemoWrite({ addsDrafts: true });
   const files = await readInvoiceFiles(request);
   const body = await parseInvoiceFiles(files, { deadlineAt: startedAt + AI_BUDGET_MS });
   return jsonOk(body);

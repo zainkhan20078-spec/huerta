@@ -26,12 +26,15 @@ function hashedKey(secret: string, material: string): string {
   return createHmac("sha256", secret).update(material).digest("hex").slice(0, 32);
 }
 
-/** Rate-limit key: the trusted device's own key, else this client's IP. */
-export async function clientKey(secret: string, device: TrustedDevice | null): Promise<string> {
+/**
+ * Rate-limit key: the trusted device's own key, else this client's IP. `network` (public demo)
+ * widens the IP to what one visitor holds.
+ */
+export async function clientKey(secret: string, device: TrustedDevice | null, network: (ip: string) => string = (ip) => ip): Promise<string> {
   if (device) return hashedKey(secret, `device:${device.deviceId}`);
   const h = await headers();
   const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim() || "unknown";
-  return hashedKey(secret, `pin:${ip}`);
+  return hashedKey(secret, `pin:${network(ip)}`);
 }
 
 async function beginAttempt(db: ServiceClient, key: string, trusted: boolean): Promise<BeginPinAttempt> {

@@ -11,16 +11,6 @@ import { isPublicDemoRequested } from "./config";
  * database. The demo functions are not in database.types.ts (they are not migrations).
  */
 
-/** How long an answer of the database is trusted. A missing marker is asked about again sooner. */
-const YES_TTL_MS = 60_000;
-const NO_TTL_MS = 10_000;
-
-let cached: { value: boolean; until: number } | null = null;
-
-export function resetPublicDemoCache(): void {
-  cached = null;
-}
-
 interface RpcError {
   code?: string;
   message: string;
@@ -32,23 +22,20 @@ export function demoDb(): SupabaseClient {
 }
 
 /** PostgREST (PGRST202) or Postgres (42883): the function does not exist. */
-function isMissingFunction(error: RpcError): boolean {
+export function isMissingFunction(error: RpcError): boolean {
   return error.code === "PGRST202" || error.code === "42883";
 }
 
 /**
- * True only with both keys. Throws DbError when the flag is set and the database cannot say:
- * a write must then fail rather than be treated as either a demo or a real shop.
+ * True only with both keys. Asked every time: what a write is signed as must come from the
+ * database as it is now. Throws DbError when the flag is set and the database cannot say: a
+ * write must then fail rather than be treated as either a demo or a real shop.
  */
 export async function isPublicDemo(): Promise<boolean> {
   if (!isPublicDemoRequested()) return false;
-  const now = Date.now();
-  if (cached && cached.until > now) return cached.value;
   const { data, error } = await demoDb().rpc("public_demo_marker");
   if (error && !isMissingFunction(error)) throw new DbError("rpc:public_demo_marker", error);
-  const value = !error && data === true;
-  cached = { value, until: now + (value ? YES_TTL_MS : NO_TTL_MS) };
-  return value;
+  return !error && data === true;
 }
 
 /** For what is only shown (banner, PINs, simulated scale): an unreadable marker shows nothing. */

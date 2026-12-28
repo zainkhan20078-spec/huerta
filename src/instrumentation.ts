@@ -19,8 +19,8 @@ export async function register(): Promise<void> {
   if (process.env.NEXT_PHASE === "phase-production-build") return;
   const { assertProductionEnv } = await import("./lib/env");
   assertProductionEnv();
-  const { assertNoOutsideCredentials } = await import("./lib/public-demo/startup");
-  await assertNoOutsideCredentials();
+  const { assertDemoStartup } = await import("./lib/public-demo/startup");
+  await assertDemoStartup();
 }
 
 /**

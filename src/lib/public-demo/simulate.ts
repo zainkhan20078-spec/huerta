@@ -12,7 +12,7 @@ import { demoDb, isPublicDemo } from "./state";
 
 /** Per server instance: do not even ask the database more often than this. */
 export const MIN_INTERVAL_MS = 30_000;
-export const MAX_TICKS_PER_VISIT = 12;
+export const MAX_TICKS_PER_VISIT = 20;
 export const BUDGET_MS = 15_000;
 
 export const TickResultSchema = z.object({

@@ -2,6 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import type { ShopId } from "../contracts";
 import { getAuthSecret, isProduction } from "../env";
+import { isPublicDemo } from "../public-demo/state";
 import { AuthError, otherShop, ownerOnly, sessionExpired } from "./auth-error";
 import { DEVICE_COOKIE, signDeviceToken, verifyDeviceToken, type DeviceScope, type TrustedDevice } from "./device-token";
 import { canAccessShop, SESSION_COOKIE, signSessionToken, verifySessionToken, type Session, type SessionClaims } from "./session-token";
@@ -15,10 +16,15 @@ export { AuthError };
  * it into 401/403, pages redirect to /login (src/lib/auth/page-auth.ts).
  */
 
-/** Current session, or null when the cookie is missing, expired or tampered. */
+/**
+ * Current session, or null when the cookie is missing, expired or tampered, or was granted by a
+ * demo PIN and the database is no longer a demo (the demo's limits would all be off).
+ */
 export async function getSession(): Promise<Session | null> {
   const jar = await cookies();
-  return verifySessionToken(jar.get(SESSION_COOKIE)?.value, getAuthSecret());
+  const session = await verifySessionToken(jar.get(SESSION_COOKIE)?.value, getAuthSecret());
+  if (session?.demo && !(await isPublicDemo())) return null;
+  return session;
 }
 
 /** Any valid session (owner or staff); 401 otherwise. */

@@ -3,16 +3,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signDeviceToken, verifyDeviceToken } from "@/lib/auth/device-token";
 import { signSessionToken, verifySessionToken } from "@/lib/auth/session-token";
 import { describeNotification } from "@/lib/pos/transfer-client";
-import { DEMO_PINS } from "@/lib/public-demo/config";
+import { DEMO_PINS, visitorNetwork } from "@/lib/public-demo/config";
+import { approveTransfer, rejectTransfer } from "@/app/admin/actions";
+import { undoUnloading } from "@/app/admin/unloading/actions";
+import { DEVICE_COOKIE } from "@/lib/auth/device-token";
+import { clientKey } from "@/lib/auth/pin-limiter";
+import sharp from "sharp";
 import { generateStructured } from "@/lib/ai/gemini";
 import { CrateAnalysisSchema } from "@/lib/ai/crate-analysis";
 import { resolveOwnerChannel } from "@/lib/bot";
-import { asStaff, requestHeaders, resetRequest } from "../support/session";
+import { asOwner, asStaff, cookieJar, requestHeaders, resetRequest, TEST_AUTH_SECRET } from "../support/session";
 import { assertProductionEnv } from "@/lib/env";
 import { assertDemoSale, assertDemoTransfer, demoConfirmUnloading, demoManualItem, demoPublish, limitDemoWrite } from "@/lib/public-demo/limits";
-import { assertNoOutsideCredentials } from "@/lib/public-demo/startup";
+import { assertDemoStartup } from "@/lib/public-demo/startup";
 import { MAX_TICKS_PER_VISIT, resetSimulationThrottle, runDemoCatchUp } from "@/lib/public-demo/simulate";
-import { isPublicDemo, isPublicDemoForDisplay, resetPublicDemoCache } from "@/lib/public-demo/state";
+import { isPublicDemo, isPublicDemoForDisplay } from "@/lib/public-demo/state";
 
 /**
  * The two keys of the public demo (PUBLIC_DEMO=1 and the marker of supabase/demo/setup.sql),
@@ -24,6 +29,7 @@ vi.mock("@/lib/supabase/server", async (original) => ({
   ...(await original<typeof import("@/lib/supabase/server")>()),
   getServiceClient: db.getServiceClient,
 }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", async () => (await import("../support/session")).nextHeadersMock());
 
 const MISSING = { data: null, error: { code: "PGRST202", message: "function not found" } };
@@ -49,7 +55,6 @@ const UNLOADING = {
 beforeEach(() => {
   vi.resetAllMocks();
   db.getServiceClient.mockReturnValue({ rpc: db.rpc, from: db.from });
-  resetPublicDemoCache();
   resetSimulationThrottle();
   resetRequest();
   requestHeaders.set("x-forwarded-for", "203.0.113.7");
@@ -70,7 +75,6 @@ describe("flag off (a real shop)", () => {
     await runDemoCatchUp();
     expect(await assertDemoSale([ITEM], "2000-01-01T00:00:00Z")).toBe(false);
     expect(await assertDemoTransfer(1000, 1)).toBe(false);
-    await assertNoOutsideCredentials();
     expect(await demoConfirmUnloading(UNLOADING)).toBe(UNLOADING);
     await demoPublish([{ invoice_line_id: ITEM.product_id, markup_percent: 1, final_retail_price_per_kg: 999, is_promo: false }]);
     const manual = { product_name: "Cualquier cosa" } as Parameters<typeof demoManualItem>[0];
@@ -100,7 +104,7 @@ describe("flag set on a database without the marker", () => {
     vi.stubEnv("TELEGRAM_OWNER_CHAT_ID", "1");
     vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", "s".repeat(20));
     expect(await resolveOwnerChannel()).toMatchObject({ provider: "telegram" });
-    await expect(assertNoOutsideCredentials()).resolves.toBeUndefined();
+    await expect(assertDemoStartup()).resolves.toBeUndefined();
   });
 
   it("does not answer AI requests with canned results", async () => {
@@ -136,11 +140,13 @@ describe("both keys", () => {
     await expect(generateStructured(request as never)).resolves.toMatchObject({ matched_invoice_line_id: "l1" });
   });
 
-  it("limits writes by a hash of the IP and refuses with 429", async () => {
+  it("limits writes by a hash of the network, whatever device cookie is sent, and refuses with 429", async () => {
     answer({ ...marked, public_demo_allow_write: () => ({ data: "rate", error: null }) });
+    const { token } = await signDeviceToken({ deviceId: "6f1c2b8e-4d3a-4f5e-9a7b-1c2d3e4f5a6b", scope: "owner" }, TEST_AUTH_SECRET);
+    cookieJar.set(DEVICE_COOKIE, { value: token });
     await expect(limitDemoWrite()).rejects.toMatchObject({ status: 429, code: "DEMO_RATE_LIMITED" });
     const args = db.rpc.mock.calls.find((c) => c[0] === "public_demo_allow_write")![1] as { p_client_key: string };
-    expect(args.p_client_key).toMatch(/^[0-9a-f]{32}$/);
+    expect(args.p_client_key).toBe(await clientKey(TEST_AUTH_SECRET, null, visitorNetwork));
   });
 
   it("keys the limit on the client's IP", async () => {
@@ -164,9 +170,9 @@ describe("both keys", () => {
     answer(writes);
     const item = { ...ITEM, price_per_kg: 2 };
     const refused = (items: (typeof item)[], soldAt = now()) => expect(assertDemoSale(items, soldAt)).rejects.toMatchObject({ code: "DEMO_LIMIT" });
-    await refused(Array.from({ length: 31 }, () => item));
+    await refused(Array.from({ length: 16 }, () => ({ ...item, grams_sold: 100 })));
     await refused([{ ...item, grams_sold: 15_001 }]);
-    await refused(Array.from({ length: 5 }, () => ({ ...item, grams_sold: 15_000 })));
+    await refused(Array.from({ length: 3 }, () => ({ ...item, grams_sold: 15_000 })));
     await refused([item], new Date(Date.now() - 25 * 3_600_000).toISOString());
     expect(await assertDemoSale([item], new Date(Date.now() - 23 * 3_600_000).toISOString())).toBe(true);
   });
@@ -174,10 +180,10 @@ describe("both keys", () => {
   it("closes the bot channel even with real credentials, and refuses to start with them", async () => {
     answer(marked);
     for (const name of ["GEMINI_API_KEY", "TELEGRAM_BOT_TOKEN", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"]) vi.stubEnv(name, "");
-    await expect(assertNoOutsideCredentials()).resolves.toBeUndefined();
+    await expect(assertDemoStartup()).resolves.toBeUndefined();
     for (const name of ["GEMINI_API_KEY", "TELEGRAM_BOT_TOKEN", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"]) {
       vi.stubEnv(name, "real-looking-value");
-      await expect(assertNoOutsideCredentials()).rejects.toThrow(name);
+      await expect(assertDemoStartup()).rejects.toThrow(name);
       vi.stubEnv(name, "");
     }
     vi.stubEnv("TELEGRAM_BOT_TOKEN", "123:fake");
@@ -214,7 +220,7 @@ describe("both keys", () => {
       is_promo: false,
       supplier_name: "texto de un visitante",
     };
-    expect(await demoManualItem(base)).toMatchObject({ product_name: "Naranja", category_bracket: "Fruta", crate_weight_kg: 15, supplier_name: null });
+    expect(await demoManualItem(base)).toMatchObject({ product_name: "Naranja", category_bracket: "Fruta", crate_weight_kg: 15, supplier_name: "Frutas Demo del Ebro S.L." });
     await expect(demoManualItem({ ...base, product_name: "Algo ofensivo" })).rejects.toMatchObject({ code: "DEMO_LIMIT" });
     await expect(demoManualItem({ ...base, cost_per_kg: 999.9999 })).rejects.toMatchObject({ code: "DEMO_LIMIT", message: expect.stringContaining("coste") });
     await expect(demoManualItem({ ...base, cost_per_kg: 2.01 })).rejects.toMatchObject({ code: "DEMO_LIMIT" });
@@ -239,7 +245,28 @@ describe("both keys", () => {
     behind = 1_000;
     now += 60_000;
     await runDemoCatchUp(() => now);
-    expect(called().filter((c) => c === "public_demo_tick")).toHaveLength(MAX_TICKS_PER_VISIT);
+    // A week needs about 13 ticks.
+    expect(called().filter((c) => c === "public_demo_tick")).toHaveLength(20);
+    expect(MAX_TICKS_PER_VISIT).toBe(20);
+
+    // Still behind: the next visit carries on at once.
+    db.rpc.mockClear();
+    now += 1_000;
+    await runDemoCatchUp(() => now);
+    expect(called()).toContain("public_demo_tick");
+  });
+
+  it("stops at its time budget", async () => {
+    let now = 1_000_000;
+    answer({
+      ...marked,
+      public_demo_tick: () => {
+        now += 6_000;
+        return { data: { status: "ok", caught_up: false }, error: null };
+      },
+    });
+    await runDemoCatchUp(() => now);
+    expect(called().filter((c) => c === "public_demo_tick")).toHaveLength(3);
   });
 
   it("swallows a simulation failure", async () => {
@@ -261,10 +288,16 @@ describe("production environment check", () => {
     expect(() => assertProductionEnv()).toThrow(/GEMINI_API_KEY[\s\S]*TELEGRAM_BOT_TOKEN/);
   });
 
-  it.each(["0", "true", "yes", " 1", "1 ", "01", " "])("refuses to start with PUBLIC_DEMO=%j, naming only that variable", (flag) => {
+  it.each(["true", "yes", "no", "OFF", " 1", "1 ", "01", " "])("refuses to start with PUBLIC_DEMO=%j, naming only that variable", (flag) => {
     vi.stubEnv("PUBLIC_DEMO", flag);
     expect(() => assertProductionEnv()).toThrow(/PUBLIC_DEMO: must be exactly 1/);
     expect(() => assertProductionEnv()).not.toThrow(/OWNER_PIN|STAFF_PIN|GEMINI|TELEGRAM|TWILIO|CRON_SECRET/);
+  });
+
+  it.each(["", "0", "false", "off"])("treats PUBLIC_DEMO=%j as a real shop", (flag) => {
+    vi.stubEnv("PUBLIC_DEMO", flag);
+    expect(() => assertProductionEnv()).toThrow(/GEMINI_API_KEY/);
+    expect(() => assertProductionEnv()).not.toThrow(/PUBLIC_DEMO/);
   });
 
   it("does not demand them of the public demo", () => {
@@ -363,13 +396,86 @@ describe("docs/PUBLIC_DEMO.md", () => {
       for (const name of [...all, "PUBLIC_DEMO", "OWNER_PIN", "STAFF_PIN", "AUTH_SECRET"]) vi.stubEnv(name, "");
       for (const name of names) vi.stubEnv(name, value(name));
       answer(marked);
-      resetPublicDemoCache();
       assertProductionEnv();
-      await assertNoOutsideCredentials();
+      await assertDemoStartup();
     };
     await expect(start(listed)).resolves.toBeUndefined();
     // And none of them is superfluous.
     for (const name of listed.filter((n) => n !== "PUBLIC_DEMO")) await expect(start(listed.filter((n) => n !== name))).rejects.toThrow(name);
+  });
+});
+
+describe("visitor writes without a limit test of their own", () => {
+  const id = ITEM.product_id;
+  const spent: Answers = { ...marked, public_demo_allow_write: () => ({ data: "rate", error: null }) };
+  const request = (path: string, body: BodyInit) => new Request(`http://localhost${path}`, { method: "POST", body });
+
+  beforeEach(async () => {
+    vi.stubEnv("PUBLIC_DEMO", "1");
+    answer(spent);
+    await asOwner();
+  });
+
+  it.each([
+    ["approve", () => approveTransfer({ transfer_id: id })],
+    ["reject", () => rejectTransfer({ transfer_id: id })],
+    ["undo", () => undoUnloading({ unloading_event_id: id })],
+  ])("limits %s", async (_name, run) => {
+    expect(await run()).toMatchObject({ ok: false, error: { code: "DEMO_RATE_LIMITED" } });
+    expect(called().filter((c) => !c.startsWith("public_demo"))).toEqual([]);
+  });
+
+  it.each(["parse-invoices", "analyze-crate-photo"])("limits the %s route before reading the upload", async (name) => {
+    const { POST } = (await import(`@/app/api/ai/${name}/route`)) as { POST: (r: Request) => Promise<Response> };
+    expect((await POST(request(`/api/ai/${name}`, "not a form"))).status).toBe(429);
+  });
+
+  it("limits a merma to 15 kg and signs it instead of storing the visitor's note", async () => {
+    const { POST } = await import("@/app/api/pos/spoilage/route");
+    const merma = (grams: number) =>
+      POST(request("/api/pos/spoilage", JSON.stringify({ event_id: id, shop_id: 1, product_id: id, grams, note: "texto de un visitante" })));
+    answer({ ...writes, record_spoilage: () => ({ data: { ledger_id: 1, duplicate: false, remaining_grams: 0 }, error: null }) });
+    expect((await merma(15_001)).status).toBe(422);
+    expect(called()).not.toContain("record_spoilage");
+    expect((await merma(15_000)).status).toBe(201);
+    expect(db.rpc.mock.calls.find((c) => c[0] === "record_spoilage")![1]).toMatchObject({ p_note: "Demo: merma de visitante" });
+  });
+});
+
+describe("what the demo switches off and on", () => {
+  it.each(["nightly-report", "morning-forecast"])("skips the %s cron", async (job) => {
+    vi.stubEnv("PUBLIC_DEMO", "1");
+    answer(marked);
+    const { GET } = (await import(`@/app/api/cron/${job}/route`)) as { GET: (r: Request) => Promise<Response> };
+    const response = await GET(new Request(`http://localhost/api/cron/${job}`));
+    expect(await response.json()).toEqual({ sent: false, skipped: "PUBLIC_DEMO" });
+  });
+
+  it("closes the bot webhook, even to a correct secret", async () => {
+    vi.stubEnv("PUBLIC_DEMO", "1");
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "1:t");
+    vi.stubEnv("TELEGRAM_OWNER_CHAT_ID", "1");
+    vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", "s".repeat(20));
+    answer(marked);
+    const { POST } = await import("@/app/api/webhooks/bot/route");
+    const request = new Request("http://localhost/api/webhooks/bot", {
+      method: "POST",
+      headers: { "x-telegram-bot-api-secret-token": "s".repeat(20) },
+      body: "{}",
+    });
+    expect((await POST(request)).status).toBe(401);
+  });
+
+  it("shows the demo PINs on the PIN screen with both keys only", async () => {
+    const { default: LoginPage } = await import("@/app/login/page");
+    const shown = async () => JSON.stringify(await LoginPage({ searchParams: Promise.resolve({}) }));
+    db.from.mockReturnValue({ select: () => ({ order: async () => ({ data: [], error: null }) }) });
+    vi.stubEnv("PUBLIC_DEMO", "1");
+    answer({});
+    expect(await shown()).not.toContain(DEMO_PINS.ownerPin);
+    answer(marked);
+    expect(await shown()).toContain(`"ownerPin":"${DEMO_PINS.ownerPin}","staffPin":"${DEMO_PINS.staffPin}"`);
+    expect(await shown()).not.toContain("1111");
   });
 });
 
@@ -382,8 +488,10 @@ describe("call sites", () => {
   it("logs in without the global lockout, limited by IP", async () => {
     answer({ ...marked, begin_pin_attempt: () => ({ data: { attempt_id: null, locked: "client" }, error: null }) });
     const { loginWithPin } = await import("@/app/login/actions");
+    const { token } = await signDeviceToken({ deviceId: "6f1c2b8e-4d3a-4f5e-9a7b-1c2d3e4f5a6b", scope: "staff" }, TEST_AUTH_SECRET);
+    cookieJar.set(DEVICE_COOKIE, { value: token });
     await loginWithPin({ pin: "0000", next: null });
-    expect(db.rpc).toHaveBeenCalledWith("begin_pin_attempt", expect.objectContaining({ p_trusted: true }));
+    expect(db.rpc).toHaveBeenCalledWith("begin_pin_attempt", { p_trusted: true, p_client_key: await clientKey(TEST_AUTH_SECRET, null, visitorNetwork) });
   });
 
   it("stores no scan and no crate photo, and proposes no product image", async () => {
@@ -405,7 +513,9 @@ describe("call sites", () => {
     vi.resetModules();
     const { parseInvoiceFiles } = await import("@/lib/ai/parse-invoices");
     const { analyzeCratePhoto } = await import("@/lib/ai/analyze-crate-photo");
-    const jpeg = () => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(64).fill(0)])], "a.jpg", { type: "image/jpeg" });
+    // A real photo, so that only the demo check keeps it from being cropped and uploaded.
+    const photoBytes = await sharp({ create: { width: 800, height: 800, channels: 3, background: "#c60" } }).jpeg().toBuffer();
+    const jpeg = () => new File([new Uint8Array(photoBytes)], "a.jpg", { type: "image/jpeg" });
     const deadlineAt = Date.now() + 30_000;
 
     const parsed = await parseInvoiceFiles([jpeg()], { deadlineAt });

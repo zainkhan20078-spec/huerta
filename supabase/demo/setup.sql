@@ -47,7 +47,8 @@ create table if not exists public.public_demo_state (
   -- Last call by the app in demo mode, and the last reset: no call in between, no reset.
   app_seen_at timestamptz,
   last_reset_at timestamptz,
-  -- Set once the reset finds a sale no demo till made. It never resets again.
+  -- Set once the database holds something the demo did not create. From then on
+  -- nothing is simulated or wiped, and the demo PINs stop working.
   reset_blocked_at timestamptz
 );
 insert into public.public_demo_state (id) values (true) on conflict do nothing;
@@ -60,13 +61,67 @@ create table if not exists public.public_demo_writes (
 );
 create index if not exists public_demo_writes_created_at on public.public_demo_writes (created_at);
 
+-- The products and suppliers the seed created (public_demo_seed fills it).
+create table if not exists public.public_demo_own (id uuid primary key);
+
 alter table public.public_demo_state enable row level security;
 alter table public.public_demo_writes enable row level security;
-revoke all on public.public_demo_state, public.public_demo_writes
+alter table public.public_demo_own enable row level security;
+revoke all on public.public_demo_state, public.public_demo_writes, public.public_demo_own
   from public, anon, authenticated, service_role;
 
+-- public_demo_foreign_data -----------------------------------------------------
+-- The one question behind every guard: does this database hold anything the demo
+-- did not create? The demo signs all it writes: its till id on sales, a supplier
+-- it seeded on every invoice, "Demo" on waste notes and transfer requests.
+create or replace function public.public_demo_foreign_data()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (select 1 from public.sales s
+                  where s.device_id is null
+                     or (s.device_id not in ('public-demo-sim', 'public-demo-till') and s.device_id not like 'demo-tablet-%'))
+      or exists (select 1 from public.products p
+                  where not exists (select 1 from public.public_demo_own o where o.id = p.id)
+                    -- The one product a canned scan adds (src/lib/demo/ai-fixtures.ts).
+                    and not (lower(p.name) = 'granada mollar' and exists (select 1 from public.public_demo_own)))
+      or exists (select 1 from public.suppliers x where not exists (select 1 from public.public_demo_own o where o.id = x.id))
+      or exists (select 1 from public.invoices i where i.supplier_id is null)
+      or exists (select 1 from public.inventory_ledger l where l.movement_type = 'spoilage' and coalesce(l.note, '') not like 'Demo:%')
+      or exists (select 1 from public.stock_transfers t where coalesce(t.requested_by, '') not like 'Demo%')
+$$;
+
 -- public_demo_marker -----------------------------------------------------------
+-- The database's key. False for good once there is foreign data.
 create or replace function public.public_demo_marker()
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_blocked timestamptz;
+begin
+  select s.reset_blocked_at into v_blocked from public.public_demo_state s;
+  if not found or v_blocked is not null then
+    return false;
+  end if;
+  if public.public_demo_foreign_data() then
+    update public.public_demo_state set reset_blocked_at = now() where id;
+    return false;
+  end if;
+  return true;
+end;
+$$;
+
+-- public_demo_installed --------------------------------------------------------
+-- Was setup.sql ever run here? A shop whose app has the demo switched off asks
+-- this when it starts, and refuses to run on a demo database.
+create or replace function public.public_demo_installed()
 returns boolean
 language sql
 stable
@@ -79,14 +134,16 @@ $$;
 -- public_demo_allow_write ------------------------------------------------------
 -- One visitor write. Counted here, so the limit holds across serverless instances.
 --   'ok'        allowed (and counted)
---   'rate'      120 writes an hour per visitor, or 1500 for everybody, used up
+--   'rate'      120 writes an hour per visitor, or 6000 for everybody, used up
 --   'full'      the database holds too many rows; the daily reset empties it
 --   'transfers' that shop already has 5 transfer requests pending
 --   'starting'  the demo data is not loaded yet
+--   'drafts'    (p_drafts) 100 invoice lines already wait to be published
 create or replace function public.public_demo_allow_write(
   p_client_key text,
   p_transfer_to smallint default null,
-  p_max_rows integer default 150000
+  p_drafts boolean default false,
+  p_max_rows integer default 400000
 )
 returns text
 language plpgsql
@@ -110,7 +167,7 @@ begin
   select (count(*) filter (where w.client_key = p_client_key))::integer, count(*)::integer
     into v_mine, v_all
     from public.public_demo_writes w;
-  if v_mine >= 120 or v_all >= 1500 then
+  if v_mine >= 120 or v_all >= 6000 then
     return 'rate';
   end if;
   if (select count(*) from public.sales)
@@ -128,10 +185,86 @@ begin
   then
     return 'transfers';
   end if;
+  if p_drafts and (select count(*) from public.invoice_lines l where l.status = 'draft') >= 100 then
+    return 'drafts';
+  end if;
   insert into public.public_demo_writes (client_key) values (p_client_key);
   return 'ok';
 end;
 $$;
+
+-- Hard limits -------------------------------------------------------------------
+-- Checked by the write itself, under a lock, so that requests arriving together
+-- cannot pass them. The app answers INVALID_PAYLOAD; public_demo_allow_write
+-- gives the friendly message first. Without the mark, or once blocked, they do
+-- nothing: a real shop that ran this file by mistake is not held back by them.
+create or replace function public.public_demo_cap_transfers()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (select 1 from public.public_demo_state s where s.reset_blocked_at is null) then
+    return new;
+  end if;
+  perform pg_advisory_xact_lock(hashtext('public_demo_transfers'));
+  if (select count(*) from public.stock_transfers t where t.status = 'pending' and t.to_shop_id = new.to_shop_id) >= 5 then
+    raise exception 'INVALID_PAYLOAD' using detail = 'Demo: 5 solicitudes pendientes', errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+
+-- "Approve & Push" sends every draft at once and takes at most 500.
+create or replace function public.public_demo_cap_drafts()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (select 1 from public.public_demo_state s where s.reset_blocked_at is null) then
+    return new;
+  end if;
+  -- The seed and the simulator set huerta.demo_own_write; no request can.
+  if new.status = 'draft' and current_setting('huerta.demo_own_write', true) is distinct from 'on' then
+    perform pg_advisory_xact_lock(hashtext('public_demo_drafts'));
+    if (select count(*) from public.invoice_lines l where l.status = 'draft') >= 150 then
+      raise exception 'INVALID_PAYLOAD' using detail = 'Demo: demasiadas líneas sin publicar', errcode = 'P0001';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+-- Correct PINs are published and never locked out: keep only the newest 1000.
+create or replace function public.public_demo_trim_logins()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (select 1 from public.public_demo_state s where s.reset_blocked_at is null) then
+    return null;
+  end if;
+  delete from public.auth_pin_attempts a
+   where a.succeeded
+     and a.id <= (select b.id from public.auth_pin_attempts b where b.succeeded order by b.id desc offset 1000 limit 1);
+  return null;
+end;
+$$;
+
+create or replace trigger public_demo_cap_transfers
+  before insert on public.stock_transfers
+  for each row execute function public.public_demo_cap_transfers();
+create or replace trigger public_demo_cap_drafts
+  before insert on public.invoice_lines
+  for each row execute function public.public_demo_cap_drafts();
+create or replace trigger public_demo_trim_logins
+  after update of succeeded on public.auth_pin_attempts
+  for each row when (new.succeeded) execute function public.public_demo_trim_logins();
 
 -- public_demo_simulate ---------------------------------------------------------
 -- One batch of fake trade up to now: at most p_max_sales tickets and 7 days back.
@@ -170,6 +303,7 @@ declare
   v_crates_by_shop jsonb;
   v_total_crates integer;
   v_cost numeric;
+  v_markup numeric;
   v_result jsonb;
   v_publish jsonb := '[]';
   v_target bigint;
@@ -179,6 +313,7 @@ declare
   v_transfer record;
   v_sale_id uuid;
 begin
+  perform set_config('huerta.demo_own_write', 'on', true);
   select * into strict v_state from public.public_demo_state;
 
   select array_agg(p.id order by p.name, p.id), array_agg(p.current_retail_price_per_kg order by p.name, p.id)
@@ -191,7 +326,64 @@ begin
     return jsonb_build_object('status', 'empty');
   end if;
 
-  -- 1. Sales: every day, Sundays and holidays included, so the demo never looks closed.
+  -- 1. Restock, before selling so that every sale finds a cost: a manual delivery, published at once, for whatever is running low.
+  for v_product in
+    select p.id, p.name, p.category_bracket, p.default_crate_weight_grams as crate, p.current_retail_price_per_kg as price, p.is_promo
+      from public.products p
+     where p.is_active and p.current_retail_price_per_kg > 0
+     order by p.name, p.id
+  loop
+    v_crates_by_shop := '{}';
+    v_total_crates := 0;
+    v_target := greatest(6::bigint * v_product.crate, 40000);
+    for v_shop in select s.id from public.shops s where s.is_active order by s.id loop
+      select coalesce(sum(l.grams_delta), 0) into v_stock
+        from public.inventory_ledger l
+       where l.shop_id = v_shop.id and l.product_id = v_product.id;
+      if v_stock < greatest(2::bigint * v_product.crate, 15000) then
+        v_crates := least(ceil((v_target - v_stock)::numeric / v_product.crate)::integer, 500);
+        v_crates_by_shop := v_crates_by_shop || jsonb_build_object(v_shop.id::text, v_crates);
+        v_total_crates := v_total_crates + v_crates;
+      end if;
+    end loop;
+    continue when v_total_crates = 0;
+
+    select l.cost_per_kg into v_cost
+      from public.invoice_lines l
+     where l.product_id = v_product.id and l.status = 'published'
+     order by l.published_at desc, l.created_at desc, l.id desc
+     limit 1;
+    -- A cost a visitor typed must not stick: keep it between 30 % and 75 % of the price.
+    v_cost := round(least(greatest(coalesce(v_cost, v_product.price * 0.6), v_product.price * 0.3), v_product.price * 0.75), 4);
+
+    v_markup := least(greatest(round((v_product.price / private.true_cost_per_kg(v_cost) - 1) * 100, 2), -99.99), 999.99);
+
+    v_result := public.create_manual_item(jsonb_build_object(
+      'product_name', v_product.name,
+      'category_bracket', v_product.category_bracket,
+      'cost_per_kg', v_cost,
+      'total_weight_grams', v_total_crates::bigint * v_product.crate,
+      'crate_weight_grams', v_product.crate,
+      'crates_by_shop', v_crates_by_shop,
+      'markup_percent', v_markup,
+      'final_retail_price_per_kg', v_product.price,
+      'is_promo', v_product.is_promo,
+      'supplier_name', 'Frutas Demo del Ebro S.L.'
+    ));
+    v_publish := v_publish || jsonb_build_object(
+      'invoice_line_id', v_result ->> 'invoice_line_id',
+      'markup_percent', v_markup,
+      'final_retail_price_per_kg', v_product.price,
+      'is_promo', v_product.is_promo
+    );
+    v_deliveries := v_deliveries + 1;
+  end loop;
+
+  if v_deliveries > 0 then
+    perform public.publish_invoice_lines(v_publish);
+  end if;
+
+  -- 2. Sales: every day, Sundays and holidays included, so the demo never looks closed.
   v_from := greatest(coalesce(v_state.simulated_until, v_now - interval '7 days'), v_now - interval '7 days');
   v_slot := to_timestamp(ceil(extract(epoch from v_from) / c_slot_seconds) * c_slot_seconds);
   while v_slot <= v_now and v_sales < v_max_sales loop
@@ -227,61 +419,6 @@ begin
   end loop;
   v_caught_up := v_slot > v_now;
 
-  -- 2. Restock: a manual delivery, published at once, for whatever is running low.
-  for v_product in
-    select p.id, p.name, p.category_bracket, p.default_crate_weight_grams as crate, p.current_retail_price_per_kg as price, p.is_promo
-      from public.products p
-     where p.is_active and p.current_retail_price_per_kg > 0
-     order by p.name, p.id
-  loop
-    v_crates_by_shop := '{}';
-    v_total_crates := 0;
-    v_target := greatest(6::bigint * v_product.crate, 40000);
-    for v_shop in select s.id from public.shops s where s.is_active order by s.id loop
-      select coalesce(sum(l.grams_delta), 0) into v_stock
-        from public.inventory_ledger l
-       where l.shop_id = v_shop.id and l.product_id = v_product.id;
-      if v_stock < greatest(2::bigint * v_product.crate, 15000) then
-        v_crates := least(ceil((v_target - v_stock)::numeric / v_product.crate)::integer, 500);
-        v_crates_by_shop := v_crates_by_shop || jsonb_build_object(v_shop.id::text, v_crates);
-        v_total_crates := v_total_crates + v_crates;
-      end if;
-    end loop;
-    continue when v_total_crates = 0;
-
-    select l.cost_per_kg into v_cost
-      from public.invoice_lines l
-     where l.product_id = v_product.id and l.status = 'published'
-     order by l.published_at desc, l.created_at desc, l.id desc
-     limit 1;
-    -- A cost a visitor typed must not stick: keep it between 30 % and 75 % of the price.
-    v_cost := round(least(greatest(coalesce(v_cost, v_product.price * 0.6), v_product.price * 0.3), v_product.price * 0.75), 4);
-
-    v_result := public.create_manual_item(jsonb_build_object(
-      'product_name', v_product.name,
-      'category_bracket', v_product.category_bracket,
-      'cost_per_kg', v_cost,
-      'total_weight_grams', v_total_crates::bigint * v_product.crate,
-      'crate_weight_grams', v_product.crate,
-      'crates_by_shop', v_crates_by_shop,
-      'markup_percent', least(greatest(round((v_product.price / (v_cost * 1.045) - 1) * 100, 2), -99.99), 999.99),
-      'final_retail_price_per_kg', v_product.price,
-      'is_promo', v_product.is_promo,
-      'supplier_name', 'Frutas Demo del Ebro S.L.'
-    ));
-    v_publish := v_publish || jsonb_build_object(
-      'invoice_line_id', v_result ->> 'invoice_line_id',
-      'markup_percent', least(greatest(round((v_product.price / (v_cost * 1.045) - 1) * 100, 2), -99.99), 999.99),
-      'final_retail_price_per_kg', v_product.price,
-      'is_promo', v_product.is_promo
-    );
-    v_deliveries := v_deliveries + 1;
-  end loop;
-
-  if v_deliveries > 0 then
-    perform public.publish_invoice_lines(v_publish);
-  end if;
-
   -- The rest is about "now": only once the history is up to date.
   if v_caught_up then
     -- 3. A delivery waiting on the unloading screen.
@@ -296,7 +433,8 @@ begin
                    'category_bracket', x.category_bracket, 'crates_bought', 6,
                    'total_weight_grams', 6 * x.default_crate_weight_grams,
                    'cost_per_kg', round(x.current_retail_price_per_kg * 0.6, 4),
-                   'markup_percent', 59.49,
+                   'markup_percent', round((x.current_retail_price_per_kg
+                     / private.true_cost_per_kg(round(x.current_retail_price_per_kg * 0.6, 4)) - 1) * 100, 2),
                    'final_retail_price_per_kg', x.current_retail_price_per_kg))
             from (select p.name, p.category_bracket, p.default_crate_weight_grams, p.current_retail_price_per_kg
                     from public.products p
@@ -359,7 +497,7 @@ begin
     return jsonb_build_object('status', 'busy');
   end if;
   select * into v_state from public.public_demo_state for update;
-  if not found then
+  if not found or not public.public_demo_marker() then
     return jsonb_build_object('status', 'not_demo');
   end if;
   update public.public_demo_state set app_seen_at = clock_timestamp() where id;
@@ -390,6 +528,7 @@ security definer
 set search_path = ''
 as $seed$
 begin
+perform set_config('huerta.demo_own_write', 'on', true);
 -- seed.sql: start
 -- -----------------------------------------------------------------------------
 -- Suppliers (fictional)
@@ -647,6 +786,9 @@ on conflict do nothing;
 -- supabase/migrations/20261216000100_calendar.sql (applied before this seed). Its
 -- 'Nochevieja – uvas' rows target 'uva%blanca%', i.e. the demo 'Uva Blanca' above.
 -- seed.sql: end
+insert into public.public_demo_own (id)
+select p.id from public.products p union all select x.id from public.suppliers x
+on conflict do nothing;
 end;
 $seed$;
 
@@ -656,7 +798,7 @@ $seed$;
 -- by hand: select public.public_demo_reset();
 --   'reset'    done
 --   'idle'     nothing touched: the app has not called since the last reset
---   'blocked'  nothing touched, now or ever: a sale did not come from a demo till
+--   'blocked'  nothing touched, now or ever: there is data the demo did not create
 create or replace function public.public_demo_reset()
 returns text
 language plpgsql
@@ -666,7 +808,6 @@ set search_path = ''
 as $$
 declare
   v_state record;
-  v_tables text;
   v_result jsonb;
 begin
   if not exists (select 1 from public.public_demo_state) then
@@ -674,30 +815,40 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtext('public_demo_tick'));
   select * into strict v_state from public.public_demo_state for update;
-  -- No sale may slip in between the check and the wipe.
-  lock table public.sales in share mode;
+  -- No sale may slip in between the check and the wipe. The strongest lock at once:
+  -- upgrading a weaker one later could deadlock with a sale in progress.
+  lock table public.sales in access exclusive mode;
 
-  if v_state.reset_blocked_at is not null or exists (
-    select 1 from public.sales s
-     where s.device_id is null
-        or (s.device_id not in ('public-demo-sim', 'public-demo-till') and s.device_id not like 'demo-tablet-%')
-  ) then
-    update public.public_demo_state set reset_blocked_at = coalesce(reset_blocked_at, now()) where id;
+  if not public.public_demo_marker() then
+    -- pg_cron records a return value as success: say it in the log too.
+    raise warning 'public demo: reset blocked, this database holds data the demo did not create';
     return 'blocked';
   end if;
   if v_state.app_seen_at is null or v_state.app_seen_at <= coalesce(v_state.last_reset_at, '-infinity') then
     return 'idle';
   end if;
 
-  select string_agg(format('public.%I', t.tablename), ', ')
-    into v_tables
-    from pg_catalog.pg_tables t
-   where t.schemaname = 'public'
-     and t.tablename not in ('shops', 'calendar_events', 'public_demo_state');
-
   -- The ledger rejects TRUNCATE by trigger: off for this transaction only.
+  -- Every table is named: a new one is wiped only once someone adds it here
+  -- (tests/public-demo fails until it is listed here or as kept).
   alter table public.inventory_ledger disable trigger inventory_ledger_no_truncate;
-  execute 'truncate table ' || v_tables || ' restart identity cascade';
+  truncate table
+    public.inventory_ledger,
+    public.sale_items,
+    public.sales,
+    public.unloading_events,
+    public.invoice_lines,
+    public.invoices,
+    public.stock_transfers,
+    public.purchase_baselines,
+    public.products,
+    public.suppliers,
+    public.webhook_events,
+    public.cron_runs,
+    public.auth_pin_attempts,
+    public.public_demo_writes,
+    public.public_demo_own
+  restart identity;
   alter table public.inventory_ledger enable trigger inventory_ledger_no_truncate;
 
   update public.public_demo_state
@@ -715,14 +866,20 @@ $$;
 
 -- Supabase grants EXECUTE on new functions to the API roles: undo it. The app
 -- may mark, limit and simulate; only the database owner may seed or reset.
+revoke all on function public.public_demo_foreign_data() from public, anon, authenticated, service_role;
+revoke all on function public.public_demo_cap_transfers() from public, anon, authenticated, service_role;
+revoke all on function public.public_demo_cap_drafts() from public, anon, authenticated, service_role;
+revoke all on function public.public_demo_trim_logins() from public, anon, authenticated, service_role;
 revoke all on function public.public_demo_marker() from public, anon, authenticated;
-revoke all on function public.public_demo_allow_write(text, smallint, integer) from public, anon, authenticated;
+revoke all on function public.public_demo_installed() from public, anon, authenticated;
+revoke all on function public.public_demo_allow_write(text, smallint, boolean, integer) from public, anon, authenticated;
 revoke all on function public.public_demo_tick(integer) from public, anon, authenticated;
 revoke all on function public.public_demo_simulate(integer) from public, anon, authenticated, service_role;
 revoke all on function public.public_demo_seed() from public, anon, authenticated, service_role;
 revoke all on function public.public_demo_reset() from public, anon, authenticated, service_role;
 grant execute on function public.public_demo_marker() to service_role;
-grant execute on function public.public_demo_allow_write(text, smallint, integer) to service_role;
+grant execute on function public.public_demo_installed() to service_role;
+grant execute on function public.public_demo_allow_write(text, smallint, boolean, integer) to service_role;
 grant execute on function public.public_demo_tick(integer) to service_role;
 
 -- Daily reset at 02:00 UTC, the night in Zaragoza.
