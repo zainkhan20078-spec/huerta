@@ -86,6 +86,9 @@ function contentSecurityPolicy(): string {
 
 const nextConfig: NextConfig = {
   env: inlinedEnv,
+  // Vercel packs each function itself. Anywhere else the demo's packed files become a folder that
+  // runs on its own, which is what the demo's tests run (playwright.demo.config.ts).
+  ...(isPublicDemo && !process.env.VERCEL ? { output: "standalone" as const } : {}),
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ["sharp", "@electric-sql/pglite"],

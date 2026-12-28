@@ -1,0 +1,119 @@
+import { readFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
+import { addDays, madridToday } from "@/lib/time";
+import { expect, test } from "../support/fixtures";
+import { enterPin } from "../support/login";
+import { nextPost, productButton, serverStock, ticket, weighAndTap } from "../support/till";
+import { DEMO_SERVERS, SHOP_KEYS } from "./servers";
+
+/**
+ * A stranger tries the public demo. Two servers answer, as on a serverless platform: whatever
+ * the visitor changes through one, the other must show as well, and nobody else may see it.
+ */
+
+const [, OTHER_SERVER] = DEMO_SERVERS;
+
+async function openTill(page: Page, shop: number): Promise<void> {
+  await page.goto(`/login?next=/pos/${shop}`);
+  await enterPin(page, "5678");
+  await expect(productButton(page, "Naranja")).toBeVisible();
+}
+
+async function openOwnersArea(page: Page): Promise<void> {
+  await page.goto("/login?next=/admin");
+  await enterPin(page, "1234");
+  await expect(page.getByRole("heading", { name: /^Traspasos pendientes/ })).toBeVisible();
+}
+
+/** The last day of trade before today adds up (today has no sales until the shops open; two holidays may come together). */
+async function closeLastDay(page: Page): Promise<void> {
+  const balanced = page.getByText("El día cuadra, según lo registrado");
+  for (let back = 1; back <= 3; back++) {
+    await page.goto(`/admin/cierre?dia=${addDays(madridToday(), -back)}`);
+    await expect(page.getByRole("heading", { level: 2, name: "Por producto" })).toBeVisible();
+    if (await balanced.isVisible()) return;
+  }
+  await expect(balanced).toBeVisible();
+}
+
+const pendingTransfers = (page: Page) => page.getByRole("button", { name: /^Aprobar/ });
+
+test("the first screen of a server that has just started says it is a demo, and leads to a till", async ({ page }) => {
+  const asked = Date.now();
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: "¿Dónde trabajas hoy?" })).toBeVisible();
+  const first = Date.now() - asked;
+  await expect(page.getByLabel("Aviso de demostración")).toContainText("datos inventados");
+  await openTill(page, 1);
+  console.log(`first screen after ${first} ms, till after ${Date.now() - asked} ms`);
+});
+
+test("a visitor's changes follow them to another server, and no other visitor sees them", async ({ page, context, browser }) => {
+  await openTill(page, 1);
+  const before = await serverStock(page, 1, "Naranja");
+  await weighAndTap(page, "Naranja", 500);
+  await expect(ticket(page).getByRole("listitem")).toHaveCount(1);
+  const sold = nextPost(page, "/api/pos/sales");
+  await ticket(page).getByRole("button", { name: "Cobrar" }).click();
+  expect((await sold).status()).toBe(200);
+  const after = await serverStock(page, 1, "Naranja");
+  expect(after).toBeLessThan(before);
+
+  // The owner approves one of the two requests that wait, and closes the day.
+  await openOwnersArea(page);
+  await expect(pendingTransfers(page)).toHaveCount(2);
+  await pendingTransfers(page).first().click();
+  await expect(pendingTransfers(page)).toHaveCount(1);
+  await closeLastDay(page);
+  await page.goto("/admin/compra");
+  await expect(page.getByRole("heading", { level: 2, name: /^Compra para mañana · / })).toBeVisible();
+
+  // "Funciones": no waste in Tienda 1 any more.
+  await page.goto("/admin/ajustes");
+  const waste = page.getByRole("article", { name: "Merma" }).getByRole("switch", { name: "Tienda 1" });
+  await expect(waste).toHaveAttribute("aria-checked", "true");
+  await waste.click();
+  await page.getByRole("dialog", { name: "¿Apagar «Merma» en Tienda 1?" }).getByRole("button", { name: "Apagar" }).click();
+  await expect(waste).toHaveAttribute("aria-checked", "false");
+
+  // The same browser, answered by the server that has seen none of this.
+  const elsewhere = await context.newPage();
+  await elsewhere.goto(`${OTHER_SERVER.url}/admin`);
+  await expect(pendingTransfers(elsewhere)).toHaveCount(1);
+  await elsewhere.goto(`${OTHER_SERVER.url}/admin/ajustes`);
+  await expect(elsewhere.getByRole("article", { name: "Merma" }).getByRole("switch", { name: "Tienda 1" })).toHaveAttribute("aria-checked", "false");
+  expect(((await (await elsewhere.request.get(`${OTHER_SERVER.url}/api/pos/inventory`)).json()) as { inventory: { remaining_grams: number }[] }).inventory.map((row) => row.remaining_grams)).toContain(after);
+
+  const stranger = await (await browser.newContext()).newPage();
+  await openTill(stranger, 1);
+  expect(await serverStock(stranger, 1, "Naranja")).toBe(before);
+  await stranger.context().close();
+
+  // "Empezar de nuevo": the shop as it came.
+  await page.getByRole("button", { name: "Empezar de nuevo" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "¿Dónde trabajas hoy?" })).toBeVisible();
+  await page.goto("/admin");
+  await expect(pendingTransfers(page)).toHaveCount(2);
+});
+
+test("a real shop's keys open nothing and are used for nothing", async ({ page, request }) => {
+  for (const job of ["nightly-report", "morning-forecast"]) {
+    for (const secret of [SHOP_KEYS.CRON_SECRET, SHOP_KEYS.INTERNAL_API_SECRET]) {
+      expect((await request.get(`/api/cron/${job}?dry_run=1`, { headers: { Authorization: `Bearer ${secret}` } })).status()).toBe(401);
+    }
+  }
+  await page.goto("/login?next=/admin");
+  await enterPin(page, SHOP_KEYS.OWNER_PIN);
+  await expect(page.getByText("PIN incorrecto.")).toBeVisible();
+  // No address of a real project reaches the browser either.
+  const policy = (await request.get("/")).headers()["content-security-policy-report-only"];
+  expect(policy).toContain("connect-src 'self';");
+});
+
+test("no server has logged an error", () => {
+  for (const { log } of DEMO_SERVERS) {
+    const lines = readFileSync(log, "utf8").split("\n");
+    expect(lines.filter((line) => line.includes("public_demo.started"))).toEqual([expect.stringContaining(`"ignored_variables":${Object.keys(SHOP_KEYS).length}`)]);
+    expect(lines.filter((line) => /"level":"(warn|error)"|\bError\b|failed to/.test(line))).toEqual([]);
+  }
+});
