@@ -6,6 +6,7 @@ import { totalOf } from "@/lib/admin/shop-words";
 import { formatLongDayEs } from "@/lib/time";
 import { RefreshButton } from "../RefreshButton";
 import { ScreenHead } from "../ScreenHead";
+import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 import { SlateSum } from "../sum/SlateSum";
 import { MeasureTable } from "./MeasureTable";
 
@@ -36,6 +37,7 @@ export function TodaySales({ sales, next }: { sales: DashboardSales; next: NextS
         title={`Hoy, ${formatLongDayEs(sales.today)}`}
         titleId="today-heading"
         lead={<p className="num text-ink-muted">{keepTogether(todaySentence(sales))}</p>}
+        english={SCREENS_IN_ENGLISH.dashboard}
         wideKeys={<RefreshButton />}
       />
       {day !== null && (

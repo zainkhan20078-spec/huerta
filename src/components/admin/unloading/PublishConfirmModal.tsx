@@ -34,7 +34,7 @@ function IntakeTable({ summary, shops }: { summary: PublishSummary; shops: reado
   const cell = "h-9 border-t border-line text-right";
   return (
     <table className="num w-full border-separate border-spacing-0">
-      <caption className="mb-1 text-left font-semibold">Entra en el inventario de cada tienda</caption>
+      <caption className="mb-1 text-left font-semibold">Entra en el stock de cada tienda</caption>
       <thead>
         <tr>
           <th scope="col" className={`${head} text-left`}>
@@ -80,7 +80,7 @@ function Doubts({ summary, crateScanOn }: { summary: PublishSummary; crateScanOn
       text: (
         <>
           {formatCount(crates, CRATE_WORDS)} sin asignar a ninguna tienda: {summary.unassigned.map((u) => `${u.product_name} ${formatInt(u.crates)}`).join(", ")}.{" "}
-          {crates === 1 ? "Sigue" : "Siguen"} en la furgoneta y no {crates === 1 ? "entra" : "entran"} ahora en ningún inventario.{" "}
+          {crates === 1 ? "Sigue" : "Siguen"} en la furgoneta y no {crates === 1 ? "entra" : "entran"} ahora en el stock de ninguna tienda.{" "}
           {crateScanOn
             ? `Después de publicar podrás descargarlas con «Escanear cajas» durante ${formatInt(OPEN_PUBLISHED_WINDOW_DAYS)} días.`
             : "Para descargarlas después, enciende «Escanear cajas» en Funciones."}

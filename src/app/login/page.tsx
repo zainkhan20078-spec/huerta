@@ -14,7 +14,7 @@ import { madridToday } from "@/lib/time";
 import { CRATE, CRATE_CARD, CRATE_CARD_NAME, CRATE_EDGE_LG, CRATE_PICTURE, ENTRANCE_PAGE, MAST } from "../entrance-styles";
 import { LoginForm } from "./LoginForm";
 
-export const metadata: Metadata = { title: "PIN" };
+export const metadata: Metadata = { title: "Entrar" };
 
 /** The till being opened: "Caja de <shop>", or the owner's area (which reads no names). */
 async function door(shopId: ShopId | null): Promise<{ detail: string; shop: { name: string; position: number } | null }> {

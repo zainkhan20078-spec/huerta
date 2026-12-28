@@ -12,13 +12,14 @@ import type { PaymentMethod, ShopId } from "@/lib/contracts";
  * app had before the switch existed, with two exceptions: the scale simulator is off, so a
  * real till never charges an invented weight, and the till is off in a new installation,
  * until metrology and the gestor confirm it (an installation that was already selling keeps
- * it on: see the migration). The demos differ, see `demoShops`. `description` is one plain
- * sentence in Spanish: what the feature does and what happens when it is off.
+ * it on: see the migration). The demos differ, see `demoShops`. `description` is one short
+ * sentence in Spanish: what the feature does. The menu says once, for all of them, that what is
+ * switched off stops and nothing is deleted.
  */
 
 export const FEATURE_GROUPS = [
   { id: "caja", label: "Caja" },
-  { id: "existencias", label: "Existencias" },
+  { id: "stock", label: "Stock" },
   { id: "compras", label: "Compras" },
   { id: "informes", label: "Cierre e informes" },
   { id: "avisos", label: "Avisos" },
@@ -55,8 +56,10 @@ export interface FeatureSpec<K extends string = string> {
   perShop: boolean;
   /** Features that must be on (in the same shop) for this one to work. */
   requires?: readonly K[];
-  /** Set for the features that are always on: why. */
+  /** Set for the features that are always on: what would happen without them. */
   locked?: string;
+  /** How the ones that need this one name it: "Necesita la caja, apagada en la Tienda 3." */
+  neededAs?: { name: string; off: string };
   /** It changes what the tills show or do: the menu asks before applying. */
   affectsTills?: boolean;
   /** An extra consequence the menu spells out before switching it off. */
@@ -78,9 +81,10 @@ const definitions = {
   // ---- Caja ----------------------------------------------------------------
   till: {
     name: "Caja de la tienda",
-    description: "La venta en la tablet de la tienda; apagada, la tablet no vende pero sigue con la merma y el stock, y las ventas ya cobradas se envían igual.",
+    description: "Cobrar en la tablet; sin ella siguen la merma y el stock.",
     group: "caja",
     defaultOn: false,
+    neededAs: { name: "la caja", off: "apagada" },
     demoShops: [1, 2],
     // A failure must never stop a sale.
     onWhenUnknown: true,
@@ -105,7 +109,7 @@ const definitions = {
   },
   payment_cash: {
     name: "Cobro en efectivo",
-    description: "Permite cobrar en efectivo; apagado, la caja no ofrece «Efectivo».",
+    description: "La caja ofrece «Efectivo».",
     group: "caja",
     defaultOn: true,
     perShop: true,
@@ -115,7 +119,7 @@ const definitions = {
   },
   payment_card: {
     name: "Cobro con tarjeta",
-    description: "Permite marcar una venta como pagada con tarjeta; apagado, la caja no ofrece «Tarjeta».",
+    description: "La caja ofrece «Tarjeta».",
     group: "caja",
     defaultOn: true,
     perShop: true,
@@ -125,7 +129,7 @@ const definitions = {
   },
   payment_bizum: {
     name: "Cobro con Bizum",
-    description: "Permite marcar una venta como pagada con Bizum; apagado, la caja no ofrece «Bizum».",
+    description: "La caja ofrece «Bizum».",
     group: "caja",
     defaultOn: true,
     perShop: true,
@@ -135,7 +139,7 @@ const definitions = {
   },
   scale: {
     name: "Balanza conectada",
-    description: "Lee el peso de la balanza USB; apagada, la tablet no la busca, y la merma se puede escribir a mano.",
+    description: "Lee el peso de la balanza USB; sin ella la merma se escribe a mano.",
     group: "caja",
     defaultOn: true,
     perShop: true,
@@ -144,7 +148,7 @@ const definitions = {
   },
   scale_simulator: {
     name: "Simulador de balanza",
-    description: "Deja poner un peso inventado con un control deslizante, para pruebas; apagado, para vender solo vale el peso de la balanza.",
+    description: "Pone un peso inventado con un control deslizante, solo para pruebas.",
     group: "caja",
     defaultOn: false,
     demoShops: [1, 2, 3],
@@ -156,7 +160,7 @@ const definitions = {
   },
   offers: {
     name: "Ofertas",
-    description: "Marca productos en oferta y enseña la pestaña «Ofertas»; apagadas, no se ven ni se marcan, y las marcas guardadas vuelven al encenderlas.",
+    description: "Marca productos en oferta y los reúne en la pestaña «Ofertas».",
     group: "caja",
     defaultOn: true,
     perShop: false,
@@ -164,67 +168,68 @@ const definitions = {
   },
   pin_access: {
     name: "Acceso con PIN",
-    description: "Pide el PIN del encargado o de la tienda antes de abrir las cajas o las pantallas del encargado.",
+    description: "Pide el PIN antes de abrir una caja o las pantallas del encargado.",
     group: "caja",
     defaultOn: true,
     perShop: false,
-    locked: "Siempre activo: sin PIN cualquiera podría cobrar, ver las ventas o cambiar precios.",
+    locked: "Sin PIN cualquiera podría cobrar, ver las ventas o cambiar precios.",
   },
   sales_sync: {
     name: "Guardar y enviar las ventas",
-    description: "Guarda cada venta en la tablet y la envía sola al servidor cuando hay conexión.",
+    description: "Guarda cada venta en la tablet y la envía cuando hay conexión.",
     group: "caja",
     defaultOn: true,
     perShop: false,
-    locked: "Siempre activo: si se apagara se perderían ventas ya cobradas.",
+    locked: "Sin esto se perderían ventas ya cobradas.",
   },
 
-  // ---- Existencias ---------------------------------------------------------
+  // ---- Stock ---------------------------------------------------------------
   waste: {
     name: "Merma",
-    description: "Apunta lo que se tira y lo descuenta del stock; apagada, la tablet no deja apuntar merma.",
-    group: "existencias",
+    description: "Apunta lo que se tira y lo descuenta del stock.",
+    group: "stock",
     defaultOn: true,
     perShop: true,
     affectsTills: true,
   },
   other_shop_stock: {
     name: "Stock de otras tiendas",
-    description: "Enseña en la tablet las existencias de las tres tiendas; apagado, la tablet no ve el stock de las demás.",
-    group: "existencias",
+    description: "Enseña en la tablet el stock de las tres tiendas.",
+    group: "stock",
+    neededAs: { name: "el stock de otras tiendas", off: "apagado" },
     defaultOn: true,
     perShop: true,
     affectsTills: true,
   },
   transfers: {
     name: "Traspasos entre tiendas",
-    description: "Deja pedir cajas a otra tienda con la aprobación del encargado; apagados, la tablet no puede pedirlas y los pedidos hechos se guardan.",
-    group: "existencias",
+    description: "Pedir cajas a otra tienda, con la aprobación del encargado.",
+    group: "stock",
     defaultOn: true,
     perShop: true,
     requires: ["other_shop_stock"],
     affectsTills: true,
   },
   stock_ledger: {
-    name: "Registro de existencias",
-    description: "Apunta cada entrada, venta, traspaso y merma, y el stock es su suma.",
-    group: "existencias",
+    name: "Registro del stock",
+    description: "Apunta cada entrada, venta, traspaso y merma: el stock es su suma.",
+    group: "stock",
     defaultOn: true,
     perShop: false,
-    locked: "Siempre activo: sin el registro no se sabe cuánto queda en cada tienda.",
+    locked: "Sin él no se sabe cuánto queda en cada tienda.",
   },
 
   // ---- Compras -------------------------------------------------------------
   manual_items: {
     name: "Añadir mercancía a mano",
-    description: "Da de alta mercancía sin factura desde «Descarga»; apagado, ese botón desaparece.",
+    description: "Da de alta mercancía sin factura en «Descarga y precios».",
     group: "compras",
     defaultOn: true,
     perShop: false,
   },
   buying_advice: {
     name: "Consejo de compra (04:30)",
-    description: "Dice cada madrugada cuántas cajas comprar de cada producto; apagado, no se calcula ni se envía.",
+    description: "Dice cada madrugada cuántas cajas comprar de cada producto.",
     group: "compras",
     defaultOn: true,
     perShop: false,
@@ -232,7 +237,7 @@ const definitions = {
   },
   tomorrow_buying: {
     name: "Compra para mañana",
-    description: "Enseña en pantalla lo que conviene comprar para mañana; apagada, esa pantalla no se puede abrir.",
+    description: "La pantalla «Compra»: cuántas cajas pedir de cada producto y por qué.",
     group: "compras",
     defaultOn: true,
     perShop: false,
@@ -241,14 +246,14 @@ const definitions = {
   // ---- Cierre e informes ---------------------------------------------------
   day_close: {
     name: "Cierre del día",
-    description: "Comprueba al cerrar que el stock y las ventas del día cuadran; apagado, esa pantalla no se puede abrir.",
+    description: "La pantalla «Cierre»: si el stock y las ventas del día cuadran.",
     group: "informes",
     defaultOn: true,
     perShop: false,
   },
   nightly_report: {
     name: "Informe de cierre (21:30)",
-    description: "Envía cada noche las ventas, el margen, la merma y lo que queda; apagado, no se envía.",
+    description: "Envía cada noche las ventas, el margen, la merma y lo que queda.",
     group: "informes",
     defaultOn: true,
     perShop: false,
@@ -256,7 +261,7 @@ const definitions = {
   },
   price_mismatch: {
     name: "Aviso de precios distintos",
-    description: "Señala en el resumen y en el informe lo cobrado a un precio distinto del de la lista; apagado, no se muestra, aunque se sigue guardando.",
+    description: "Señala en «Resumen» y en el informe lo cobrado a un precio distinto del de la lista.",
     group: "informes",
     defaultOn: true,
     perShop: false,
@@ -267,29 +272,30 @@ const definitions = {
     group: "informes",
     defaultOn: true,
     perShop: false,
-    locked: "Siempre activo: si se apagara no habría forma de volver a encender nada.",
+    locked: "Sin él no habría forma de volver a encender nada.",
   },
 
   // ---- Avisos --------------------------------------------------------------
   owner_messages: {
     name: "Avisos por Telegram o WhatsApp",
-    description: "Manda al encargado los traspasos, el informe y el consejo, y acepta sus respuestas; apagados, no se envía ni se aprueba nada por mensaje.",
+    description: "Manda al encargado los traspasos, el informe y el consejo, y acepta sus respuestas.",
     group: "avisos",
     defaultOn: true,
     perShop: false,
+    neededAs: { name: "los avisos por mensaje", off: "apagados" },
   },
 
   // ---- IA ------------------------------------------------------------------
   invoice_scan: {
     name: "Escanear facturas",
-    description: "Lee las fotos de las facturas y prepara los productos; apagado, no se pueden escanear facturas.",
+    description: "Lee las fotos de las facturas y prepara los productos.",
     group: "ia",
     defaultOn: true,
     perShop: false,
   },
   crate_scan: {
     name: "Escanear cajas (descarga)",
-    description: "Cuenta las cajas de una foto y las reparte en la tienda donde se bajan; apagado, las cajas de una factura no se reparten entre tiendas.",
+    description: "Cuenta las cajas de una foto y las apunta en la tienda donde se bajan.",
     group: "ia",
     defaultOn: true,
     perShop: false,

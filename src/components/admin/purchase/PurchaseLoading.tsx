@@ -1,4 +1,6 @@
+import { InEnglish } from "@/components/demo/InEnglish";
 import { Blank } from "@/components/ui/Blank";
+import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 
 const HEAD = "bg-pizarra px-1.5 py-2 align-top text-sm font-semibold text-tiza";
 
@@ -15,6 +17,7 @@ export function PurchaseLoading() {
             <div className="col-span-full h-12 lg:mt-1 lg:h-18 min-[72rem]:h-12">
               <Blank className="h-5 max-w-[34rem]" />
             </div>
+            <InEnglish className="col-span-full lg:mt-1">{SCREENS_IN_ENGLISH.purchase}</InEnglish>
           </div>
           <div className="col-start-2 row-start-1 flex gap-2">
             <Blank className="size-16 rounded-key" />
@@ -97,6 +100,7 @@ export function PurchaseLoading() {
           <Blank className="mt-1.5 h-2 rounded-full" />
         </div>
         <div className="flex flex-col gap-3 px-4 py-3">
+          <InEnglish>{SCREENS_IN_ENGLISH.purchase}</InEnglish>
           <div>
             <Blank className="mt-0.5 mb-2 h-4 w-64" />
             <Blank className="h-26.5 rounded-card" />

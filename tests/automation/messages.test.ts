@@ -93,7 +93,7 @@ describe("resolution texts", () => {
 
   it("reproduces the spec approval reply exactly (en) and in Spanish (es)", () => {
     expect(approvalReply("en", shops)).toBe("Transfer approved. Shop 1 and Shop 3 inventories updated.");
-    expect(approvalReply("es", shops)).toBe("Traspaso aprobado. Inventarios de Shop 1 y Shop 3 actualizados.");
+    expect(approvalReply("es", shops)).toBe("Traspaso aprobado. Stock de Shop 1 y Shop 3 actualizado.");
   });
 
   it("uses the real shop names", () => {

@@ -1,3 +1,4 @@
+import { shopsObject } from "@/lib/admin/shop-words";
 import { isShopId, type ShopId } from "@/lib/contracts";
 import { formatDateMadrid, formatTimeMadrid, madridToday } from "@/lib/time";
 import { FEATURE_GROUPS, FEATURE_KEYS, FEATURES, isFeatureKey, type FeatureKey } from "./registry";
@@ -107,13 +108,26 @@ export function planChange(overrides: readonly FeatureOverride[], key: FeatureKe
   };
 }
 
+/** "Necesita la caja, apagada en la Tienda 3.": what a feature that is on waits for, one line per thing. */
+export function waitingFor(overrides: readonly FeatureOverride[], key: FeatureKey, shopName: ShopNames): string[] {
+  const waiting = new Map<FeatureKey, ShopId[]>();
+  for (const shopId of scopesOf(key)) {
+    if (!switchValue(overrides, key, shopId)) continue;
+    for (const needed of missingRequirements(overrides, key, shopId)) waiting.set(needed.key, [...(waiting.get(needed.key) ?? []), ...(shopId === null ? [] : [shopId])]);
+  }
+  return [...waiting].map(([needed, shops]) => {
+    const { name, off } = FEATURES[needed].neededAs ?? { name: `«${FEATURES[needed].name}»`, off: "sin encender" };
+    return `Necesita ${name}, ${off} ${shops.length === 0 ? "ahora" : `en ${shopsObject(shops.map(shopName))}`}.`;
+  });
+}
+
 /** Why the switch cannot be turned off now (the last payment method of a till that is on). */
 export function blockedReason(overrides: readonly FeatureOverride[], key: FeatureKey, shopId: ShopId | null): string | null {
   if (FEATURES[key].locked !== undefined || !switchValue(overrides, key, shopId)) return null;
   return changeProblem(overrides, [{ key, shop_id: shopId, enabled: false }])?.message ?? null;
 }
 
-/** What "Restaurar valores por defecto" would change, one line each. */
+/** What "Volver a los ajustes iniciales" would change, one line each. */
 export function defaultDifferences(overrides: readonly FeatureOverride[], shopName: ShopNames): string[] {
   return FEATURE_KEYS.filter((key) => FEATURES[key].locked === undefined).flatMap((key) =>
     scopesOf(key)
@@ -132,7 +146,7 @@ export function restoreWarnings(overrides: readonly FeatureOverride[]): string[]
 export function describeEntry(entry: { key: string; shop_id: number | null; new_enabled: boolean | null }, shopName: ShopNames): string {
   const name = isFeatureKey(entry.key) ? FEATURES[entry.key].name : entry.key;
   const shop = isShopId(entry.shop_id) ? ` en ${shopName(entry.shop_id)}` : "";
-  if (entry.new_enabled === null) return `Volvió al valor por defecto «${name}»${shop}`;
+  if (entry.new_enabled === null) return `Volvió al ajuste inicial de «${name}»${shop}`;
   return `${entry.new_enabled ? "Encendió" : "Apagó"} «${name}»${shop}`;
 }
 

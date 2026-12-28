@@ -12,6 +12,7 @@ import { daySums, isQuietClosedDay, smallPrint, togetherSentence } from "@/lib/d
 import { formatLongDayEs, formatTimeMadrid } from "@/lib/time";
 import { RefreshButton } from "../RefreshButton";
 import { ScreenHead } from "../ScreenHead";
+import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 import { SlateSum } from "../sum/SlateSum";
 import { ChangedSinceSeen } from "./ChangedSinceSeen";
 import { DayKeys } from "./DayKeys";
@@ -59,6 +60,7 @@ export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, 
             )}
           </>
         }
+        english={SCREENS_IN_ENGLISH.dayClose}
         keys={<DayKeys day={day} today={today} defaultDay={defaultDay} />}
         wideKeys={view.openDay && <RefreshButton />}
         wideKeysClassName="max-[71.99rem]:hidden"

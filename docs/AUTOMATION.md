@@ -66,7 +66,7 @@ transfers are still created and their `notification` reads
 4. Test: `POST /api/notifications/transfer-request` for a pending transfer (see §6). The owner
    receives the request with the two buttons; tapping **✅ Aprobar** shows a toast, edits the
    request (buttons removed, "✅ Aprobado" appended) and posts
-   "Traspaso aprobado. Inventarios de Shop 1 y Shop 3 actualizados.".
+   "Traspaso aprobado. Stock de Shop 1 y Shop 3 actualizado.".
 
 Behaviour details:
 - Anyone other than `TELEGRAM_OWNER_CHAT_ID` (matched against `from.id` or `chat.id`) gets a

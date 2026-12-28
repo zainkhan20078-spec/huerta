@@ -30,12 +30,14 @@ describe("feature registry", () => {
     const spec = FEATURES[key];
     expect(key).toMatch(/^[a-z][a-z0-9_]*$/);
     expect(spec.name.trim()).not.toBe("");
-    // One plain sentence: what it does and what happens when it is off.
+    // One short sentence: what it does. That it stops when it is off is said once, over the whole menu.
     expect(spec.description.endsWith(".")).toBe(true);
-    expect(spec.description.slice(0, -1)).not.toMatch(/[.!?]\s/);
+    expect(spec.description.slice(0, -1)).not.toMatch(/[.!?]\s|apagad/);
+    expect(spec.description.length).toBeLessThanOrEqual(90);
     expect(FEATURE_GROUPS.map((g) => g.id)).toContain(spec.group);
     for (const dependency of spec.requires ?? []) {
       expect(isFeatureKey(dependency)).toBe(true);
+      expect(FEATURES[dependency].neededAs).toBeDefined();
       // A shared feature cannot depend on a per-shop one: "which shop?" would have no answer.
       if (FEATURES[dependency].perShop) expect(spec.perShop).toBe(true);
     }
@@ -56,7 +58,7 @@ describe("feature registry", () => {
     const locked = FEATURE_KEYS.filter((k) => FEATURES[k].locked !== undefined);
     expect(locked.sort()).toEqual(["feature_menu", "pin_access", "sales_sync", "stock_ledger"]);
     for (const key of locked) {
-      expect(FEATURES[key].locked).toMatch(/^Siempre activ/);
+      expect(FEATURES[key].locked).toMatch(/^Sin /);
       expect(FEATURES[key].defaultOn).toBe(true);
       expect(FEATURES[key].keepOne).toBeUndefined();
     }

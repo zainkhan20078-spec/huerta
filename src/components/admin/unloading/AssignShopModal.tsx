@@ -88,7 +88,7 @@ export function AssignShopModal({ analysis, photoUrl, lines, shops, onClose, onR
     });
     setPendingShop(null);
     if (!outcome.ok) return;
-    const posted = outcome.data.posted_to_ledger ? ", ya en inventario" : "";
+    const posted = outcome.data.posted_to_ledger ? ", ya en el stock" : "";
     onDone(`${formatCount(crateValue, CRATE_WORDS)} en ${displayShopName(shops, shopId)}${posted}`);
   };
 

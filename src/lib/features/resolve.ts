@@ -142,7 +142,7 @@ export interface ChangeProblem {
 export function changeProblem(overrides: readonly FeatureOverride[], changes: readonly FeatureChange[]): ChangeProblem | null {
   for (const change of changes) {
     const spec = FEATURES[change.key];
-    if (spec.locked !== undefined) return { code: "FEATURE_LOCKED", message: `«${spec.name}» está siempre activa y no se puede cambiar.` };
+    if (spec.locked !== undefined) return { code: "FEATURE_LOCKED", message: `«${spec.name}» no se puede apagar.` };
     if (!spec.perShop && change.shop_id !== null) return { code: "FEATURE_NOT_PER_SHOP", message: `«${spec.name}» es igual en todas las tiendas.` };
     if (spec.perShop && change.shop_id === null && change.enabled !== null) {
       return { code: "FEATURE_SHOP_REQUIRED", message: `«${spec.name}» se cambia tienda a tienda.` };

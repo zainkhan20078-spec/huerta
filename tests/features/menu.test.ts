@@ -114,7 +114,7 @@ describe("search, restore and history", () => {
 
   it("describes who changed what and when", () => {
     expect(describeEntry({ key: "waste", shop_id: 2, new_enabled: false }, shopName)).toBe("Apagó «Merma» en Tienda 2");
-    expect(describeEntry({ key: "offers", shop_id: null, new_enabled: null }, shopName)).toBe("Volvió al valor por defecto «Ofertas»");
+    expect(describeEntry({ key: "offers", shop_id: null, new_enabled: null }, shopName)).toBe("Volvió al ajuste inicial de «Ofertas»");
     expect(describeEntry({ key: "gone_feature", shop_id: null, new_enabled: true }, shopName)).toBe("Encendió «gone_feature»");
     expect(describeWhen("2026-12-28T09:05:00.000Z", "2026-12-28")).toBe("hoy 10:05");
     expect(describeWhen("2026-12-27T09:05:00.000Z", "2026-12-28")).toContain("10:05");
