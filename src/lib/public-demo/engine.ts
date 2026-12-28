@@ -336,6 +336,7 @@ export class DemoShop {
       [off, new Date(since).toISOString(), until === undefined ? "infinity" : new Date(until).toISOString()],
     );
     await this.pg.exec("set local session_replication_role = origin");
+    await this.pg.query("select private.rebuild_stock_levels($1::smallint[])", [off]);
   }
 
   private async unmount(): Promise<void> {
@@ -387,7 +388,8 @@ export class DemoShop {
     for (const [table, columns] of Object.entries(TRADE_COLUMNS) as [TradeTable, string][]) {
       if (rows[table].length > 0) await this.pg.query(`copy public.${table} (${columns}) from '/dev/blob'`, [], { blob: new Blob([copyText(rows[table])]) });
     }
-    await this.pg.exec("commit");
+    // Without its trigger the ledger did not add up the stock of each product (public.stock_levels).
+    await this.pg.exec("select private.rebuild_stock_levels(); commit");
   }
 
   private refuseOne(): void {

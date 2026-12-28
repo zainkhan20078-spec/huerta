@@ -49,31 +49,34 @@ describe("what a person sees as stock", () => {
 
 describe("adding up shops", () => {
   const shop = (shop_id: number, o: Partial<ShopDay>): ShopDay => ({
-    shop_id, day: TODAY, state: "detail", opening: "open", today: false, sells_on: "till", revenue: 0, tickets: 0, booking_id: null, covers_from: null, covers_to: null,
-    lines: 0, gross_margin_eur: null, margin: null, cost_known_revenue: null, lines_without_cost: 0, ...o,
+    shop_id, day: TODAY, state: "detail", opening: "open", today: false, first_record: "2026-12-01", part_day: false, sells_on: "till", revenue: 0, tickets: 0,
+    booking_id: null, covers_from: null, covers_to: null, scale_unused: false, lines: 0, gross_margin_eur: null, margin: null, cost_known_revenue: null, lines_without_cost: 0, ...o,
   });
 
   it("names the shops a total leaves out, and is not 0 when nothing is known", () => {
     const evening = [
-      shop(1, { revenue: 812.4, gross_margin_eur: 200.1 }),
+      shop(1, { revenue: 812.4, tickets: 80, gross_margin_eur: 200.1 }),
       shop(2, { state: "missing", revenue: null, tickets: null }),
-      shop(3, { state: "total", revenue: 592.4, sells_on: "scale", booking_id: ID }),
+      shop(3, { state: "total", revenue: 592.4, tickets: null, sells_on: "scale", booking_id: ID }),
     ];
-    expect(totalShopDays(evening)).toEqual({ revenue: 1404.8, revenueWithout: [2], grossMargin: 200.1, marginWithout: [2, 3] });
-    expect(totalShopDays([evening[1]])).toEqual({ revenue: null, revenueWithout: [2], grossMargin: null, marginWithout: [2] });
-    expect(totalShopDays([shop(1, { state: "closed", revenue: null }), evening[0]])).toMatchObject({ revenue: 812.4, revenueWithout: [] });
-    expect(totalShopDays([])).toEqual({ revenue: null, revenueWithout: [], grossMargin: null, marginWithout: [] });
+    expect(totalShopDays(evening)).toEqual({ revenue: 1404.8, revenueWithout: [2], tickets: 80, ticketsWithout: [2, 3], grossMargin: 200.1, marginWithout: [2, 3] });
+    expect(totalShopDays([evening[1]])).toEqual({ revenue: null, revenueWithout: [2], tickets: null, ticketsWithout: [2], grossMargin: null, marginWithout: [2] });
+    expect(totalShopDays([shop(1, { state: "closed", revenue: null, tickets: null }), evening[0]])).toMatchObject({ revenue: 812.4, revenueWithout: [], ticketsWithout: [] });
+    expect(totalShopDays([])).toEqual({ revenue: null, revenueWithout: [], tickets: null, ticketsWithout: [], grossMargin: null, marginWithout: [] });
   });
 
   it("says in words what a day without figures is", () => {
-    expect(shopDayNote({ state: "detail", today: false }, true)).toBeNull();
-    expect(shopDayNote({ state: "closed", today: false }, true)).toBe("cerrada");
-    expect(shopDayNote({ state: "not_yet", today: true }, true)).toBe("sin ventas todavía");
-    expect(shopDayNote({ state: "missing", today: false }, true)).toBe("sin datos de ventas");
-    expect(shopDayNote({ state: "missing", today: true }, true)).toBe("total al cerrar");
+    const note = (state: ShopDay["state"], { today = false, part_day = false, typed = true } = {}) => shopDayNote({ state, today, part_day }, typed);
+    expect(note("detail")).toBeNull();
+    // Tickets, but not all of them: the figures do not speak for themselves.
+    expect(note("detail", { part_day: true })).toBe("faltan ventas: la caja estuvo apagada parte del día");
+    expect(note("closed")).toBe("cerrada");
+    expect(note("not_yet", { today: true })).toBe("sin ventas todavía");
+    expect(note("missing")).toBe("sin datos de ventas");
+    expect(note("missing", { today: true })).toBe("total al cerrar");
     // Nobody will type a total: do not promise one.
-    expect(shopDayNote({ state: "missing", today: true }, false)).toBe("sin datos de ventas");
-    expect(shopDayNote({ state: "total", today: false }, true)).toBe("sin datos de ventas por producto");
+    expect(note("missing", { today: true, typed: false })).toBe("sin datos de ventas");
+    expect(note("total")).toBe("sin datos de ventas por producto");
   });
 });
 

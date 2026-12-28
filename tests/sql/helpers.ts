@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { PGlite, type Transaction } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect } from "vitest";
+import type { SaleItemInput } from "@/lib/contracts";
 import { migrationFiles as projectMigrationFiles, readScript, schemaScripts } from "../../scripts/lib/schema.mjs";
 
 /**
@@ -34,11 +35,27 @@ export async function applyMigrations(db: PGlite): Promise<void> {
   for (const file of migrationFiles()) await db.exec(readSql(file));
 }
 
-export async function createTestDb(options: { seed?: boolean } = {}): Promise<PGlite> {
+/**
+ * `clock`: Postgres' clock and random ids can be set (setNow), as in the public demo
+ * (supabase/demo/clock.sql). `files`: other migrations than all of them.
+ */
+export async function createTestDb(options: { seed?: boolean; clock?: boolean; files?: readonly string[] } = {}): Promise<PGlite> {
   const db = await PGlite.create();
-  for (const script of schemaScripts(ROOT)) await db.exec(script.sql);
+  if (options.clock) {
+    await db.exec(readSql("supabase/demo/clock.sql"));
+    // What the migrations themselves write is then the same every time: the shops, the calendar.
+    await setNow(db, "2026-10-01T06:00:00Z", "schema");
+  }
+  const [stubs] = schemaScripts(ROOT);
+  await db.exec(stubs.sql);
+  for (const file of options.files ?? migrationFiles()) await db.exec(readSql(file));
   if (options.seed) await db.exec(readSql(SQL_FILES.seed));
   return db;
+}
+
+/** Moves the clock of a database made with `clock`. The same `ids` give the same random ids from here on; "" real ones. */
+export async function setNow(db: Db, instant: string, ids = ""): Promise<void> {
+  await db.query("select set_config('demo.now', $1, false), set_config('demo.seed', $2, false), set_config('demo.n', '0', false)", [instant, ids]);
 }
 
 /**
@@ -117,6 +134,30 @@ export interface ProductFixture {
   crateWeightGrams?: number;
   pricePerKg?: number;
   active?: boolean;
+}
+
+/**
+ * Says where shops sell. A new database has every till off, and then today counts as a day without
+ * sales per product from 06:00 on: a test about current stock that does not say so passes only at night.
+ */
+export async function setTills(db: Db, shops: readonly number[], enabled = true): Promise<void> {
+  await db.query(
+    `insert into public.feature_settings (key, shop_id, enabled, updated_by) select 'till', s, $2, 'test' from unnest($1::smallint[]) s
+     on conflict (key, shop_id, baseline) do update set enabled = excluded.enabled`,
+    [shops, enabled],
+  );
+}
+
+/** The Madrid weekdays a shop opens (0 = Sunday), known since `since`. */
+export async function setOpeningDays(db: Db, shop: number, weekdays: readonly number[], since: string): Promise<void> {
+  const closed = [0, 1, 2, 3, 4, 5, 6].filter((w) => !weekdays.includes(w));
+  await db.query("update public.shops set closed_weekdays = $2, closed_weekdays_since = $3 where id = $1", [shop, closed, since]);
+}
+export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6] as const;
+
+/** A Madrid wall-clock time as an ISO instant. */
+export async function madridInstant(db: Db, day: string, time: string): Promise<string> {
+  return value<string>(db, "to_char((($1 || ' ' || $2)::timestamp at time zone 'Europe/Madrid') at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')", [day, time]);
 }
 
 export async function createProduct(db: Db, p: ProductFixture): Promise<string> {
@@ -228,11 +269,8 @@ export async function stockedProduct(
   return { productId: line.product_id, lineId: line.invoice_line_id };
 }
 
-export interface SaleItem {
-  product_id: string;
-  grams_sold: number;
-  price_per_kg: number;
-}
+/** A weighed line or, for packaged goods, units. */
+export type SaleItem = SaleItemInput;
 
 export async function recordSale(
   db: Db,

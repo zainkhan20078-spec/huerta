@@ -55,15 +55,21 @@ export const ShopDaySchema = z.object({
   opening: z.enum(["open", "closed", "holiday", "unset"]),
   /** The day is still running: a day still missing may yet get its total when the shop closes. */
   today: z.boolean(),
+  /** The first day anything was recorded in this shop, null before it. An earlier day is not missing: Huerta was not there yet. */
+  first_record: z.string().nullable(),
+  /** The till was off for more than an hour of the day: whatever is recorded, sales are missing. */
+  part_day: z.boolean(),
   sells_on: z.enum(["till", "scale"]),
-  /** null = nobody knows. Never 0 for a day without a record. */
+  /** null = nobody knows, never 0 for a day without a record. 0 = known: nothing sold (yet), and then tickets and margin are 0 too. */
   revenue: DbNum.nullable(),
   /** null for a day of the scale: it does not say how many. */
   tickets: DbInt.nullable(),
   booking_id: DbId.nullable(),
-  /** A typed total that covers more than one day stands on the last one. */
+  /** A typed total that covers more than one day stands on the last one. A day the shop was closed among them stays closed. */
   covers_from: z.string().nullable(),
   covers_to: z.string().nullable(),
+  /** Every scale was answered "Hoy no se usó". */
+  scale_unused: z.boolean(),
   lines: DbInt,
   /** Rounded to the cent, to show. */
   gross_margin_eur: DbNum.nullable(),
@@ -98,10 +104,10 @@ export const ProductDaysSchema = z.array(ProductDaySchema);
  * What to write beside or instead of a shop's figures; null when they speak for themselves.
  * `typesTotals`: "Ventas de la balanza" is on in the shop, so today's total comes when it closes.
  */
-export function shopDayNote(day: Pick<ShopDay, "state" | "today">, typesTotals: boolean): string | null {
+export function shopDayNote(day: Pick<ShopDay, "state" | "today" | "part_day">, typesTotals: boolean): string | null {
   switch (day.state) {
     case "detail":
-      return null;
+      return day.part_day ? "faltan ventas: la caja estuvo apagada parte del día" : null;
     case "closed":
       return "cerrada";
     case "total":
@@ -118,6 +124,9 @@ export interface ShopDaysTotal {
   revenue: number | null;
   /** Shops whose money is not in it. A closed shop is not missing. */
   revenueWithout: number[];
+  tickets: number | null;
+  /** Shops whose tickets are not in it: the scale does not say how many. */
+  ticketsWithout: number[];
   grossMargin: number | null;
   /** Shops whose margin is not in it. */
   marginWithout: number[];
@@ -128,11 +137,14 @@ export function totalShopDays(days: readonly ShopDay[]): ShopDaysTotal {
   const open = days.filter((d) => d.state !== "closed");
   const shops = (list: readonly ShopDay[]) => [...new Set(list.map((d) => d.shop_id))].sort((a, b) => a - b);
   const known = open.flatMap((d) => (d.revenue === null ? [] : [d.revenue]));
+  const tickets = open.flatMap((d) => (d.tickets === null ? [] : [d.tickets]));
   const margins = open.flatMap((d) => (d.gross_margin_eur === null ? [] : [d.gross_margin_eur]));
   return {
     revenue: known.length === 0 ? null : sumEur(known),
     // A day inside a total that covers two days has its money on the other one.
     revenueWithout: shops(open.filter((d) => d.revenue === null && d.booking_id === null)),
+    tickets: tickets.length === 0 ? null : tickets.reduce((sum, n) => sum + n, 0),
+    ticketsWithout: shops(open.filter((d) => d.tickets === null)),
     grossMargin: margins.length === 0 ? null : sumEur(margins),
     marginWithout: shops(open.filter((d) => d.gross_margin_eur === null)),
   };

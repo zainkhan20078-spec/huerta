@@ -219,6 +219,12 @@ returns bigint language sql stable security definer set search_path = '' as $$
     from public.inventory_ledger l
    where l.shop_id = p_shop_id and l.product_id = p_product_id and l.created_at <= now()
 $$;
+create or replace function private.shop_product_units(p_shop_id smallint, p_product_id uuid)
+returns bigint language sql stable security definer set search_path = '' as $$
+  select coalesce(sum(l.units_delta), 0)::bigint
+    from public.inventory_ledger l
+   where l.shop_id = p_shop_id and l.product_id = p_product_id and l.created_at <= now()
+$$;
 
 -- ... and the request still waiting. What nobody answers is turned down the next morning
 -- (src/lib/public-demo/trade.ts), but this visitor had approved it before.

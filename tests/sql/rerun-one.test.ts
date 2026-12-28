@@ -2,35 +2,54 @@ import { describe, expect, it } from "vitest";
 import { applyMigrations, createTestDb, migrationFiles, readSql, rows } from "./helpers";
 
 /**
- * Every migration is re-runnable on its own, and doing so undoes nothing: no later migration's
- * version of a function or view is put back to an earlier one (docs/DATABASE.md).
+ * Every migration is re-runnable, all of them in order (docs/DATABASE.md §6). One of the old ones on
+ * its own puts back the functions that a later file has replaced since: exactly those of this list,
+ * and running the later files again brings the new ones back. A change of a function in a new file
+ * adds a line here.
  */
 
+const REPLACED_LATER: Readonly<Record<string, readonly string[]>> = {
+  "20261216000000_init.sql": [
+    "private.post_unloading_events", "private.transfer_result", "public.approve_stock_transfer", "public.create_manual_item", "public.ingest_parsed_invoice",
+    "public.inventory_snapshot", "public.publish_invoice_lines", "public.record_sale", "public.request_stock_transfer",
+    // Their arguments changed: the old ones come back beside the new.
+    "private.spoilage_replay", "public.record_spoilage",
+  ],
+  "20261227000000_cost_surcharge_price_check.sql": ["private.sale_items_snapshot"],
+  "20261228100200_closing_days_and_current_stock.sql": ["public.restart_shop_stock", "public.stock_currency"],
+  "20261228220000_till_fixes.sql": ["private.stock_transfers_stock_check"],
+};
+
 const DEFINITIONS = `
-  select n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as name,
-         pg_get_functiondef(p.oid) as definition
+  select n.nspname || '.' || p.proname as name, p.oid::regprocedure::text as signature, pg_get_functiondef(p.oid) as definition
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname in ('public', 'private')
   union all
-  select 'view ' || c.relname, pg_get_viewdef(c.oid)
+  select 'view ' || c.relname, c.relname, pg_get_viewdef(c.oid)
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where c.relkind = 'v' and n.nspname in ('public', 'private')
-   order by 1`;
+   order by 1, 2`;
 
 describe("re-running one migration", () => {
-  it("changes no function or view", { timeout: 300_000 }, async () => {
+  it("puts back only what a later one replaces, and the later ones put that right", { timeout: 300_000 }, async () => {
     const db = await createTestDb();
     try {
-      const definitions = async () => new Map((await rows<{ name: string; definition: string }>(db, DEFINITIONS)).map((r) => [r.name, r.definition]));
+      const definitions = async () => new Map((await rows<{ name: string; signature: string; definition: string }>(db, DEFINITIONS)).map((r) => [r.signature, r]));
       const before = await definitions();
-      const undone: string[] = [];
-      for (const file of migrationFiles()) {
+      const undone: Record<string, string[]> = {};
+      const files = migrationFiles();
+      for (const [i, file] of files.entries()) {
         await db.exec(readSql(file));
         const after = await definitions();
-        for (const [name, definition] of before) if (after.get(name) !== definition) undone.push(`${file.replace("supabase/migrations/", "")}: ${name}`);
+        const changed = [...after.values()].filter((r) => before.get(r.signature)?.definition !== r.definition).map((r) => r.name);
+        if (changed.length > 0) undone[file.replace("supabase/migrations/", "")] = changed.sort();
+        // Each of them is written again further on.
+        const later = files.slice(i + 1).map(readSql).join("\n");
+        for (const name of changed) expect(later, `${file}: ${name}`).toContain(`create or replace function ${name}(`);
         await applyMigrations(db);
+        expect(await definitions(), `after ${file} and the rest`).toEqual(before);
       }
-      expect(undone).toEqual([]);
+      expect(undone).toEqual(Object.fromEntries(Object.entries(REPLACED_LATER).map(([file, names]) => [file, [...names].sort()])));
     } finally {
       await db.close();
     }

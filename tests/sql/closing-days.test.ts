@@ -89,8 +89,9 @@ describe("the forecast figures and the calendar", () => {
     try {
       const stubs = schemaScripts(ROOT)[0];
       await without.exec(stubs.sql);
-      const others = migrationFiles().filter((f) => !f.includes("closing_days"));
-      expect(others).toHaveLength(migrationFiles().length - 1);
+      // The files from 20261229 on build on it, so they are left out as well.
+      const others = migrationFiles().filter((f) => !f.includes("closing_days") && f < "supabase/migrations/20261229");
+      expect(others).toHaveLength(9);
       for (const file of others) await without.exec(readSql(file));
       await history(without);
       await history(withIt);

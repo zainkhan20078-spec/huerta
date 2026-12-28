@@ -14,11 +14,19 @@ Spec: `docs/SPEC.md` §S1, §S7.
 | `supabase/migrations/20261228100200_closing_days_and_current_stock.sql` | Weekly closing days (`shops.closed_weekdays`, 0 = Sunday; NULL = not set; `closed_weekdays_since`), days marked as not opened, stock restarts and `stock_currency` (§3). Replaces no earlier function or view. Re-runnable. |
 | `supabase/migrations/20261228200000_feature_switches.sql` | The owner's feature switches (§1, §3, §5). Re-runnable, and independent of every later file. |
 | `supabase/migrations/20261228210000_calendar_2027_official.sql` | **Production data**: the one 2027 closure that the official lists added, Monday 16 August (§6). Re-runnable. |
+| `supabase/migrations/20261228220000_till_fixes.sql` | Limits of a crate's weight, a transfer never takes a shop with a till below zero, `create_manual_item_once` (§3). Triggers and one function. Re-runnable. |
+| `supabase/migrations/20261229000000_enum_values.sql` | The category `Envasados`, alone: a new enum value cannot be used in the transaction that adds it. |
+| `supabase/migrations/20261229000100_ledger_counts.sql` | The ledger learns units, when something happened, and shelf counts that stand; kept stock; locking (§2). |
+| `supabase/migrations/20261229000200_units_tax_prices.sql` | Goods sold by unit, IVA per product and line, offers, price history; `record_sale`, waste and transfers for all of it (§1, §3). |
+| `supabase/migrations/20261229000300_shop_days.sql` | What is known about each shop's day, the one source of what was sold, and whether stock is current (§2.1); the tables for closings, tablet entries and scale totals. |
+| `supabase/migrations/20261229000400_invoice_units.sql` | Invoices, the manual form and publishing with IVA and cases; leftover crates; a price changed without an invoice (§3). |
+| `supabase/migrations/20261229000500_till_events.sql` | `submit_till_event`: the one door for what a tablet queues (§3). |
 | `supabase/seed.sql` | **Demo data only** (fictional suppliers, catalogue, facturas, a week of sales, a transfer, baselines). Never run in production. |
 | `supabase/config.toml` | Supabase CLI config (`supabase start` / `supabase db reset`). |
 | `src/lib/supabase/database.types.ts` | Generated TypeScript mirror — the contract the app compiles against. |
 | `scripts/gen-db-types.mjs` | Offline type generator (PGlite + pg_catalog). |
 | `tests/sql/*.test.ts` | Vitest + PGlite suites for every table, trigger, view and function. |
+| `tests/pg/*.test.ts` | Several connections at once, on a real PostgreSQL 15 (§8). |
 
 ## 1. Entities
 
@@ -44,9 +52,9 @@ calendar_events · webhook_events · cron_runs · auth_pin_attempts   (stand-alo
 
 ### Enums
 ```sql
-create type public.product_category as enum ('Fruta','Verdura','Hortaliza','Frutos Secos','Otros');
+create type public.product_category as enum ('Fruta','Verdura','Hortaliza','Frutos Secos','Otros','Envasados');
 create type public.invoice_status   as enum ('draft','published');
-create type public.movement_type    as enum ('unloading','sale','transfer_in','transfer_out','spoilage'); -- + 'count' (20261228100190)
+create type public.movement_type    as enum ('unloading','sale','transfer_in','transfer_out','spoilage','count');
 create type public.transfer_status  as enum ('pending','approved','rejected');
 create type public.payment_method   as enum ('cash','card','bizum');
 ```
@@ -55,24 +63,35 @@ create type public.payment_method   as enum ('cash','card','bizum');
 
 **shops** — `id smallint PK check (id > 0)`, `name text not null`, `address text not null default ''`, `is_active boolean not null default true`, `closed_weekdays smallint[] null` (days off, 0 = Sunday; null: not set), `closed_weekdays_since date null` (first day they were known), `created_at timestamptz not null default now()`. Days a shop was marked as not opened are in **shop_closed_days**, stock restarts in **shop_stock_restarts** (both `(shop_id, day)`). The migration inserts `(1,'Shop 1',…),(2,'Shop 2',…),(3,'Shop 3',…)` `on conflict do nothing` (address placeholder `'Zaragoza'`).
 
+Later: `closed_weekdays smallint[] null` (weekly days off, 0 = Sunday; null = the owner has not said, so every day may be an opening day) and `closed_weekdays_since date null` (from then on an empty opening day is a missing day; before it, nobody knows).
+
 **suppliers** — `id uuid PK default gen_random_uuid()`, `name text not null` (unique index on `lower(btrim(name))`), `tax_id text null` (unique index on `upper(btrim(tax_id))` where not null — Spanish CIF/NIF), `created_at`.
 
 **products** — `id uuid PK`, `name text not null` (unique index `lower(btrim(name))`), `category_bracket product_category not null default 'Otros'`, `image_url text null`, `default_crate_weight_grams int not null default 10000 check (> 0)`, `current_retail_price_per_kg numeric(10,2) not null default 0 check (>= 0)`, `is_promo boolean not null default false`, `is_active boolean not null default false` (AI-created products stay inactive until first publish), `created_at`, `updated_at` (trigger). **No cost column** (products is readable by POS devices; costs are confidential).
+Later: `sold_by text not null default 'weight'` (`weight` | `unit`; fixed once the product was published, sold or stocked: `PRODUCT_UNIT_FIXED`), `iva_percent smallint not null default 4` (4, 10, 21), and for goods sold by unit `units_per_case`, `min_units`, `unit_price numeric(10,2)` (null = none yet), `offer_units` + `offer_price` (both or neither; never dearer than that many single units). A unit product keeps `current_retail_price_per_kg = 0`; a weighed one has none of the unit fields.
+
+**product_prices** — every price that was in force: `product_id → products on delete cascade`, `valid_from`, `price_per_kg` or `unit_price` (one), `offer_units`, `offer_price`, `source` (`publish`, `direct`, `offer`, `start`). Written by a trigger on `products`, whoever changes the price: the row before is the old price.
 
 **invoices** (`facturas`) — `id uuid PK`, `supplier_id uuid null → suppliers` (null for manual entries), `invoice_number text null`, `invoice_date date not null default (now() at time zone 'Europe/Madrid')::date`, `source text not null default 'ai' check (source in ('ai','manual'))`, `source_image_paths text[] not null default '{}'`, `status invoice_status not null default 'draft'`, `created_at`, `updated_at`. Unique index `(supplier_id, lower(invoice_number))` where both not null (re-scanning the same factura is detected).
 
 **invoice_lines** — `id uuid PK`, `invoice_id uuid not null → invoices on delete cascade`, `supplier_id uuid null → suppliers`, `product_id uuid not null → products`, `raw_product_name text not null default ''`, `brand_name text null` (printed on crates), `crates_bought int not null check (> 0)`, `crates_unloaded int not null default 0` with `check (crates_unloaded between 0 and crates_bought)`, `total_weight_grams bigint not null check (> 0)`, `weight_per_crate_grams bigint generated always as (total_weight_grams / crates_bought) stored`, `cost_per_kg numeric(10,4) not null check (>= 0)`, `markup_percent numeric(5,2) not null default 35.00 check (> -100)`, `final_retail_price_per_kg numeric(10,2) not null check (>= 0)`, `is_promo boolean not null default false`, `proposed_image_url text null` (cropped crate photo → becomes `products.image_url` on publish; written directly by `confirmUnloading`, a bookkeeping column), `needs_review boolean not null default false`, `status invoice_status not null default 'draft'`, `created_at`, `updated_at`, `published_at timestamptz null`, `check ((status = 'published') = (published_at is not null))`.
 
+Later: `sold_by`, `iva_percent` (the line's own rate), and for goods by the case `units_per_case`, `line_amount`, `cost_per_unit numeric(10,4)`, `final_unit_price`. A line is all weight or all units (the weight columns are nullable for that); a draft may lack the case size, a published line may not. `leftover_closed_at` + `leftover_closed_reason` (`not_arrived`, `entry_error`): crates that will not come, closed by the owner.
+
 **unloading_events** (`descargas`) — `id uuid PK`, `invoice_line_id uuid not null → invoice_lines on delete restrict`, `shop_id smallint not null → shops`, `ai_detected_crates int null check (>= 0)`, `confirmed_crates int not null check (> 0)`, `photo_url text null`, `created_at timestamptz not null default now()`, `posted_to_ledger_at timestamptz null`.
 Triggers: AFTER INSERT → `invoice_lines.crates_unloaded += confirmed_crates` (the line's CHECK rejects over-unloading). AFTER DELETE → decrement. BEFORE UPDATE → only `posted_to_ledger_at` (null → not null) and `photo_url` may change, else raise. BEFORE DELETE → raise if posted.
 
-**inventory_ledger** — append-only (§2). `id bigint generated always as identity PK`, `shop_id smallint not null → shops`, `product_id uuid not null → products`, `grams_delta bigint not null check (<> 0)`, `movement_type movement_type not null`, `reference_id uuid null`, `note text null`, `created_at timestamptz not null default now()`.
+**inventory_ledger** — append-only (§2). `id bigint generated always as identity PK`, `shop_id smallint not null → shops`, `product_id uuid not null → products`, `grams_delta bigint` or `units_delta integer` (exactly one, `<> 0`), `movement_type movement_type not null`, `reference_id uuid null`, `note text null`, `created_at timestamptz not null default now()` (posted), `happened_at timestamptz` (when it happened; null = when it was posted or, for a sale, the time of its ticket: rows older than `20261229000100`, and those loaded with the triggers off), `corrects_id bigint null → inventory_ledger` (the row it takes back or, for a `count` row, the late row it balances).
+
+**stock_counts** — what was on the shelf: `id uuid PK`, `seq` (order of arrival), `event_id`, `shop_id`, `product_id`, `counted_at`, `closing_day date null` (the closing it belongs to; null = at any other time), `grams` or `units` (one, ≥ 0: 0 is an answer), `quarters`, `doubtful`, `voided_at`. Never changed, only undone.
+
+**stock_levels** — stock per shop × product, the sum of its ledger rows: `grams` or `units`, `first_at` and `first_in_at` (first row and first arrival, when posted), `last_in_at` (last arrival, when it happened). Written only by the ledger's trigger. `private.stock_levels_check()` returns the rows that differ from the ledger: always none. `private.rebuild_stock_levels(shops?)` works them out again, for whoever loads ledger rows with the triggers off (the public demo) and for a repair.
 
 **sales** — `id uuid PK default gen_random_uuid()` (the POS sends a client UUID = idempotency key), `shop_id smallint not null → shops`, `total_amount numeric(10,2) not null check (>= 0)`, `payment_method payment_method not null`, `device_id text null`, `created_at timestamptz not null default now()` (= time of sale; may be the device time for offline-queued sales), `received_at timestamptz not null default now()` (server time).
 
-**sale_items** — `id uuid PK`, `sale_id uuid not null → sales on delete restrict`, `product_id uuid not null → products`, `grams_sold bigint not null check (> 0)`, `price_per_kg_snapshot numeric(10,2) not null check (>= 0)`, `cost_per_kg_snapshot numeric(10,4) null` (latest published cost at sale time **with IVA + recargo**, see below; null if never costed), `list_price_per_kg numeric(10,2) null` (see below), `line_total numeric(10,2) not null check (>= 0)`, `created_at timestamptz not null default now()` (copy of the sale's created_at).
+**sale_items** — `id uuid PK`, `sale_id uuid not null → sales on delete restrict`, `product_id uuid not null → products`, `grams_sold bigint not null check (> 0)`, `price_per_kg_snapshot numeric(10,2) not null check (>= 0)`, `cost_per_kg_snapshot numeric(10,4) null` (latest published cost at sale time **with IVA + recargo**, see below; null if never costed), `list_price_per_kg numeric(10,2) null` (see below), `line_total numeric(10,2) not null check (>= 0)`, `created_at timestamptz not null default now()` (copy of the sale's created_at). A unit line has `units_sold`, `unit_price_snapshot`, `offer_units` + `offer_price` (as charged), `cost_per_unit_snapshot` and `list_line_total` (what it would have cost at the price and offer in force on arrival) instead of the per-kilo columns.
 
-**stock_transfers** — `id uuid PK`, `from_shop_id smallint not null → shops` (**gives** stock), `to_shop_id smallint not null → shops` (**receives**, i.e. the requesting shop), `check (from_shop_id <> to_shop_id)`, `product_id uuid not null → products`, `crates_requested int not null check (> 0)`, `grams_amount bigint not null check (> 0)`, `status transfer_status not null default 'pending'`, `requested_at timestamptz not null default now()`, `resolved_at timestamptz null`, `requested_by text null`, `resolution_note text null`, `notified_at timestamptz null`, `notification_channel text null`, `notification_message_ref text null` (e.g. `"<chat_id>:<message_id>"` to edit the Telegram message later), `check ((status = 'pending') = (resolved_at is null))`. The three `notif*` columns are bookkeeping written directly by `src/lib/notifications/transfer.ts`.
+**stock_transfers** — `id uuid PK`, `from_shop_id smallint not null → shops` (**gives** stock), `to_shop_id smallint not null → shops` (**receives**, i.e. the requesting shop), `check (from_shop_id <> to_shop_id)`, `product_id uuid not null → products`, `crates_requested int not null check (> 0)`, `grams_amount bigint` or `units_amount integer` (one, > 0), `status transfer_status not null default 'pending'`, `requested_at timestamptz not null default now()`, `resolved_at timestamptz null`, `requested_by text null`, `resolution_note text null`, `notified_at timestamptz null`, `notification_channel text null`, `notification_message_ref text null` (e.g. `"<chat_id>:<message_id>"` to edit the Telegram message later), `check ((status = 'pending') = (resolved_at is null))`. The three `notif*` columns are bookkeeping written directly by `src/lib/notifications/transfer.ts`.
 
 **calendar_events** — `id uuid PK`, `event_date date not null`, `event_name text not null`, `demand_multiplier numeric(4,2) not null default 1.00 check (> 0)`, `affected_categories text[] not null default '{}'` (check: subset of the product_category labels), `affected_product_ids uuid[] not null default '{}'`, `affected_product_patterns text[] not null default '{}'` (case-insensitive `LIKE` patterns on `products.name`; no null/empty elements), `shops_closed boolean not null default false`, `created_at`, unique `(event_date, event_name)`. Read it through `v_calendar_events` (§4).
 
@@ -88,27 +107,35 @@ Triggers: AFTER INSERT → `invoice_lines.crates_unloaded += confirmed_crates` (
 
 **feature_setting_changes** — who switched what and when; nothing updates or deletes it. `id bigint identity PK` (the highest id is the settings revision), `key`, `shop_id`, `old_enabled` / `new_enabled` (null = the default), `changed_by text not null`, `changed_from text null` (short id of the device), `changed_at`.
 
-### Indexes
-**True cost and list price.** `invoice_lines.cost_per_kg` is the supplier price **as printed (ex tax)**. The shops
-are under recargo de equivalencia and sell 4 % IVA produce, so a kilo costs them `cost_per_kg × 1.045`. The
-`BEFORE INSERT` trigger `sale_items_snapshot` therefore stores `private.true_cost_per_kg(cost)` (4 decimals) in
-`cost_per_kg_snapshot`, which makes every gross-margin report net of both taxes, and copies the product's current
-price (0 → null) into `list_price_per_kg`. `record_sale` accepts any till price (an offline till may sell at an
-older one); a difference is only reported. The same factor is `COST_SURCHARGE_PERCENT` in `src/lib/money.ts`
-(`tests/sql/true-cost.test.ts` asserts they agree).
+**till_events** — everything a tablet's queue delivered, once each: `event_id uuid PK`, `kind`, `shop_id`, `day` (the business day it is about), `occurred_at` (when it was done), `received_at`, `actor` (`staff` | `owner`: the PIN used, never a person), `device_id`, `unsent_sales`, `clock_offset` (how far the tablet's clock was off, already added to `occurred_at`), `payload`, `result` (the first answer, repeated on a retry).
 
-- **Not handled:** products at 10 % IVA (1,4 % recargo). Their cost is understated.
+**shop_closings** — PK `(shop_id, day)`: `count_list uuid[]` (fixed by the first count of the closing), `waste_done`, `finished_at` (when "Terminar" was pressed), `finish_received_at` (when that arrived).
+
+**scale_bookings** — the sales of a shop that charges on its own scales, one per closing: `day_from` … `day_to` (one total may cover up to 7 days), `has_products` (only for a single day), `answers`, `made_at`, `replaced_at` + `replaced_by` (a correction is a new booking; the old one stays). One active booking per shop and last day. **scale_reports** — one per scale: `unused`, or `printed_total` with `was_reset`; `deducts_day` when the total still held that day; the printed totals. A blank fits neither. **scale_report_rows** — the products of a report. **scale_codes** — a scale's code → product, per shop.
+
+**True cost and list price.** `invoice_lines.cost_per_kg` (or `cost_per_unit`) is the supplier price **as printed (ex
+tax)**. The shops are under recargo de equivalencia, so goods cost them IVA and recargo on top: 4 + 0,5 %, 10 + 1,4 %
+or 21 + 5,2 %. `record_sale` stores `private.true_cost(cost, iva_percent)` (4 decimals) of the latest published line,
+with that line's own rate, which makes every gross-margin report net of both taxes. The `BEFORE INSERT` trigger
+`sale_items_snapshot` copies the price in force (0 → null) into `list_price_per_kg`, or works out `list_line_total`.
+`record_sale` accepts any till price (an offline till may sell at an older one); a difference is only reported. The
+rates are `private.tax_per_mille()` in SQL and `TAX_PER_MILLE` in `src/lib/money.ts`; `tests/sql/money-parity.test.ts`
+compares them. Changing a product's rate changes no sale already recorded.
+
 - **Historic rows** (before `20261227000000`) are not rewritten: their cost snapshot is ex tax, so their margins
   are overstated, and their `list_price_per_kg` is null, so they are never flagged.
 - `list_price_per_kg` is the price when the line reached the server. A sale made offline before a price change
   and synced after it is listed as a mismatch.
 - An idempotent replay inserts nothing, so the first figures stay.
 
+### Indexes
+
 Every foreign key column and every timestamp used in range filters is indexed: `sales(shop_id, created_at)`, `sales(created_at)`, `sale_items(sale_id)`, `sale_items(product_id, created_at)`, `inventory_ledger(shop_id, product_id) include (grams_delta)`, `inventory_ledger(product_id)`, `inventory_ledger(created_at)`, `inventory_ledger(reference_id)`, `invoice_lines(invoice_id)`, `invoice_lines(product_id, published_at desc) where status = 'published'`, `invoice_lines(status, created_at)`, `invoice_lines(supplier_id)`, `invoices(supplier_id)`, `invoices(invoice_date)`, `unloading_events(invoice_line_id)`, `unloading_events(shop_id, created_at)`, `stock_transfers(status, requested_at)`, `stock_transfers(from_shop_id)`, `stock_transfers(to_shop_id)`, `stock_transfers(product_id)`, `calendar_events(event_date)`. `tests/sql/security.test.ts` fails when a foreign key has no index.
 
 ## 2. Inventory ledger
 
-Stock of (shop, product) = `sum(inventory_ledger.grams_delta)`. Grams are integers everywhere.
+Stock of (shop, product) = `sum(inventory_ledger.grams_delta)`, or `units_delta` for goods sold by unit. Both are integers
+and are never added up. The sum is kept in `stock_levels`.
 
 | movement_type | sign | reference_id | written by |
 |---|---|---|---|
@@ -117,15 +144,58 @@ Stock of (shop, product) = `sum(inventory_ledger.grams_delta)`. Grams are intege
 | `transfer_out` / `transfer_in` | − / + | `stock_transfers.id` | `approve_stock_transfer` |
 | `spoilage` | − | client-generated event id | `record_spoilage` (merma) |
 | `count` | + or − | — | `restart_shop_stock` ("Empezar de cero", note `reinicio`) |
+| `count` | + or − | `stock_counts.id` | the difference a shelf count found, and the rows that keep it true (below) |
+
+A row with `corrects_id` takes another one back: same type, reference and time, opposite sign (`void_spoilage`, a replaced
+scale booking).
 
 Invariants (enforced in the database, covered by tests):
 - **Append-only**: row triggers reject UPDATE/DELETE, a statement trigger rejects TRUNCATE
   (`LEDGER_APPEND_ONLY`); UPDATE/DELETE/TRUNCATE are also revoked from every API role. Fix mistakes with
   a compensating row.
-- **Sign check** per movement type; `grams_delta <> 0`.
+- **Sign check** per movement type; exactly one of grams and units, never 0.
+- **Taken back at most once, balanced at most once** (partial unique indexes on `corrects_id`).
 - **Posted at most once**: partial unique indexes on `reference_id` for `unloading`, `sale` and `spoilage`,
   and on `(reference_id, movement_type)` for transfers.
 - **Sales never block** on negative stock (an offline ticket must always be recorded).
+
+### What was counted stands
+
+For every count that was not undone, the rows of its shop and product up to `counted_at` add up to exactly what was
+counted, whatever reaches the server later. The statement trigger `inventory_ledger_posted` sees to it for every
+writer, present and future: a row that *happened* at or before a count and is posted after it gets a `count` row with the
+opposite amount, at the time of the first count that followed. So an offline sale, a late waste entry, crates priced after
+the count and a correction of something older all leave the counted stock alone and stay visible.
+
+A stock restart ("Empezar de cero") counts everything as nothing: it takes back in the same way what a count from before it
+writes later, and corrections of entries from before it. A sale that arrives late still leaves the stock after a restart.
+
+A new writer therefore only has to insert its row with the right `happened_at`. Sales or waste known only by their day
+are dated `private.start_of_business(day)` (06:00), so that every count of that day comes after them.
+
+### Is this stock current
+
+The sum is only the stock if every opening day since the last count (or the first delivery, or a restart) has sales per
+product. `private.stock_basis(at)` answers it once for everybody: `current`, `count` (show the last count and its date) or
+`none` (show nothing). The tills' rows carry it as `basis`, absent when current; `src/lib/stock.ts` turns it into words.
+`stock_currency(day)` gives the same answer for the start and the end of a day (`unknown`), beside the facts from which
+`src/lib/stock-currency.ts` works it out for the day close and the buying advice; `tests/sql/as-released.test.ts` checks
+that the two never differ.
+
+- Till off: from 06:00 of an opening day the scale is selling, so the day counts as missing until its products are typed.
+- Till on: today never counts against the shop. An earlier empty day does, once the opening days are set.
+- Till switched on or off during the day and off for more than an hour (`private.till_part_days`): the day counts as missing.
+
+### Locking
+
+Every writer of the ledger holds its shops' locks until it commits, so a count and a late sale cannot miss each other.
+
+1. **The table, then the shops in id order:** `private.lock_shop_stock(array[…])` does both. The table first, because the
+   tills' `inventory_snapshot()` queues for the whole table: the other way round, a count, a sale and a poll deadlock.
+2. **A writer that touches several shops calls it before its first row** (`publish_invoice_lines`,
+   `approve_stock_transfer`). The trigger locks too, but only the shops of the statement at hand.
+3. **READ COMMITTED only.** What follows the lock reads what others committed before giving it up; under another isolation
+   level it would read an older picture. `lock_shop_stock` refuses to run then.
 
 ### Unloading → publish (exact apportioning)
 
@@ -149,24 +219,31 @@ authorises the caller first, validates with Zod, then calls them. Every jsonb re
 
 | Function | Returns | Notes / error codes |
 |---|---|---|
-| `record_sale(p_shop_id, p_payment_method, p_items, p_sale_id?, p_sold_at?, p_device_id?)` | `{sale_id, total_amount, duplicate}` | Idempotent on `p_sale_id` (checked before age/payload; concurrent replays resolved with `on conflict`). `created_at = least(p_sold_at, now())`. Server recomputes `line_total = round(g × €/kg / 1000, 2)`. Errors: `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`, `SALE_ID_CONFLICT`, `SALE_TOO_OLD` (> 30 days), `UNKNOWN_PRODUCT`. Inactive shops still accept sales. |
-| `approve_stock_transfer(transfer_id)` | transfer result¹ | Row lock; paired ledger rows. Already approved → `already_resolved:true`, no rows. `TRANSFER_NOT_FOUND`, `TRANSFER_ALREADY_REJECTED`. |
+| `record_sale(p_shop_id, p_payment_method, p_items, p_sale_id?, p_sold_at?, p_device_id?)` | `{sale_id, total_amount, duplicate}` | `p_items`: `{product_id, grams_sold, price_per_kg}` as always, or `{product_id, units_sold, unit_price, offer_units?, offer_price?}`: groups of N at the offer saved with the ticket, the rest at the unit price. Idempotent on `p_sale_id` (checked before age/payload; concurrent replays resolved with `on conflict`). `created_at = least(p_sold_at, now())`. Server recomputes `line_total = round(g × €/kg / 1000, 2)`. Errors: `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`, `SALE_ID_CONFLICT`, `SALE_TOO_OLD` (> 30 days), `UNKNOWN_PRODUCT`. Inactive shops still accept sales. |
+| `approve_stock_transfer(transfer_id)` | transfer result¹ | Row lock, then both shops' locks; paired ledger rows, whole cases for goods by unit. Already approved → `already_resolved:true`, no rows. `TRANSFER_NOT_FOUND`, `TRANSFER_ALREADY_REJECTED`. |
 | `reject_stock_transfer(transfer_id, p_reason?)` | transfer result¹ | Already rejected → `already_resolved:true`. `TRANSFER_NOT_FOUND`, `TRANSFER_ALREADY_APPROVED`. |
 | `request_stock_transfer(p_from_shop_id, p_to_shop_id, p_product_id, p_crates_requested, p_requested_by?)` | `{transfer, duplicate}` | grams = crates × crate weight. Identical pending request < 2 min → `duplicate:true` (advisory lock makes it exact under concurrency). `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`, `UNKNOWN_PRODUCT`. |
-| `ingest_parsed_invoice(p_payload)` | `{invoice_id, duplicate, lines[]}` | Supplier by tax id (normalised `B12345678`) else name (a missing tax id is filled in, except on the shared placeholder `Proveedor sin identificar` (`UNKNOWN_SUPPLIER_NAME`, any case or padding), which never gets one); same (supplier, number) → `duplicate:true`, nothing written. Products by case/space-insensitive name; new ones are **inactive** with `default_crate_weight_grams = round(total/crates)`. Lines keep payload order. `INVALID_PAYLOAD`. |
+| `ingest_parsed_invoice(p_payload)` | `{invoice_id, duplicate, lines[]}` | Supplier by tax id (normalised `B12345678`) else name (a missing tax id is filled in, except on the shared placeholder `Proveedor sin identificar` (`UNKNOWN_SUPPLIER_NAME`, any case or padding), which never gets one); same (supplier, number) → `duplicate:true`, nothing written. Products by case/space-insensitive name; new ones are **inactive** with `default_crate_weight_grams = round(total/crates)`. Lines keep payload order. A line without `total_weight_grams` is sold by unit: `line_amount`, `units_per_case?`. `iva_percent?` is the printed rate; without it the product keeps its own. `needs_review` is set when the printed rate or case size differs from the product's, when a new product that is not fruit or greens has no printed rate, when the case size is unknown, or when the line contradicts how the product is sold (the product's way wins). `INVALID_PAYLOAD`. |
 | `record_unloading_event(p_invoice_line_id, p_shop_id, p_confirmed_crates, p_ai_detected_crates?, p_photo_url?)` | `{unloading_event_id, invoice_line_id, shop_id, crates_bought, crates_unloaded, remaining_unallocated_crates, posted_to_ledger}` | Line lock. `CRATES_EXCEED_REMAINING`, `INVOICE_LINE_NOT_FOUND`, `SHOP_NOT_FOUND`, `INVALID_PAYLOAD`. |
 | `delete_unloading_event(p_event_id)` | `{deleted, invoice_line_id, crates_unloaded}` | `UNLOADING_EVENT_NOT_FOUND`, `UNLOADING_ALREADY_POSTED`. |
-| `publish_invoice_lines(p_items)` | `{published[{invoice_line_id, product_id, ledger_rows, grams_posted}], skipped[{invoice_line_id, reason}]}` | Locks lines by id (deadlock-free). Skips `ALREADY_PUBLISHED` / `NOT_FOUND`. Updates product price, promo, image, `is_active`. Per product: price/promo from the latest-created published line; image = `proposed_image_url` of the latest-created published line **that has one** (else the product keeps its image). Invoice → `published` when all lines are. |
-| `create_manual_item(p_payload)` | `{invoice_id, invoice_line_id, product_id}` | Manual invoice + draft line + one event per shop with crates. Updates crate weight/category of an existing product. |
-| `record_spoilage(p_event_id, p_shop_id, p_product_id, p_grams, p_note?)` | `{ledger_id, duplicate, remaining_grams}` | Merma: one `spoilage` row of `-p_grams` with `reference_id = p_event_id` (client UUID). Idempotent on `p_event_id` (checked first; replay → `duplicate:true` + original `ledger_id`; concurrent replays resolved by the partial unique index). `remaining_grams` = that shop/product balance after it. Never blocks on stock. `INVALID_PAYLOAD` (grams 1..100 000, note ≤ 200), `SHOP_NOT_FOUND` (missing/inactive), `UNKNOWN_PRODUCT`, `SPOILAGE_ID_CONFLICT` (same id, other shop/product/grams). |
-| `inventory_snapshot()` | `{max_ledger_id, rows[{shop_id, product_id, remaining_grams, remaining_crates}]}` | Waits for in-flight ledger writers (`SHARE` lock, 5 s timeout) so no row ≤ `max_ledger_id` can appear later. **Call with POST** (supabase-js default), not `get: true`. |
+| `publish_invoice_lines(p_items)` | `{published[{invoice_line_id, product_id, ledger_rows, grams_posted}], skipped[{invoice_line_id, reason}]}` | Locks lines by id, then every shop they will post to (§2, Locking). An item has `final_retail_price_per_kg` or `final_unit_price`, and optionally `iva_percent` and `units_per_case`, which the product keeps. Skips `ALREADY_PUBLISHED` / `NOT_FOUND` / `CASE_SIZE_MISSING` (never guessed: the line stays a draft). Ends an offer that the new price makes dearer than single units. Updates product price, promo, image, `is_active`. Per product: price/promo from the latest-created published line; image = `proposed_image_url` of the latest-created published line **that has one** (else the product keeps its image). Invoice → `published` when all lines are. |
+| `create_manual_item(p_payload)` | `{invoice_id, invoice_line_id, product_id}` | Manual invoice + draft line + one event per shop with crates. Updates crate weight/category of an existing product. `sold_by: "unit"` with `units_per_case`, `cost_per_unit`, `final_unit_price`; `iva_percent?`. `PRODUCT_UNIT_FIXED`. |
+| `close_leftover_line(p_invoice_line_id, p_reason)` | void | Crates that will not come: `not_arrived` or `entry_error`; null opens the line again. Never touches stock. `INVOICE_LINE_NOT_FOUND`, `INVALID_PAYLOAD`. |
+| `set_product_price(p_product_id, p_price)` | the new `product_prices` row | A price without an invoice: `{price_per_kg}`, `{unit_price}` or `{offer: {units, price} \| null}`. Never touches stock. `UNKNOWN_PRODUCT` (also when not published), `OFFER_DEARER`, `INVALID_PAYLOAD`. |
+| `record_spoilage(p_event_id, p_shop_id, p_product_id, p_grams?, p_note?, p_units?, p_happened_at?)` | `{ledger_id, duplicate, remaining_grams}` (`remaining_units` for goods by unit) | Merma: one `spoilage` row of `-p_grams` or `-p_units` with `reference_id = p_event_id` (client UUID). Idempotent on `p_event_id` (checked first; replay → `duplicate:true` + original `ledger_id`; concurrent replays resolved by the partial unique index). `remaining_grams` = that shop/product balance after it. Never blocks on stock. `INVALID_PAYLOAD` (grams 1..100 000, note ≤ 200), `SHOP_NOT_FOUND` (missing/inactive), `UNKNOWN_PRODUCT`, `SPOILAGE_ID_CONFLICT` (same id, other shop/product/grams). |
+| `void_spoilage(p_event_id)` | `{event_id, already_voided}` | Takes a waste entry back with a row of its own. The stock returns, unless a count came after it. `SPOILAGE_NOT_FOUND`. |
+| `submit_till_event(p_event)` | `{event_id, duplicate, result}` | One entry of a tablet's queue: `{event_id, kind, shop_id, day, occurred_at, sent_at?, actor, device_id?, unsent_sales?, payload}` (`src/lib/closing/events.ts`). Calls `private.apply_<kind>(till_events)`: a new kind is a new function. A retry gets the first answer. The day is judged by when the entry was **made**: staff that day and the opening day before it, at most 7 days on its way; the owner 30 days back. `ANSWER_NEEDED` (nothing written; detail = `{question, data}`), `UNKNOWN_EVENT` (503: a newer database would know it), `EVENT_ID_CONFLICT`, `ENTRY_TOO_OLD`, `ENTRY_DAY_NOT_ALLOWED`, `SHOP_NOT_FOUND`, `INVALID_PAYLOAD`, and those of the kind. |
+| `shop_day_sales(p_from, p_to)` | `[{shop_id, day, state, opening, today, first_record, part_day, sells_on, revenue, tickets, …}]` | **The one source for a shop's day**, till and scale alike (`ShopDaySchema`, ≤ 93 days). `state`: `detail`, `total` (money, no products), `closed` (also a day off inside a total of several days), `not_yet` (a till without a ticket, until 21:30), `missing`. What nobody recorded is null, never 0; 0 is known, as when every scale was "Hoy no se usó". `part_day`: the till was off for hours, sales are missing. `first_record`: before it nothing is missing. |
+| `product_day_sales(p_day)` | `[{product_id, shop_id, grams_sold, units_sold, revenue, …}]` | What each shop sold of each product, till lines and scale rows (`ProductDaySchema`). |
+| `product_stock(p_shop_id, p_product_id)` | `{basis, grams \| units, counted_at?, …}` | One product by the stock rule of §2 (`ProductStockSchema`). |
+| `inventory_snapshot()` | `{max_ledger_id, rows[{shop_id, product_id, remaining_grams, remaining_crates}]}`; goods by unit have `remaining_units`; a row whose stock is not current adds `basis` and the last count (§2) | Waits for in-flight ledger writers (`SHARE` lock, 5 s timeout) so no row ≤ `max_ledger_id` can appear later. **Call with POST** (supabase-js default), not `get: true`. |
 | `daily_shop_sales(p_from, p_to)` | rows like `v_daily_shop_sales` | Inclusive Madrid days. `gross_margin_eur` is **null** when no line of a (day, shop) has a cost — parse with `.nullable()`. |
 | `report_sales_by_product_shop(p_day)` | rows | Uncosted lines counted in `lines_without_cost`, excluded from `cost_eur`/`gross_margin_eur` (0 when none costed). `cost_known_revenue` = revenue of the costed lines only (0 when none): the margin-percent denominator. |
 | `daily_spoilage(p_day)` | rows `{shop_id, product_id, product_name, grams}` | Merma of one Madrid day per shop × product, `grams` positive. Ordered by shop, product name. |
 | `daily_costed_sales(p_from, p_to)` | rows `{day, shop_id, cost_known_revenue, margin, lines_without_cost}` | The takings and the **unrounded** margin of the lines with a known cost, per Madrid day and shop: the base of margin % (`src/lib/margin.ts`). `INVALID_PAYLOAD`. |
 | `day_close(p_day, p_report_time?)` | jsonb | Everything `/admin/cierre` shows for one Madrid day in one snapshot: the report functions above and below (`daily_costed_sales` included), payments, late tickets, holidays, what off-list lines took against the list price, crate weights, the ledger per shop × product (opening, movements, closing; other movement kinds apart; a `sale` counts at the time of the sale) and the records it is checked against. One value, so PostgREST's row cap does not apply. `INVALID_PAYLOAD`. |
 | `stock_history(p_from, p_to)` | jsonb | For the buying advice (the 04:30 message and `/admin/compra`): stock per shop × product now and at the start of `p_from`, net and sold grams of each day of the range (≤ 62 days; a `sale` counts at the time of the sale) and crates not yet published. `INVALID_PAYLOAD`. |
-| `stock_currency(p_day)` | jsonb | Per shop the last opening day before `p_day` whose sales are missing (whether `p_day` is one, and its last restart), and per shop × product the day its stock is counted from: the first delivery or a later restart. An empty day is missing only if the closing days were already set then (`closed_weekdays_since`) or the till was off; holidays, days off and days marked as not opened never are. `src/lib/stock-currency.ts` applies it, with the till switched halfway (`src/lib/till-days.ts`). `INVALID_PAYLOAD`. |
+| `stock_currency(p_day)` | jsonb | Per shop the last opening day before `p_day` whose sales are missing (whether `p_day` is one, and its last restart), and per shop × product the day its stock is counted from: the first delivery or a later restart. `unknown`: the pairs whose stock is not known at the start (`opening`) or the end (`closing`) of the day, by the rule of §2; `counts`: that day's shelf counts. An empty day is missing only if the closing days were already set then (`closed_weekdays_since`) or the till was off; holidays, days off and days marked as not opened never are. `src/lib/stock-currency.ts` applies it, with the till switched halfway (`src/lib/till-days.ts`). `INVALID_PAYLOAD`. |
 | `mark_shop_not_opened(p_shop_id, p_day, p_did_not_open)` | void | "Ese día no abrió" (false: undone). `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`, `DAY_NOT_ALLOWED` (a future day), `DAY_HAS_TICKETS`. |
 | `restart_shop_stock(p_shop_id)` | `{products, grams}` | "Empezar de cero": one `count` ledger row (note `reinicio`) per product with a balance brings it to 0; the stock is counted from that day. Nothing is deleted. `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`. |
 | `set_shop_closed_weekdays(p_shop_id, p_weekdays)` | void | The owner's weekly closing days for one shop (0 = Sunday .. 6; empty: opens every day). The first time also records `closed_weekdays_since`. The screens and the 04:30 advice apply them (`src/lib/closing-days.ts`). `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`. |
@@ -240,8 +317,10 @@ supabase db push               # applies migrations to the hosted project (never
 `supabase/migrations/20261216000100_calendar.sql`, `supabase/migrations/20261227000000_cost_surcharge_price_check.sql`,
 `supabase/migrations/20261228100000_day_close.sql`, `supabase/migrations/20261228100100_stock_history.sql`,
 `supabase/migrations/20261228100190_count_movements.sql`, `supabase/migrations/20261228100200_closing_days_and_current_stock.sql`,
-`supabase/migrations/20261228200000_feature_switches.sql` and `supabase/migrations/20261228210000_calendar_2027_official.sql`
-(re-running any of them is harmless). Run `supabase/seed.sql`
+`supabase/migrations/20261228200000_feature_switches.sql`, `supabase/migrations/20261228210000_calendar_2027_official.sql`,
+`supabase/migrations/20261228220000_till_fixes.sql`, then each `supabase/migrations/20261229*.sql`. One at a time. Running them
+all again, in this order, is harmless. **Never run an old one again without every one after it:** later files replace some of
+its functions, and it would put the old ones back (`tests/sql/rerun-one.test.ts` lists them). Run `supabase/seed.sql`
 only on a demo/staging project.
 
 The first production setup (region, sign-ups off, legacy JWT secret, checks) is the checklist in
@@ -309,6 +388,12 @@ in name order** (so the production calendar is present), and optionally the seed
 `set local role` + `request.jwt.claims`, exactly like PostgREST. PGlite has a single connection, so
 concurrent races (`record_sale` replays, duplicate factura uploads) are simulated with test-only triggers.
 
+**Real concurrency** (`tests/pg`): the locks of §2 with several connections, on a real server. CI runs them on PostgreSQL 15
+(job "locking"); `npm run check` skips them, and says so, where there is no server.
+```bash
+TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres npm run test:pg   # creates and drops its own database
+```
+
 | Suite | Covers |
 |---|---|
 | `migration.test.ts` | re-runnable migrations, shops, types in sync, seed idempotency and content |
@@ -321,10 +406,20 @@ concurrent races (`record_sale` replays, duplicate factura uploads) are simulate
 | `reports.test.ts` | §S7 view vs function vs literal query, per-product report (`cost_known_revenue`), `daily_spoilage`, forecast inputs |
 | `ops.test.ts` | cron claims, webhook de-dupe, PIN rate limiting (`begin_pin_attempt` caps, trusted bypass, lock) |
 | `security.test.ts` | RLS, grants, SECURITY DEFINER/search_path, FK indexes, realtime, buckets |
+| `ledger-counts-property.test.ts` | what was counted stands, for random histories in random order of arrival, against a model that knows no ledger; and that it notices nine ways to break the trigger |
+| `ledger-actors.test.ts` | the calls of `tests/pg`, one after another |
+| `as-released.test.ts` | simulated weeks in a database of the release and in this one: same answers, rows and figures for a shop that uses nothing new; the stock rule and the states of a day against the app's own |
+| `shop-days.test.ts` | the states of a day, the one source of sales, is this stock current |
+| `rerun-one.test.ts` | what an old migration run again on its own puts back |
+| `till-events.test.ts` | retries, questions, which day an entry may touch, a tablet's wrong clock |
+| `till-on.test.ts` | `private.till_on` = `isOn()` |
+| `invoices-units.test.ts` | IVA per line, goods by the case, leftovers, direct prices |
+| `unit-goods.test.ts` | sales with offers, waste and transfers in units |
+| `money-parity.test.ts` | tax and offers: SQL = TypeScript |
 | `feature-switches.test.ts` | who may touch the switches, `set_feature_settings` (atomic, conflict), `till_snapshot` |
 
 ## 9. Scaling notes
 
-`v_shop_live_inventory` aggregates the ledger on read, served by the covering index
-`(shop_id, product_id) include (grams_delta)`. This has not been load-tested. If reading it ever
-becomes slow as the ledger grows, add a trigger-maintained balance table (same view contract).
+The tills' poll reads `stock_levels`, so it grows with the number of products and not with history: with a year of
+data (346,000 ledger rows, 120 products) 13 ms in PGlite, where summing the ledger took 61 ms, under a table lock
+that sales wait for. `v_shop_live_inventory` still aggregates the ledger on read; nothing that is asked often should use it.

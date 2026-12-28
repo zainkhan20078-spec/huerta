@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { InventoryRowSchema } from "@/lib/contracts";
-import { createProduct, createTestDb, expectPgError, expectRpcError, one, recordSale, rows, setupTestDb, stockedProduct, value } from "./helpers";
+import { createProduct, createTestDb, expectPgError, expectRpcError, one, recordSale, rows, setTills, setupTestDb, stockedProduct, value } from "./helpers";
 
 const SnapshotSchema = z.object({ max_ledger_id: z.number().int(), rows: z.array(InventoryRowSchema) });
 
@@ -199,6 +199,7 @@ describe("v_shop_live_inventory", () => {
 
 describe("inventory_snapshot", () => {
   it("returns max_ledger_id consistent with the rows of active products", async () => {
+    await setTills(db(), [1, 2, 3]);
     const snap = SnapshotSchema.parse(await value(db(), "public.inventory_snapshot()"));
     expect(snap.max_ledger_id).toBe(await value<number>(db(), "(select max(id)::int from public.inventory_ledger)"));
 

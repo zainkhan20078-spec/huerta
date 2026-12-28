@@ -78,6 +78,13 @@ export type Database = {
           is_active: boolean;
           created_at: string;
           updated_at: string;
+          sold_by: string;
+          iva_percent: number;
+          units_per_case: number | null;
+          min_units: number | null;
+          unit_price: number | null;
+          offer_units: number | null;
+          offer_price: number | null;
         };
         Insert: {
           id?: string;
@@ -90,6 +97,13 @@ export type Database = {
           is_active?: boolean;
           created_at?: string;
           updated_at?: string;
+          sold_by?: string;
+          iva_percent?: number;
+          units_per_case?: number | null;
+          min_units?: number | null;
+          unit_price?: number | null;
+          offer_units?: number | null;
+          offer_price?: number | null;
         };
         Update: {
           id?: string;
@@ -102,6 +116,13 @@ export type Database = {
           is_active?: boolean;
           created_at?: string;
           updated_at?: string;
+          sold_by?: string;
+          iva_percent?: number;
+          units_per_case?: number | null;
+          min_units?: number | null;
+          unit_price?: number | null;
+          offer_units?: number | null;
+          offer_price?: number | null;
         };
         Relationships: [];
       };
@@ -159,11 +180,11 @@ export type Database = {
           brand_name: string | null;
           crates_bought: number;
           crates_unloaded: number;
-          total_weight_grams: number;
-          weight_per_crate_grams: number;
-          cost_per_kg: number;
+          total_weight_grams: number | null;
+          weight_per_crate_grams: number | null;
+          cost_per_kg: number | null;
           markup_percent: number;
-          final_retail_price_per_kg: number;
+          final_retail_price_per_kg: number | null;
           is_promo: boolean;
           proposed_image_url: string | null;
           needs_review: boolean;
@@ -171,6 +192,14 @@ export type Database = {
           created_at: string;
           updated_at: string;
           published_at: string | null;
+          sold_by: string;
+          iva_percent: number;
+          units_per_case: number | null;
+          line_amount: number | null;
+          cost_per_unit: number | null;
+          final_unit_price: number | null;
+          leftover_closed_at: string | null;
+          leftover_closed_reason: string | null;
         };
         Insert: {
           id?: string;
@@ -181,11 +210,11 @@ export type Database = {
           brand_name?: string | null;
           crates_bought: number;
           crates_unloaded?: number;
-          total_weight_grams: number;
+          total_weight_grams?: number | null;
           weight_per_crate_grams?: never;
-          cost_per_kg: number;
+          cost_per_kg?: number | null;
           markup_percent?: number;
-          final_retail_price_per_kg: number;
+          final_retail_price_per_kg?: number | null;
           is_promo?: boolean;
           proposed_image_url?: string | null;
           needs_review?: boolean;
@@ -193,6 +222,14 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           published_at?: string | null;
+          sold_by?: string;
+          iva_percent?: number;
+          units_per_case?: number | null;
+          line_amount?: number | null;
+          cost_per_unit?: number | null;
+          final_unit_price?: number | null;
+          leftover_closed_at?: string | null;
+          leftover_closed_reason?: string | null;
         };
         Update: {
           id?: string;
@@ -203,11 +240,11 @@ export type Database = {
           brand_name?: string | null;
           crates_bought?: number;
           crates_unloaded?: number;
-          total_weight_grams?: number;
+          total_weight_grams?: number | null;
           weight_per_crate_grams?: never;
-          cost_per_kg?: number;
+          cost_per_kg?: number | null;
           markup_percent?: number;
-          final_retail_price_per_kg?: number;
+          final_retail_price_per_kg?: number | null;
           is_promo?: boolean;
           proposed_image_url?: string | null;
           needs_review?: boolean;
@@ -215,6 +252,14 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           published_at?: string | null;
+          sold_by?: string;
+          iva_percent?: number;
+          units_per_case?: number | null;
+          line_amount?: number | null;
+          cost_per_unit?: number | null;
+          final_unit_price?: number | null;
+          leftover_closed_at?: string | null;
+          leftover_closed_reason?: string | null;
         };
         Relationships: [
           {
@@ -293,31 +338,40 @@ export type Database = {
           id: number;
           shop_id: number;
           product_id: string;
-          grams_delta: number;
+          grams_delta: number | null;
           movement_type: Database["public"]["Enums"]["movement_type"];
           reference_id: string | null;
           note: string | null;
           created_at: string;
+          units_delta: number | null;
+          happened_at: string | null;
+          corrects_id: number | null;
         };
         Insert: {
           id?: never;
           shop_id: number;
           product_id: string;
-          grams_delta: number;
+          grams_delta?: number | null;
           movement_type: Database["public"]["Enums"]["movement_type"];
           reference_id?: string | null;
           note?: string | null;
           created_at?: string;
+          units_delta?: number | null;
+          happened_at?: string | null;
+          corrects_id?: number | null;
         };
         Update: {
           id?: never;
           shop_id?: number;
           product_id?: string;
-          grams_delta?: number;
+          grams_delta?: number | null;
           movement_type?: Database["public"]["Enums"]["movement_type"];
           reference_id?: string | null;
           note?: string | null;
           created_at?: string;
+          units_delta?: number | null;
+          happened_at?: string | null;
+          corrects_id?: number | null;
         };
         Relationships: [
           {
@@ -332,6 +386,13 @@ export type Database = {
             columns: ["product_id"];
             isOneToOne: false;
             referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "inventory_ledger_corrects_id_fkey";
+            columns: ["corrects_id"];
+            isOneToOne: false;
+            referencedRelation: "inventory_ledger";
             referencedColumns: ["id"];
           },
         ];
@@ -379,34 +440,52 @@ export type Database = {
           id: string;
           sale_id: string;
           product_id: string;
-          grams_sold: number;
-          price_per_kg_snapshot: number;
+          grams_sold: number | null;
+          price_per_kg_snapshot: number | null;
           cost_per_kg_snapshot: number | null;
           line_total: number;
           created_at: string;
           list_price_per_kg: number | null;
+          units_sold: number | null;
+          unit_price_snapshot: number | null;
+          offer_units: number | null;
+          offer_price: number | null;
+          cost_per_unit_snapshot: number | null;
+          list_line_total: number | null;
         };
         Insert: {
           id?: string;
           sale_id: string;
           product_id: string;
-          grams_sold: number;
-          price_per_kg_snapshot: number;
+          grams_sold?: number | null;
+          price_per_kg_snapshot?: number | null;
           cost_per_kg_snapshot?: number | null;
           line_total: number;
           created_at?: string;
           list_price_per_kg?: number | null;
+          units_sold?: number | null;
+          unit_price_snapshot?: number | null;
+          offer_units?: number | null;
+          offer_price?: number | null;
+          cost_per_unit_snapshot?: number | null;
+          list_line_total?: number | null;
         };
         Update: {
           id?: string;
           sale_id?: string;
           product_id?: string;
-          grams_sold?: number;
-          price_per_kg_snapshot?: number;
+          grams_sold?: number | null;
+          price_per_kg_snapshot?: number | null;
           cost_per_kg_snapshot?: number | null;
           line_total?: number;
           created_at?: string;
           list_price_per_kg?: number | null;
+          units_sold?: number | null;
+          unit_price_snapshot?: number | null;
+          offer_units?: number | null;
+          offer_price?: number | null;
+          cost_per_unit_snapshot?: number | null;
+          list_line_total?: number | null;
         };
         Relationships: [
           {
@@ -432,7 +511,7 @@ export type Database = {
           to_shop_id: number;
           product_id: string;
           crates_requested: number;
-          grams_amount: number;
+          grams_amount: number | null;
           status: Database["public"]["Enums"]["transfer_status"];
           requested_at: string;
           resolved_at: string | null;
@@ -441,6 +520,7 @@ export type Database = {
           notified_at: string | null;
           notification_channel: string | null;
           notification_message_ref: string | null;
+          units_amount: number | null;
         };
         Insert: {
           id?: string;
@@ -448,7 +528,7 @@ export type Database = {
           to_shop_id: number;
           product_id: string;
           crates_requested: number;
-          grams_amount: number;
+          grams_amount?: number | null;
           status?: Database["public"]["Enums"]["transfer_status"];
           requested_at?: string;
           resolved_at?: string | null;
@@ -457,6 +537,7 @@ export type Database = {
           notified_at?: string | null;
           notification_channel?: string | null;
           notification_message_ref?: string | null;
+          units_amount?: number | null;
         };
         Update: {
           id?: string;
@@ -464,7 +545,7 @@ export type Database = {
           to_shop_id?: number;
           product_id?: string;
           crates_requested?: number;
-          grams_amount?: number;
+          grams_amount?: number | null;
           status?: Database["public"]["Enums"]["transfer_status"];
           requested_at?: string;
           resolved_at?: string | null;
@@ -473,6 +554,7 @@ export type Database = {
           notified_at?: string | null;
           notification_channel?: string | null;
           notification_message_ref?: string | null;
+          units_amount?: number | null;
         };
         Relationships: [
           {
@@ -775,6 +857,467 @@ export type Database = {
         };
         Relationships: [];
       };
+      stock_counts: {
+        Row: {
+          id: string;
+          seq: number;
+          event_id: string;
+          shop_id: number;
+          product_id: string;
+          counted_at: string;
+          closing_day: string | null;
+          grams: number | null;
+          units: number | null;
+          quarters: number | null;
+          doubtful: boolean;
+          voided_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id: string;
+          seq?: never;
+          event_id: string;
+          shop_id: number;
+          product_id: string;
+          counted_at: string;
+          closing_day?: string | null;
+          grams?: number | null;
+          units?: number | null;
+          quarters?: number | null;
+          doubtful?: boolean;
+          voided_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          seq?: never;
+          event_id?: string;
+          shop_id?: number;
+          product_id?: string;
+          counted_at?: string;
+          closing_day?: string | null;
+          grams?: number | null;
+          units?: number | null;
+          quarters?: number | null;
+          doubtful?: boolean;
+          voided_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_counts_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_counts_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      stock_levels: {
+        Row: {
+          shop_id: number;
+          product_id: string;
+          grams: number | null;
+          units: number | null;
+          first_at: string;
+          first_in_at: string | null;
+          last_in_at: string | null;
+        };
+        Insert: {
+          shop_id: number;
+          product_id: string;
+          grams?: number | null;
+          units?: number | null;
+          first_at: string;
+          first_in_at?: string | null;
+          last_in_at?: string | null;
+        };
+        Update: {
+          shop_id?: number;
+          product_id?: string;
+          grams?: number | null;
+          units?: number | null;
+          first_at?: string;
+          first_in_at?: string | null;
+          last_in_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "stock_levels_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "stock_levels_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      product_prices: {
+        Row: {
+          id: number;
+          product_id: string;
+          valid_from: string;
+          price_per_kg: number | null;
+          unit_price: number | null;
+          offer_units: number | null;
+          offer_price: number | null;
+          source: string;
+        };
+        Insert: {
+          id?: never;
+          product_id: string;
+          valid_from?: string;
+          price_per_kg?: number | null;
+          unit_price?: number | null;
+          offer_units?: number | null;
+          offer_price?: number | null;
+          source: string;
+        };
+        Update: {
+          id?: never;
+          product_id?: string;
+          valid_from?: string;
+          price_per_kg?: number | null;
+          unit_price?: number | null;
+          offer_units?: number | null;
+          offer_price?: number | null;
+          source?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "product_prices_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      shop_closings: {
+        Row: {
+          shop_id: number;
+          day: string;
+          count_list: string[] | null;
+          waste_done: boolean;
+          finished_at: string | null;
+          finish_received_at: string | null;
+        };
+        Insert: {
+          shop_id: number;
+          day: string;
+          count_list?: string[] | null;
+          waste_done?: boolean;
+          finished_at?: string | null;
+          finish_received_at?: string | null;
+        };
+        Update: {
+          shop_id?: number;
+          day?: string;
+          count_list?: string[] | null;
+          waste_done?: boolean;
+          finished_at?: string | null;
+          finish_received_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "shop_closings_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      till_events: {
+        Row: {
+          event_id: string;
+          kind: string;
+          shop_id: number;
+          day: string;
+          occurred_at: string;
+          received_at: string;
+          actor: string;
+          device_id: string | null;
+          unsent_sales: number;
+          clock_offset: string;
+          payload: Json;
+          result: Json | null;
+        };
+        Insert: {
+          event_id: string;
+          kind: string;
+          shop_id: number;
+          day: string;
+          occurred_at: string;
+          received_at?: string;
+          actor: string;
+          device_id?: string | null;
+          unsent_sales?: number;
+          clock_offset?: string;
+          payload: Json;
+          result?: Json | null;
+        };
+        Update: {
+          event_id?: string;
+          kind?: string;
+          shop_id?: number;
+          day?: string;
+          occurred_at?: string;
+          received_at?: string;
+          actor?: string;
+          device_id?: string | null;
+          unsent_sales?: number;
+          clock_offset?: string;
+          payload?: Json;
+          result?: Json | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "till_events_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      scale_bookings: {
+        Row: {
+          id: string;
+          shop_id: number;
+          day_from: string;
+          day_to: string;
+          has_products: boolean;
+          answers: Json;
+          made_at: string;
+          replaced_at: string | null;
+          replaced_by: string | null;
+        };
+        Insert: {
+          id: string;
+          shop_id: number;
+          day_from: string;
+          day_to: string;
+          has_products?: boolean;
+          answers?: Json;
+          made_at: string;
+          replaced_at?: string | null;
+          replaced_by?: string | null;
+        };
+        Update: {
+          id?: string;
+          shop_id?: number;
+          day_from?: string;
+          day_to?: string;
+          has_products?: boolean;
+          answers?: Json;
+          made_at?: string;
+          replaced_at?: string | null;
+          replaced_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "scale_bookings_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "scale_bookings_replaced_by_fkey";
+            columns: ["replaced_by"];
+            isOneToOne: false;
+            referencedRelation: "scale_bookings";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      scale_reports: {
+        Row: {
+          id: string;
+          booking_id: string;
+          scale_no: number;
+          source: string;
+          unused: boolean;
+          printed_total: number | null;
+          was_reset: boolean | null;
+          deducts_day: string | null;
+          printed_articles: number | null;
+          printed_operations: number | null;
+          printed_grams: number | null;
+          printed_amount: number | null;
+          no_product_amount: number | null;
+          returns_amount: number | null;
+          discounts_amount: number | null;
+          evidence: Json | null;
+          corrections: Json | null;
+        };
+        Insert: {
+          id?: string;
+          booking_id: string;
+          scale_no: number;
+          source?: string;
+          unused?: boolean;
+          printed_total?: number | null;
+          was_reset?: boolean | null;
+          deducts_day?: string | null;
+          printed_articles?: number | null;
+          printed_operations?: number | null;
+          printed_grams?: number | null;
+          printed_amount?: number | null;
+          no_product_amount?: number | null;
+          returns_amount?: number | null;
+          discounts_amount?: number | null;
+          evidence?: Json | null;
+          corrections?: Json | null;
+        };
+        Update: {
+          id?: string;
+          booking_id?: string;
+          scale_no?: number;
+          source?: string;
+          unused?: boolean;
+          printed_total?: number | null;
+          was_reset?: boolean | null;
+          deducts_day?: string | null;
+          printed_articles?: number | null;
+          printed_operations?: number | null;
+          printed_grams?: number | null;
+          printed_amount?: number | null;
+          no_product_amount?: number | null;
+          returns_amount?: number | null;
+          discounts_amount?: number | null;
+          evidence?: Json | null;
+          corrections?: Json | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "scale_reports_booking_id_fkey";
+            columns: ["booking_id"];
+            isOneToOne: false;
+            referencedRelation: "scale_bookings";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      scale_report_rows: {
+        Row: {
+          id: string;
+          report_id: string;
+          line_no: number;
+          code: string | null;
+          plu: string | null;
+          printed_name: string | null;
+          product_id: string;
+          operations: number | null;
+          grams: number | null;
+          units: number | null;
+          amount: number;
+          list_price_per_kg: number | null;
+          list_line_total: number | null;
+          cost_per_kg_snapshot: number | null;
+          cost_per_unit_snapshot: number | null;
+        };
+        Insert: {
+          id?: string;
+          report_id: string;
+          line_no: number;
+          code?: string | null;
+          plu?: string | null;
+          printed_name?: string | null;
+          product_id: string;
+          operations?: number | null;
+          grams?: number | null;
+          units?: number | null;
+          amount: number;
+          list_price_per_kg?: number | null;
+          list_line_total?: number | null;
+          cost_per_kg_snapshot?: number | null;
+          cost_per_unit_snapshot?: number | null;
+        };
+        Update: {
+          id?: string;
+          report_id?: string;
+          line_no?: number;
+          code?: string | null;
+          plu?: string | null;
+          printed_name?: string | null;
+          product_id?: string;
+          operations?: number | null;
+          grams?: number | null;
+          units?: number | null;
+          amount?: number;
+          list_price_per_kg?: number | null;
+          list_line_total?: number | null;
+          cost_per_kg_snapshot?: number | null;
+          cost_per_unit_snapshot?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "scale_report_rows_report_id_fkey";
+            columns: ["report_id"];
+            isOneToOne: false;
+            referencedRelation: "scale_reports";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "scale_report_rows_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      scale_codes: {
+        Row: {
+          shop_id: number;
+          code: string;
+          product_id: string;
+          linked_at: string;
+        };
+        Insert: {
+          shop_id: number;
+          code: string;
+          product_id: string;
+          linked_at?: string;
+        };
+        Update: {
+          shop_id?: number;
+          code?: string;
+          product_id?: string;
+          linked_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "scale_codes_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "scale_codes_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       v_shop_live_inventory: {
@@ -876,10 +1419,6 @@ export type Database = {
       };
       create_manual_item: {
         Args: { p_payload: Json };
-        Returns: Json;
-      };
-      record_spoilage: {
-        Args: { p_event_id: string; p_shop_id: number; p_product_id: string; p_grams: number; p_note?: string };
         Returns: Json;
       };
       inventory_snapshot: {
@@ -1012,9 +1551,49 @@ export type Database = {
         Args: { p_request_id: string; p_payload: Json };
         Returns: Json;
       };
+      record_spoilage: {
+        Args: {
+          p_event_id: string;
+          p_shop_id: number;
+          p_product_id: string;
+          p_grams?: number;
+          p_note?: string;
+          p_units?: number;
+          p_happened_at?: string;
+        };
+        Returns: Json;
+      };
+      void_spoilage: {
+        Args: { p_event_id: string };
+        Returns: Json;
+      };
+      shop_day_sales: {
+        Args: { p_from: string; p_to: string };
+        Returns: Json;
+      };
+      product_day_sales: {
+        Args: { p_day: string };
+        Returns: Json;
+      };
+      product_stock: {
+        Args: { p_shop_id: number; p_product_id: string };
+        Returns: Json;
+      };
+      close_leftover_line: {
+        Args: { p_invoice_line_id: string; p_reason: string };
+        Returns: undefined;
+      };
+      set_product_price: {
+        Args: { p_product_id: string; p_price: Json };
+        Returns: Json;
+      };
+      submit_till_event: {
+        Args: { p_event: Json };
+        Returns: Json;
+      };
     };
     Enums: {
-      product_category: "Fruta" | "Verdura" | "Hortaliza" | "Frutos Secos" | "Otros";
+      product_category: "Fruta" | "Verdura" | "Hortaliza" | "Frutos Secos" | "Otros" | "Envasados";
       invoice_status: "draft" | "published";
       movement_type: "unloading" | "sale" | "transfer_in" | "transfer_out" | "spoilage" | "count";
       transfer_status: "pending" | "approved" | "rejected";

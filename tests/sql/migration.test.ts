@@ -47,6 +47,12 @@ describe("migration", () => {
       "supabase/migrations/20261228200000_feature_switches.sql",
       "supabase/migrations/20261228210000_calendar_2027_official.sql",
       "supabase/migrations/20261228220000_till_fixes.sql",
+      "supabase/migrations/20261229000000_enum_values.sql",
+      "supabase/migrations/20261229000100_ledger_counts.sql",
+      "supabase/migrations/20261229000200_units_tax_prices.sql",
+      "supabase/migrations/20261229000300_shop_days.sql",
+      "supabase/migrations/20261229000400_invoice_units.sql",
+      "supabase/migrations/20261229000500_till_events.sql",
     ]);
   });
 

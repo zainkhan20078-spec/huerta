@@ -38,6 +38,10 @@ export const VISITOR_RPCS = [
   "mark_shop_not_opened",
   "restart_shop_stock",
   "create_manual_item_once",
+  "submit_till_event",
+  "void_spoilage",
+  "set_product_price",
+  "close_leftover_line",
 ] as const;
 export type VisitorRpc = (typeof VISITOR_RPCS)[number];
 
