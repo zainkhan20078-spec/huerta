@@ -98,17 +98,33 @@ begin
     -- The ledger's side: stock per shop x product. closing_grams is summed on its
     -- own, not derived from the other columns.
     'stock', (
+      -- A sale counts when it was made, everything else when it was posted. A sale is never
+      -- posted before it is made and received_at is when its ledger rows were written, so
+      -- only the tickets made by the day's end and received since its start need dating:
+      -- joining every later row to its ticket took seconds on a year of data.
       with moves as (
-        select l.shop_id, l.product_id, l.movement_type, l.grams_delta, l.created_at as happened_at
+        select l.shop_id, l.product_id, null::public.movement_type as movement_type, sum(l.grams_delta) as grams_delta,
+               v_start - interval '1 second' as happened_at
           from public.inventory_ledger l
          where l.created_at < v_start
+         group by l.shop_id, l.product_id
         union all
-        select l.shop_id, l.product_id, l.movement_type, l.grams_delta,
-               case when l.movement_type = 'sale' then coalesce(s.created_at, l.created_at) else l.created_at end
+        -- "offset 0" keeps ticket -> lines -> ledger row as index lookups, whatever the statistics say.
+        select l.shop_id, l.product_id, l.movement_type, l.grams_delta, s.created_at
+          from public.sales s
+          cross join lateral (select x.id from public.sale_items x where x.sale_id = s.id offset 0) si
+          cross join lateral (
+            select x.shop_id, x.product_id, x.movement_type, x.grams_delta, x.created_at
+              from public.inventory_ledger x
+             where x.movement_type = 'sale' and x.reference_id = si.id
+            offset 0) l
+         where s.created_at < v_end and s.received_at >= v_start and l.created_at >= v_start
+        union all
+        -- Posted on the day: everything but the sale rows that have a ticket (just above).
+        select l.shop_id, l.product_id, l.movement_type, l.grams_delta, l.created_at
           from public.inventory_ledger l
-          left join public.sale_items si on l.movement_type = 'sale' and si.id = l.reference_id
-          left join public.sales s on s.id = si.sale_id
-         where l.created_at >= v_start
+         where l.created_at >= v_start and l.created_at < v_end
+           and (l.movement_type <> 'sale' or (select 1 from public.sale_items si where si.id = l.reference_id limit 1) is null)
       ),
       totals as (
         select m.shop_id,

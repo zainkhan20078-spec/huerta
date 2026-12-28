@@ -55,11 +55,13 @@ begin
         from shop_start st
         cross join lateral generate_series(0, p_day - st.day) as n
        where not private.shop_closed_on(st.shop_id, st.day + n)
-         and not exists (
-           select 1 from public.sales s
-            where s.shop_id = st.shop_id
-              and s.created_at >= (st.day + n)::timestamp at time zone 'Europe/Madrid'
-              and s.created_at < (st.day + n + 1)::timestamp at time zone 'Europe/Madrid')
+         -- A scalar lookup by index, not NOT EXISTS: the planner turns that into an anti join
+         -- over every sale of the shop, which takes seconds on a year of data.
+         and (select 1 from public.sales s
+               where s.shop_id = st.shop_id
+                 and s.created_at >= (st.day + n)::timestamp at time zone 'Europe/Madrid'
+                 and s.created_at < (st.day + n + 1)::timestamp at time zone 'Europe/Madrid'
+               limit 1) is null
     )
     select jsonb_build_object(
       'shops', (
