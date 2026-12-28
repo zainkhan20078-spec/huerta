@@ -8,7 +8,7 @@ import { mixed, plated } from "../lib/veg.mjs";
 const TIE = [646, 156];
 
 const art = {
-  ground: INK.cielo,
+  ground: INK.salvia,
   draw(r) {
     // [centre, lean, size], back ones first
     const bulbs = [

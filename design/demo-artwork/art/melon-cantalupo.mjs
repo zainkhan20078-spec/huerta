@@ -7,7 +7,7 @@ import { brush, dots, oval, smooth } from "../lib/shapes.mjs";
 import { disc, mould, packed, pip, stroke, swell } from "../lib/fruit.mjs";
 
 const art = {
-  ground: INK.ciruela,
+  ground: INK.indigo,
   draw(r) {
     // the broad lobed leaf of the gourd family
     const half = (t) => 104 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(t, 0.62))), 0.7) * (1 + 0.14 * Math.cos(t * 17));

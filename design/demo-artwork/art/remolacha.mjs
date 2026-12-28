@@ -6,7 +6,7 @@ import { brush, dots, glint, leaf, oval, smooth, veins } from "../lib/shapes.mjs
 import { mixed } from "../lib/veg.mjs";
 
 const art = {
-  ground: INK.lila,
+  ground: INK.turquesa,
   draw(r) {
     return [
       // leaves on their red stalks, behind the roots

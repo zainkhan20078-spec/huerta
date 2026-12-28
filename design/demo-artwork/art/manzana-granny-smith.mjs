@@ -12,7 +12,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.lavanda,
+  ground: INK.ladrillo,
   draw(r) {
     const at = [520, 208];
     const P = frame(at, -4);

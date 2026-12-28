@@ -11,7 +11,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.salvia,
+  ground: INK.lila,
   draw(r) {
     return [whole(r, [570, 224], 24), half(r, [712, 420], -18)].join("");
   },

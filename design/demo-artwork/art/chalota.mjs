@@ -11,7 +11,7 @@ const BULB = [
 ];
 
 const art = {
-  ground: INK.cielo,
+  ground: INK.lila,
   draw(r) {
     return [
       bulb(r, "c", [748, 222], 26, 1.02),

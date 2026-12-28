@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, smooth, spine } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.ciruela,
+  ground: INK.vino,
   draw(r) {
     return [
       // [name, spine, width, snapped tip]

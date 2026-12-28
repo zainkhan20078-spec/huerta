@@ -7,7 +7,7 @@ import { dots, oval, poly, smooth, spine } from "../lib/shapes.mjs";
 import { disc, stroke, swell } from "../lib/fruit.mjs";
 
 const art = {
-  ground: INK.lavanda,
+  ground: INK.salvia,
   draw(r) {
     // each finger runs from its neck at the stalk, lower right, to its tip
     const hand = [

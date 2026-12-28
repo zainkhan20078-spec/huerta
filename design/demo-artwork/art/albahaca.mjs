@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, leaf, smooth, veins } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.cobalto,
+  ground: INK.cielo,
   draw(r) {
     // [base x, base y, tip x, tip y, width, tone]  back to front
     const leaves = [

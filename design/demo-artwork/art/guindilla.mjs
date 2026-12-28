@@ -10,7 +10,7 @@ const GREEN = [INK.verde, INK.hoja, INK.lima];
 const TIE = [690, 92];
 
 const art = {
-  ground: INK.indigo,
+  ground: INK.ciruela,
   draw() {
     // [neck, two points of the curl, tip, colours], back ones first
     const bunch = [

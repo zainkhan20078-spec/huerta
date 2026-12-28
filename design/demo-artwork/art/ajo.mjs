@@ -6,7 +6,7 @@ import { brush, dots, place, smooth } from "../lib/shapes.mjs";
 import { lifted, plated } from "../lib/veg.mjs";
 
 const art = {
-  ground: INK.turquesa,
+  ground: INK.olivo,
   draw(r) {
     return [head(r, [524, 226]), clove(r, "peeled", [724, 418], 30, 1.06, false), clove(r, "skin", [608, 472], -54, 1.16, true)].join("");
   },

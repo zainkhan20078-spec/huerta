@@ -6,7 +6,7 @@ import { brush, dots, glint, oval, smooth } from "../lib/shapes.mjs";
 import { calyx, pip, plated } from "../lib/veg.mjs";
 
 const art = {
-  ground: INK.cielo,
+  ground: INK.petroleo,
   draw(r) {
     // [x, y, radius, ripeness, calyx turn], back of the heap first
     const heap = [

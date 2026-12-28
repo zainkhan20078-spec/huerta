@@ -12,7 +12,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.salvia,
+  ground: INK.lavanda,
   draw(r) {
     return [
       aubergine(r, "back", [712, 224], -16, 0.9),

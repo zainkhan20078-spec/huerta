@@ -12,7 +12,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.violeta,
+  ground: INK.granate,
   draw(r) {
     return [
       vine(),

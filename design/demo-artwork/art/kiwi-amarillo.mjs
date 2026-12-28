@@ -12,7 +12,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.indigo,
+  ground: INK.verde,
   draw(r) {
     return [
       whole(r, [650, 132], -64),

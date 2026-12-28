@@ -11,7 +11,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.rosa,
+  ground: INK.coral,
   draw(r) {
     return [
       leaf(r),

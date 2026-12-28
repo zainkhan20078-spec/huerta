@@ -6,7 +6,7 @@ import { brush, dots, oval, poly, smooth, spine } from "../lib/shapes.mjs";
 import { disc, mould, stroke, swell } from "../lib/fruit.mjs";
 
 const art = {
-  ground: INK.turquesa,
+  ground: INK.cielo,
   draw(r) {
     return [
       frond([[870, 96], [720, 16], [560, 0], [420, 66]], 124),

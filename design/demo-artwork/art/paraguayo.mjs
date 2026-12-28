@@ -13,7 +13,7 @@ const SIDE = [
 ];
 
 const art = {
-  ground: INK.bosque,
+  ground: INK.violeta,
   draw(r) {
     const leaf = (midrib, width, side) => foliage(midrib, pointed(width, 0.85), { side, width: 5, angle: 36, fill: INK.hoja, shade: INK.verde });
     return [

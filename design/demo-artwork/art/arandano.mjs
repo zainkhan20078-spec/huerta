@@ -7,7 +7,7 @@ import { dots, smooth, star } from "../lib/shapes.mjs";
 import { disc, stroke } from "../lib/fruit.mjs";
 
 const art = {
-  ground: INK.salvia,
+  ground: INK.rosa,
   draw(r) {
     return [
       foliage([[640, 96], [590, 34], [516, 18], [440, 52]], pointed(40, 0.85), { side: -1, width: 5, fill: INK.hoja, shade: INK.verde }),

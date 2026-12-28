@@ -13,7 +13,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.coral,
+  ground: INK.siena,
   draw(r) {
     const at = [588, 408];
     const rot = 7;

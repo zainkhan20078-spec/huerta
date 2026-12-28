@@ -12,7 +12,7 @@ const CAP = [
 const STEM = [[-62, 20], [62, 20], [58, 86], [70, 138], [44, 168], [-6, 174], [-52, 164], [-68, 132], [-56, 82]];
 
 const art = {
-  ground: INK.siena,
+  ground: INK.petroleo,
   draw(r) {
     return [
       whole(r, "back", [722, 156], 22, 0.84),

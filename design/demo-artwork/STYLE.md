@@ -11,6 +11,8 @@ A Spanish crate label: one flat ground, one big piece of produce, a few inks, pr
 ## Ink
 - Colours come from `lib/inks.mjs` only. New ink: append it on its own line at the end.
 - One flat ground per picture. Never near-black (the price card is #1F2623).
+- **Tiles that touch never share a ground.** The till sorts by name, has tabs by category, hides out-of-season products and fits 2 to 8 columns, so a new product has many possible neighbours: check every month's order, not only the full list.
+- No green produce on a green ground and no red on red, even if the edge just separates.
 - **Never a yellow or amber ground, or anything near one** (oro, paja, limon, ocre, arcilla, cream, canela, cuero, naranja, oliva, lima, brote): yellow means OFERTA and nothing else. `print()` refuses such a ground. Those inks are still for the produce itself.
 - Choose the ground by brightness first: subject and ground must still separate in greyscale (sold-out tiles are grey). Orange on lilac failed; orange on pale lavender passed.
 
@@ -48,13 +50,17 @@ In this order, and never by colour alone:
 - A dark round centre on a disc: a doughnut. An open pointed slit: an eye.
 - A dark rim round every scale: a pine cone. Identical rosettes with yellow hearts: clover.
 - Spiky leaves tied with a red band: holly. Identical pale stalks on two dark grounds: the same vegetable.
+- A cluster of white glint dots on a tomato: a sprig of flowers. A sharp zig-zag where green turns red: a jester's collar.
+- Rhizome fingers spread evenly round a centre: a starfish. A lumpy tuber with a stalk stub and toes: a paw.
+- A clean yellow ring on a cut potato: a boiled egg.
 
 ## Files and checks
+- One layout for the whole set: every picture is `art/<name>.mjs`, shared helpers are in `lib/`, and `build.mjs` draws them all.
 - `art/<name>.mjs` exports `{ ground, draw(random) }` through a named const (`const art = {...}; export default art;`), or lint fails.
 - Name: the product in lower case, no accents, ñ as n, spaces as hyphens (`castana`, `aceituna-alinada`).
 - `node design/demo-artwork/build.mjs --only a,b` writes `public/demo/products/<name>.webp`, 800x600, under 60 kB.
 - `npx eslint --max-warnings 0 design/demo-artwork`.
 - Look at each picture at 175px wide, in greyscale, and with a price card on it. If it is not good enough, leave it out and say so.
-- `lib/` and `build.mjs` are shared: add new helpers in a new file of your own and leave existing signatures alone.
+- `lib/` and `build.mjs` are shared: many pictures depend on each helper, so leave existing behaviour alone.
 - Any `NaN` in a picture means a shape is silently missing; `build.mjs` now fails on it. Spread only plain points from `place()` into `oval()`.
-- Dry goods each need their own arrangement: sack, scoop, dish and cone are in `lib/pantry.mjs`, pods in `lib/pods.mjs`, beans in `lib/pulses.mjs`.
+- Dry goods each need their own arrangement: sack, scoop, dish and cone are in `lib/pantry.mjs`, pods in `lib/pods.mjs`, beans in `lib/pulses.mjs`. The two-plate body and small parts are in `lib/veg.mjs` and `lib/fruit.mjs`.

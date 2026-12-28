@@ -7,7 +7,7 @@ import { brush, dots, glint, oval, smooth } from "../lib/shapes.mjs";
 import { disc, mould, packed, pip, polar, stroke, swell } from "../lib/fruit.mjs";
 
 const art = {
-  ground: INK.coral,
+  ground: INK.rosa,
   draw(r) {
     return [
       foliage([[620, 150], [520, 118], [440, 30], [446, -30]], pointed(56, 0.85), { side: -1, width: 6 }),

@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, place, smooth, spine } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.indigo,
+  ground: INK.bosque,
   draw(r) {
     const pieces = [[448, 122, -28, 0.96], [634, 92, 18, 1.0], [770, 212, 66, 0.94], [574, 258, -8, 1.3], [724, 388, 30, 1.14], [538, 448, -56, 1.02]];
     return pieces.map(([x, y, rot, s], i) => apricot(r, i, [x, y], rot, s)).join("");

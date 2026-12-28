@@ -5,7 +5,7 @@ import { ink } from "../lib/print.mjs";
 import { brush, leaf } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.ciruela,
+  ground: INK.granate,
   draw(r) {
     const [cx, cy] = [586, 252];
     const out = [];

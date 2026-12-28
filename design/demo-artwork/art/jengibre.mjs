@@ -17,7 +17,7 @@ const LIMBS = [
 ];
 
 const art = {
-  ground: INK.petroleo,
+  ground: INK.cobalto,
   draw(r) {
     const limbs = LIMBS.map(([line, w]) => ({ line, w, d: brush(line, (t) => w * (0.86 + 0.2 * Math.sin(Math.PI * Math.min(1, t * 1.1))), 48) }));
     const union = limbs.map((l) => l.d).join("");

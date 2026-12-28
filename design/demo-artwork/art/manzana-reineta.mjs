@@ -12,7 +12,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.cobalto,
+  ground: INK.cielo,
   draw(r) {
     return [side(r, [512, 196], -7), fromAbove(r, 660, 440, 140)].join("");
   },

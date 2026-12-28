@@ -7,7 +7,7 @@ import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";
 import { plated } from "../lib/veg.mjs";
 
 const art = {
-  ground: INK.bosque,
+  ground: INK.granate,
   draw(r) {
     return [
       needles([[380, 118, 14], [452, 318, -34], [772, 62, 122], [500, 478, 8]]),

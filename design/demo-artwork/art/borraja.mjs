@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, leaf, place, smooth, spine, veins } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.ladrillo,
+  ground: INK.siena,
   draw(r) {
     const stalks = [
       [[628, 640], [560, 480], [476, 330], [408, 226]],

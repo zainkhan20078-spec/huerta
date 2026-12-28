@@ -6,7 +6,7 @@ import { brush, dots, glint, oval, smooth, spine } from "../lib/shapes.mjs";
 import { disc, mould, pip } from "../lib/fruit.mjs";
 
 const art = {
-  ground: INK.cielo,
+  ground: INK.lavanda,
   draw(r) {
     return [whole(r, 596, 160, 240, 214), wedge(r)].join("");
   },

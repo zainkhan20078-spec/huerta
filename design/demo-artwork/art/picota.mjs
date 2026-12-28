@@ -14,7 +14,7 @@ const HEAP = [
 ];
 
 const art = {
-  ground: INK.rosa,
+  ground: INK.turquesa,
   draw(r) {
     return [
       HEAP.map(([x, y, rot, s], i) => picota(r, `h${i}`, x, y, rot, s)).join(""),

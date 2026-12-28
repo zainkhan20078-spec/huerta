@@ -12,7 +12,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.cielo,
+  ground: INK.turquesa,
   draw(r) {
     return [
       foliage([[624, 72], [540, 8], [446, 10], [360, 90]], pointed(64, 0.72), { side: -1, width: 5, teeth: 2.4, toothCount: 24 }),

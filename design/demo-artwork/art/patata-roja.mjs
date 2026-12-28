@@ -6,7 +6,7 @@ import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";
 import { mixed, pip } from "../lib/veg.mjs";
 
 const art = {
-  ground: INK.salvia,
+  ground: INK.lila,
   draw(r) {
     return [
       scoopBack(),

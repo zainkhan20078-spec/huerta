@@ -11,7 +11,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.coral,
+  ground: INK.ladrillo,
   draw(r) {
     return [whole(r, [690, 160], 46), half(r, "stone", [552, 320], -22, 1.06, true), half(r, "hollow", [720, 390], 14, 1.02, false)].join("");
   },
