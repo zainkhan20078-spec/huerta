@@ -122,10 +122,10 @@ export function paperCone(r, id, cx, cy, rx, ry, tip, stripe = INK.coral) {
   };
 }
 
-// One lobe of a walnut kernel, right-hand side of the bridge.
+// One lobe of a walnut kernel, right-hand side of the middle groove.
 const LOBE = [
-  [8, -82], [34, -96], [58, -82], [86, -84], [100, -58], [92, -38], [114, -18], [106, 10], [118, 36],
-  [98, 54], [102, 80], [74, 94], [48, 84], [28, 98], [8, 80], [20, 46], [8, 16], [22, -14], [10, -46],
+  [2, -74], [22, -94], [48, -84], [72, -90], [92, -64], [84, -44], [108, -22], [100, 8], [112, 34],
+  [94, 52], [96, 78], [70, 92], [46, 82], [24, 96], [2, 76], [-4, 40], [4, 8], [-4, -26], [2, -52],
 ];
 const FOLDS = [
   [[24, -70], [50, -54], [42, -28], [70, -14]],
@@ -135,7 +135,7 @@ const FOLDS = [
   [[28, 62], [52, 62], [62, 84]],
 ];
 
-/** A shelled walnut half: two folded lobes on a narrow bridge, in its tan skin. */
+/** A shelled walnut half: two folded lobes joined down the middle, in its tan skin. */
 export function walnutHalf(r, id, at, rot, scale) {
   const P = (pts) => place(pts, at, rot, scale);
   const lobe = (side) => {
@@ -157,5 +157,5 @@ export function walnutHalf(r, id, at, rot, scale) {
       ),
     ].join("");
   };
-  return [lobe(1), lobe(-1), ink(brush(P([[0, -68], [3, -10], [-2, 40], [0, 68]]), [13 * scale, 9 * scale]), INK.siena), ink(smooth(oval(...P([[0, -4]])[0], 9 * scale, 16 * scale, { count: 6, rot, r })), INK.cuero)].join("");
+  return [lobe(1), lobe(-1), ink(brush(P([[0, -72], [5, -36], [-4, 2], [5, 40], [0, 76]]), (t) => (3 + 6 * Math.sin(Math.PI * t)) * scale, 40), INK.siena)].join("");
 }
