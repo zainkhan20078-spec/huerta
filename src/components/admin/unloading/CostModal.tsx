@@ -5,10 +5,11 @@ import { Modal } from "@/components/ui/Modal";
 import { eur, keepTogether } from "@/lib/admin/figures";
 import { changeWords, costChange, costSum, dayWords, milli } from "@/lib/admin/last-purchase";
 import type { ResolvedDraft } from "@/lib/admin/drafts";
+import { lossSentence, shareWords } from "@/lib/admin/pricing";
 import { cn } from "@/lib/cn";
 import type { IvaRate } from "@/lib/contracts";
 import { useFeature } from "@/lib/features/client";
-import { formatPercent, formatPercentWhole, TAX_PER_MILLE, toCents } from "@/lib/money";
+import { formatPercent, TAX_PER_MILLE, toCents } from "@/lib/money";
 import { RateChooser } from "./RateChooser";
 
 interface Term {
@@ -32,7 +33,9 @@ function terms({ pricing }: ResolvedDraft): Term[] {
   }
   const sum = costSum(cost, iva, price);
   const loses = sum.gain !== null && sum.gain < 0;
-  const ofSale = price !== null && price > 0 && sum.gain !== null && !loses ? Math.round((sum.gain * 100) / (toCents(price) * 10)) : null;
+  const share = shareWords(pricing);
+  const shareNote = share === null ? undefined : `El ${share}`;
+
   return [
     { ...printed, value: milli(sum.invoice) },
     { sign: "+", label: `IVA ${formatPercent(iva)} y recargo ${formatPercent(TAX_PER_MILLE[iva] / 10 - iva)}`, value: milli(sum.tax) },
@@ -40,7 +43,7 @@ function terms({ pricing }: ResolvedDraft): Term[] {
     {
       sign: loses ? "−" : "+",
       label: loses ? "Pierdes" : "Ganas",
-      note: ofSale === null ? undefined : `El ${formatPercentWhole(ofSale)} de la venta`,
+      note: shareNote,
       value: sum.gain === null ? "s/d" : milli(Math.abs(sum.gain)),
     },
     { sign: "=", label: "Precio", value: sum.price === null ? "s/d" : `${milli(sum.price)} €/kg`, result: true },
@@ -93,6 +96,7 @@ export function CostModal({ draft, onIva, onClose }: { draft: ResolvedDraft; onI
             ))}
           </tbody>
         </table>
+        {lossSentence(pricing) && <p className="font-semibold text-warn-ink">{lossSentence(pricing)}</p>}
         <div className="flex flex-col gap-1">
           <p className="text-sm font-semibold text-ink-muted">IVA</p>
           <RateChooser label={`IVA de ${line.product_name}`} selected={pricing.iva} onChoose={onIva} />

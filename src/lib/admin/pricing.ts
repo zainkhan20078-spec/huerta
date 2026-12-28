@@ -3,6 +3,8 @@ import { PublishItemSchema, type IvaRate } from "@/lib/contracts";
 import {
   applyMarkup,
   DEFAULT_MARKUP_PERCENT,
+  formatPercentWhole,
+  formatPriceNumber,
   grossMarginPercent,
   LOW_MARKUP_THRESHOLD_PERCENT,
   markupFromPrice,
@@ -12,6 +14,7 @@ import {
   parseDecimalInput,
   roundHalfUp,
   toCents,
+  trueCost,
 } from "@/lib/money";
 
 /**
@@ -27,7 +30,8 @@ import {
  *   own rate `iva`. A rate nobody has said is null: there is then no margin and no price to publish.
  */
 
-export type PublishItem = z.infer<typeof PublishItemSchema>;
+/** `price_was`: the price the screen saw, null for a product without one. A line whose product has another is skipped. */
+export type PublishItem = z.infer<typeof PublishItemSchema> & { price_was: number | null };
 export type PricingSource = "markup" | "price";
 
 export interface PricingState {
@@ -63,7 +67,12 @@ export const PRICING_ISSUE_MESSAGES: Record<PricingIssue, string> = {
 function toInputText(value: number, decimals: number, trimZeros: boolean): string {
   const fixed = roundHalfUp(value, decimals).toFixed(decimals);
   const text = trimZeros ? fixed.replace(/\.?0+$/, "") : fixed;
-  return (text === "-0" ? "0" : text).replace(".", ",");
+  return (text === "-0" ? "0" : minus(text)).replace(".", ",");
+}
+
+/** A negative figure is written with a real minus, "−". */
+export function minus(text: string): string {
+  return text.replace("-", "−");
 }
 
 /** 35 -> "35", 35.5 -> "35,5", 17.65 -> "17,65" */
@@ -85,7 +94,7 @@ export function isMarkupInRange(markup: number): boolean {
 }
 
 function parseRounded(raw: string): number | null {
-  const n = parseDecimalInput(raw);
+  const n = parseDecimalInput(raw.replace("−", "-"));
   return n === null ? null : roundHalfUp(n, 2);
 }
 
@@ -222,6 +231,25 @@ export function pricingGrossMargin(state: PricingState): number | null {
   return state.price === null || state.iva === null ? null : grossMarginPercent(state.cost, state.price, state.iva);
 }
 
+/** "27 % de la venta", the one way the row, the sum and the dialogs say it. */
+export function shareWords(state: PricingState): string | null {
+  const margin = pricingGrossMargin(state);
+  return margin === null ? null : `${minus(formatPercentWhole(margin))} de la venta`;
+}
+
+/** "Pierdes 0,42 € por kilo.": the price is below what the product costs. */
+export function lossSentence(state: PricingState): string | null {
+  if (state.iva === null || state.price === null || state.price <= 0) return null;
+  const loss = trueCost(state.cost, state.iva) - state.price;
+  // Never "0,00": a loss under a cent reads as one.
+  return loss > 1e-9 ? `Pierdes ${formatPriceNumber(Math.max(0.01, roundHalfUp(loss, 2)))} € por kilo.` : null;
+}
+
+/** "Cambiar un precio" may save: the price is valid and so is the margin, where there is one to have. */
+export function canSavePrice(state: PricingState): boolean {
+  return state.price !== null && validatePricing(state).every((issue) => issue === "IVA_MISSING");
+}
+
 export function validatePricing(state: PricingState): PricingIssue[] {
   if (state.iva === null) return ["IVA_MISSING"];
   const issues: PricingIssue[] = [];
@@ -257,7 +285,7 @@ export function resolvePricing(state: PricingState): ResolvedPricing {
 
 export type PublishItemResult = { ok: true; item: PublishItem } | { ok: false; issues: PricingIssue[] };
 
-export function toPublishItem(invoiceLineId: string, state: PricingState, isPromo: boolean): PublishItemResult {
+export function toPublishItem(invoiceLineId: string, state: PricingState, isPromo: boolean, priceWas: number | null = null): PublishItemResult {
   const resolved = resolvePricing(state);
   if (!resolved.ok) return resolved;
   const parsed = PublishItemSchema.safeParse({
@@ -270,5 +298,5 @@ export function toPublishItem(invoiceLineId: string, state: PricingState, isProm
   });
   // Ranges were checked above; a failure here can only be a malformed line id.
   if (!parsed.success) return { ok: false, issues: ["INVALID_LINE"] };
-  return { ok: true, item: parsed.data };
+  return { ok: true, item: { ...parsed.data, price_was: priceWas } };
 }

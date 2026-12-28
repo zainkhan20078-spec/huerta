@@ -27,7 +27,7 @@ describe("input formatting", () => {
     expect(formatMarkupInput(17.65)).toBe("17,65");
     expect(formatMarkupInput(100)).toBe("100");
     expect(formatMarkupInput(0)).toBe("0");
-    expect(formatMarkupInput(-12.5)).toBe("-12,5");
+    expect(formatMarkupInput(-12.5)).toBe("−12,5");
     expect(formatPriceInput(2.7)).toBe("2,70");
     expect(formatPriceInput(1.005)).toBe("1,01");
   });
@@ -206,7 +206,7 @@ describe("toPublishItem / resolvePricing", () => {
 
   it("publishes the price as source of truth with the visible markup", () => {
     const r = toPublishItem(id, setPrice(initPricing(2, 4), "2,29"), true);
-    expect(r).toEqual({ ok: true, item: { invoice_line_id: id, markup_percent: 9.57, final_retail_price_per_kg: 2.29, is_promo: true, iva_percent: 4 } });
+    expect(r).toEqual({ ok: true, item: { invoice_line_id: id, markup_percent: 9.57, final_retail_price_per_kg: 2.29, is_promo: true, iva_percent: 4, price_was: null } });
   });
 
   it("blocks a price of 0 and prices above the maximum", () => {

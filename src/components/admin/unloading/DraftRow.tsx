@@ -15,7 +15,8 @@ import {
   isPresetActive,
   normalizeMarkupInput,
   normalizePriceInput,
-  pricingGrossMargin,
+  lossSentence,
+  shareWords,
   PRICING_ISSUE_MESSAGES,
   setMarkup,
   setPrice,
@@ -72,8 +73,8 @@ function issueOf(pricing: PricingState, field: "MARKUP" | "PRICE"): string | und
 }
 
 function OnSale({ pricing, className }: { pricing: PricingState; className?: string }) {
-  const margin = pricingGrossMargin(pricing);
-  return margin === null ? null : <p className={cn("num text-sm text-ink-muted", className)}>{formatPercentWhole(margin)} de la venta</p>;
+  const share = shareWords(pricing);
+  return share === null ? null : <p className={cn("num text-sm text-ink-muted", className)}>{share}</p>;
 }
 
 /** One product waiting for its price: what it cost, where its crates are, and the price it will have. */
@@ -102,6 +103,7 @@ export function DraftRow({ draft, shops, withDelivery, today, onIva, onOpen, onP
   const percent = last ? costChange(line.cost_per_kg, last.cost_per_kg) : null;
   const moved = changeWords(percent);
   const lowMargin = isLowMarkup(pricing) && validatePricing(pricing).length === 0;
+  const loss = validatePricing(pricing).length === 0 ? lossSentence(pricing) : null;
   // One amber thing a row: "Revisar", else the margin, else the cost that moved.
   const amberMove = isCostJump(percent) && !line.needs_review && !lowMargin;
   const rate = pricing.iva !== null && pricing.iva !== 4 ? `IVA ${formatPercent(pricing.iva)}` : null;
@@ -198,7 +200,7 @@ export function DraftRow({ draft, shops, withDelivery, today, onIva, onOpen, onP
             onValueChange={(raw) => change(setMarkup(pricing, raw))}
             onBlur={() => change(normalizeMarkupInput(pricing))}
             error={issueOf(pricing, "MARKUP")}
-            note={lowMargin ? `Por debajo del ${formatPercentWhole(LOW_MARKUP_THRESHOLD_PERCENT)}` : undefined}
+            note={loss ?? (lowMargin ? `Por debajo del ${formatPercentWhole(LOW_MARKUP_THRESHOLD_PERCENT)}` : undefined)}
             unknown={pricing.iva === null}
           />
           {/* On phones the share of the sale is in the sum. */}

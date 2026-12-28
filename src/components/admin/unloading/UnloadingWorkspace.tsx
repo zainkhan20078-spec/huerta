@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Notice } from "@/components/ui/Notice";
 import { Toast, TOAST_MS } from "@/components/ui/Toast";
 import { useTransient } from "@/hooks/useTransient";
 import { computePublishSummary } from "@/lib/admin/publish-summary";
@@ -44,6 +45,8 @@ export function UnloadingWorkspace({ drafts, openPublished, shops, products, cle
 
   const [toast, showToast, clearToast] = useTransient<string>(TOAST_MS);
   const [modal, setModal] = useState<OpenModal>(null);
+  // Said until the next publication: a toast is gone before it is read.
+  const [unpublished, setUnpublished] = useState<readonly string[]>([]);
   const close = () => setModal(null);
   const closeWith = (message: string) => {
     setModal(null);
@@ -60,6 +63,18 @@ export function UnloadingWorkspace({ drafts, openPublished, shops, products, cle
       <Toast text={toast} onDismiss={clearToast} placement="owner" />
 
       <UnloadingHead lines={unloadable} shops={shops} hasDrafts={drafts.length > 0} waiting={drafts.length + open.today.length} onAddManual={() => setModal({ kind: "manual" })} onChangePrice={() => setModal({ kind: "price" })} onDone={showToast} />
+
+      {unpublished.length > 0 && (
+        <div className="max-w-[40rem]">
+          <Notice tone="warn" title="Sin publicar: revisa el precio y publica otra vez">
+            <ul className="num mt-1">
+              {unpublished.map((words) => (
+                <li key={words}>{words}</li>
+              ))}
+            </ul>
+          </Notice>
+        </div>
+      )}
 
       {drafts.length > 0 && (
         <DraftList
@@ -82,7 +97,18 @@ export function UnloadingWorkspace({ drafts, openPublished, shops, products, cle
 
       {modal?.kind === "manual" && <ManualItemModal shops={shops} products={products} onClose={close} onDone={closeWith} />}
       {summed && <CostModal draft={summed} onIva={(rate) => setIva(summed.line.product_id, rate)} onClose={close} />}
-      {modal?.kind === "publish" && <PublishConfirmModal summary={summary} drafts={drafts} shops={shops} onClose={close} onDone={closeWith} />}
+      {modal?.kind === "publish" && (
+        <PublishConfirmModal
+          summary={summary}
+          drafts={drafts}
+          shops={shops}
+          onClose={close}
+          onDone={(message, changed) => {
+            setUnpublished(changed);
+            closeWith(message);
+          }}
+        />
+      )}
       {modal?.kind === "price" && <PriceChangeModal products={products} shops={shops} waiting={drafts} onClose={close} onDone={closeWith} />}
       {leftover && <LeftoverModal line={leftover} shops={shops} onClose={close} onDone={closeWith} />}
       {correctLine && <CorrectUnloadingModal line={correctLine} shops={shops} onClose={close} />}

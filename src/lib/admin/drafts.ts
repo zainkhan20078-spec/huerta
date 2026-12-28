@@ -2,7 +2,7 @@ import { CATEGORY_BRACKETS, SHOP_IDS, type AnalyzeCratePhotoResponse, type Categ
 import { formatInt } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
 import { formatLongDayEs, madridToday } from "@/lib/time";
-import { initPricing, keptPrice, pricingFromInputs, withCost, type PricingSource, type PricingState } from "./pricing";
+import { initPricing, keptPrice, pricingFromInputs, withCost, withIva, type PricingSource, type PricingState } from "./pricing";
 import { draftRate } from "./rates";
 import type { CratesByShop, DraftLineDto, UnloadingEventDto } from "./types";
 
@@ -216,6 +216,12 @@ export interface DraftEdit {
   updatedAt: number;
   /** The rate he tapped. Left out = not asked or not answered; edits stored before it stay valid. */
   iva?: IvaRate;
+  /** The price the shops had when it was saved (null = none). Left out in edits stored before. */
+  shopPrice?: number | null;
+  /** Only OFERTA or a rate was tapped: the price is still the proposed one. */
+  untouched?: boolean;
+  /** OFERTA was tapped. */
+  offerSet?: boolean;
 }
 
 export interface ResolvedDraft {
@@ -237,20 +243,38 @@ export interface ResolvedDraft {
  */
 export function resolveDraft(line: DraftLineDto, edit: DraftEdit | undefined, keepPrice: boolean): ResolvedDraft {
   const iva = edit?.iva ?? draftRate(line);
-  if (!edit) {
-    if (line.invoice_source === "manual") {
-      return { line, pricing: initPricing(line.cost_per_kg, iva, { markup: line.markup_percent, price: line.final_retail_price_per_kg }), isPromo: line.is_promo, edited: false, rateAnswered: false };
+  if (edit) {
+    // A price saved against another shop price is stale: publishing it would undo the newer one.
+    const stale = edit.shopPrice !== undefined && edit.source === "price" && edit.shopPrice !== shopPriceOf(line);
+    if (edit.untouched || stale) {
+      const fresh = resolveDraft(line, undefined, keepPrice);
+      const pricing = withIva(fresh.pricing, iva);
+      return { line, pricing, isPromo: edit.offerSet ? edit.isPromo : fresh.isPromo, edited: true, rateAnswered: edit.iva !== undefined };
     }
-    if (keepPrice && line.product_is_active && line.product_current_price_per_kg > 0) {
-      return { line, pricing: keptPrice(line.cost_per_kg, iva, line.product_current_price_per_kg), isPromo: line.product_is_promo, edited: false, rateAnswered: false };
-    }
-    // The price stored with a scanned line was worked out when it was read: the markup is what counts.
-    return { line, pricing: initPricing(line.cost_per_kg, iva, { markup: line.markup_percent }), isPromo: line.is_promo, edited: false, rateAnswered: false };
+    const restored = pricingFromInputs(edit.cost, iva, edit.markupInput, edit.priceInput, edit.source);
+    return { line, pricing: withCost(restored, line.cost_per_kg), isPromo: edit.isPromo, edited: true, rateAnswered: edit.iva !== undefined };
   }
-  const restored = pricingFromInputs(edit.cost, iva, edit.markupInput, edit.priceInput, edit.source);
-  return { line, pricing: withCost(restored, line.cost_per_kg), isPromo: edit.isPromo, edited: true, rateAnswered: edit.iva !== undefined };
+  if (line.invoice_source === "manual") {
+    return { line, pricing: initPricing(line.cost_per_kg, iva, { markup: line.markup_percent, price: line.final_retail_price_per_kg }), isPromo: line.is_promo, edited: false, rateAnswered: false };
+  }
+  if (keepPrice && line.product_is_active && line.product_current_price_per_kg > 0) {
+    return { line, pricing: keptPrice(line.cost_per_kg, iva, line.product_current_price_per_kg), isPromo: line.product_is_promo, edited: false, rateAnswered: false };
+  }
+  // The price stored with a scanned line was worked out when it was read: the markup is what counts.
+  return { line, pricing: initPricing(line.cost_per_kg, iva, { markup: line.markup_percent }), isPromo: line.is_promo, edited: false, rateAnswered: false };
 }
 
-export function toDraftEdit(pricing: PricingState, isPromo: boolean, updatedAt: number, iva?: IvaRate): DraftEdit {
-  return { cost: pricing.cost, markupInput: pricing.markupInput, priceInput: pricing.priceInput, source: pricing.source, isPromo, updatedAt, ...(iva === undefined ? {} : { iva }) };
+/** The price the shops have for the line's product; null = none. */
+export function shopPriceOf(line: Pick<DraftLineDto, "product_is_active" | "product_current_price_per_kg">): number | null {
+  return line.product_is_active && line.product_current_price_per_kg > 0 ? line.product_current_price_per_kg : null;
+}
+
+export function toDraftEdit(
+  pricing: PricingState,
+  isPromo: boolean,
+  updatedAt: number,
+  iva?: IvaRate,
+  saw: Pick<DraftEdit, "shopPrice" | "untouched" | "offerSet"> = {},
+): DraftEdit {
+  return { cost: pricing.cost, markupInput: pricing.markupInput, priceInput: pricing.priceInput, source: pricing.source, isPromo, updatedAt, ...(iva === undefined ? {} : { iva }), ...saw };
 }

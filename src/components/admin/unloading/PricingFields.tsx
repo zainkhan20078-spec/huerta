@@ -9,7 +9,8 @@ import {
   isPresetActive,
   normalizeMarkupInput,
   normalizePriceInput,
-  pricingGrossMargin,
+  lossSentence,
+  shareWords,
   PRICING_ISSUE_MESSAGES,
   setMarkup,
   setPrice,
@@ -19,7 +20,7 @@ import {
 } from "@/lib/admin/pricing";
 import { cn } from "@/lib/cn";
 import { useFeature } from "@/lib/features/client";
-import { formatPercent, formatPercentWhole, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS, TAX_PER_MILLE } from "@/lib/money";
+import { formatPercent, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS, TAX_PER_MILLE } from "@/lib/money";
 import { costSum, milli } from "@/lib/admin/last-purchase";
 
 export interface PricingFieldsProps {
@@ -55,7 +56,8 @@ function issueText(issues: readonly PricingIssue[], prefix: "MARKUP" | "PRICE"):
 export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChange, disabled, showIssues = true, priceOnly = false, costNote }: PricingFieldsProps) {
   const offers = useFeature("offers");
   const low = isLowMarkup(state);
-  const margin = pricingGrossMargin(state);
+  const share = shareWords(state);
+  const loss = lossSentence(state);
   const issues = showIssues ? validatePricing(state) : [];
   const { iva, cost } = state;
   const unknown = iva === null && !priceOnly;
@@ -122,10 +124,10 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="num min-w-0 flex-1 basis-64 text-sm text-ink-muted">
-          {low && <p className="font-semibold text-warn-ink">{LOW_MARKUP_MESSAGE}.</p>}
+          {(loss !== null || low) && <p className="font-semibold text-warn-ink">{loss ?? `${LOW_MARKUP_MESSAGE}.`}</p>}
           <p>
             {costNote ?? costs}
-            {costNote === undefined && margin !== null && margin >= 0 && cost > 0 && ` Ganas el ${formatPercentWhole(margin)} de la venta.`}
+            {costNote === undefined && share !== null && loss === null && cost > 0 && ` Ganas el ${share}.`}
           </p>
         </div>
         {offers && <Toggle label="OFERTA" checked={isPromo} disabled={disabled} onChange={onPromoChange} />}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { changePrice } from "@/app/admin/unloading/actions";
 import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -9,10 +9,10 @@ import { Notice } from "@/components/ui/Notice";
 import { useMutation } from "@/hooks/useMutation";
 import { eur, keepTogether } from "@/lib/admin/figures";
 import { costSum, dayWords, milli } from "@/lib/admin/last-purchase";
-import { keptPrice, pricingGrossMargin, validatePricing, type PricingState } from "@/lib/admin/pricing";
+import { canSavePrice, keptPrice, lossSentence, shareWords, type PricingState } from "@/lib/admin/pricing";
 import { bigChangeSentence, bigPriceChanges, changedMessage, reachSentence, SIGN_SENTENCE } from "@/lib/closing/price-words";
 import { useFeature, useFeatures } from "@/lib/features/client";
-import { formatPercentWhole, formatPriceNumber, toCents } from "@/lib/money";
+import { formatPriceNumber, toCents } from "@/lib/money";
 import type { PriceBookRow } from "@/lib/price-book";
 import type { Shop } from "@/lib/shops";
 import { addDays, formatTimeMadrid, madridToday } from "@/lib/time";
@@ -66,22 +66,26 @@ function ChangeForm({ product, shops, waiting, onBack, onClose, onDone }: Omit<P
   }, []);
 
   const price = pricing.price;
-  const valid = price !== null && validatePricing(pricing).every((i) => !i.startsWith("PRICE"));
+  const valid = price !== null && canSavePrice(pricing);
   const moved = valid && toCents(price) !== toCents(current);
   const ready = valid && (moved || promo !== product.is_promo);
   const [big] = moved ? bigPriceChanges([{ name: product.name, from: current, to: price }]) : [];
   const today = madridToday();
-  const margin = pricingGrossMargin(pricing);
+  const share = lossSentence(pricing) === null ? shareWords(pricing) : null;
+  // A second Enter before the dialog has redrawn must not save twice.
+  const saving = useRef(false);
   const sum = cost !== null && product.iva_percent !== null ? costSum(cost, product.iva_percent, null) : null;
   const costNote =
     sum === null || !last
       ? "Sin coste apuntado: no se puede decir el margen."
-      : `Te cuesta ${milli(sum.cost)} €/kg con IVA y recargo, según la compra del ${dayWords(last.invoice_date, today)}.${margin !== null && margin >= 0 ? ` Ganas el ${formatPercentWhole(margin)} de la venta.` : ""}`;
+      : `Te cuesta ${milli(sum.cost)} €/kg con IVA y recargo, según la compra del ${dayWords(last.invoice_date, today)}.${share === null ? "" : ` Ganas el ${share}.`}`;
 
   const save = async () => {
-    if (!ready) return;
+    if (!ready || price === null || saving.current) return;
+    saving.current = true;
     const outcome = await change.run({ product_id: product.product_id, price_per_kg: price, ...(offers && promo !== product.is_promo ? { is_promo: promo } : {}) });
     if (outcome.ok) onDone(changedMessage(product.name, price));
+    else saving.current = false;
   };
 
   return (
@@ -110,6 +114,8 @@ function ChangeForm({ product, shops, waiting, onBack, onClose, onDone }: Omit<P
           void save();
         }}
       >
+        {/* With more than one field, Enter submits only a form that has a submit button. */}
+        <button type="submit" className="sr-only" tabIndex={-1} aria-hidden />
         {change.error && <ErrorNotice title="No se ha cambiado el precio" error={change.error} signInHref={UNLOADING_SIGN_IN} />}
         <p>
           Ahora, {formatPriceNumber(current)} €/kg{product.price_since ? ` ${sinceWords(product.price_since, today)}` : ""}.

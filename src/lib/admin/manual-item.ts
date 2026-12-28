@@ -43,6 +43,7 @@ export type ManualItemField =
   | "crates_by_shop"
   | "pricing"
   | "iva_percent"
+  | "same_as"
   | "is_promo"
   | "supplier_name";
 
@@ -62,6 +63,8 @@ export interface ManualItemForm {
   chosenIva: IvaRate | null;
   /** He has set the price or OFERTA himself: the form no longer proposes them. */
   priced: boolean;
+  /** His answer to "is it that product?", for the name as typed then. */
+  sameAs: { name: string; same: boolean } | null;
 }
 
 export function initialManualItemForm(): ManualItemForm {
@@ -77,27 +80,42 @@ export function initialManualItemForm(): ManualItemForm {
     supplierName: "",
     chosenIva: null,
     priced: false,
+    sameAs: null,
   };
 }
 
-const sameName = (name: string) => searchText(name.trim().replace(/\s+/g, " "));
+/** As the database compares names: case and extra spaces do not count, accents do. */
+const exactKey = (name: string) => name.trim().replace(/\s+/g, " ").toLocaleLowerCase("es");
+const looseKey = (name: string) => searchText(name).replace(/\s+/g, "");
+
+const exactProduct = (name: string, products: readonly PriceBookRow[]) => products.find((p) => exactKey(p.name) === exactKey(name));
+
+/** A product whose name differs from the typed one only by accents or spaces: ask before creating another. */
+export function nearProduct(form: Pick<ManualItemForm, "productName">, products: readonly PriceBookRow[]): PriceBookRow | undefined {
+  const needle = looseKey(form.productName);
+  return needle === "" || exactProduct(form.productName, products) ? undefined : products.find((p) => looseKey(p.name) === needle);
+}
+
+/** His answer about the name as it now stands; undefined = not asked or not answered. */
+export function sameAnswer(form: Pick<ManualItemForm, "productName" | "sameAs">): boolean | undefined {
+  return form.sameAs?.name === form.productName ? form.sameAs.same : undefined;
+}
 
 /** The product he is typing, when the shops already know it. */
-export function knownProduct(name: string, products: readonly PriceBookRow[]): PriceBookRow | undefined {
-  const needle = sameName(name);
-  return needle === "" ? undefined : products.find((p) => sameName(p.name) === needle);
+export function matchedProduct(form: Pick<ManualItemForm, "productName" | "sameAs">, products: readonly PriceBookRow[]): PriceBookRow | undefined {
+  return exactProduct(form.productName, products) ?? (sameAnswer(form) ? nearProduct(form, products) : undefined);
 }
 
 /** The rate the form counts with: the one tapped, else the product's, else what its category keeps. null = ask. */
 export function manualRate(form: ManualItemForm, products: readonly PriceBookRow[]): IvaRate | null {
-  const known = knownProduct(form.productName, products);
+  const known = matchedProduct(form, products);
   if (form.chosenIva !== null) return form.chosenIva;
   return known ? known.iva_percent : categoryRate(form.category);
 }
 
 /** The rate is shown only where it may not be 4 %. */
 export function asksRate(form: ManualItemForm, products: readonly PriceBookRow[]): boolean {
-  const rate = knownProduct(form.productName, products)?.iva_percent;
+  const rate = matchedProduct(form, products)?.iva_percent;
   return categoryRate(form.category) === null || (rate !== undefined && rate !== null && rate !== 4);
 }
 
@@ -110,7 +128,7 @@ export function syncManual(form: ManualItemForm, products: readonly PriceBookRow
   const c = cost !== null && cost > 0 ? cost : 0;
   const rate = manualRate(form, products);
   if (form.priced) return { ...form, pricing: withCost(withIva(form.pricing, rate), c) };
-  const known = knownProduct(form.productName, products);
+  const known = matchedProduct(form, products);
   const current = keepPrice && known?.is_active && known.sold_by === "weight" ? known.price_per_kg : null;
   if (current === null || current === undefined) return { ...form, pricing: initPricing(c, rate), isPromo: false };
   return { ...form, pricing: keptPrice(c, rate, current), isPromo: known?.is_promo ?? false };
@@ -136,6 +154,7 @@ export function buildManualItemInput(form: ManualItemForm, products: readonly Pr
   const productName = form.productName.trim();
   if (productName.length < 2) errors.product_name = "Escribe el nombre del producto (mínimo 2 letras).";
   else if (productName.length > 80) errors.product_name = "Máximo 80 caracteres.";
+  if (nearProduct(form, products) && sameAnswer(form) === undefined) errors.same_as = "Di si es el mismo producto.";
 
   const cost = parseDecimalInput(form.costInput);
   if (cost === null) errors.cost_per_kg = "Introduce el coste en €/kg.";
@@ -165,7 +184,8 @@ export function buildManualItemInput(form: ManualItemForm, products: readonly Pr
   if (Object.keys(errors).length > 0 || !pricing.ok) return { ok: false, fieldErrors: errors };
 
   const candidate = {
-    product_name: productName,
+    // The product's own name, so that no second one is made.
+    product_name: matchedProduct(form, products)?.name ?? productName,
     category_bracket: form.category,
     cost_per_kg: cost,
     total_weight_kg: totalWeight,
@@ -191,6 +211,7 @@ const KNOWN_FIELDS: ReadonlySet<string> = new Set<ManualItemField>([
   "crate_weight_kg",
   "crates_by_shop",
   "iva_percent",
+  "same_as",
   "is_promo",
   "supplier_name",
 ]);

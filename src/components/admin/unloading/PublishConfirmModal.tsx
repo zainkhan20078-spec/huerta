@@ -9,7 +9,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
 import { OPEN_PUBLISHED_WINDOW_DAYS } from "@/lib/admin/drafts";
 import { figure, int, keepTogether, kg } from "@/lib/admin/figures";
-import { PRICING_ISSUE_MESSAGES } from "@/lib/admin/pricing";
+import { minus, PRICING_ISSUE_MESSAGES } from "@/lib/admin/pricing";
 import { publishSentence, type PublishSummary } from "@/lib/admin/publish-summary";
 import type { DraftLineDto } from "@/lib/admin/types";
 import { useFeature, useFeatures } from "@/lib/features/client";
@@ -25,8 +25,8 @@ export interface PublishConfirmModalProps {
   drafts: readonly DraftLineDto[];
   shops: readonly Shop[];
   onClose: () => void;
-  /** Published: the parent closes the modal and shows `message` as a toast. */
-  onDone: (message: string) => void;
+  /** Published: the parent closes the modal, shows `message` as a toast and keeps `changed` on screen. */
+  onDone: (message: string, changed: string[]) => void;
 }
 
 /** What goes into the stock of each shop, by the average weight of a crate in each invoice. */
@@ -93,7 +93,7 @@ function Doubts({ summary, crateScanOn, windowDays }: { summary: PublishSummary;
   if (summary.lowMarkup.length > 0) {
     doubts.push({
       key: "low",
-      text: `Con un margen sobre coste por debajo del ${formatPercent(LOW_MARKUP_THRESHOLD_PERCENT)}: ${summary.lowMarkup.map((l) => `${l.product_name}, ${formatPercent(l.markup)}`).join("; ")}.`,
+      text: `Con un margen sobre coste por debajo del ${formatPercent(LOW_MARKUP_THRESHOLD_PERCENT)}: ${summary.lowMarkup.map((l) => `${l.product_name}, ${minus(formatPercent(l.markup))}`).join("; ")}.`,
     });
   }
   if (summary.rateDoubts.length > 0) {
@@ -126,8 +126,8 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
 
   const confirm = async () => {
     if (!summary.canPublish) return;
-    const message = await publish(summary.items);
-    if (message !== null) onDone(message);
+    const done = await publish(summary.items);
+    if (done !== null) onDone(done.message, done.changed);
   };
 
   return (

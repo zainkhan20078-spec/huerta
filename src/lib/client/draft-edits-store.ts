@@ -25,6 +25,9 @@ const DraftEditSchema = z.object({
   isPromo: z.boolean(),
   updatedAt: z.number().finite(),
   iva: IvaRateSchema.optional(),
+  shopPrice: z.number().finite().nullable().optional(),
+  untouched: z.boolean().optional(),
+  offerSet: z.boolean().optional(),
 });
 const DraftEditsSchema = z.record(z.string().max(64), DraftEditSchema);
 

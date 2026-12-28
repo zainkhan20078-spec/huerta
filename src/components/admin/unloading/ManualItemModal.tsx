@@ -12,7 +12,7 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { TextField } from "@/components/ui/TextField";
 import { useMutation } from "@/hooks/useMutation";
 import { totalCrates } from "@/lib/admin/drafts";
-import { asksRate, buildManualItemInput, initialManualItemForm, manualRate, syncManual, type ManualItemFieldErrors, type ManualItemForm } from "@/lib/admin/manual-item";
+import { asksRate, buildManualItemInput, initialManualItemForm, manualRate, nearProduct, sameAnswer, syncManual, type ManualItemFieldErrors, type ManualItemForm } from "@/lib/admin/manual-item";
 import type { PriceBookRow } from "@/lib/price-book";
 import { useFeature } from "@/lib/features/client";
 import { CATEGORY_BRACKETS, type CategoryBracket } from "@/lib/contracts";
@@ -49,6 +49,15 @@ export function ManualItemModal({ shops, products, onClose, onDone }: ManualItem
 
   const update = (patch: Partial<ManualItemForm>) => setForm((f) => syncManual({ ...f, ...patch }, products, keepPrice));
   const rate = manualRate(form, products);
+  const near = nearProduct(form, products);
+
+  /** What is missing may be off the screen: bring it into view and give it the focus. */
+  const goTo = (id: string) =>
+    requestAnimationFrame(() => {
+      const box = document.getElementById(id);
+      box?.scrollIntoView({ block: "center" });
+      box?.querySelector("button")?.focus({ preventScroll: true });
+    });
   const crateTotal = totalCrates(form.crates);
   const totalKg = parseDecimalInput(form.totalWeightInput);
   const estimatedCrateGrams = form.crateWeightInput.trim() === "" && totalKg !== null && totalKg > 0 && crateTotal > 0 ? Math.round(kgToGrams(totalKg) / crateTotal) : null;
@@ -57,7 +66,11 @@ export function ManualItemModal({ shops, products, onClose, onDone }: ManualItem
     create.reset();
     const built = buildManualItemInput(form, products);
     setErrors(built.ok ? {} : built.fieldErrors);
-    if (!built.ok) return;
+    if (!built.ok) {
+      if (built.fieldErrors.same_as) goTo("manual-same");
+      else if (built.fieldErrors.iva_percent) goTo("manual-iva");
+      return;
+    }
     const content = JSON.stringify(built.input);
     if (sent.current?.content !== content) sent.current = { content, id: randomUuid() };
     const outcome = await create.run({ ...built.input, request_id: sent.current.id });
@@ -115,8 +128,23 @@ export function ManualItemModal({ shops, products, onClose, onDone }: ManualItem
           />
         </fieldset>
 
+        {near && sameAnswer(form) === undefined && (
+          <fieldset id="manual-same" className="flex flex-col gap-2">
+            <legend className="mb-2 font-semibold">Ya existe «{near.name}». ¿Es el mismo producto?</legend>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Button size="lg" onClick={() => update({ sameAs: { name: form.productName, same: true } })}>
+                Es «{near.name}»
+              </Button>
+              <Button size="lg" onClick={() => update({ sameAs: { name: form.productName, same: false } })}>
+                Es otro producto
+              </Button>
+            </div>
+            {errors.same_as && <p className="text-sm font-semibold text-alert-ink">{errors.same_as}</p>}
+          </fieldset>
+        )}
+
         {asksRate(form, products) && (
-          <fieldset className="flex flex-col gap-2">
+          <fieldset id="manual-iva" className="flex flex-col gap-2">
             <legend className="mb-2 text-sm font-semibold text-ink-muted">IVA</legend>
             <RateChooser label="IVA" selected={rate} onChoose={(chosenIva) => update({ chosenIva })} />
             {errors.iva_percent && rate === null && <p className="text-sm font-semibold text-alert-ink">{errors.iva_percent}</p>}

@@ -1,7 +1,7 @@
 import { SHOP_IDS, type ShopId } from "@/lib/contracts";
 import { formatCount, formatInt, formatPercent, toCents } from "@/lib/money";
 import { bigPriceChanges, type PriceChange } from "@/lib/closing/price-words";
-import { gramsForCrates, remainingCrates, type ResolvedDraft } from "./drafts";
+import { gramsForCrates, remainingCrates, shopPriceOf, type ResolvedDraft } from "./drafts";
 import { isLowMarkup, toPublishItem, type PricingIssue, type PublishItem } from "./pricing";
 import { rateQuestion } from "./rates";
 
@@ -89,7 +89,7 @@ export function computePublishSummary(drafts: readonly ResolvedDraft[]): Publish
       const note = paper === null || paper === iva ? `antes ${formatPercent(d.line.product_iva ?? iva)}` : `la factura dice ${formatPercent(paper)}`;
       rateDoubts.push({ ...ref(d), words: `${d.line.product_name}, ${formatPercent(iva)} (${note})` });
     }
-    const result = toPublishItem(d.line.invoice_line_id, d.pricing, d.isPromo);
+    const result = toPublishItem(d.line.invoice_line_id, d.pricing, d.isPromo, shopPriceOf(d.line));
     if (result.ok) items.push(result.item);
     else blocked.push({ ...ref(d), issues: result.issues });
 
