@@ -280,6 +280,23 @@ describe("off is refused on a direct call, and on again works with the data inta
     expect(await approveTransfer({ transfer_id: pending.id })).toMatchObject({ ok: true });
   });
 
+  it("transfers: never below zero where the screens say that the till is on", async () => {
+    const stock = async (shop: number) => Number((await rows<{ grams: string }>(`select coalesce(sum(grams_delta), 0)::text as grams from public.inventory_ledger where shop_id = ${shop} and product_id = '${NARANJA}'`))[0].grams);
+    for (const shop of [1, 2, 3] as const) {
+      const [{ on }] = await rows<{ on: boolean }>(`select private.till_is_on(${shop}::smallint) as on`);
+      expect([shop, on]).toEqual([shop, await featureOn("till", shop)]);
+    }
+    const [before, crate] = [await stock(1), 15_000];
+    expect(before).toBeGreaterThan(0);
+    await actAs(2);
+    const asked = await transfers(post("/api/pos/transfers", { from_shop_id: 1, to_shop_id: 2, product_id: NARANJA, crates_requested: Math.floor(before / crate) + 1 }));
+    expect(asked.status).toBe(201);
+    const { transfer } = (await asked.json()) as { transfer: { id: string } };
+    await actAs("owner");
+    expect(await approveTransfer({ transfer_id: transfer.id })).toMatchObject({ ok: false, error: { code: "TRANSFER_EXCEEDS_STOCK" } });
+    expect(await stock(1)).toBe(before);
+  });
+
   it("goods added by hand", async () => {
     await change(set("manual_items", null, false));
     await actAs("owner");
@@ -435,7 +452,6 @@ describe("when the switches cannot be read", () => {
     vi.resetModules();
     const fresh = await import("@/lib/features/server");
     backend.settingsUnreadable = true;
-    vi.stubEnv("DEMO_MODE", "");
     for (const shop of [1, 2, 3] as const) expect(await fresh.featureOn("till", shop)).toBe(true);
   });
 
@@ -448,14 +464,14 @@ describe("when the switches cannot be read", () => {
     expect(backend.requests).toContain("POST rpc/inventory_snapshot");
   });
 
-  it("has a demo's defaults only in a demo", async () => {
-    // The demo sells on the tablet in Shops 1 and 2, with the simulator; Shop 3 sells on its scales.
+  it("takes a demo's defaults from its database, never from being a demo", async () => {
+    // This one sells on the tablet in Shops 1 and 2, with the simulator; Shop 3 sells on its scales (supabase/seed.sql).
     expect(await Promise.all([1, 2, 3].map((shop) => featureOn("till", shop as ShopId)))).toEqual([true, true, false]);
-    expect(await featureOn("scale_simulator", 1)).toBe(true);
+    expect(await Promise.all([1, 2, 3].map((shop) => featureOn("scale_simulator", shop as ShopId)))).toEqual([true, true, true]);
     const demo = backend.client;
     const empty = { data: [], error: null };
     backend.client = { from: () => ({ select: async () => empty }) };
-    vi.stubEnv("DEMO_MODE", "");
+    expect(process.env.DEMO_MODE).toBe("1");
     try {
       expect(await featureOn("scale_simulator", 1)).toBe(false);
       expect(await featureOn("till", 1)).toBe(false);

@@ -45,14 +45,6 @@ export const WHEN_UNKNOWN: readonly FeatureOverride[] = FEATURE_KEYS.filter((key
   baseline: true,
 }));
 
-/** A demo's own defaults (`demoShops`), as baseline rows: placed before the stored ones, they win over them. */
-export function demoDefaults(): FeatureOverride[] {
-  return FEATURE_KEYS.flatMap((key) => {
-    const shops = FEATURES[key].demoShops;
-    return shops === undefined ? [] : SHOP_IDS.map((shop) => ({ key, shop_id: shop, enabled: shops.includes(shop), baseline: true }));
-  });
-}
-
 function find(overrides: readonly FeatureOverride[], key: FeatureKey, shopId: number | null): boolean | undefined {
   return overrides.find((o) => !o.baseline && o.key === key && o.shop_id === shopId)?.enabled;
 }

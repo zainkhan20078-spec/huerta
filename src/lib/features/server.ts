@@ -3,7 +3,6 @@ import { connection } from "next/server";
 import { cache } from "react";
 import { z } from "zod";
 import { isShopId, type ShopId } from "@/lib/contracts";
-import { isDemoMode } from "@/lib/demo/config";
 import { AppError } from "@/lib/errors";
 import { log } from "@/lib/log";
 import { isPublicDemo } from "@/lib/public-demo/config";
@@ -12,7 +11,7 @@ import { callRpc, rpcAppError } from "@/lib/supabase/rpc-errors";
 import { getServiceClient, type ServiceClient } from "@/lib/supabase/server";
 import { DbInt } from "@/lib/supabase/values";
 import { FEATURES, isFeatureKey, type FeatureKey } from "./registry";
-import { changeProblem, demoDefaults, FeatureOverrideSchema, isOn, WHEN_UNKNOWN, type FeatureChange, type FeatureOverride } from "./resolve";
+import { changeProblem, FeatureOverrideSchema, isOn, WHEN_UNKNOWN, type FeatureChange, type FeatureOverride } from "./resolve";
 
 /**
  * Server side of the feature switches.
@@ -59,12 +58,6 @@ function remember(overrides: readonly FeatureOverride[]): void {
   if (!isPublicDemo()) lastRead = [...overrides];
 }
 
-/**
- * The local demo's defaults (docs/DEMO.md): they win over the stored defaults, and the owner's
- * choices win over both. The public demo has its own stored in its database.
- */
-const localDemoDefaults = (): FeatureOverride[] => (isDemoMode() ? demoDefaults() : []);
-
 const OverrideRowsSchema = z.array(FeatureOverrideSchema);
 
 const MenuSchema = z.object({
@@ -91,8 +84,8 @@ async function readStored(client: ServiceClient): Promise<FeatureOverride[]> {
   return readRows("feature_settings", OverrideRowsSchema, await client.from("feature_settings").select("key, shop_id, enabled, baseline"));
 }
 
-/** The menu: revision, stored overrides and their newest changes. Throws. */
-function readMenu(historyLimit: number): Promise<FeatureMenu> {
+/** The menu "Funciones": revision, stored overrides (with the installation's defaults) and their newest changes. Throws. */
+export function loadFeatureMenu(historyLimit: number): Promise<FeatureMenu> {
   return callRpc(getServiceClient(), "feature_settings_snapshot", { p_history: historyLimit }, MenuSchema);
 }
 
@@ -103,7 +96,7 @@ function readMenu(historyLimit: number): Promise<FeatureMenu> {
  */
 export function overridesInForce(stored: readonly FeatureOverride[] | undefined): FeatureOverride[] {
   if (stored !== undefined) remember(stored);
-  return [...localDemoDefaults(), ...(stored ?? lastRead ?? WHEN_UNKNOWN)];
+  return [...(stored ?? lastRead ?? WHEN_UNKNOWN)];
 }
 
 /** The overrides for this request. In a shop it never throws (see the fallbacks above). */
@@ -145,7 +138,7 @@ async function write(changes: readonly FeatureChange[], menu: FeatureMenu, expec
   if (menu.revision !== expectedRevision) throw rpcAppError("SETTINGS_CONFLICT");
   if (changes.length === 0) return;
   // The rules are checked against the revision being written: the database refuses any other.
-  const problem = changeProblem([...localDemoDefaults(), ...menu.overrides], changes);
+  const problem = changeProblem(menu.overrides, changes);
   if (problem) throw new AppError(422, problem.code, problem.message);
   const state = await callRpc(
     getServiceClient(),
@@ -161,19 +154,13 @@ async function write(changes: readonly FeatureChange[], menu: FeatureMenu, expec
   remember(state.overrides);
 }
 
-/** The menu "Funciones": revision, overrides (with the installation's and the local demo's defaults) and recent changes. Throws. */
-export async function loadFeatureMenu(historyLimit: number): Promise<FeatureMenu> {
-  const menu = await readMenu(historyLimit);
-  return { ...menu, overrides: [...localDemoDefaults(), ...menu.overrides] };
-}
-
 export async function changeFeatures(changes: readonly FeatureChange[], expectedRevision: number, actor: FeatureActor): Promise<void> {
-  await write(changes, await readMenu(0), expectedRevision, actor);
+  await write(changes, await loadFeatureMenu(0), expectedRevision, actor);
 }
 
 /** Removes every choice of the owner. The installation's defaults and rows of unknown keys stay. */
 export async function restoreDefaultFeatures(expectedRevision: number, actor: FeatureActor): Promise<void> {
-  const menu = await readMenu(0);
+  const menu = await loadFeatureMenu(0);
   const changes = menu.overrides.flatMap((o): FeatureChange[] => {
     if (o.baseline || !isFeatureKey(o.key) || FEATURES[o.key].locked !== undefined) return [];
     if (o.shop_id !== null && !isShopId(o.shop_id)) return [];

@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import { schemaScripts } from "../../scripts/lib/schema.mjs";
-import { readSql, ROOT, setupTestDb, SQL_FILES } from "./helpers";
+import { createTestDb, readSql, ROOT, setupTestDb, SQL_FILES } from "./helpers";
 
 /** The storage of the feature switches: who may touch it, and what the one write does. */
 
@@ -125,8 +125,12 @@ describe("the installation's default for the tills", () => {
   const each = (enabled: boolean) => [1, 2, 3].map((shop_id) => ({ shop_id, enabled }));
 
   it("is off in a new installation", async () => {
-    // Here the migrations ran before the seed, so there were no sales yet.
-    expect(await tills(db())).toEqual(each(false));
+    const database = await createTestDb();
+    try {
+      expect(await tills(database)).toEqual(each(false));
+    } finally {
+      await database.close();
+    }
   });
 
   it("is on where there were already sales, and is decided only once", async () => {

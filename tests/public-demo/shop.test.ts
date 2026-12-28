@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { InventoryRow } from "@/lib/contracts";
-import { demoDefaults, isOn, type FeatureOverride } from "@/lib/features/resolve";
+import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { applyLedgerToCatalog, catalogFromSnapshot, stockGrams, type CatalogState } from "@/lib/pos/catalog";
 import type { DemoShop } from "@/lib/public-demo/engine";
 import { HISTORY_DAYS } from "@/lib/public-demo/trade";
@@ -276,8 +276,8 @@ describe("visitors", () => {
       ana.client(shop).rpc("set_feature_settings", { p_changes: [{ key, shop_id, enabled: false }], p_expected_revision: expected, p_changed_by: "owner" });
 
     const untouched = await state(ana, one);
-    // As registry.ts has a demo, but with the till on in the three shops: every door of the start page leads to one.
-    const start = demoDefaults().map((o) => (o.key === "till" ? { ...o, enabled: true } : o));
+    // The till and the simulated scale are on in the three shops: every door of the start page leads to one.
+    const start = ["till", "scale_simulator"].flatMap((key) => [1, 2, 3].map((shop_id) => ({ key, shop_id, enabled: true, baseline: true })));
     expect([...untouched.overrides].sort(byKey)).toEqual(start.sort(byKey));
     const first = await read<State>(change(one, untouched.revision, "waste", 1));
     const second = await read<State>(change(two, first.revision, "offers", null)); // the same number on an instance that replays the first

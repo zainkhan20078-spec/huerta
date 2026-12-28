@@ -280,8 +280,10 @@ const on = useFeature("loyalty_points");
 - `POST /api/pos/sales` never reads the switches: a sale made or queued offline is always accepted.
 - Reading never fails: the last switches the server read, then the registry defaults. A till also remembers
   the last ones it received, and applies a change only between tickets.
-- The scale simulator is off unless the owner switches it on, except in the two demos (`demoShops` in the
-  registry). A simulated weight is refused where weights are accepted
+- An installation's own defaults are `baseline` rows in its database, so the app and the functions of the
+  database (a transfer never takes a shop below zero while its till is on) go by the same switches. The two demos
+  store theirs like any shop: `supabase/seed.sql`, `supabase/demo/catalogue.sql`.
+- The scale simulator is off unless the owner switches it on, except in those demos. A simulated weight is refused where weights are accepted
   (`checkScaleWeight`); the server cannot tell a simulated sale from a real one.
 - `src/lib/features/server.ts` is the only reader and writer. The public demo uses the same tables, in each
   visitor's own copy of the shop (§10).

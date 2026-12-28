@@ -52,4 +52,27 @@ describe("private.till_on", () => {
       await db.close();
     }
   });
+
+  it("and private.till_is_on, which guards the stock of a transfer, agree with isOn() whatever is stored", { timeout: 120_000 }, async () => {
+    const db = await createTestDb();
+    try {
+      const client = supabaseOver(db);
+      const choices = [undefined, true, false] as const;
+      const seen = new Set<string>();
+      // The owner's choice for the shop and for all, and this installation's default for the shop and for all: any of them may be missing.
+      for (const own of choices) for (const all of choices) for (const ownDefault of choices) for (const allDefault of choices) {
+        await db.query("delete from public.feature_settings where key = 'till'");
+        for (const [shop, enabled, baseline] of [[1, own, false], [null, all, false], [1, ownDefault, true], [null, allDefault, true]] as const) {
+          if (enabled !== undefined) await db.query("insert into public.feature_settings (key, shop_id, enabled, updated_by, baseline) values ('till', $1, $2, 'test', $3)", [shop, enabled, baseline]);
+        }
+        const app = isOn(await loadFeatureOverrides(client), "till", 1);
+        const stored = JSON.stringify({ own, all, ownDefault, allDefault });
+        expect([stored, await value(db, "private.till_is_on(1::smallint)"), await value(db, "private.till_on(1::smallint, clock_timestamp())")]).toEqual([stored, app, app]);
+        seen.add(`${stored} ${app}`);
+      }
+      expect(seen.size).toBe(81);
+    } finally {
+      await db.close();
+    }
+  });
 });

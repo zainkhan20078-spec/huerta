@@ -22,6 +22,24 @@ begin;
 update public.shops set name = 'Tienda ' || id where name like 'Shop %';
 
 -- -----------------------------------------------------------------------------
+-- "Funciones" as this demo starts: Tienda 1 and 2 sell on the tablet, Tienda 3 on its
+-- own scales, and every tablet has the simulated scale. Stored as an installation's own
+-- defaults (the owner's choices win over them), so that the app and the functions of the
+-- database go by the same switches. The tests of an update load this file into a schema that
+-- has no switches yet: there the migration decides, as in a shop that was already selling.
+-- -----------------------------------------------------------------------------
+do $$
+begin
+  if to_regclass('public.feature_settings') is not null then
+    insert into public.feature_settings (key, shop_id, enabled, updated_by, baseline)
+    select d.key, s.id, d.every_shop or s.id <= 2, 'demo', true
+      from public.shops s, (values ('till', false), ('scale_simulator', true)) as d (key, every_shop)
+    on conflict (key, shop_id, baseline) do update set enabled = excluded.enabled, updated_by = excluded.updated_by;
+  end if;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- Suppliers (fictional)
 -- -----------------------------------------------------------------------------
 insert into public.suppliers (id, name, tax_id) values

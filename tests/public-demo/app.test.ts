@@ -24,7 +24,7 @@ import { ErrorScreen } from "@/components/ui/ErrorScreen";
 import { loadDraftWorkspace, loadTransfers } from "@/lib/admin/queries";
 import { requireOwner } from "@/lib/auth/session";
 import { AnalyzeCratePhotoResponseSchema, ParseInvoicesResponseSchema, type ParseInvoicesResponse } from "@/lib/contracts";
-import { demoDefaults, isOn } from "@/lib/features/resolve";
+import { isOn } from "@/lib/features/resolve";
 import { loadFeatureMenu, loadFeatureOverrides } from "@/lib/features/server";
 import { PosInventoryResponseSchema } from "@/lib/pos/schemas";
 import { restartDemo } from "@/lib/public-demo/actions";
@@ -122,7 +122,7 @@ describe("the first screens", () => {
     expect(isShopOpen()).toBe(true);
     expect(await loadShops(createDemoClient())).toEqual(shops);
     expect(await loadFeatureOverrides()).toEqual(switches);
-    expect(switches).toHaveLength(demoDefaults().length);
+    expect(switches).toHaveLength(6); // the till and the simulated scale in each shop
   });
 });
 

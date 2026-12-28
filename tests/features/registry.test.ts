@@ -66,10 +66,6 @@ describe("feature registry", () => {
 
   it("keeps existing behaviour by default, except the till and the scale simulator", () => {
     expect(FEATURE_KEYS.filter((k) => !FEATURES[k].defaultOn)).toEqual(["till", "scale_simulator"]);
-    // The demos sell on the tablet in Shops 1 and 2; Shop 3 sells on its scales.
-    expect(FEATURE_KEYS.filter((k) => FEATURES[k].demoShops)).toEqual(["till", "scale_simulator"]);
-    expect(FEATURES.till.demoShops).toEqual([1, 2]);
-    expect(FEATURES.scale_simulator.demoShops).toEqual([1, 2, 3]);
     // Unreadable switches must never stop a sale.
     expect(FEATURE_KEYS.filter((k) => FEATURES[k].onWhenUnknown)).toEqual(["till"]);
     expect(FEATURES.scale_simulator.onWarning).toMatch(/pesos inventados/);

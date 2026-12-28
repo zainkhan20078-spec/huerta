@@ -1,4 +1,4 @@
-import type { PaymentMethod, ShopId } from "@/lib/contracts";
+import type { PaymentMethod } from "@/lib/contracts";
 
 /**
  * Every feature the owner sees in "Funciones" (/admin/ajustes), declared once. Client-safe.
@@ -12,7 +12,8 @@ import type { PaymentMethod, ShopId } from "@/lib/contracts";
  * app had before the switch existed, with two exceptions: the scale simulator is off, so a
  * real till never charges an invented weight, and the till is off in a new installation,
  * until metrology and the gestor confirm it (an installation that was already selling keeps
- * it on: see the migration). The demos differ, see `demoShops`. `description` is one short
+ * it on: see the migration). The demos store defaults of their own in their databases
+ * (supabase/seed.sql, supabase/demo/catalogue.sql). `description` is one short
  * sentence in Spanish: what the feature does. The menu says once, for all of them, that what is
  * switched off stops and nothing is deleted.
  */
@@ -66,8 +67,6 @@ export interface FeatureSpec<K extends string = string> {
   offWarning?: string;
   /** The same, before switching it on. */
   onWarning?: string;
-  /** The shops where it is on by default in the local demo, whatever `defaultOn` says (the public one: supabase/demo/catalogue.sql). */
-  demoShops?: readonly ShopId[];
   /** What it counts as when the switches cannot be read and none were ever received. */
   onWhenUnknown?: boolean;
   /** Has a confirmation of its own: never switched on as part of switching something else. */
@@ -85,7 +84,6 @@ const definitions = {
     group: "caja",
     defaultOn: false,
     neededAs: { name: "la caja", off: "apagada" },
-    demoShops: [1, 2],
     // A failure must never stop a sale.
     onWhenUnknown: true,
     askedAlone: true,
@@ -151,7 +149,6 @@ const definitions = {
     description: "Pone un peso inventado con un control deslizante, solo para pruebas.",
     group: "caja",
     defaultOn: false,
-    demoShops: [1, 2, 3],
     perShop: true,
     affectsTills: true,
     onWarning: "Las ventas hechas con el simulador usan pesos inventados: no lo enciendas para cobrar a clientes.",
