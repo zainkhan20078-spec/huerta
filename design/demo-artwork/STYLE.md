@@ -10,7 +10,8 @@ A Spanish crate label: one flat ground, one big piece of produce, a few inks, pr
 
 ## Ink
 - Colours come from `lib/inks.mjs` only. New ink: append it on its own line at the end.
-- One flat ground per picture. Never near-black (the price card is #1F2623) and never the OFERTA yellow #FFD21F.
+- One flat ground per picture. Never near-black (the price card is #1F2623).
+- **Never a yellow or amber ground, or anything near one** (oro, paja, limon, ocre, arcilla, cream, canela, cuero, naranja, oliva, lima, brote): yellow means OFERTA and nothing else. `print()` refuses such a ground. Those inks are still for the produce itself.
 - Choose the ground by brightness first: subject and ground must still separate in greyscale (sold-out tiles are grey). Orange on lilac failed; orange on pale lavender passed.
 
 ## Light, shade, edges

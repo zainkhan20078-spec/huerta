@@ -4,7 +4,7 @@ import { woodScoop } from "../lib/pantry.mjs";
 import { lentil } from "../lib/pulses.mjs";
 
 const art = {
-  ground: INK.oro,
+  ground: INK.cielo,
   draw(r) {
     const scoop = woodScoop(r, 570, 260, 1.18);
     const tones = [[INK.siena, INK.cuero, INK.paja], [INK.nogal, INK.siena, INK.arcilla], [INK.nogal, INK.ladrillo, INK.coral]];

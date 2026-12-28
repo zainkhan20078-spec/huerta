@@ -1,6 +1,6 @@
 // The "press": every picture goes through the same ground, rough ink edge, uneven
 // ink coverage and paper flecks, so they look pulled from one print run.
-import { INK } from "./inks.mjs";
+import { INK, readsAsYellow } from "./inks.mjs";
 import { dots, rng } from "./shapes.mjs";
 
 export const WIDTH = 800;
@@ -10,6 +10,7 @@ export const BLEED = 24;
 
 /** `art` is { slug, ground, draw(random) }. Returns a complete SVG document, bleed included. */
 export function print(art) {
+  if (readsAsYellow(art.ground)) throw new Error(`${art.slug}: yellow and amber grounds are reserved for OFERTA`);
   const r = rng(art.slug);
   const body = art.draw(r);
   const flecks = dots(rng(`${art.slug}/paper`), 300, [0, 0, WIDTH, HEIGHT], [0.7, 1.7]);

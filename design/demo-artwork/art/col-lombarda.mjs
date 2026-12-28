@@ -6,7 +6,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, oval, smooth, spine } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.oro,
+  ground: INK.salvia,
   draw(r) {
     const head = smooth(oval(676, 186, 168, 164, { count: 12, jitter: 0.015, r }));
     return [

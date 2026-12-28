@@ -7,7 +7,7 @@ import { brush, dots, place, smooth } from "../lib/shapes.mjs";
 const DATE = [[-120, -4], [-104, -40], [-56, -56], [10, -54], [72, -54], [112, -32], [122, 6], [104, 40], [56, 56], [-12, 52], [-68, 54], [-108, 32]];
 
 const art = {
-  ground: INK.paja,
+  ground: INK.lavanda,
   draw(r) {
     const tray = smooth([[402, 10, 1], [860, -30, 1], [890, 318, 1], [498, 392, 1]]);
     const inner = smooth([[432, 34, 1], [840, -2, 1], [864, 292, 1], [520, 354, 1]]);

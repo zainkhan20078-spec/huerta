@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, leaf, veins } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.oro,
+  ground: INK.coral,
   draw(r) {
     return [
       chard(r, { id: "a", midrib: [[650, 650], [540, 470], [390, 300], [246, 112]], width: 132, start: 0.3, dark: INK.bosque, light: INK.verde, stalk: 62 }),
