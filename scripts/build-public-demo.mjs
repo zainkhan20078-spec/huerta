@@ -11,7 +11,8 @@
  * next.config.ts packs the first two into the server functions and writes the third into the code.
  *
  * It stops the build, so nothing is deployed and the version that is live stays live, when the
- * flag is mistyped or when the project holds a real shop's variables.
+ * flag is unclear, when a demo project holds a real shop's variables, and on Vercel when a real
+ * shop has one of the demo's published PINs.
  */
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
@@ -19,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import nextEnv from "@next/env";
+import { isDemoBuild, PUBLISHED_PINS } from "../src/lib/public-demo/flag.mjs";
 import { SHOP_VARIABLES } from "../src/lib/public-demo/shop-variables.mjs";
 import { readScript, schemaScripts } from "./lib/schema.mjs";
 
@@ -32,9 +34,23 @@ const IMAGES_DIR = path.join(ROOT, "public/demo/products");
  * @returns {{ kind: "shop" } | { kind: "demo" } | { kind: "refused"; message: string }}
  */
 export function decideBuild(env) {
-  const flag = (env.PUBLIC_DEMO ?? "").trim();
-  if (["", "0", "false", "off"].includes(flag)) return { kind: "shop" };
-  if (flag !== "1") return { kind: "refused", message: "PUBLIC_DEMO must be exactly 1 (the public demo), or not set at all (a real shop)." };
+  let demo;
+  try {
+    demo = isDemoBuild(env);
+  } catch (err) {
+    return { kind: "refused", message: /** @type {Error} */ (err).message };
+  }
+  if (!demo) {
+    // A developer's own computer may build with any PIN; src/lib/env.ts refuses them when a real shop starts.
+    const published = env.VERCEL ? ["OWNER_PIN", "STAFF_PIN"].filter((name) => PUBLISHED_PINS.includes((env[name] ?? "").trim())) : [];
+    if (published.length === 0) return { kind: "shop" };
+    return {
+      kind: "refused",
+      message:
+        `${published.join(" and ")} ${published.length === 1 ? "has a PIN" : "have PINs"} that the public demo's guide prints, so anybody can know ${published.length === 1 ? "it" : "them"}.\n` +
+        "Choose another PIN in this project's Environment Variables, deploy again, and tell the staff. The version that is live goes on working.",
+    };
+  }
   const present = SHOP_VARIABLES.filter((name) => env[name]?.trim());
   if (present.length === 0) return { kind: "demo" };
   return {

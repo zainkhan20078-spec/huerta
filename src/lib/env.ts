@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DEMO_PINS, demoSecret } from "./public-demo/config";
+import { PUBLISHED_PINS } from "./public-demo/flag.mjs";
 
 /**
  * Lazy, per-feature environment access.
@@ -77,7 +78,10 @@ function parseEnv<T extends z.ZodType>(feature: string, schema: T, values: EnvVa
 }
 
 const nonEmpty = z.string().trim().min(1);
-const pin4 = z.string().regex(/^\d{4}$/, "must be exactly 4 digits");
+const pin4 = z
+  .string()
+  .regex(/^\d{4}$/, "must be exactly 4 digits")
+  .refine((pin) => !isProduction() || !PUBLISHED_PINS.includes(pin), "is a PIN of the public demo, printed in its guide, so anybody can know it: choose another PIN");
 const atLeast = (minLength: number) => z.string().min(minLength, `must be at least ${minLength} characters`);
 
 /** Safe for client bundles (inlined at build time by Next.js). */

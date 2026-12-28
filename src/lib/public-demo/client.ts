@@ -6,17 +6,19 @@ import { isProduction } from "../env";
 import type { Database } from "../supabase/database.types";
 import type { ServiceClient } from "../supabase/server";
 import { demoSecret } from "./config";
-import { demoShop, forgetShop, isShopOpen, preparedRows, type DemoAnswer } from "./engine";
+import { demoShop, isShopOpen, preparedRows } from "./engine";
 import { cookieValues, VISITOR_COOKIE_SECONDS, VISITOR_COOKIES } from "./visitor";
 
 /**
  * The public demo's database client: supabase-js as everywhere else, but its "network" is a
  * function call into ./engine.ts with the changes of the visitor who is asking. The address
- * does not exist and there is no key.
+ * does not exist and there is no key. The first answer counts: supabase-js would repeat a read that
+ * failed or was refused three times, which only makes a busy demo busier.
  */
 export function createDemoClient(): ServiceClient {
   return createClient<Database>("http://demo.invalid", "demo", {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    db: { retry: false },
     global: { fetch: demoFetch },
   });
 }
@@ -56,15 +58,7 @@ async function demoFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
     if (rows) return Response.json(rows);
   }
   const shop = await demoShop(demoSecret());
-  let answer: DemoAnswer;
-  try {
-    answer = await shop.request({ method: request.method, segments, url, headers: request.headers, readBody: () => request.text(), role: "service_role" }, cookie);
-  } catch (err) {
-    forgetShop();
-    throw err;
-  }
-  // handleRest answers 5xx only when Postgres itself broke.
-  if (answer.response.status >= 500) forgetShop();
+  const answer = await shop.request({ method: request.method, segments, url, headers: request.headers, readBody: () => request.text(), role: "service_role" }, cookie);
   if (answer.cookie !== null && jar !== null) {
     cookieValues(answer.cookie).forEach((value, i) => {
       if (value === "") jar.delete(VISITOR_COOKIES[i]);

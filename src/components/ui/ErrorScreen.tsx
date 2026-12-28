@@ -22,16 +22,30 @@ export interface ErrorScreenProps {
   tone?: "error" | "info";
 }
 
+/** Public demo only: the page was refused because too many visitors came at once (src/lib/supabase/read.ts). */
+function isBusyDemo(error: unknown): boolean {
+  return process.env.PUBLIC_DEMO === "1" && typeof error === "object" && error !== null && "digest" in error && error.digest === "DEMO_BUSY";
+}
+
 /**
  * The one shape of every error / not-found boundary: what failed, what is safe, and the way
  * out (retry, home). On the page's left edge, up to 640 px; details stay in the server logs.
  */
-export function ErrorScreen({ title, message, retry, retryLabel = "Reintentar", homeHref, fullPage, tone = "error" }: ErrorScreenProps) {
+export function ErrorScreen({ title, message, error, retry, retryLabel = "Reintentar", homeHref, fullPage, tone = "error" }: ErrorScreenProps) {
   const body = (
     <div className={cn("flex w-full max-w-[40rem] flex-col gap-4", fullPage && "px-4 lg:px-6")}>
-      <Notice tone={tone} title={title}>
-        {message}
-      </Notice>
+      {isBusyDemo(error) ? (
+        <Notice tone="info" title="La demo está muy ocupada">
+          Hay muchas visitas a la vez. Espera un momento y vuelve a intentarlo.
+          <span lang="en" className="mt-1 block text-ink-muted">
+            The demo is very busy. Wait a moment, then try again.
+          </span>
+        </Notice>
+      ) : (
+        <Notice tone={tone} title={title}>
+          {message}
+        </Notice>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row">
         {retry && (
           <Button variant="primary" size="lg" icon={<RefreshCw className="size-6" aria-hidden />} onClick={() => retry()}>
