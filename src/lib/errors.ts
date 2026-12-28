@@ -89,6 +89,10 @@ export function describeError(err: unknown): ErrorDescription {
   if (err instanceof ConfigError) {
     return { status: 503, code: "NOT_CONFIGURED", message: ERROR_MESSAGES.notConfigured, unexpected: true };
   }
+  // Public demo only: too many visitors at once (src/lib/public-demo/engine.ts).
+  if (process.env.PUBLIC_DEMO === "1" && err instanceof DbError && err.code === "DEMO_BUSY") {
+    return { status: 503, code: "DEMO_BUSY", message: "La demo está muy ocupada en este momento. Espera un poco y vuelve a intentarlo.", unexpected: false };
+  }
   if (err instanceof DbError || isTimeoutOrAbort(err)) {
     return { status: 503, code: "DB_UNAVAILABLE", message: ERROR_MESSAGES.dbUnavailable, unexpected: true };
   }

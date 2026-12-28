@@ -7,8 +7,8 @@ const VALID_ENV: Record<string, string> = {
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon-key",
   SUPABASE_SERVICE_ROLE_KEY: "service-role-key",
   AUTH_SECRET: "a".repeat(32),
-  OWNER_PIN: "1234",
-  STAFF_PIN: "5678",
+  OWNER_PIN: "2468",
+  STAFF_PIN: "1357",
   CRON_SECRET: "c".repeat(16),
   GEMINI_API_KEY: "gemini-key",
   BOT_PROVIDER: "telegram",
@@ -106,5 +106,29 @@ describe("assertProductionEnv", () => {
       "[internal-api] invalid environment variable — INTERNAL_API_SECRET: must be at least 16 characters",
       "[gemini] invalid or missing environment variables — GEMINI_API_KEY: missing",
     ]);
+  });
+});
+
+describe("the PINs printed in the public demo's guide", () => {
+  it.each([
+    ["OWNER_PIN", "1234"],
+    ["OWNER_PIN", "5678"],
+    ["STAFF_PIN", "1234"],
+    ["STAFF_PIN", "5678"],
+  ])("keep a real shop from starting with %s=%s, and the message says what to change", (name, pin) => {
+    vi.stubEnv("NODE_ENV", "production");
+    stubEnv({ [name]: pin });
+    const message = configErrorMessage(assertProductionEnv);
+    expect(message).toContain(name);
+    expect(message).toMatch(/public demo.*choose another PIN/);
+    expect(() => getAuthEnv()).toThrow(ConfigError); // and nobody signs in with it either
+  });
+
+  it("go on working in development and in tests", () => {
+    for (const mode of ["development", "test"] as const) {
+      vi.stubEnv("NODE_ENV", mode);
+      stubEnv({ OWNER_PIN: "1234", STAFF_PIN: "5678" });
+      expect(getAuthEnv()).toMatchObject({ ownerPin: "1234", staffPin: "5678" });
+    }
   });
 });

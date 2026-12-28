@@ -14,8 +14,8 @@ vi.mock("@/lib/supabase/server", () => ({ getServiceClient: () => ({ rpc: mocks.
 const { loginWithPin } = await import("@/app/login/actions");
 
 const SECRET = TEST_AUTH_SECRET;
-const OWNER_PIN = "1234";
-const STAFF_PIN = "5678";
+const OWNER_PIN = "2468";
+const STAFF_PIN = "1357";
 const WRONG_PIN = "0000";
 const DEVICE_ID = "6f1c2b8e-4d3a-4f5e-9a7b-1c2d3e4f5a6b";
 

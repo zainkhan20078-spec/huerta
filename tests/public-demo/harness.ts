@@ -22,18 +22,20 @@ export async function open(at: number | (() => number) = NOON, history?: number)
   return shop;
 }
 
-/** One browser: keeps its cookie, and may be answered by any instance. */
+/** One browser at the internet address `from`: keeps its cookie, and may be answered by any instance. */
 export class Browser {
   cookie = "";
+  constructor(private readonly from = "") {}
   client(shop: DemoShop): SupabaseClient {
     return createClient("http://demo.invalid", "demo", {
       auth: { persistSession: false, autoRefreshToken: false },
+      db: { retry: false },
       global: {
         fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
           const request = new Request(input, init);
           const url = new URL(request.url);
           const segments = url.pathname.split("/").filter(Boolean).slice(2).map(decodeURIComponent);
-          const answer = await shop.request({ method: request.method, segments, url, headers: request.headers, readBody: () => request.text(), role: "service_role" }, this.cookie);
+          const answer = await shop.request({ method: request.method, segments, url, headers: request.headers, readBody: () => request.text(), role: "service_role" }, this.cookie, this.from);
           if (answer.cookie !== null) this.cookie = answer.cookie;
           return answer.response;
         },

@@ -1,13 +1,16 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
 import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { z } from "zod";
+import { SHOP_IDS } from "../contracts";
 import type { DemoDb } from "../demo/db";
 import { handleRest, type RestRequest } from "../demo/postgrest";
+import { isOn, type FeatureOverride } from "../features/resolve";
 import { log } from "../log";
 import { copyText, currentTradingDay, emptyRows, HISTORY_DAYS, TRADE_COLUMNS, tradeUpTo, type DemoShopData, type TradeSlot, type TradeTable } from "./trade";
-import { VISITOR_RPCS, VisitorCodec, type Change, type VisitorRpc } from "./visitor";
+import { costOf, VISITOR_RPCS, VisitorCodec, type Change, type VisitorRpc } from "./visitor";
 
 /**
  * The public demo's database: Postgres in this process (PGlite), in memory only.
@@ -16,12 +19,19 @@ import { VISITOR_RPCS, VisitorCodec, type Change, type VisitorRpc } from "./visi
  * changes are applied inside a transaction that is never committed: it stays open while the same
  * visitor keeps asking and is rolled back for the next one. So nothing a visitor does is stored
  * here, reaches another visitor or piles up.
+ *
+ * All visitors of a server share this one database and its one thread. So requests wait in a queue
+ * in which internet addresses take turns: whoever asks for much mostly waits for themselves. And
+ * nothing a visitor sends can make the server drop the database: only a failure of the database
+ * itself replaces it.
  */
 
 interface Visitor {
   /** The visitor's cookie text: the same text means the same shop. "" = no changes. */
   key: string;
   changes: readonly Change[];
+  /** What it takes to apply them. */
+  cost: number;
 }
 
 export interface DemoAnswer {
@@ -30,9 +40,17 @@ export interface DemoAnswer {
   cookie: string | null;
 }
 
+/** A request that waits for its turn. */
 interface Job {
+  /** The visitor whose copy of the shop it needs. */
   key: string;
+  /** The internet address it comes from; "" where no host reports one (a developer's computer). */
+  from: string;
+  /** Of one address, the request that is due first goes first: the oldest, but those with much to apply let others pass. */
+  due: number;
+  /** Never rejects. */
   run: () => Promise<void>;
+  refuse: () => void;
 }
 
 /**
@@ -44,10 +62,23 @@ const rowNumber = (at: number): number => at * 1_000;
 const STOCK_SNAPSHOTS: ReadonlySet<string | undefined> = new Set(["till_snapshot", "inventory_snapshot"]);
 /** No visitor's key: the open copy is not (or no longer) exactly what one visitor should see. */
 const OUTDATED = "outdated";
-/** Rolled-back rows stay in the tables until a VACUUM. */
-const VACUUM_AFTER_CHANGES = 1_000;
-/** One visitor is served at most this many times in a row while others wait. */
-const MAX_IN_A_ROW = 20;
+/**
+ * No more than this many wait. One more, and the newest of the address with most requests waiting
+ * hears at once that the demo is busy. (Not a time: that would turn visitors away from a slow server.)
+ */
+const MAX_WAITING = 300;
+/** How long one address is served in a row while others wait. */
+const TURN_MS = 150;
+/** How long a visitor lets others at the same address go first, for each unit of cost. */
+const YIELD_MS = 10;
+/** Postgres keeps some 8 KB for each request until the transaction ends: after this many, a visitor's is started afresh. */
+const MAX_IN_A_TRANSACTION = 1_000;
+/** The web server gets the thread at least this often. */
+const BREATHE_MS = 20;
+/** What visitors' undone changes leave in the tables and in the log is cleared away each time the log has grown by this. */
+const CLEAR_AFTER_BYTES = 16 * 1024 * 1024;
+/** A database that failed is replaced, but not more often than this. */
+const REPLACE_AFTER_MS = 10_000;
 
 const CatalogueSchema = z.object({
   shops: z.array(z.object({ id: z.number(), name: z.string() })),
@@ -60,12 +91,20 @@ const ProductsSchema = z.array(
 
 export class DemoShop {
   private mounted: string | null = null;
-  private rolledBack = 0;
-  private busy = false;
+  /** Requests served in the transaction that is open. */
+  private served = 0;
+  private failed = false;
+  private readonly openedAt = performance.now();
+  /** The end of the database's log when it was last cleared. */
+  private clearedAt = "0/0";
   private readonly waiting: Job[] = [];
+  private working = false;
+  /** When each address was last served, while requests wait. Kept nowhere else. */
+  private readonly lastServed = new Map<string, number>();
+  private breathedAt = 0;
   private keep = false;
-  private next: IteratorResult<TradeSlot, void>;
-  private lastVisitor: Visitor = { key: "", changes: [] };
+  private nextTrade: IteratorResult<TradeSlot, void>;
+  private lastVisitor: Visitor = { key: "", changes: [], cost: 0 };
   private readonly db: DemoDb;
 
   private constructor(
@@ -79,7 +118,7 @@ export class DemoShop {
     private readonly sequences: readonly string[],
     private readonly now: () => number,
   ) {
-    this.next = trade.next();
+    this.nextTrade = trade.next();
     this.db = {
       dataDir: "",
       query: async <T>(sql: string, params: readonly unknown[] = []) => (await pg.query<T>(sql, [...params])).rows,
@@ -91,7 +130,18 @@ export class DemoShop {
   static async open(folder: Uint8Array<ArrayBuffer>, secret: string, now: () => number = Date.now, history = HISTORY_DAYS): Promise<DemoShop> {
     const { PGlite } = await import("@electric-sql/pglite");
     const pg = await PGlite.create({ loadDataDir: new Blob([folder]) });
-    await pg.exec("set time zone 'UTC'");
+    try {
+      return await DemoShop.stock(pg, secret, now, history);
+    } catch (err) {
+      await pg.close().catch(() => undefined);
+      throw err;
+    }
+  }
+
+  /** Brings the database the build made up to this minute. */
+  private static async stock(pg: PGlite, secret: string, now: () => number, history: number): Promise<DemoShop> {
+    // Its log is cleared away (see unmount), not kept for reuse.
+    await pg.exec("set time zone 'UTC'; set wal_recycle = off; set wal_init_zero = off");
     const from = new Date(now() - 40 * 86_400_000).toISOString().slice(0, 10);
     const { shops, supplier_id, events } = CatalogueSchema.parse(
       (
@@ -132,27 +182,57 @@ export class DemoShop {
     return shop;
   }
 
-  /** The shops have opened on a later day: this one no longer shows "today". */
+  /** Time for a new one: the shops have opened on a later day, or the database has failed. */
   get isOver(): boolean {
-    return currentTradingDay(this.events, this.now()) !== this.day;
+    return currentTradingDay(this.events, this.now()) !== this.day || (this.failed && performance.now() - this.openedAt > REPLACE_AFTER_MS);
   }
 
-  close(): Promise<void> {
-    return this.pg.close();
+  /** Closes the database, which gives its memory back, once every request it has is answered. */
+  async close(): Promise<void> {
+    // At least once: some requests are on their way to request() at this moment.
+    do await sleep(50);
+    while (this.working);
+    await this.pg.close().catch(() => undefined);
   }
 
-  /** One request to the REST API, answered for the visitor whose browser sent `cookie`. */
-  request(req: RestRequest, cookie: string): Promise<DemoAnswer> {
+  /** One request to the REST API, answered for the visitor whose browser at the address `from` sent `cookie`. */
+  request(req: RestRequest, cookie: string, from: string): Promise<DemoAnswer> {
     const visitor = this.visitorOf(cookie);
-    return this.exclusive(visitor.key, async () => {
+    return new Promise((resolve, reject) => {
+      this.waiting.push({
+        key: visitor.key,
+        from,
+        due: performance.now() + visitor.cost * YIELD_MS,
+        run: () => this.serve(req, visitor).then(resolve, reject),
+        refuse: () => resolve({ response: Response.json({ code: "DEMO_BUSY", message: "DEMO_BUSY" }, { status: 503 }), cookie: null }),
+      });
+      if (this.waiting.length > MAX_WAITING) this.refuseOne();
+      if (!this.working) void this.work();
+    });
+  }
+
+  private async serve(req: RestRequest, visitor: Visitor): Promise<DemoAnswer> {
+    const name = req.segments[0] === "rpc" ? req.segments[1] : undefined;
+    const rpc = VISITOR_RPCS.find((visitorRpc) => visitorRpc === name);
+    // Before the try: a request that cannot be read says nothing about the database.
+    const args = rpc ? z.record(z.string(), z.unknown()).parse(JSON.parse(await req.readBody())) : {};
+    try {
       await this.catchUp();
       await this.mount(visitor);
-      const name = req.segments[0] === "rpc" ? req.segments[1] : undefined;
-      const rpc = VISITOR_RPCS.find((visitorRpc) => visitorRpc === name);
-      if (rpc) return this.change(rpc, z.record(z.string(), z.unknown()).parse(JSON.parse(await req.readBody())), visitor);
+      if (rpc) return await this.change(rpc, args, visitor);
       const response = await handleRest(this.db, req);
+      if (response.status >= 500) this.distrust();
       return { response: STOCK_SNAPSHOTS.has(name) ? await this.upToNow(response, visitor) : response, cookie: null };
-    });
+    } catch (err) {
+      this.distrust();
+      throw err;
+    }
+  }
+
+  /** The database itself has failed: nobody gets the copy that is open, and soon there is a new database. */
+  private distrust(): void {
+    this.mounted = OUTDATED;
+    this.failed = true;
   }
 
   /** The moment of the visitor's next change: after the last one, whatever this server's clock says. */
@@ -174,8 +254,8 @@ export class DemoShop {
   private visitorOf(cookie: string): Visitor {
     if (cookie === this.lastVisitor.key) return this.lastVisitor;
     const changes = this.codec.decode(cookie);
-    if (changes.length === 0) return { key: "", changes };
-    this.lastVisitor = { key: cookie, changes };
+    if (changes.length === 0) return { key: "", changes, cost: 0 };
+    this.lastVisitor = { key: cookie, changes, cost: costOf(changes) };
     return this.lastVisitor;
   }
 
@@ -183,20 +263,27 @@ export class DemoShop {
     const change: Change = { rpc, at: this.nextMoment(visitor), args };
     const next = this.codec.fit([...visitor.changes, change]);
     if (next === null) return { response: Response.json({ code: "DEMO_FULL", message: "DEMO_FULL" }, { status: 400 }), cookie: null };
+    this.mounted = OUTDATED; // as in mount(): nobody's until it is complete
     const response = await this.apply(change);
-    if (!response.ok) return { response, cookie: null };
-    // A repeated request changed nothing: the list stays as it is.
-    const result: unknown = response.status === 204 ? null : await response.clone().json();
+    if (response.status >= 500) this.distrust();
+    const result: unknown = response.ok && response.status !== 204 ? await response.clone().json() : null;
     const repeated = typeof result === "object" && result !== null && (Reflect.get(result, "duplicate") === true || Reflect.get(result, "already_resolved") === true);
-    if (repeated) return { response, cookie: null };
-    this.mounted = next.changes.length === visitor.changes.length + 1 ? next.text : OUTDATED;
+    if (!response.ok || repeated) {
+      // A refused change was undone and a repeated one changed nothing: the list stays as it is.
+      if (response.status < 500) this.mounted = visitor.key;
+      return { response, cookie: null };
+    }
+    if (next.changes.length === visitor.changes.length + 1) this.mounted = next.text;
     return { response, cookie: next.text };
   }
 
-  /** Runs one change so that it writes the same rows every time (supabase/demo/clock.sql). */
+  /**
+   * Runs one change so that it writes the same rows every time (supabase/demo/clock.sql). The
+   * settings belong to the visitor's transaction: whatever fails, they end with it.
+   */
   private async apply(change: Change): Promise<Response> {
     await this.pg.query(
-      `select set_config('demo.now', $1, false), set_config('demo.seed', $2, false), set_config('demo.n', '0', false),
+      `select set_config('demo.now', $1, true), set_config('demo.seed', $2, true), set_config('demo.n', '0', true),
               (select count(setval(name::regclass, $3::text::bigint)) from unnest($4::text[]) as s (name))`,
       [new Date(change.at).toISOString(), String(change.at), String(rowNumber(change.at)), [...this.sequences]],
     );
@@ -207,33 +294,58 @@ export class DemoShop {
       return await handleRest(this.db, { method: "POST", segments: ["rpc", change.rpc], url, headers: new Headers(), readBody: () => Promise.resolve(body), role: "service_role" });
     } finally {
       this.keep = false;
-      await this.pg.exec("select set_config('demo.now', '', false), set_config('demo.seed', '', false)");
+      await this.pg.exec("select set_config('demo.now', '', true), set_config('demo.seed', '', true)");
     }
   }
 
   /** Opens the visitor's own version of the shop, unless it is the one already open. */
   private async mount(visitor: Visitor): Promise<void> {
-    if (this.mounted === visitor.key) return;
+    if (this.mounted === visitor.key && ++this.served < MAX_IN_A_TRANSACTION) return;
     await this.unmount();
-    await this.pg.exec("begin");
+    this.served = 0;
     // Nobody's until every change is in: if one breaks, the next visitor must not get the rest.
     this.mounted = OUTDATED;
-    for (const change of visitor.changes) {
+    await this.pg.exec("begin");
+    for (const [i, change] of visitor.changes.entries()) {
       const response = await this.apply(change);
       // Yesterday's change may no longer fit today's shop: the rest still counts.
       if (!response.ok) log.info("public_demo.change_skipped", { rpc: change.rpc, status: response.status });
+      if (change.rpc === "set_feature_settings") await this.sendCustomersAway(change.at, visitor.changes.slice(i + 1).find((later) => later.rpc === "set_feature_settings")?.at);
+      await this.breathe();
     }
     this.mounted = visitor.key;
-    this.rolledBack += visitor.changes.length;
+  }
+
+  /**
+   * Where the visitor has switched the till off, the invented customers leave no tickets from
+   * `since` until the switches change again. The visitor's own later sales are not in yet.
+   */
+  private async sendCustomersAway(since: number, until?: number): Promise<void> {
+    const { rows } = await this.pg.query<FeatureOverride>("select key, shop_id, enabled, baseline from public.feature_settings where key = 'till'");
+    const off = SHOP_IDS.filter((shop) => !isOn(rows, "till", shop));
+    if (off.length === 0) return;
+    await this.pg.exec("set local session_replication_role = replica");
+    await this.pg.query(
+      `with tickets as (delete from public.sales where shop_id = any ($1::smallint[]) and created_at > $2 and created_at <= $3 returning id),
+            items as (delete from public.sale_items i using tickets t where i.sale_id = t.id returning i.id)
+       delete from public.inventory_ledger l using items i where l.reference_id = i.id and l.movement_type = 'sale'`,
+      [off, new Date(since).toISOString(), until === undefined ? "infinity" : new Date(until).toISOString()],
+    );
+    await this.pg.exec("set local session_replication_role = origin");
   }
 
   private async unmount(): Promise<void> {
     if (this.mounted === null) return;
     await this.pg.exec("rollback");
     this.mounted = null;
-    if (this.rolledBack < VACUUM_AFTER_CHANGES) return;
-    this.rolledBack = 0;
-    await this.pg.exec("vacuum public.sales, public.sale_items, public.inventory_ledger");
+    const { rows } = await this.pg.query<{ log: string; grown: number }>(
+      "select pg_current_wal_insert_lsn()::text as log, pg_wal_lsn_diff(pg_current_wal_insert_lsn(), $1::pg_lsn)::float8 as grown",
+      [this.clearedAt],
+    );
+    if (rows[0].grown < CLEAR_AFTER_BYTES) return;
+    await this.pg.exec("vacuum");
+    await this.pg.exec("checkpoint");
+    this.clearedAt = rows[0].log;
   }
 
   /** handleRest's transaction. Only a visitor's change is kept; anything else is undone at once. */
@@ -261,11 +373,11 @@ export class DemoShop {
   /** Loads the invented trade up to this minute. Does nothing until the next customers are due. */
   private async catchUp(): Promise<void> {
     const now = this.now();
-    if (this.next.done || this.next.value.at > now) return;
+    if (this.nextTrade.done || this.nextTrade.value.at > now) return;
     await this.unmount();
     const rows = emptyRows();
-    for (; !this.next.done && this.next.value.at <= now; this.next = this.trade.next()) {
-      for (const table of Object.keys(rows) as TradeTable[]) rows[table].push(...this.next.value.rows[table]);
+    for (; !this.nextTrade.done && this.nextTrade.value.at <= now; this.nextTrade = this.trade.next()) {
+      for (const table of Object.keys(rows) as TradeTable[]) rows[table].push(...this.nextTrade.value.rows[table]);
     }
     await this.pg.exec("begin; set local session_replication_role = replica");
     for (const [table, columns] of Object.entries(TRADE_COLUMNS) as [TradeTable, string][]) {
@@ -274,23 +386,47 @@ export class DemoShop {
     await this.pg.exec("commit");
   }
 
-  /** One request at a time; the ones of the visitor whose shop is open go first. */
-  private exclusive<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      this.waiting.push({ key, run: () => fn().then(resolve, reject) });
-      if (!this.busy) void this.work();
-    });
+  private refuseOne(): void {
+    const count = new Map<string, number>();
+    for (const { from } of this.waiting) count.set(from, (count.get(from) ?? 0) + 1);
+    const most = Math.max(...count.values());
+    this.waiting.splice(this.waiting.findLastIndex(({ from }) => count.get(from) === most), 1)[0].refuse();
   }
 
+  /** One request at a time. Whoever has the turn goes on until it ends, with the copy of the shop that is open. */
   private async work(): Promise<void> {
-    this.busy = true;
-    for (let inARow = 0; this.waiting.length > 0; ) {
-      const same = inARow < MAX_IN_A_ROW ? this.waiting.findIndex((job) => job.key === this.mounted) : -1;
-      inARow = same >= 0 ? inARow + 1 : 0;
-      const [job] = this.waiting.splice(Math.max(same, 0), 1);
+    this.working = true;
+    let turn = { from: "", ends: 0 };
+    for (;;) {
+      const goesOn = performance.now() < turn.ends ? this.next((job) => job.from === turn.from && job.key === this.mounted) : undefined;
+      const job = goesOn ?? this.next(() => true);
+      if (!job) break;
       await job.run();
+      if (!goesOn) turn = { from: job.from, ends: performance.now() + TURN_MS };
+      await this.breathe();
     }
-    this.busy = false;
+    this.lastServed.clear();
+    this.working = false;
+  }
+
+  /** Takes a request out of the queue: of the address that was not served for longest, the one that is due first. */
+  private next(eligible: (job: Job) => boolean): Job | undefined {
+    const servedAt = (job: Job) => this.lastServed.get(job.from) ?? 0;
+    let next: Job | undefined;
+    for (const job of this.waiting) {
+      if (eligible(job) && (!next || (servedAt(job) - servedAt(next) || job.due - next.due) < 0)) next = job;
+    }
+    if (!next) return undefined;
+    this.waiting.splice(this.waiting.indexOf(next), 1);
+    this.lastServed.set(next.from, performance.now());
+    return next;
+  }
+
+  /** The database has the web server's only thread: lets it take and answer other requests. */
+  private async breathe(): Promise<void> {
+    if (performance.now() - this.breathedAt < BREATHE_MS) return;
+    await new Promise((resolve) => setImmediate(resolve));
+    this.breathedAt = performance.now();
   }
 }
 
@@ -311,36 +447,34 @@ type Store = { [STORE]?: { opening: Promise<DemoShop>; open: boolean } };
 
 export const isShopOpen = (): boolean => (globalThis as Store)[STORE]?.open ?? false;
 
-/** The shop of this server instance: opened by the first request, and again every trading day. */
-export async function demoShop(secret: string): Promise<DemoShop> {
-  const store = globalThis as Store;
-  const open = () => {
-    const startedAt = performance.now();
-    const entry = { opening: DemoShop.open(gunzipSync(built("shop.tar.gz")), secret), open: false };
-    store[STORE] = entry;
-    entry.opening.then(
-      (shop) => {
-        entry.open = true;
-        log.info("public_demo.shop_opened", { ms: Math.round(performance.now() - startedAt), day: shop.day });
-      },
-      () => {
-        if (store[STORE] === entry) forgetShop();
-      },
-    );
-    return entry;
-  };
-  const current = store[STORE] ?? open();
-  const shop = await current.opening;
-  if (!shop.isOver) return shop;
-  if (store[STORE] === current) {
-    open();
-    // Requests already on their way to the old one still finish.
-    setTimeout(() => void shop.close().catch(() => undefined), 30_000).unref();
-  }
-  return demoShop(secret);
+function openShop(secret: string): NonNullable<Store[typeof STORE]> {
+  const startedAt = performance.now();
+  const entry = { opening: DemoShop.open(gunzipSync(built("shop.tar.gz")), secret), open: false };
+  entry.opening.then(
+    (shop) => {
+      entry.open = true;
+      log.info("public_demo.shop_opened", { ms: Math.round(performance.now() - startedAt), day: shop.day });
+    },
+    () => undefined, // whoever waits for it hears it
+  );
+  return entry;
 }
 
-/** After an internal error: the next request starts from a fresh copy. */
-export function forgetShop(): void {
-  delete (globalThis as Store)[STORE];
+/** The shop of this server instance: opened by the first request, and again every trading day or after a failure. */
+export async function demoShop(secret: string): Promise<DemoShop> {
+  const store = globalThis as Store;
+  const current = (store[STORE] ??= openShop(secret));
+  let shop: DemoShop;
+  try {
+    shop = await current.opening;
+  } catch (err) {
+    if (store[STORE] === current) delete store[STORE];
+    throw err;
+  }
+  if (!shop.isOver) return shop;
+  if (store[STORE] === current) {
+    store[STORE] = openShop(secret);
+    void shop.close();
+  }
+  return demoShop(secret);
 }

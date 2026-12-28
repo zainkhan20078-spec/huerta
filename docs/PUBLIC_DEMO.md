@@ -38,10 +38,12 @@ disconnects GitHub from the first account, and the shop stops getting updates.
 | What you see | What to do |
 | --- | --- |
 | The build stops: `PUBLIC_DEMO=1 is set in a project that also has …` | Check which project you are in. **The shop's:** delete `PUBLIC_DEMO` and keep all the rest. Nothing was published and the shop keeps working. **`huerta-demo`:** delete the variables it names. |
-| The build stops: `PUBLIC_DEMO must be exactly 1` | In `huerta-demo`, set it to `1`. In the shop's project, delete it. |
+| The build stops: `PUBLIC_DEMO has a value that is neither yes nor no` | In `huerta-demo`, set it to `1`. In the shop's project, delete it. |
+| The **shop's** build stops: `… has a PIN that the public demo's guide prints` | The shop uses `1234` or `5678`, which anybody can read on this page. Choose another PIN there, deploy again and tell the staff. Until then the shop goes on as it was. |
 | Vercel does not accept the repository | The free plan takes a private repository from your own GitHub account, not from a GitHub organization. Ask for help. |
 | The build works, but every page shows an error | `PUBLIC_DEMO` is missing in `huerta-demo`: add it with the value `1`. |
 | `DEPLOYMENT_PAUSED` | The free allowance of the month is used up. The shop is not affected. [What Vercel says about it](https://vercel.com/docs/errors/deployment_paused). |
+| "La demo está muy ocupada", again and again | Many people at once, or somebody is attacking it: see [below](#what-a-stranger-can-still-do). |
 
 You change variables in the project under **Environment Variables**. A change counts only after a new
 deployment: open **Deployments**, press **⋯** on the latest one and choose **Redeploy**.
@@ -51,8 +53,11 @@ deployment: open **Deployments**, press **⋯** on the latest one and choose **R
 - **Their own copy of the three shops.** They can sell, note waste, move stock, publish prices, close
   the day and switch functions on and off. Nobody else sees it.
 - **Their changes stay in their own browser** for 12 hours, until they press **Empezar de nuevo**
-  at the foot of the first screen, or until you publish a new version. About 80 sales or 18 scanned invoices fit. After that the oldest
-  sales and waste entries are forgotten first. When none are left, the app asks them to start again.
+  at the foot of the first screen, or until you publish a new version. About 50 sales or 15 scanned
+  invoices fit. After that the oldest sales and waste entries are forgotten first. When none are
+  left, the app asks them to start again.
+- **The three tills on.** A manager can switch one off. From then on no invented customers buy there,
+  only for that visitor.
 - **If they change something in two tabs at the same instant,** one of the two changes can be lost.
   Both tabs then show the same.
 - **Trade that is always up to date:** about 120 products in season, in shop hours, busier on Fridays
@@ -61,6 +66,23 @@ deployment: open **Deployments**, press **⋯** on the latest one and choose **R
 - **An invented answer for any photo they scan.** No photo is kept, and nothing is sent to anybody.
 - **A wait of a few seconds** if they are the first after a quiet while.
 
+## What a stranger can still do
+
+The demo has no way to the shop, and no visitor can see or change what another one does. In December
+2026 somebody attacked it on purpose to check this; what they broke is repaired. What remains:
+
+- **Slow it down.** Visitors take turns by internet address. If somebody sends hundreds of requests at
+  once, the others wait up to about a second for each step, and whoever shares that address, such as
+  the same office or Wi-Fi, some seconds. Many attackers from many addresses can slow it down for
+  everybody. What is too much is answered with "La demo está muy ocupada". It recovers by itself as
+  soon as the flood stops.
+- **Use up the free allowance of the month,** if they keep that up for some hours. The demo then
+  shows `DEPLOYMENT_PAUSED`.
+
+If it happens, open the project in Vercel, then **Firewall**, **⋯** at the top right, **Enable Attack
+Mode**, and choose 24 hours. It is free. Visitors then pass a short check before the demo opens.
+([What Vercel says about it](https://vercel.com/docs/vercel-firewall/attack-mode).)
+
 ## Looking after it
 
 There is nothing to reset and nothing that runs at night. Each time you publish the app, the demo is
@@ -68,6 +90,8 @@ renewed too.
 
 **Once a year, in autumn, the holiday calendar needs the next year's dates**, for the shop and the
 demo alike ([DATABASE.md](DATABASE.md), "Holiday calendar"). It now ends on **31 December 2027**.
-Without new dates the demo would trade on holidays.
+Without new dates the demo goes on working, but it trades on holidays. **Put a reminder for October
+2027 in your own calendar.** The project's automatic checks also fail from 1 October 2027 until the
+dates of 2028 are in, but they run only when somebody changes the app.
 
 For developers: [ARCHITECTURE.md §10](../ARCHITECTURE.md#10-the-public-demo).

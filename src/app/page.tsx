@@ -84,16 +84,7 @@ export default async function Home() {
               {label && <Image src={label.src} alt="" width={1200} height={900} unoptimized loading="eager" fetchPriority="high" className={CRATE_PICTURE} />}
               <span className={label ? cn(CRATE_CARD, "bottom-3 sm:max-lg:flex-col sm:max-lg:items-start lg:bottom-4") : cn(CRATE_PLAIN_CARD, "sm:max-lg:flex-col sm:max-lg:items-start sm:max-lg:justify-center")}>
                 <b className={cn("cartel", CRATE_CARD_NAME, label ? "sm:text-4xl" : "lg:text-4xl")}>{name}</b>
-                {!isOn(overrides, "till", shop.id) && (
-                  <small className="shrink-0 text-sm font-semibold text-ink-muted">
-                    Vende en la balanza
-                    {demo && (
-                      <span lang="en" className="font-normal">
-                        , sells at the scale
-                      </span>
-                    )}
-                  </small>
-                )}
+                {!demo && !isOn(overrides, "till", shop.id) && <small className="shrink-0 text-sm font-semibold text-ink-muted">Vende en la balanza</small>}
               </span>
             </Link>
           );
