@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { approveTransfer } from "@/app/admin/actions";
 import { changeFeatureSwitches } from "@/app/admin/ajustes/actions";
 import { confirmUnloading, createManualItem, publishDrafts } from "@/app/admin/unloading/actions";
+import { POST as analyzeCratePhoto } from "@/app/api/ai/analyze-crate-photo/route";
 import { POST as parseInvoices } from "@/app/api/ai/parse-invoices/route";
 import { GET as morningForecast } from "@/app/api/cron/morning-forecast/route";
 import { GET as nightlyReport } from "@/app/api/cron/nightly-report/route";
@@ -22,7 +23,7 @@ import { saveClosingDays } from "@/components/admin/settings/actions";
 import { ErrorScreen } from "@/components/ui/ErrorScreen";
 import { loadDraftWorkspace, loadTransfers } from "@/lib/admin/queries";
 import { requireOwner } from "@/lib/auth/session";
-import { ParseInvoicesResponseSchema } from "@/lib/contracts";
+import { AnalyzeCratePhotoResponseSchema, ParseInvoicesResponseSchema, type ParseInvoicesResponse } from "@/lib/contracts";
 import { demoDefaults, isOn } from "@/lib/features/resolve";
 import { loadFeatureMenu, loadFeatureOverrides } from "@/lib/features/server";
 import { PosInventoryResponseSchema } from "@/lib/pos/schemas";
@@ -53,6 +54,10 @@ vi.mock("next/headers", async () => {
   };
 });
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+// As in a server that was packed without it: the demo never opens a photo.
+vi.mock("sharp", () => {
+  throw new Error("Could not load the picture library");
+});
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
   redirect: () => {},
@@ -222,6 +227,67 @@ describe("machines", () => {
     expect((await nightlyReport(cron)).status).toBe(401);
     expect((await morningForecast(cron)).status).toBe(401);
     expect((await botWebhook(new Request("http://demo.test/", { method: "POST", headers: { "x-telegram-bot-api-secret-token": "x" }, body: "{}" }))).status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe("what a visitor scans", () => {
+  const JPEG = Buffer.from("ffd8ffe000104a46494600010100000100010000ffd9", "hex");
+  /** A file of its own size: the invented answer depends on it. */
+  const file = (extra: number) => new File([Buffer.concat([JPEG, Buffer.alloc(extra, 1)])], "foto.jpg", { type: "image/jpeg" });
+  async function scan(...files: File[]): Promise<ParseInvoicesResponse["invoices"]> {
+    const form = new FormData();
+    for (const one of files) form.append("files", one);
+    const answer = await parseInvoices(new Request("http://demo.test/", { method: "POST", body: form }));
+    expect(answer.status).toBe(200);
+    return ParseInvoicesResponseSchema.parse(await answer.json()).invoices;
+  }
+
+  it("is an invoice of one supplier, with only what that supplier sells and the weights of its crates", async () => {
+    await asManager();
+    const { data } = await createDemoClient().from("products").select("name, default_crate_weight_grams, category_bracket");
+    const crates = new Map(data!.map((p) => [p.name, p]));
+    const sells: Record<string, string[]> = { "Frutas Valdecierzo S.L.": ["Fruta"], "Hortalizas Riomolinar S.A.": ["Hortaliza", "Verdura"], "Secos y Legumbres Peñazafrán S.L.": ["Frutos Secos", "Otros"] };
+    const seen = new Set<string>();
+    for (let size = 0; size < 6; size++) {
+      const [invoice] = await scan(file(size));
+      seen.add(invoice.supplier_name);
+      expect(invoice.lines.length).toBeGreaterThanOrEqual(4);
+      for (const line of invoice.lines) {
+        const known = crates.get(line.normalized_product_name);
+        if (known) expect([line.normalized_product_name, sells[invoice.supplier_name]]).toEqual([line.normalized_product_name, expect.arrayContaining([known.category_bracket])]);
+        else expect([line.normalized_product_name, invoice.supplier_name]).toEqual(["Granada mollar", "Frutas Valdecierzo S.L."]); // the one product the catalogue does not have
+        const crate = (line.total_weight_kg * 1000) / line.crates_bought;
+        expect(crate).toBe(known?.default_crate_weight_grams ?? 6_000);
+        expect(line.raw_product_name).toMatch(new RegExp(` ${String(crate / 1000).replace(".", ",")}KG$`));
+      }
+    }
+    expect([...seen].sort()).toEqual(Object.keys(sells));
+  });
+
+  it("has the supplier's next number of the year, also when several are read at once", async () => {
+    await asManager();
+    const first = await scan(file(0), file(3), file(6)); // the same supplier three times
+    const second = await scan(file(9));
+    const numbers = [...first, ...second].map((invoice) => invoice.invoice_number!);
+    expect(first.map((invoice) => invoice.duplicate)).toEqual([false, false, false]);
+    for (const number of numbers) expect(number).toMatch(/^20\d\d\/\d{3,4}$/);
+    expect(new Set(numbers).size).toBe(4);
+    const order = numbers.map((number) => Number(number.split("/")[1]));
+    expect(order[3]).toBeGreaterThan(Math.max(...order.slice(0, 3)));
+  });
+
+  it("is a match for the crates of any photo, without opening it", async () => {
+    await asManager();
+    const { drafts } = await loadDraftWorkspace();
+    const form = new FormData();
+    form.append("photo", file(5));
+    form.append("invoice_line_ids", JSON.stringify(drafts.map((d) => d.invoice_line_id)));
+    const answer = await analyzeCratePhoto(new Request("http://demo.test/", { method: "POST", body: form }));
+    expect(answer.status).toBe(200);
+    const proposal = AnalyzeCratePhotoResponseSchema.parse(await answer.json());
+    expect(drafts.map((d) => d.invoice_line_id)).toContain(proposal.matched_invoice_line_id);
+    expect(proposal).toMatchObject({ photo_url: null, product_image_url: null });
+    expect(proposal.detected_crate_count).toBeGreaterThan(0);
   });
 });
 

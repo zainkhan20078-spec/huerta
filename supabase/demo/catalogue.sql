@@ -15,13 +15,17 @@ update public.feature_settings set enabled = true where key = 'till' and baselin
 insert into public.feature_settings (key, shop_id, enabled, updated_by, baseline)
 select 'scale_simulator', id, true, 'demo', true from public.shops;
 
+-- Names that sound like suppliers and belong to nobody: no company, brand or place turned up for any of
+-- the three on the web (28 December 2026), and there is no province 00 in a real tax id. Who sells what:
+-- SUPPLIER_OF in src/lib/public-demo/trade.ts.
 insert into public.suppliers (name, tax_id) values
-  ('Hortofrutícola El Cierzo Imaginario S.L.', 'B00000011'),
-  ('Mayorista La Huerta Inventada S.A.', 'A00000012'),
-  ('Secos y Legumbres Ficticios del Jalón S.L.', 'B00000013');
+  ('Frutas Valdecierzo S.L.', 'B00000011'),
+  ('Hortalizas Riomolinar S.A.', 'A00000012'),
+  ('Secos y Legumbres Peñazafrán S.L.', 'B00000013');
 
 -- What trade.ts knows about a product: invented cost, grams a shop sells on an ordinary day,
--- grams one customer takes, and its season (months; null = all year).
+-- grams one customer takes, and its season (months; null = all year). In a name only the first word
+-- has a capital, and proper names: places, varieties and brands.
 create schema demo;
 create table demo.products (
   product_id uuid primary key default gen_random_uuid(),
@@ -44,8 +48,8 @@ insert into demo.products (name, category, crate_grams, price, cost, daily_grams
   ('Plátano de Canarias', 'Fruta', 10000, 2.55, 1.63, 17000, 900, null),
   ('Banana', 'Fruta', 6000, 1.55, 0.97, 5000, 900, null),
   ('Plátano macho', 'Fruta', 3000, 2.35, 1.37, 900, 700, null),
-  ('Uva Blanca', 'Fruta', 5000, 3.25, 1.93, 3500, 600, '{8,9,10,11,12,1}'),
-  ('Uva Negra', 'Fruta', 3000, 3.35, 2.03, 1500, 600, '{8,9,10,11,12}'),
+  ('Uva blanca', 'Fruta', 5000, 3.25, 1.93, 3500, 600, '{8,9,10,11,12,1}'),
+  ('Uva negra', 'Fruta', 3000, 3.35, 2.03, 1500, 600, '{8,9,10,11,12}'),
   ('Kiwi', 'Fruta', 3000, 3.65, 2.17, 4500, 600, null),
   ('Kiwi amarillo', 'Fruta', 2000, 5.45, 3.33, 900, 500, null),
   ('Fresa', 'Fruta', 2000, 4.65, 2.87, 3000, 500, '{1,2,3,4,5,6}'),
@@ -82,15 +86,15 @@ insert into demo.products (name, category, crate_grams, price, cost, daily_grams
   ('Guayaba', 'Fruta', 1000, 5.95, 3.67, 200, 400, null),
   ('Coco', 'Fruta', 2000, 2.35, 1.37, 400, 800, null),
   ('Tomate Daniela', 'Hortaliza', 6000, 2.15, 1.27, 14000, 1000, null),
-  ('Tomate Rama', 'Hortaliza', 5000, 2.45, 1.47, 5000, 800, null),
-  ('Tomate Pera', 'Hortaliza', 5000, 1.95, 1.13, 4500, 1000, null),
-  ('Tomate Cherry', 'Hortaliza', 2000, 4.35, 2.63, 1200, 350, null),
+  ('Tomate rama', 'Hortaliza', 5000, 2.45, 1.47, 5000, 800, null),
+  ('Tomate pera', 'Hortaliza', 5000, 1.95, 1.13, 4500, 1000, null),
+  ('Tomate cherry', 'Hortaliza', 2000, 4.35, 2.63, 1200, 350, null),
   ('Tomate Rosa de Barbastro', 'Hortaliza', 5000, 4.15, 2.57, 3000, 800, '{7,8,9,10}'),
   ('Tomate Raf', 'Hortaliza', 3000, 5.85, 3.63, 900, 600, '{12,1,2,3,4}'),
-  ('Pimiento Rojo', 'Hortaliza', 5000, 2.75, 1.67, 4000, 600, null),
-  ('Pimiento Verde', 'Hortaliza', 5000, 2.45, 1.47, 3500, 500, null),
+  ('Pimiento rojo', 'Hortaliza', 5000, 2.75, 1.67, 4000, 600, null),
+  ('Pimiento verde', 'Hortaliza', 5000, 2.45, 1.47, 3500, 500, null),
   ('Pimiento de Padrón', 'Hortaliza', 1000, 6.25, 3.93, 500, 250, '{5,6,7,8,9}'),
-  ('Pimiento Choricero', 'Hortaliza', 500, 7.45, 4.67, 100, 200, null),
+  ('Pimiento choricero', 'Hortaliza', 500, 7.45, 4.67, 100, 200, null),
   ('Ají amarillo', 'Hortaliza', 500, 8.95, 5.57, 200, 200, null),
   ('Jalapeño', 'Hortaliza', 500, 6.85, 4.23, 150, 200, null),
   ('Guindilla', 'Hortaliza', 500, 7.65, 4.77, 150, 150, null),
@@ -102,7 +106,7 @@ insert into demo.products (name, category, crate_grams, price, cost, daily_grams
   ('Chalota', 'Hortaliza', 500, 5.35, 3.27, 150, 200, null),
   ('Patata', 'Hortaliza', 10000, 0.95, 0.47, 24000, 3000, null),
   ('Patata roja', 'Hortaliza', 10000, 1.25, 0.67, 5000, 2500, null),
-  ('Patata agria', 'Hortaliza', 10000, 1.35, 0.77, 4000, 2500, null),
+  ('Patata Agria', 'Hortaliza', 10000, 1.35, 0.77, 4000, 2500, null),
   ('Boniato', 'Hortaliza', 5000, 2.05, 1.23, 2500, 900, null),
   ('Yuca', 'Hortaliza', 3000, 2.65, 1.53, 800, 900, null),
   ('Ñame', 'Hortaliza', 2000, 3.45, 2.07, 200, 800, null),
@@ -141,7 +145,7 @@ insert into demo.products (name, category, crate_grams, price, cost, daily_grams
   ('Apio', 'Verdura', 3000, 1.95, 1.17, 900, 600, null),
   ('Hinojo', 'Verdura', 1000, 3.45, 2.07, 200, 400, null),
   ('Judía verde', 'Verdura', 3000, 4.45, 2.73, 2500, 500, null),
-  ('Judía perona', 'Verdura', 3000, 5.15, 3.17, 1000, 500, '{5,6,7,8,9,10}'),
+  ('Judía Perona', 'Verdura', 3000, 5.15, 3.17, 1000, 500, '{5,6,7,8,9,10}'),
   ('Haba', 'Verdura', 3000, 3.05, 1.83, 1200, 900, '{3,4,5}'),
   ('Guisante en vaina', 'Verdura', 2000, 5.45, 3.33, 500, 500, '{3,4,5,6}'),
   ('Espárrago verde', 'Verdura', 2000, 6.15, 3.83, 1200, 400, '{3,4,5,6}'),
@@ -149,7 +153,7 @@ insert into demo.products (name, category, crate_grams, price, cost, daily_grams
   ('Cilantro', 'Verdura', 500, 7.15, 4.43, 200, 70, null),
   ('Albahaca', 'Verdura', 500, 12.45, 7.83, 100, 60, '{5,6,7,8,9}'),
   ('Almendra Marcona', 'Frutos Secos', 3000, 15.45, 10.23, 900, 250, null),
-  ('Almendra largueta tostada', 'Frutos Secos', 2000, 12.85, 8.37, 600, 250, null),
+  ('Almendra Largueta tostada', 'Frutos Secos', 2000, 12.85, 8.37, 600, 250, null),
   ('Nuez', 'Frutos Secos', 5000, 7.45, 4.73, 2000, 400, null),
   ('Nuez pelada', 'Frutos Secos', 2000, 13.95, 9.17, 500, 200, null),
   ('Avellana tostada', 'Frutos Secos', 1000, 11.65, 7.43, 300, 200, null),
@@ -189,8 +193,8 @@ select d.product_id, w.day,
 -- A delivery waiting to be unloaded and priced, with one product that is new.
 select public.record_unloading_event((l.value ->> 'invoice_line_id')::uuid, 1::smallint, 3, 3)
   from jsonb_array_elements(public.ingest_parsed_invoice(jsonb_build_object(
-    'supplier_name', 'Mayorista La Huerta Inventada S.A.',
-    'invoice_number', 'DEMO-ALBARAN-7',
+    'supplier_name', 'Frutas Valdecierzo S.L.',
+    'invoice_number', '1', -- engine.ts gives it the number of the day
     'lines', (
       select jsonb_agg(jsonb_build_object(
                'raw_product_name', upper(x.name), 'normalized_product_name', x.name,
@@ -200,9 +204,9 @@ select public.record_unloading_event((l.value ->> 'invoice_line_id')::uuid, 1::s
                'final_retail_price_per_kg', x.price, 'needs_review', x.is_new))
         from (select d.name, d.category, d.crate_grams, d.price, d.cost, 8 as crates, false as is_new
                 from demo.products d
-               where d.name in ('Lechuga', 'Acelga', 'Calabacín', 'Uva Blanca')
+               where d.name in ('Kiwi', 'Pera Conferencia', 'Manzana Golden', 'Limón')
               union all
               select 'Kumquat', 'Fruta', 3000, 6.35, 3.93, 5, true) x
     )
   )) -> 'lines') as l
- where l.value ->> 'product_name' = 'Uva Blanca';
+ where l.value ->> 'product_name' = 'Kiwi';

@@ -9,6 +9,11 @@ import "./globals.css";
  */
 const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo", display: "swap" });
 
+/** The public demo is shared as a link. "require": the build of a real shop leaves it out (src/lib/public-demo/config.ts). */
+const linkPreview: Metadata =
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  process.env.PUBLIC_DEMO === "1" ? (require("@/lib/public-demo/preview") as typeof import("@/lib/public-demo/preview")).LINK_PREVIEW : {};
+
 export const metadata: Metadata = {
   title: {
     default: "Huerta",
@@ -16,6 +21,7 @@ export const metadata: Metadata = {
   },
   description: "TPV y gestión de stock para 3 fruterías",
   robots: { index: false, follow: false },
+  ...linkPreview,
 };
 
 // Every screen stays zoomable, the till included (WCAG 1.4.4); `touch-action: manipulation`

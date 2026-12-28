@@ -40,8 +40,21 @@ export interface DemoShopData {
   shops: ReadonlyArray<{ id: number; name: string }>;
   products: readonly DemoProduct[];
   events: readonly DemoEvent[];
-  supplierId: string;
+  /** Their ids, by name. */
+  suppliers: Readonly<Record<string, string>>;
 }
+
+/** Who sells what: an invoice has only products of its supplier's categories. The names are those of supabase/demo/catalogue.sql. */
+export const SUPPLIER_OF: Readonly<Record<string, string>> = {
+  Fruta: "Frutas Valdecierzo S.L.",
+  Hortaliza: "Hortalizas Riomolinar S.A.",
+  Verdura: "Hortalizas Riomolinar S.A.",
+  "Frutos Secos": "Secos y Legumbres Peñazafrán S.L.",
+  Otros: "Secos y Legumbres Peñazafrán S.L.",
+};
+
+/** The number of a supplier's invoice of `day` ("2026/1187"): they start again each year. */
+export const invoiceNumberOn = (day: string): number => 104 + 3 * Math.round((Date.parse(day) - Date.parse(`${day.slice(0, 4)}-01-01`)) / 86_400_000);
 
 /** Tables in the order their rows must be loaded, with the columns of each row. */
 export const TRADE_COLUMNS = {
@@ -71,6 +84,8 @@ const OPENING: ReadonlyArray<readonly [from: number, to: number]> = [
 const SLOTS_PER_DAY = 127;
 const MIDDAY = 13 * 60 + 56;
 const CLOSING = 20 * 60 + 24;
+/** When the two requests that wait for the manager were made: after the delivery, before the doors open. */
+const ASKED_AT = [8 * 60 + 42, 8 * 60 + 55] as const;
 const PAYMENTS = ["cash", "cash", "card", "card", "bizum"] as const;
 
 type Dice = (below: number) => number;
@@ -198,8 +213,9 @@ export function* tradeUpTo(data: DemoShopData, current: string, history = HISTOR
         if (bought === 0) return;
         const [invoiceId, lineId] = [uuid(dice), uuid(dice)];
         const markup = Math.min(999.99, (p.priceCents / 100 / trueCost(p) - 1) * 100).toFixed(2);
-        rows.invoices.push([invoiceId, data.supplierId, day, "manual", "published", at, at]);
-        rows.invoice_lines.push([lineId, invoiceId, data.supplierId, p.id, p.name, bought, bought, bought * p.crateGrams, p.cost, markup, euros(p.priceCents), p.isPromo, "published", at, at, at]);
+        const supplier = data.suppliers[SUPPLIER_OF[p.category]];
+        rows.invoices.push([invoiceId, supplier, day, "manual", "published", at, at]);
+        rows.invoice_lines.push([lineId, invoiceId, supplier, p.id, p.name, bought, bought, bought * p.crateGrams, p.cost, markup, euros(p.priceCents), p.isPromo, "published", at, at, at]);
         crates.forEach((count, s) => {
           if (count === 0) return;
           const eventId = uuid(dice);
@@ -219,21 +235,23 @@ export function* tradeUpTo(data: DemoShopData, current: string, history = HISTOR
         move(c.shop, c.product, -grams, "transfer_out", id, `Traspaso a tienda ${shops[to].id}`);
         move(to, c.product, grams, "transfer_in", id, `Traspaso desde tienda ${shops[c.shop].id}`);
       }
-      // Two requests wait for the owner: a shop that runs low asks one that has crates to spare.
+      // Two requests wait for the manager: a shop asks for what it has least of for today, from the shop
+      // with most, which gives only what it does not need itself. Never for something that was moved
+      // between shops this morning.
       if (day === current) {
-        const start = dice(n);
-        const asked = shops.flatMap((_, to) =>
-          products.flatMap((__, k) => {
-            const i = (start + k) % n;
-            const from = shops.findIndex((___, s) => stock[s * n + i] >= products[i].crateGrams * 3);
-            return from >= 0 && stock[to * n + i] < products[i].crateGrams ? [{ k, i, from, to }] : [];
-          }),
-        );
-        asked.sort((a, b) => a.k - b.k);
-        for (const [crates, { i, from, to }] of asked.filter((r, at) => asked.findIndex((o) => o.i === r.i) === at).slice(0, 2).entries()) {
-          const p = products[i];
-          rows.stock_transfers.push([uuid(dice), shops[from].id, shops[to].id, p.id, 1 + crates, (1 + crates) * p.crateGrams, "pending", at, null, `Caja ${shops[to].name}`]);
-        }
+        const moved = new Set(rows.stock_transfers.map((row) => row[3]));
+        const wanted = products.flatMap((p, i) => {
+          const has = (s: number) => stock[s * n + i];
+          const [to, , from] = shops.map((_, s) => s).sort((x, y) => has(x) - has(y));
+          const spare = Math.floor((has(from) - demand[i]) / p.crateGrams);
+          return !moved.has(p.id) && has(to) < p.crateGrams && spare >= 1 ? [{ p, from, to, spare, lasts: has(to) / demand[i] }] : [];
+        });
+        wanted.sort((x, y) => x.lasts - y.lasts);
+        wanted.slice(0, ASKED_AT.length).forEach(({ p, from, to, spare }, k) => {
+          const crates = Math.min(1 + k, spare);
+          const askedAt = new Date(madridTime(day, ASKED_AT[k])).toISOString();
+          rows.stock_transfers.push([uuid(dice), shops[from].id, shops[to].id, p.id, crates, crates * p.crateGrams, "pending", askedAt, null, `Caja ${shops[to].name}`]);
+        });
       }
     };
 

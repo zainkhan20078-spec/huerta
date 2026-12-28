@@ -4,7 +4,7 @@ import { AnalyzeCratePhotoResponseSchema, type AnalyzeCratePhotoResponse } from 
 import { AppError } from "../errors";
 import { log, zodSummary } from "../log";
 import { roundHalfUp } from "../money";
-import { cropProductImage, isUsableBox, MIN_ANALYSIS_SIDE, normalizeImageForAnalysis, type Box2d } from "../storage/crop";
+import { cropProductImage, imageLibrary, isUsableBox, MIN_ANALYSIS_SIDE, normalizeImageForAnalysis, type Box2d } from "../storage/crop";
 import { readIncomingFile, type IncomingFile } from "../storage/incoming";
 import { IMAGE_MIMES } from "../storage/sniff";
 import { datedObjectPath, storageRef, uploadObject } from "../storage/upload";
@@ -67,7 +67,17 @@ function toBox(values: readonly number[] | null): Box2d | null {
 
 type PreparedImage = { ok: true; analysis: { data: Buffer; mime: string }; cropSource: Buffer } | { ok: false; reason: "undecodable" | "too_small" };
 
+/** 503 when this server cannot open any photo: taking another one would not help. */
+async function requireImageLibrary(): Promise<void> {
+  try {
+    await imageLibrary();
+  } catch (err) {
+    throw new AppError(503, "PHOTOS_UNAVAILABLE", "El servidor no puede leer fotos ahora mismo. No se ha guardado nada: cuenta las cajas y apúntalas a mano.", undefined, { cause: err });
+  }
+}
+
 async function prepareImage(photo: IncomingFile): Promise<PreparedImage> {
+  await requireImageLibrary();
   try {
     const normalized = await normalizeImageForAnalysis(photo.bytes);
     if (Math.min(normalized.width, normalized.height) < MIN_ANALYSIS_SIDE) return { ok: false, reason: "too_small" };

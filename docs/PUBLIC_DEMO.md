@@ -28,7 +28,8 @@ disconnects GitHub from the first account, and the shop stops getting updates.
 3. Under **Environment Variables** add one: name `PUBLIC_DEMO`, value `1`. Add nothing else.
 4. Press **Deploy** and wait until it finishes.
 5. Open **Settings → Domains** and copy the short address that ends in `.vercel.app`. Use that one
-   in your portfolio: the long ones ask visitors to log in to Vercel.
+   in your portfolio: the long ones ask visitors to log in to Vercel. Shared in a chat or on LinkedIn,
+   it shows a picture of three crates and says what it is in English and Spanish.
 6. Open it in a private window. **You should see** a white strip that starts with "Demo", and three
    shops with pictures. Press **Tienda 1**, then **Entrar con el PIN 5678**. **You should see**
    products with prices. The manager's screens open with `1234`.

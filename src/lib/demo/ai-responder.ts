@@ -42,7 +42,7 @@ function promptList<S extends z.ZodType>(parts: readonly Part[], schema: S): z.o
 }
 
 /** Size in bytes of the attached scan or photo: varies the canned answer from one file to the next. */
-function attachedBytes(parts: readonly Part[]): number {
+export function attachedBytes(parts: readonly Part[]): number {
   const data = parts.find((part) => part.inlineData?.data)?.inlineData?.data ?? "";
   return Buffer.byteLength(data, "base64");
 }

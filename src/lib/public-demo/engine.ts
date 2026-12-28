@@ -9,7 +9,7 @@ import type { DemoDb } from "../demo/db";
 import { handleRest, type RestRequest } from "../demo/postgrest";
 import { isOn, type FeatureOverride } from "../features/resolve";
 import { log } from "../log";
-import { copyText, currentTradingDay, emptyRows, HISTORY_DAYS, TRADE_COLUMNS, tradeUpTo, type DemoShopData, type TradeSlot, type TradeTable } from "./trade";
+import { copyText, currentTradingDay, emptyRows, HISTORY_DAYS, invoiceNumberOn, TRADE_COLUMNS, tradeUpTo, type DemoShopData, type TradeSlot, type TradeTable } from "./trade";
 import { costOf, VISITOR_RPCS, VisitorCodec, type Change, type VisitorRpc } from "./visitor";
 
 /**
@@ -82,7 +82,7 @@ const REPLACE_AFTER_MS = 10_000;
 
 const CatalogueSchema = z.object({
   shops: z.array(z.object({ id: z.number(), name: z.string() })),
-  supplier_id: z.string(),
+  suppliers: z.record(z.string(), z.string()),
   events: z.array(z.object({ date: z.string(), multiplier: z.number(), categories: z.array(z.string()), productIds: z.array(z.string()), closed: z.boolean() })),
 });
 const ProductsSchema = z.array(
@@ -143,11 +143,11 @@ export class DemoShop {
     // Its log is cleared away (see unmount), not kept for reuse.
     await pg.exec("set time zone 'UTC'; set wal_recycle = off; set wal_init_zero = off");
     const from = new Date(now() - 40 * 86_400_000).toISOString().slice(0, 10);
-    const { shops, supplier_id, events } = CatalogueSchema.parse(
+    const { shops, suppliers, events } = CatalogueSchema.parse(
       (
         await pg.query(
           `select (select json_agg(json_build_object('id', id, 'name', name) order by id) from public.shops where is_active) as shops,
-                  (select id from public.suppliers order by name limit 1) as supplier_id,
+                  (select json_object_agg(name, id) from public.suppliers) as suppliers,
                   (select coalesce(json_agg(json_build_object('date', event_date, 'multiplier', demand_multiplier, 'categories', affected_categories,
                                                               'productIds', affected_product_ids, 'closed', shops_closed)), '[]')
                      from public.v_calendar_events where event_date between $1::date and $1::date + 60) as events`,
@@ -160,7 +160,7 @@ export class DemoShop {
     // The season, and the delivery that waits to be unloaded, belong to the current day.
     await pg.exec("set session_replication_role = replica");
     await pg.query("update public.products p set is_active = d.months is null or $1 = any (d.months) from demo.products d where d.product_id = p.id", [Number(day.slice(5, 7))]);
-    await pg.query("update public.invoices set invoice_date = $1::date, created_at = $2, updated_at = $2 where status = 'draft'", [day, morning]);
+    await pg.query("update public.invoices set invoice_date = $1::date, created_at = $2, updated_at = $2, invoice_number = $3 where status = 'draft'", [day, morning, `${day.slice(0, 4)}/${invoiceNumberOn(day)}`]);
     await pg.query("update public.invoice_lines set created_at = $1, updated_at = $1 where status = 'draft'", [morning]);
     await pg.query("update public.unloading_events set created_at = $1 where posted_to_ledger_at is null", [morning]);
     await pg.exec("set session_replication_role = origin");
@@ -175,7 +175,7 @@ export class DemoShop {
     );
     const catalogue = (await pg.query<{ id: string }>("select id from public.products order by name")).rows.map((p) => p.id);
     const sequences = (await pg.query<{ name: string }>("select schemaname || '.' || sequencename as name from pg_sequences where schemaname = 'public'")).rows.map((s) => s.name);
-    const trade = tradeUpTo({ shops, products, events, supplierId: supplier_id }, day, history);
+    const trade = tradeUpTo({ shops, products, events, suppliers }, day, history);
     const shop = new DemoShop(pg, day, events, trade, new VisitorCodec(secret, catalogue), sequences, now);
     await shop.catchUp();
     await pg.exec("analyze public.sales, public.sale_items, public.inventory_ledger, public.invoice_lines");

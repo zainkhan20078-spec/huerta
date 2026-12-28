@@ -6,6 +6,7 @@ import type { CrateAnalysis } from "@/lib/ai/crate-analysis";
 import { AiError } from "@/lib/ai/errors";
 import { assertAiConfigured, generateStructured } from "@/lib/ai/gemini";
 import { AnalyzeCratePhotoResponseSchema, ApiErrorBodySchema, MAX_DRAFT_CANDIDATES, UPLOAD_LIMITS } from "@/lib/contracts";
+import * as crop from "@/lib/storage/crop";
 import { getServiceClient } from "@/lib/supabase/server";
 import type * as SupabaseServerModule from "@/lib/supabase/server";
 import { createFakeSupabase, FAKE_SUPABASE_URL, opArgs, type FakeResult, type QueryCall, type UploadCall } from "../support/fake-supabase";
@@ -433,5 +434,16 @@ describe("POST /api/ai/analyze-crate-photo", () => {
     const res = await POST(post(photoFile(big)));
     expect(res.status).toBe(413);
     expect(await errorBody(res)).toEqual({ code: "FILE_TOO_LARGE", message: "La foto supera 4 MB. Hazla con menos resolución." });
+  });
+});
+
+describe("a server without its picture library", () => {
+  it("says that it cannot read photos and what to do instead of blaming the photo", async () => {
+    setup();
+    vi.spyOn(crop, "imageLibrary").mockRejectedValue(new Error('Could not load the "sharp" module'));
+    const res = await POST(post(photoFile()));
+    expect(res.status).toBe(503);
+    expect(ApiErrorBodySchema.parse(await res.json()).error).toMatchObject({ code: "PHOTOS_UNAVAILABLE", message: expect.stringMatching(/no puede leer fotos.*No se ha guardado nada.*a mano/) });
+    expect(generateStructured).not.toHaveBeenCalled();
   });
 });
