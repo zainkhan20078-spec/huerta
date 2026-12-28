@@ -13,6 +13,7 @@ Spec: `docs/SPEC.md` §S1, §S7.
 | `supabase/migrations/20261228100150_stock_currency.sql` | `stock_currency`: where recorded stock is not current (§3). Read-only, re-runnable. |
 | `supabase/migrations/20261228100200_weekly_closing_days.sql` | `shops.closed_weekdays` (weekdays a shop does not open, 0 = Sunday; NULL = not set) and `set_shop_closed_weekdays`; `forecast_inputs`, `v_calendar_events` and `private.shop_closed_on` answer as before until a day is set (§3). Re-runnable. |
 | `supabase/migrations/20261228200000_feature_switches.sql` | The owner's feature switches (§1, §3, §5). Re-runnable, and independent of every later file. |
+| `supabase/migrations/20261228210000_calendar_2027_official.sql` | **Production data**: the one 2027 closure that the official lists added, Monday 16 August (§6). Re-runnable. |
 | `supabase/seed.sql` | **Demo data only** (fictional suppliers, catalogue, facturas, a week of sales, a transfer, baselines). Never run in production. |
 | `supabase/config.toml` | Supabase CLI config (`supabase start` / `supabase db reset`). |
 | `src/lib/supabase/database.types.ts` | Generated TypeScript mirror — the contract the app compiles against. |
@@ -234,8 +235,9 @@ supabase db push               # applies migrations to the hosted project (never
 **SQL editor (hosted project)**: paste and run, in this order, `supabase/migrations/20261216000000_init.sql`,
 `supabase/migrations/20261216000100_calendar.sql`, `supabase/migrations/20261227000000_cost_surcharge_price_check.sql`,
 `supabase/migrations/20261228100000_day_close.sql`, `supabase/migrations/20261228100100_stock_history.sql`,
-`supabase/migrations/20261228100150_stock_currency.sql`, `supabase/migrations/20261228100200_weekly_closing_days.sql`
-and `supabase/migrations/20261228200000_feature_switches.sql` (re-running any of them is harmless). Run `supabase/seed.sql`
+`supabase/migrations/20261228100150_stock_currency.sql`, `supabase/migrations/20261228100200_weekly_closing_days.sql`,
+`supabase/migrations/20261228200000_feature_switches.sql` and `supabase/migrations/20261228210000_calendar_2027_official.sql`
+(re-running any of them is harmless). Run `supabase/seed.sql`
 only on a demo/staging project.
 
 The first production setup (region, sign-ups off, legacy JWT secret, checks) is the checklist in
@@ -267,6 +269,9 @@ the nightly report need `daily_price_mismatches`).
 (`shops_closed = true`) and the §S5.3 d demand events (Nochebuena 1.40, Nochevieja 1.30 on Fruta,
 `Nochevieja – uvas` 3.50 via pattern `uva%blanca%`, Víspera de Reyes 1.30, Fiestas del Pilar week 1.20). It
 contains no product ids: product rules use `affected_product_patterns`, resolved by `v_calendar_events`.
+`20261228210000_calendar_2027_official.sql` checked 2027 against the official lists (BOA núm. 180 and 230 of 2026) and
+added Monday 16 August, which replaces Sunday 15. **The calendar ends on 31 December 2027**: the lists for 2028 are
+expected in autumn 2027.
 **It must be extended every year** (before December): verify the Aragón calendar (BOA, published in autumn;
 Sunday holidays may move to Monday) and Zaragoza's two local holidays (city council), then add a **new**
 migration (e.g. `supabase/migrations/20271201000000_calendar_2028.sql`) with the same
