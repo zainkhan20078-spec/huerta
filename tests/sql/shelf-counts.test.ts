@@ -160,12 +160,15 @@ describe("what the owner sees", () => {
 describe("«Qué queda»", () => {
   it("asks for at most eight: the same ones for the same data, and nothing counted less than three opening days ago", async () => {
     const list = () => value<string[]>(db, "(select private.count_candidates(2::smallint, $1::date))", [DAY]);
+    const deliver = async (id: string, cost: number, d: string) => {
+      const [{ line }] = await rows<{ line: string }>(db, `with i as (insert into public.invoices (source, status) values ('manual', 'published') returning id)
+        insert into public.invoice_lines (invoice_id, product_id, crates_bought, total_weight_grams, cost_per_kg, final_retail_price_per_kg, status, published_at) select i.id, $1, 2, 20000, $2, 2, 'published', now() from i returning id as line`, [id, cost]);
+      await db.query("insert into public.unloading_events (invoice_line_id, shop_id, confirmed_crates, created_at) values ($1, 2, 2, $2)", [line, await at(d, "08:00")]);
+    };
     const delivered: string[] = [];
     for (let i = 0; i < 10; i += 1) {
       const id = await product();
-      const [{ line }] = await rows<{ line: string }>(db, `with i as (insert into public.invoices (source, status) values ('manual', 'published') returning id)
-        insert into public.invoice_lines (invoice_id, product_id, crates_bought, total_weight_grams, cost_per_kg, final_retail_price_per_kg, status, published_at) select i.id, $1, 2, 20000, $2, 2, 'published', now() from i returning id as line`, [id, 1 + i / 10]);
-      await db.query("insert into public.unloading_events (invoice_line_id, shop_id, confirmed_crates, created_at) values ($1, 2, 2, $2)", [line, await at(day(-3), "08:00")]);
+      await deliver(id, 1 + i / 10, day(-3));
       delivered.push(id);
     }
     const first = await list();
@@ -175,8 +178,9 @@ describe("«Qué queda»", () => {
     // Counted two opening days ago: out. Three: in again, for what came since.
     await count(first[2], day(-2));
     expect(await list()).not.toContain(first[2]);
-    await db.query("update public.unloading_events e set created_at = $2 from public.invoice_lines l where l.id = e.invoice_line_id and l.product_id = $1", [first[1], await at(day(-1), "08:00")]);
     await count(first[1], day(-3));
+    expect(await list()).not.toContain(first[1]);
+    await deliver(first[1], 2, day(-1));
     expect(await list()).toContain(first[1]);
   });
 });
