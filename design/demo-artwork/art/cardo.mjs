@@ -6,7 +6,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, poly, smooth, spine } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.petroleo,
+  ground: INK.ciruela,
   draw(r) {
     return [
       stalk(r, [[606, 566], [520, 420], [396, 300], [352, 140]], 112, -1, 0),

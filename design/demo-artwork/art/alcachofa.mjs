@@ -1,47 +1,52 @@
-// Alcachofa: a compact head of overlapping scales, and one split to show the
+// Alcachofa: a compact egg of broad overlapping scales, and one split to show the
 // heart and the hairy choke.
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
-import { brush, place, smooth } from "../lib/shapes.mjs";
+import { brush, oval, place, smooth } from "../lib/shapes.mjs";
 
 const art = {
   ground: INK.coral,
   draw(r) {
-    return [whole(r, [524, 232], -18), half(r, [692, 424], 14)].join("");
+    return [whole(r, [516, 262], -16), half(r, [696, 436], 14)].join("");
   },
 };
 
 export default art;
 
-/** One broad scale around (0,0), tip upwards, with the small notch at its end. */
+/** One broad scale around (0,0): rounded shoulders, a nick at the tip. */
 function scale(at, rot, w, h, fill, lit, tip) {
   const P = (pts) => place(pts, at, rot);
-  const outline = [[-w, h * 0.42], [-w * 0.96, -h * 0.14], [-w * 0.66, -h * 0.52], [-w * 0.18, -h * 0.66], [0, -h * 0.54, 1], [w * 0.18, -h * 0.66], [w * 0.66, -h * 0.52], [w * 0.96, -h * 0.14], [w, h * 0.42], [0, h * 0.66]];
+  const outline = [[-w, h * 0.42], [-w * 0.98, -h * 0.12], [-w * 0.62, -h * 0.5], [-w * 0.16, -h * 0.62], [0, -h * 0.5, 1], [w * 0.16, -h * 0.62], [w * 0.62, -h * 0.5], [w * 0.98, -h * 0.12], [w, h * 0.42], [0, h * 0.6]];
   const shape = smooth(P(outline));
   return [
-    // the shadow it throws on the row behind
-    ink(smooth(P(outline.map(([x, y, c]) => [x * 1.02, y - 11, c]))), INK.umbria, 'opacity="0.75"'),
+    // the shadow it throws on the row above
+    ink(smooth(P(outline.map(([x, y, c]) => [x * 1.02, y - 9, c]))), INK.bosque),
     ink(shape, fill),
-    ink(smooth(P([[-w * 0.9, h * 0.34], [-w * 0.86, -h * 0.14], [-w * 0.6, -h * 0.48], [-w * 0.18, -h * 0.58], [w * 0.1, -h * 0.4], [-w * 0.04, h * 0.1], [-w * 0.36, h * 0.46]])), lit),
-    ink(smooth(P([[-w * 0.56, -h * 0.55], [-w * 0.18, -h * 0.66], [0, -h * 0.54, 1], [w * 0.18, -h * 0.66], [w * 0.56, -h * 0.55], [w * 0.24, -h * 0.42], [0, -h * 0.36], [-w * 0.24, -h * 0.42]])), tip),
+    ink(smooth(P([[-w * 0.88, h * 0.3], [-w * 0.86, -h * 0.12], [-w * 0.56, -h * 0.46], [-w * 0.16, -h * 0.55], [w * 0.06, -h * 0.34], [-w * 0.08, h * 0.12], [-w * 0.4, h * 0.44]])), lit),
+    tip ? ink(smooth(P([[-w * 0.36, -h * 0.57], [-w * 0.14, -h * 0.62], [0, -h * 0.5, 1], [w * 0.14, -h * 0.62], [w * 0.36, -h * 0.57], [0, -h * 0.4]])), tip) : "",
   ].join("");
 }
 
 function whole(r, at, rot) {
   const P = (pts) => place(pts, at, rot);
-  const out = [ink(brush(P([[0, 150], [8, 226], [30, 306]]), [82, 58]), INK.olivo), ink(brush(P([[-22, 160], [-14, 232], [8, 300]]), [18, 12]), INK.salvia)];
-  // rows from the tip down: each lower row overlaps the one above
-  const rows = [
-    { y: -150, xs: [-30, 30], w: 46, h: 96, fill: INK.lima, lit: INK.brote, tip: INK.ciruela },
-    { y: -108, xs: [-66, 0, 66], w: 60, h: 118, fill: INK.olivo, lit: INK.oliva, tip: INK.ciruela },
-    { y: -36, xs: [-112, -38, 38, 112], w: 68, h: 132, fill: INK.hoja, lit: INK.olivo, tip: INK.vino },
-    { y: 42, xs: [-96, 0, 96], w: 86, h: 142, fill: INK.olivo, lit: INK.oliva, tip: INK.ciruela },
-    { y: 112, xs: [-66, 62], w: 92, h: 118, fill: INK.hoja, lit: INK.olivo, tip: INK.olivo },
+  const egg = smooth(P([[0, -188, 1], [62, -162], [122, -96], [152, -8], [144, 80], [96, 146], [30, 168], [-30, 168], [-96, 146], [-144, 80], [-152, -8], [-122, -96], [-62, -162]]));
+  const out = [
+    ink(brush(P([[0, 140], [8, 222], [32, 312]]), [78, 56]), INK.olivo),
+    ink(brush(P([[-22, 150], [-14, 228], [10, 304]]), [18, 12]), INK.salvia),
+    ink(egg, INK.verde),
   ];
-  for (const row of rows) {
+  // rows from the point down, each overlapping the one above
+  const rows = [
+    { y: -130, xs: [-30, 30], w: 44, h: 92, tip: INK.ciruela },
+    { y: -84, xs: [-70, 0, 70], w: 56, h: 106, tip: INK.ciruela },
+    { y: -20, xs: [-96, -32, 34, 98], w: 58, h: 112, tip: null },
+    { y: 46, xs: [-80, 0, 80], w: 72, h: 120, tip: INK.vino },
+    { y: 108, xs: [-52, 52], w: 84, h: 110, tip: null },
+  ];
+  for (const [k, row] of rows.entries()) {
     for (const x of row.xs) {
-      const [p] = P([[x + (r() - 0.5) * 10, row.y + (x * x) / 620]]);
-      out.push(scale(p, rot + x * 0.22, row.w, row.h, row.fill, row.lit, row.tip));
+      const [p] = P([[x + (r() - 0.5) * 8, row.y + (x * x) / 560]]);
+      out.push(scale(p, rot + x * 0.2, row.w, row.h, k % 2 ? INK.hoja : INK.olivo, k % 2 ? INK.lima : INK.oliva, row.tip));
     }
   }
   return out.join("");
@@ -65,5 +70,6 @@ function half(r, at, rot) {
     ink(smooth(place(outline, [at[0] + 14, at[1] + 22], rot, 0.98)), INK.key, 'opacity="0.35"'),
     ink(body, INK.verde),
     inside("heart", body, layers + ink(tips, INK.lila) + ink(smooth(P([[-72, 34], [-30, 22], [0, 34], [30, 22], [72, 34], [56, 108], [22, 140], [16, 222], [-16, 222], [-22, 140], [-56, 108]])), INK.cream) + ink(choke, INK.paja) + ink(brush(P([[-4, 120], [-2, 170], [0, 210]]), [10, 8]), INK.brote)),
+    ink(smooth(oval(...P([[0, 214]])[0], 24, 9, { count: 8, rot, r })), INK.canela),
   ].join("");
 }
