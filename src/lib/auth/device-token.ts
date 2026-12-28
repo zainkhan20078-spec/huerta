@@ -1,5 +1,6 @@
 import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
+import { tokenAudience } from "../public-demo/config";
 import { SESSION_ISSUER } from "./session-token";
 
 /**
@@ -47,7 +48,7 @@ export async function signDeviceToken(
   const token = await new SignJWT({ did: device.deviceId, scope: device.scope })
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setIssuer(SESSION_ISSUER)
-    .setAudience(DEVICE_AUDIENCE)
+    .setAudience(tokenAudience(DEVICE_AUDIENCE))
     .setIssuedAt()
     .setExpirationTime(`${DEVICE_TTL_SECONDS}s`)
     .sign(key(secret));
@@ -60,7 +61,7 @@ export async function verifyDeviceToken(token: string | undefined | null, secret
   try {
     const { payload } = await jwtVerify(token, key(secret), {
       issuer: SESSION_ISSUER,
-      audience: DEVICE_AUDIENCE,
+      audience: tokenAudience(DEVICE_AUDIENCE),
       algorithms: ["HS256"],
     });
     const parsed = DeviceClaimsSchema.safeParse(payload);

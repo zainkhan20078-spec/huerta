@@ -1,6 +1,7 @@
 import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
 import { ShopIdSchema, type ShopId } from "../contracts";
+import { tokenAudience } from "../public-demo/config";
 
 /**
  * Session token primitives. Pure (no next/headers), so it is safe to import from
@@ -40,7 +41,7 @@ export async function signSessionToken(claims: SessionClaims, secret: string): P
   const token = await new SignJWT({ ...claims, sid: crypto.randomUUID() })
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setIssuer(SESSION_ISSUER)
-    .setAudience(SESSION_AUDIENCE)
+    .setAudience(tokenAudience(SESSION_AUDIENCE))
     .setIssuedAt()
     .setExpirationTime(`${maxAge}s`)
     .sign(key(secret));
@@ -53,7 +54,7 @@ export async function verifySessionToken(token: string | undefined | null, secre
   try {
     const { payload } = await jwtVerify(token, key(secret), {
       issuer: SESSION_ISSUER,
-      audience: SESSION_AUDIENCE,
+      audience: tokenAudience(SESSION_AUDIENCE),
       algorithms: ["HS256"],
     });
     const parsed = ClaimsSchema.safeParse(payload);

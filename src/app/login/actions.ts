@@ -9,9 +9,11 @@ import { clientKey, markSucceeded, reserveAttempt } from "@/lib/auth/pin-limiter
 import { getTrustedDevice, setSessionCookie, setTrustedDeviceCookie } from "@/lib/auth/session";
 import { sanitizeNextPath } from "@/lib/auth/session-token";
 import type { ActionResult } from "@/lib/contracts";
-import { getAuthEnv } from "@/lib/env";
+import { getAuthEnv, getAuthSecret } from "@/lib/env";
 import { AppError, parseInput } from "@/lib/errors";
 import { getServiceClient } from "@/lib/supabase/server";
+import { DEMO_PINS } from "@/lib/public-demo/config";
+import { isPublicDemo } from "@/lib/public-demo/state";
 
 const LoginInputSchema = z.object({
   pin: z.string().regex(/^\d{4}$/, LOGIN_MESSAGES.invalidPin),
@@ -28,10 +30,15 @@ const LoginInputSchema = z.object({
 export async function loginWithPin(input: { pin: string; next: string | null }): Promise<ActionResult<{ redirectTo: string }>> {
   return action("login", "public", async () => {
     const { pin, next } = parseInput(LoginInputSchema, input, LOGIN_MESSAGES.invalidPin);
-    const { authSecret, ownerPin, staffPin } = getAuthEnv();
+    // The published demo PINs open only a database marked as a demo, never a real shop's.
+    const demo = await isPublicDemo();
+    const authSecret = getAuthSecret();
+    const { ownerPin, staffPin } = demo ? DEMO_PINS : getAuthEnv();
     const db = getServiceClient();
     const device = await getTrustedDevice();
-    const attempt = await reserveAttempt(db, await clientKey(authSecret, device), device);
+    // Public demo (its PINs are published): limit per IP only, never per droppable device
+    // cookie and without the global cap, so one visitor cannot lock everyone else out.
+    const attempt = await reserveAttempt(db, await clientKey(authSecret, demo ? null : device), demo ? null : device, demo);
 
     // Both comparisons, always: constant work whichever PIN was typed.
     const matchesOwner = safeEqual(pin, ownerPin);

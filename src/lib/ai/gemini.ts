@@ -3,6 +3,7 @@ import { GoogleGenAI, type GenerateContentParameters, type Part } from "@google/
 import type { z } from "zod";
 import { demoStructuredOutput } from "../demo/ai-responder";
 import { isDemoAi } from "../demo/config";
+import { isPublicDemo } from "../public-demo/state";
 import { ConfigError, getGeminiEnv } from "../env";
 import { log, zodSummary } from "../log";
 import { AiError } from "./errors";
@@ -20,7 +21,8 @@ export { AiError, isAiError, AI_ERROR_MESSAGES_ES, type AiErrorCode } from "./er
  * - Every failure surfaces as a typed AiError; every success is Zod-validated.
  * - Never logs request parts (image bytes) or model output.
  * - Demo mode without GEMINI_API_KEY (isDemoAi, never in production) answers with the
- *   canned results of src/lib/demo/ai-responder.ts, validated like a real answer.
+ *   canned results of src/lib/demo/ai-responder.ts, validated like a real answer. So does the
+ *   public demo (src/lib/public-demo, both keys).
  */
 
 export const DEFAULT_TIMEOUT_MS = 40_000;
@@ -234,7 +236,8 @@ async function callOnce<S extends z.ZodType>(
  * Throws AiError on every failure.
  */
 export async function generateStructured<S extends z.ZodType>(opts: GenerateStructuredOptions<S>, deps: GenerateStructuredDeps = {}): Promise<z.infer<S>> {
-  if (deps.client === undefined && isDemoAi()) return validateOutput(demoStructuredOutput(opts), opts.zodSchema, opts.label);
+  // Public demo: canned answers even if a key is set, so visitors never reach Gemini.
+  if (deps.client === undefined && (isDemoAi() || (await isPublicDemo()))) return validateOutput(demoStructuredOutput(opts), opts.zodSchema, opts.label);
   const client = deps.client ?? getGenAI();
   const model = deps.model ?? readGeminiEnv().model;
   const sleep = deps.sleep ?? defaultSleep;

@@ -11,6 +11,7 @@ import { getTelegramEnv, getTwilioEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
 import { jsonOk, readJson, route } from "@/lib/http";
 import { log } from "@/lib/log";
+import { isPublicDemo } from "@/lib/public-demo/state";
 import { getServiceClient } from "@/lib/supabase/server";
 
 export const maxDuration = 30;
@@ -27,6 +28,8 @@ const TWILIO_SIGNATURE_HEADER = "x-twilio-signature";
  * repeat a half-done approval (de-duplication is done with claim_webhook_event).
  */
 export const POST = route("webhooks/bot", async (request) => {
+  // The public demo talks to no bot.
+  if (await isPublicDemo()) throw notAuthorized();
   if (request.headers.has(TELEGRAM_SECRET_HEADER)) return handleTelegram(request);
   if (request.headers.has(TWILIO_SIGNATURE_HEADER)) return handleTwilio(request);
   throw notAuthorized();

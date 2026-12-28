@@ -3,6 +3,7 @@ import { requireOwner } from "@/lib/auth/session";
 import { UPLOAD_LIMITS } from "@/lib/contracts";
 import { AppError } from "@/lib/errors";
 import { jsonOk, route } from "@/lib/http";
+import { limitDemoWrite } from "@/lib/public-demo/limits";
 import { declaredContentLength, isFileEntry, readMultipart } from "@/lib/storage/incoming";
 
 export const maxDuration = 60;
@@ -38,6 +39,7 @@ async function readInvoiceFiles(request: Request): Promise<File[]> {
 export const POST = route("ai/parse-invoices", async (request) => {
   const startedAt = Date.now();
   await requireOwner();
+  await limitDemoWrite();
   const files = await readInvoiceFiles(request);
   const body = await parseInvoiceFiles(files, { deadlineAt: startedAt + AI_BUDGET_MS });
   return jsonOk(body);

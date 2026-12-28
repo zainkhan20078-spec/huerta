@@ -15,6 +15,9 @@ import type { ScaleSettings, ScaleSnapshot } from "@/lib/scale/types";
  * reading call useScaleSnapshot.
  */
 
+/** What the simulated scale weighs at first, so a tap sells something. */
+const SIMULATED_START_GRAMS = 500;
+
 function getServerScaleSnapshot(): ScaleSnapshot {
   return SERVER_SCALE_SNAPSHOT;
 }
@@ -25,7 +28,7 @@ export function useScaleSettings(): ScaleSettings {
 }
 
 /** The till's one scale controller: started on mount (auto-reconnects) and kept on the saved settings. */
-export function useSerialScale(): ScaleController {
+export function useSerialScale(simulate = false): ScaleController {
   const [controller] = useState(() => new ScaleController());
   const settings = useScaleSettings();
 
@@ -36,8 +39,12 @@ export function useSerialScale(): ScaleController {
 
   useEffect(() => {
     controller.start();
+    if (simulate) {
+      controller.enableSimulation();
+      controller.setSimulatedGrams(SIMULATED_START_GRAMS);
+    }
     return controller.stop;
-  }, [controller]);
+  }, [controller, simulate]);
 
   return controller;
 }

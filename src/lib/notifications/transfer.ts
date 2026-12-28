@@ -118,7 +118,7 @@ export async function loadTransferRequestView(client: ServiceClient, transferId:
 
 export interface NotifyDeps {
   getClient: () => ServiceClient;
-  resolveChannel: () => OwnerChannel | null;
+  resolveChannel: () => OwnerChannel | null | Promise<OwnerChannel | null>;
   fetchImpl?: typeof fetch;
   now?: () => Date;
 }
@@ -129,7 +129,7 @@ export async function notifyTransferRequestWith(transferId: string, deps: Notify
   if (!id.success) return { delivered: false, reason: "not_found" };
   const transferIdNorm = id.data.toLowerCase();
   try {
-    const channel = deps.resolveChannel();
+    const channel = await deps.resolveChannel();
     if (!channel) return { delivered: false, reason: "not_configured" };
     const client = deps.getClient();
     const loaded = await loadTransferRequestView(client, transferIdNorm);

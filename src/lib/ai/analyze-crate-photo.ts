@@ -19,6 +19,7 @@ import {
 } from "./crate-analysis";
 import { aiAppError, isAiError, type AiError } from "./errors";
 import { assertAiConfigured, generateStructured } from "./gemini";
+import { isPublicDemo } from "../public-demo/state";
 import { rankCandidates, resolveMatch } from "./matching";
 import { loadDraftCandidates, type DraftCandidate } from "./repository";
 import { cleanOptional } from "./text";
@@ -132,7 +133,7 @@ export async function analyzeCratePhoto(
 ): Promise<AnalyzeCratePhotoResponse> {
   const now = options.now ?? new Date();
   try {
-    assertAiConfigured();
+    if (!(await isPublicDemo())) assertAiConfigured();
   } catch (err) {
     throw isAiError(err) ? crateAiError(err) : err;
   }
@@ -149,7 +150,11 @@ export async function analyzeCratePhoto(
     throw new AppError(409, "NO_DRAFT_LINES", "No hay líneas de factura pendientes de descargar. Escanea primero las facturas.");
   }
 
-  const image = await prepareImage(incoming.file);
+  // Public demo: a stranger's image is neither decoded nor stored; the answer is canned anyway.
+  const demo = await isPublicDemo();
+  const image: PreparedImage = demo
+    ? { ok: true, analysis: { data: incoming.file.bytes, mime: incoming.file.mime }, cropSource: incoming.file.bytes }
+    : await prepareImage(incoming.file);
   if (!image.ok) throw unreadable(image.reason);
 
   let analysis: CrateAnalysis;
@@ -171,8 +176,8 @@ export async function analyzeCratePhoto(
   // would otherwise replace a good POS photo on publish.
   const produceBox = produce !== null ? toBox(analysis.produce_box_2d) : null;
   const [photoRef, productImageUrl] = await Promise.all([
-    uploadRawPhoto(client, incoming.file, now),
-    produceBox ? cropAndUpload(client, image.cropSource, produceBox, matched?.product_id ?? null) : Promise.resolve(null),
+    demo ? Promise.resolve(null) : uploadRawPhoto(client, incoming.file, now),
+    produceBox && !demo ? cropAndUpload(client, image.cropSource, produceBox, matched?.product_id ?? null) : Promise.resolve(null),
   ]);
 
   const body: AnalyzeCratePhotoResponse = {

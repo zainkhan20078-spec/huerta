@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { sanitizeNextPath, shopIdFromPosPath } from "@/lib/auth/session-token";
 import type { ShopId } from "@/lib/contracts";
+import { DemoPins } from "@/components/demo/DemoPins";
+import { DEMO_PINS } from "@/lib/public-demo/config";
+import { isPublicDemoForDisplay } from "@/lib/public-demo/state";
 import { shopName } from "@/lib/shops";
 import { loadShopsOrLabels } from "@/lib/supabase/shops";
 import { getServiceClient } from "@/lib/supabase/server";
@@ -21,8 +24,12 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const next = sanitizeNextPath(rawNext);
   const heading = await headingFor(next ? shopIdFromPosPath(next) : null);
 
+  // Both keys, or no PIN ever reaches the page. Never a PIN from the environment.
+  const pins = (await isPublicDemoForDisplay()) ? DEMO_PINS : null;
+
   return (
-    <main className="flex min-h-dvh items-center justify-center p-6">
+    <main className={pins ? "flex min-h-dvh flex-col items-center justify-center gap-4 p-6" : "flex min-h-dvh items-center justify-center p-6"}>
+      {pins && <DemoPins ownerPin={pins.ownerPin} staffPin={pins.staffPin} />}
       <LoginForm next={next} heading={heading} />
     </main>
   );

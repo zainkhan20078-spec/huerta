@@ -33,6 +33,8 @@ export interface PosTerminalProps {
   initial: PosInventoryResponse;
   /** The server could not load the catalog; the client reconciliation will retry. */
   initialLoadFailed: boolean;
+  /** Public demo: start on the simulated scale, there is no hardware. */
+  simulateScale?: boolean;
 }
 
 /**
@@ -57,8 +59,8 @@ function weighingNotice(check: Extract<WeighingCheck, { ok: false }>): TapNotice
  * offline-safe checkout, merma and the multi-shop stock hub. This component only wires the
  * screens together; it never subscribes to scale readings (see useSerialScale).
  */
-export function PosTerminal({ shopId, shops, initial, initialLoadFailed }: PosTerminalProps) {
-  const scale = useSerialScale();
+export function PosTerminal({ shopId, shops, initial, initialLoadFailed, simulateScale = false }: PosTerminalProps) {
+  const scale = useSerialScale(simulateScale);
   const queue = useSaleQueue();
   const catalog = useLiveCatalog(initial);
   const checkout = useCheckout(queue, shopId);

@@ -1,5 +1,6 @@
 import { assertShopAccess, requireSession } from "@/lib/auth/session";
 import { jsonOk, parseBody, route } from "@/lib/http";
+import { assertDemoSpoilage } from "@/lib/public-demo/limits";
 import { SpoilageRequestSchema, SpoilageResponseSchema } from "@/lib/pos/schemas";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import { getServiceClient } from "@/lib/supabase/server";
@@ -14,6 +15,7 @@ export const POST = route("pos/spoilage", async (request) => {
   const session = await requireSession();
   const input = await parseBody(request, SpoilageRequestSchema, "Merma no válida");
   assertShopAccess(session, input.shop_id);
+  const demo = await assertDemoSpoilage(input.grams);
   const result = await callRpc(
     getServiceClient(),
     "record_spoilage",
@@ -22,7 +24,8 @@ export const POST = route("pos/spoilage", async (request) => {
       p_shop_id: input.shop_id,
       p_product_id: input.product_id,
       p_grams: input.grams,
-      ...(input.note ? { p_note: input.note } : {}),
+      // No free text from anonymous visitors.
+      ...(input.note && !demo ? { p_note: input.note } : {}),
     },
     SpoilageResponseSchema,
   );

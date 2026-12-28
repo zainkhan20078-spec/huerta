@@ -4,6 +4,7 @@ import { requireOwner } from "@/lib/auth/session";
 import { UPLOAD_LIMITS, UuidSchema } from "@/lib/contracts";
 import { AppError, parseInput } from "@/lib/errors";
 import { jsonOk, route } from "@/lib/http";
+import { limitDemoWrite } from "@/lib/public-demo/limits";
 import { declaredContentLength, isFileEntry, readMultipart } from "@/lib/storage/incoming";
 
 export const maxDuration = 60;
@@ -51,6 +52,7 @@ async function readCratePhotoForm(request: Request): Promise<{ photo: File; line
 export const POST = route("ai/analyze-crate-photo", async (request) => {
   const startedAt = Date.now();
   await requireOwner();
+  await limitDemoWrite();
   const { photo, lineIds } = await readCratePhotoForm(request);
   const body = await analyzeCratePhoto(photo, lineIds, { deadlineAt: startedAt + AI_BUDGET_MS });
   return jsonOk(body);

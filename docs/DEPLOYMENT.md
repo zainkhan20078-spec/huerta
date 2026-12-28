@@ -100,7 +100,9 @@ built into the pages.
 | `PUBLIC_BASE_URL` | WhatsApp | URL | Exact public origin Twilio calls, e.g. `https://huerta.example.es`. |
 
 Never set `DEMO_MODE` or `DEMO_DATA_DIR` on Vercel (they are for the local demo and are ignored in
-production anyway). Vercel sets `VERCEL_GIT_COMMIT_SHA` itself; `/api/health` reports it.
+production anyway). Never set `PUBLIC_DEMO` on the shop's project: it belongs to the separate
+showcase deployment ([PUBLIC_DEMO.md](PUBLIC_DEMO.md)). Vercel sets `VERCEL_GIT_COMMIT_SHA` itself;
+`/api/health` reports it.
 
 ### Platform limits the code is sized for
 

@@ -7,6 +7,7 @@ import { ShopIdSchema, type ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
 import { loadPosInventory } from "@/lib/pos/queries";
 import type { PosInventoryResponse } from "@/lib/pos/schemas";
+import { isPublicDemoForDisplay } from "@/lib/public-demo/state";
 import { normalizeShops, shopName, type Shop } from "@/lib/shops";
 import { loadShops, loadShopsOrLabels } from "@/lib/supabase/shops";
 import { getServiceClient } from "@/lib/supabase/server";
@@ -53,5 +54,7 @@ export default async function PosPage({ params }: { params: Params }) {
   const session = await requireShopPage(shopId);
   const { initial, shops, failed } = await loadInitialData(session, shopId);
 
-  return <PosTerminal shopId={shopId} shops={shops} initial={initial} initialLoadFailed={failed} />;
+  const demo = await isPublicDemoForDisplay();
+
+  return <PosTerminal shopId={shopId} shops={shops} initial={initial} initialLoadFailed={failed} simulateScale={demo} />;
 }

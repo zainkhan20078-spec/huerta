@@ -51,10 +51,16 @@ export interface ReservedAttempt {
 /**
  * Reserves the attempt before the PIN is looked at. Trusted devices skip the global cap:
  * fully when they last held an owner session; a staff till only when the global lock is
- * active, and then only for STAFF_PIN. Throws 429 LOCKED or 503 UNAVAILABLE.
+ * active, and then only for STAFF_PIN. `skipGlobalCap` (public demo only) leaves just the
+ * per-client cap. Throws 429 LOCKED or 503 UNAVAILABLE.
  */
-export async function reserveAttempt(db: ServiceClient, key: string, device: TrustedDevice | null): Promise<ReservedAttempt> {
-  let attempt = await beginAttempt(db, key, device?.scope === "owner");
+export async function reserveAttempt(
+  db: ServiceClient,
+  key: string,
+  device: TrustedDevice | null,
+  skipGlobalCap = false,
+): Promise<ReservedAttempt> {
+  let attempt = await beginAttempt(db, key, skipGlobalCap || device?.scope === "owner");
   let staffPinOnly = false;
   if (attempt.locked === "global" && device?.scope === "staff") {
     // Otherwise anyone who knows the shop PIN could mint devices to guess OWNER_PIN.

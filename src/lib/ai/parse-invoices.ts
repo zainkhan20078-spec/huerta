@@ -3,6 +3,7 @@ import { ParseInvoicesResponseSchema, UPLOAD_LIMITS, type ParseInvoicesResponse 
 import { AppError, describeError } from "../errors";
 import { log, zodSummary } from "../log";
 import { gramsToKg } from "../money";
+import { isPublicDemo } from "../public-demo/state";
 import { readIncomingFile, type IncomingFile } from "../storage/incoming";
 import { INVOICE_MIMES } from "../storage/sniff";
 import { datedObjectPath, storageRef, uploadObject } from "../storage/upload";
@@ -55,6 +56,8 @@ type AcceptedFile = IncomingFile & { index: number };
 type Extraction = { ok: true; document: InvoiceExtraction } | { ok: false; code: string; message: string };
 
 async function uploadOriginal(client: ServiceClient, file: AcceptedFile, now: Date): Promise<string | null> {
+  // Public demo: nothing a visitor uploads is stored.
+  if (await isPublicDemo()) return null;
   try {
     const { path } = await uploadObject(STORAGE_BUCKETS.invoiceScans, datedObjectPath(file.ext, now), file.bytes, file.mime, { client });
     return storageRef(STORAGE_BUCKETS.invoiceScans, path);
@@ -180,7 +183,7 @@ function noInvoicesError(errors: readonly FileError[], ingestFailures: number): 
 export async function parseInvoiceFiles(files: readonly File[], options: { deadlineAt: number; now?: Date }): Promise<ParseInvoicesResponse> {
   const now = options.now ?? new Date();
   try {
-    assertAiConfigured();
+    if (!(await isPublicDemo())) assertAiConfigured();
   } catch (err) {
     throw isAiError(err) ? aiAppError(err.code) : err;
   }

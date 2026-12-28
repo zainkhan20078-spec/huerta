@@ -496,6 +496,7 @@ docs/               the documents below, the screenshots and the demo recording 
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | From empty Supabase and Vercel projects to the first sale; backups. |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Runbook: health check, logs, outages at the till, lost tablet, yearly tasks. |
 | [docs/DEMO.md](docs/DEMO.md) | The local demo backend. |
+| [docs/PUBLIC_DEMO.md](docs/PUBLIC_DEMO.md) | Hosting a public showcase with invented data. |
 | [docs/SETUP.md](docs/SETUP.md) | Local setup in full, every npm script, CI and branch protection. |
 
 ## License

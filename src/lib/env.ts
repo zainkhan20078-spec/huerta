@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isPublicDemoRequested } from "./public-demo/config";
 
 /**
  * Lazy, per-feature environment access.
@@ -242,15 +243,17 @@ function getSelectedBotEnv(): unknown {
  * problem, so a misconfigured deploy fails at start instead of at the first request.
  */
 export function assertProductionEnv(): void {
+  // The public demo (docs/PUBLIC_DEMO.md) calls no Gemini or bot, so it needs none of their
+  // secrets (src/lib/public-demo/startup.ts even refuses them).
+  const demo = isPublicDemoRequested();
   const getters: ReadonlyArray<() => unknown> = [
     getPublicSupabaseEnv,
     getSupabaseServiceEnv,
     getSupabaseJwtSecret,
-    getAuthEnv,
+    demo ? getAuthSecret : getAuthEnv, // the demo's PINs are constants
     getCronSecret,
     getInternalApiSecret,
-    getGeminiEnv,
-    getSelectedBotEnv,
+    ...(demo ? [] : [getGeminiEnv, getSelectedBotEnv]),
   ];
   const problems: string[] = [];
   for (const getter of getters) {
