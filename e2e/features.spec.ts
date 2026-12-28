@@ -38,7 +38,10 @@ async function restoreDefaults(owner: Page): Promise<void> {
   const restore = owner.getByRole("button", { name: "Restaurar valores por defecto" });
   if (await restore.isDisabled()) return;
   await restore.click();
-  await owner.getByRole("dialog", { name: "¿Restaurar los valores por defecto?" }).getByRole("button", { name: "Restaurar" }).click();
+  const dialog = owner.getByRole("dialog", { name: "¿Restaurar los valores por defecto?" });
+  await dialog.getByRole("button", { name: "Restaurar" }).click();
+  // The button is disabled while saving too: the dialog closes once it is stored.
+  await expect(dialog).toBeHidden();
   await expect(restore).toBeDisabled();
 }
 
