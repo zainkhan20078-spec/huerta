@@ -76,8 +76,9 @@ export interface TicketPanelProps {
 }
 
 /**
- * The customer's ticket. From sm up: header, lines, total, payment and "Cobrar". Phones show only
- * payment, the total ("4 líneas", which opens the lines) and "Cobrar", so the products get the screen.
+ * The customer's ticket. In a roomy window: header, lines, total, payment and "Cobrar". Compact
+ * (a phone, or under 600 px high) shows only payment, the total ("4 líneas", which opens the lines)
+ * and "Cobrar", so the products get the screen.
  */
 export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, onClear, onCheckout, checkingOut, paidAmount, error, storageWarning, className, toast }: TicketPanelProps) {
   const [confirmClear, setConfirmClear] = useState(false);
@@ -117,7 +118,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
   return (
     <aside aria-label="Ticket" className={cn("flex min-h-0 flex-col border-line bg-surface", className)}>
       <div className="relative">
-        <header className="flex min-h-16 items-center justify-between gap-2 border-b border-line px-4 max-sm:hidden">
+        <header className="flex min-h-16 items-center justify-between gap-2 border-b border-line px-4 compact:hidden">
           <h2 className="text-xl font-bold">
             Ticket <span className="num text-ink-muted">({lines.length})</span>
           </h2>
@@ -128,7 +129,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
         {toast}
       </div>
 
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto max-sm:hidden">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto compact:hidden">
         {empty && paid === null && <p className="px-4 py-3 text-lg text-ink-muted">Pon el producto en la balanza y toca su tarjeta.</p>}
         <ol className="divide-y divide-line">
           {lines.map((l) => (
@@ -137,43 +138,43 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
         </ol>
       </div>
 
-      <footer className="flex flex-col gap-2 border-t border-line px-4 py-3 max-sm:grid max-sm:grid-cols-2 max-sm:gap-1 max-sm:p-1">
+      <footer className="flex flex-col gap-2 border-t border-line px-4 py-3 compact:grid compact:gap-1 compact:p-1 max-sm:grid-cols-2 short:sm:grid-cols-[2fr_1fr_1fr]">
         {storageWarning && (
-          <div className="max-sm:col-span-2 sm:order-first">
+          <div className="compact:col-span-full roomy:order-first">
             <Notice tone="warn">Este navegador no permite guardar ventas sin conexión: no recargues la página hasta que se sincronicen.</Notice>
           </div>
         )}
         {error && (
-          <div className="max-sm:col-span-2 sm:order-first">
+          <div className="compact:col-span-full roomy:order-first">
             <Notice tone="error">{error}</Notice>
           </div>
         )}
         <SegmentedControl<PaymentMethod> label="Forma de pago" fullWidth size="lg" value={payment} onChange={onPaymentChange} options={paymentOptions} className="max-sm:col-span-2" />
-        {/* The total: a row above the payment keys, or on phones a key beside "Cobrar" that opens the lines. */}
+        {/* The total: a row above the payment keys, or when compact a key beside "Cobrar" that opens the lines. */}
         <div
           ref={summaryRef}
-          className="relative max-sm:flex max-sm:flex-col max-sm:justify-center max-sm:rounded-key max-sm:border max-sm:border-line max-sm:px-3 max-sm:shadow-key sm:order-first"
+          className="relative compact:flex compact:flex-col compact:justify-center compact:rounded-key compact:border compact:border-line compact:px-3 compact:shadow-key roomy:order-first"
         >
-          <p className="flex items-baseline justify-between gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-0">
+          <p className="flex items-baseline justify-between gap-3 compact:flex-col compact:items-start compact:gap-0">
             {paid !== null ? (
-              <span className="text-lg font-semibold text-ink-muted max-sm:text-sm">Cobrado</span>
+              <span className="text-lg font-semibold text-ink-muted compact:text-sm">Cobrado</span>
             ) : (
-              <span className="text-lg font-semibold text-ink-muted max-sm:hidden">Total</span>
+              <span className="text-lg font-semibold text-ink-muted compact:hidden">Total</span>
             )}
-            {paid === null && <span className="text-sm font-semibold text-ink-muted sm:hidden">{lineCount}</span>}{" "}
-            <span className={cn("num cartel text-readout max-sm:text-3xl max-sm:leading-none", paid !== null && "text-primary")}>{formatEur(paid ?? total)}</span>
+            {paid === null && <span className="text-sm font-semibold text-ink-muted roomy:hidden">{lineCount}</span>}{" "}
+            <span className={cn("num cartel text-readout compact:text-3xl compact:leading-none", paid !== null && "text-primary")}>{formatEur(paid ?? total)}</span>
           </p>
-          {paid !== null && <p className="text-right text-sm text-ink-muted max-sm:hidden">{savedText}</p>}
+          {paid !== null && <p className="text-right text-sm text-ink-muted compact:hidden">{savedText}</p>}
           <button
             ref={openLinesRef}
             type="button"
             aria-label={`Ver el ticket: ${lineCount}, ${formatEur(total)}`}
             disabled={empty}
             onClick={() => setLinesOpen(true)}
-            className="absolute -inset-px rounded-key active:bg-ink/5 sm:hidden"
+            className="absolute -inset-px rounded-key active:bg-ink/5 roomy:hidden"
           />
         </div>
-        <Button variant="primary" size="xl" fullWidth icon={<ReceiptEuro className="size-7" aria-hidden />} disabled={empty} loading={checkingOut} onClick={onCheckout} className="max-sm:min-h-16">
+        <Button variant="primary" size="xl" fullWidth icon={<ReceiptEuro className="size-7" aria-hidden />} disabled={empty} loading={checkingOut} onClick={onCheckout} className="compact:min-h-16">
           Cobrar
         </Button>
       </footer>
@@ -181,7 +182,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
         {paid !== null ? `Venta cobrada: ${formatEur(paid)}. ${savedText}` : ""}
       </p>
 
-      {/* Phones only: the lines the footer's total key opens. */}
+      {/* Compact only: the lines the footer's total key opens. */}
       <Modal
         open={linesOpen && !empty}
         onClose={() => setLinesOpen(false)}

@@ -16,7 +16,8 @@ const PLACEMENT_CLASS: Record<ToastPlacement, string> = {
   owner: "bottom-[calc(7rem+env(safe-area-inset-bottom))] px-4 lg:px-6",
   bottom: "bottom-4 px-4 lg:px-6",
   "ticket-header":
-    "bottom-4 px-4 max-lg:bottom-[calc(var(--ticket-max-h)+1rem)] max-sm:bottom-48 lg:absolute lg:inset-0 lg:items-center lg:px-2",
+    // Over the ticket's header beside the grid; else above the ticket's bar, or its panel.
+    "bottom-4 px-4 roomy:max-lg:bottom-[calc(var(--ticket-max-h)+1rem)] max-sm:bottom-48 short:sm:bottom-24 roomy:lg:absolute roomy:lg:inset-0 roomy:lg:items-center roomy:lg:px-2",
 };
 
 /** Shown for four seconds; the caller owns the timing (`useTransient<string>(TOAST_MS)`). */

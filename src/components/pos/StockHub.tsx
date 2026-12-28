@@ -106,7 +106,7 @@ export function StockHub({
   const here = shopName(shops, shopId);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 short:flex-none short:overflow-visible">
       <SaleTabBar
         value={shownCategory}
         onChange={(tab) => {

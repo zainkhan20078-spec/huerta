@@ -112,6 +112,20 @@
   --text-readout-lg--line-height: 1;
 }
 
+/*
+ * The till's two layouts by the window, not only its width. "roomy": the till fills the screen
+ * and only its lists scroll. "compact" (narrow, or under 600 px high: a phone on its side, a
+ * laptop at 200 %): the ticket is a bar at the bottom; "short" (under 600 px high) lets the
+ * whole page scroll.
+ */
+@custom-variant compact {
+  @media (width < 40rem), (height < 37.5rem) {
+    @slot;
+  }
+}
+@custom-variant short (@media (height < 37.5rem));
+@custom-variant roomy (@media (width >= 40rem) and (height >= 37.5rem));
+
 /* The cartel voice: condensed, heavy figures, like a price card or a crate stencil. */
 @utility cartel {
   font-stretch: 75%;

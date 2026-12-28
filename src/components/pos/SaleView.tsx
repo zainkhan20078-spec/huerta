@@ -65,11 +65,14 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
   const jumpTo = useCallback((letter: string) => {
     const box = gridBox.current;
     const tile = box?.querySelector(`[data-initial="${letter}"]`);
-    if (box && tile) box.scrollTop += tile.getBoundingClientRect().top - box.getBoundingClientRect().top - 4;
+    if (!box || !tile) return;
+    // Where the page scrolls (a short window), the grid has no scroll of its own.
+    if (box.scrollHeight <= box.clientHeight) tile.scrollIntoView({ block: "start" });
+    else box.scrollTop += tile.getBoundingClientRect().top - box.getBoundingClientRect().top - 4;
   }, []);
   return (
     // min-w-0: the grid and the tabs may never push the ticket column off-screen (1024 px tablets).
-    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-1 max-sm:px-1 max-sm:py-0.5">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-1 max-sm:px-1 max-sm:py-0.5 short:flex-none">
       {/* A tap notice is drawn over the tabs, never above the grid: no product moves under a finger. */}
       <div className="relative">
         <SaleTabBar value={category} onChange={selectCategory} letters={letters} onJump={jumpTo} />
@@ -107,7 +110,7 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
         </div>
       )}
       {/* The margin and padding leave room for the tiles' focus ring and edge. */}
-      <div ref={gridBox} className="-m-1 min-h-0 flex-1 overflow-y-auto p-1">
+      <div ref={gridBox} className="-m-1 min-h-0 flex-1 overflow-y-auto p-1 short:flex-none short:overflow-visible">
         {visible.length === 0 ? (
           <p className="py-4 text-lg text-ink-muted">{emptyText(products.length, neverLoaded)}</p>
         ) : (

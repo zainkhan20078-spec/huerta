@@ -8,10 +8,10 @@ import { formatKg } from "@/lib/money";
 import { COUNTER_SCALE_MAX_GRAMS, SIMULATOR_MAX_GRAMS, type ScaleController } from "@/lib/scale/controller";
 
 const QUICK_WEIGHTS = [
-  { grams: 250, label: "0,250 kg" },
-  { grams: 500, label: "0,5 kg" },
-  { grams: 1000, label: "1 kg" },
-  { grams: 2000, label: "2 kg" },
+  { grams: 250, label: "0,250 kg", short: "250 g" },
+  { grams: 500, label: "0,500 kg", short: "500 g" },
+  { grams: 1000, label: "1,000 kg", short: "1 kg" },
+  { grams: 2000, label: "2,000 kg", short: "2 kg" },
 ] as const;
 
 // Phones: one row that scrolls sideways, quick weights first, so the grid keeps its height.
@@ -63,7 +63,8 @@ export function ScaleSimulatorPanel({ controller, demo = false, controls = true 
         <div className="flex flex-wrap gap-2 max-sm:flex-1 max-sm:flex-nowrap max-sm:gap-1.5 max-sm:*:flex-1">
           {QUICK_WEIGHTS.map((q) => (
             <Button key={q.grams} className={QUICK_KEY} icon={<Weight className={QUICK_ICON} aria-hidden />} onClick={() => controller.setSimulatedGrams(q.grams)}>
-              {q.label}
+              <span className="max-sm:hidden">{q.label}</span>
+              <span className="sm:hidden">{q.short}</span>
             </Button>
           ))}
           <Button className={QUICK_KEY} icon={<RotateCcw className={QUICK_ICON} aria-hidden />} onClick={() => controller.setSimulatedGrams(0)}>
