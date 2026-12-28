@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 import { isProduction } from "../env";
 import type { Database } from "../supabase/database.types";
@@ -30,16 +30,17 @@ export async function openDemoShop(): Promise<void> {
 }
 
 /**
- * The cookies of the visitor who is asking, or null once the response has ended: a visitor left
+ * The cookies of the visitor who is asking, and the internet address (Vercel writes this header
+ * itself: a visitor cannot invent one). No cookies once the response has ended: a visitor left
  * before the page was complete, Next now refuses cookies(), and nobody reads what the page still
  * asks for.
  */
-async function visitorCookies() {
+async function whoAsks() {
   try {
-    return await cookies();
+    return { jar: await cookies(), from: (await headers()).get("x-forwarded-for") ?? "" };
   } catch (err) {
     unstable_rethrow(err); // Next's own signal, not a failure
-    return null;
+    return { jar: null, from: "" };
   }
 }
 
@@ -50,7 +51,7 @@ async function demoFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   // Nothing a visitor uploads is kept.
   if (service !== "rest") return Response.json({ statusCode: "404", error: "not_found", message: "The public demo stores no files" }, { status: 404 });
 
-  const jar = await visitorCookies();
+  const { jar, from } = await whoAsks();
   const cookie = VISITOR_COOKIES.map((name) => jar?.get(name)?.value ?? "").join("");
   // The first screens of a visitor who has changed nothing do not wait for the shop to open.
   if (cookie === "" && request.method === "GET" && !isShopOpen()) {
@@ -58,7 +59,7 @@ async function demoFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
     if (rows) return Response.json(rows);
   }
   const shop = await demoShop(demoSecret());
-  const answer = await shop.request({ method: request.method, segments, url, headers: request.headers, readBody: () => request.text(), role: "service_role" }, cookie);
+  const answer = await shop.request({ method: request.method, segments, url, headers: request.headers, readBody: () => request.text(), role: "service_role" }, cookie, from);
   if (answer.cookie !== null && jar !== null) {
     cookieValues(answer.cookie).forEach((value, i) => {
       if (value === "") jar.delete(VISITOR_COOKIES[i]);

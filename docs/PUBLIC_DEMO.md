@@ -71,9 +71,11 @@ deployment: open **Deployments**, press **⋯** on the latest one and choose **R
 The demo has no way to the shop, and no visitor can see or change what another one does. In December
 2026 somebody attacked it on purpose to check this; what they broke is repaired. What remains:
 
-- **Slow it down for everybody.** Hundreds of requests at once make the others wait, up to a second
-  and a half for each step. When it is too much, they read "La demo está muy ocupada" and can try
-  again. It recovers by itself as soon as the flood stops.
+- **Slow it down.** Visitors take turns by internet address. If somebody sends hundreds of requests at
+  once, the others wait up to about a second for each step, and whoever shares that address, such as
+  the same office or Wi-Fi, some seconds. Many attackers from many addresses can slow it down for
+  everybody. What is too much is answered with "La demo está muy ocupada". It recovers by itself as
+  soon as the flood stops.
 - **Use up the free allowance of the month,** if they keep that up for some hours. The demo then
   shows `DEPLOYMENT_PAUSED`.
 
