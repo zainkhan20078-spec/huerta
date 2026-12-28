@@ -35,10 +35,16 @@ export interface PurchaseRow {
   usualCrates: number | null;
   usualSource: "configured" | "historical" | null;
   deltaCrates: number | null;
-  /** computeForecast's stock: the shops added up, negative ones counted as 0. */
+  /** The stock computeForecast subtracted: the recorded ledger, negative shops counted as 0. */
   stock: number;
-  /** Stock right now per shop (may be negative), in the order of PurchaseView.shops. */
-  stockByShop: number[];
+  /**
+   * Current stock per shop (may be negative), in the order of PurchaseView.shops; null where it
+   * is not known (a shop with days without sales since the delivery, src/lib/stock-currency.ts).
+   */
+  stockByShop: Array<number | null>;
+  /** The known shops added up, negative ones as 0; "partial" or "unknown" when some are not known. */
+  knownStock: number;
+  stockShown: "full" | "partial" | "unknown";
   /** Sold in the 7 days before, and the shop days they are averaged over. */
   sold: number;
   openDays: number;

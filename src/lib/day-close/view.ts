@@ -1,9 +1,4 @@
-import type { DayCloseProduct, DayCloseShop, DayCloseView, Figures } from "./types";
-
-/** The shops a "Total" leaves out: past days without sales data. */
-export function leftOutOfTotals(shops: readonly DayCloseShop[]): string[] {
-  return shops.filter((s) => !s.stockKnown).map((s) => s.name);
-}
+import type { Coverage, DayCloseProduct, DayCloseShop, DayCloseView, Figures, StockKnowledge } from "./types";
 
 /** Search, filters, sorting and totals of the day-close table. Pure; runs in the browser. */
 
@@ -29,23 +24,58 @@ export function figuresOf(product: DayCloseProduct, scope: Scope): Figures {
 }
 
 /**
- * What of a scope's figures is known. An unknown figure is shown as "s/d" (empty in the CSV),
- * never as 0: `records` covers deliveries, transfers, waste and the opening stock.
+ * What of a figure is known. Unknown is shown as "s/d" (empty in the CSV), never as 0;
+ * "partial" is a total of stock that leaves out the shops whose stock is not current.
+ * Deliveries, transfers and waste are records and always known.
  */
+export type Shown = "full" | "partial" | "unknown";
+
 export interface Known {
-  records: boolean;
-  sales: boolean;
-  stock: boolean;
+  sales: Shown;
+  opening: Shown;
+  closing: Shown;
 }
 
-export const NOTHING: Known = { records: false, sales: false, stock: false };
+const FULL_OR_NOT = (known: boolean): Shown => (known ? "full" : "unknown");
+const FROM_COVERAGE: Record<Coverage, Shown> = { all: "full", partial: "partial", none: "unknown" };
 
-/** One shop's figures, or all shops' (which add up the shops whose stock is known). */
-export function knownOf(shops: readonly DayCloseShop[], scope: Scope, product?: DayCloseProduct): Known {
-  if (scope !== "all") return { records: true, sales: shops[scope].salesKnown, stock: shops[scope].stockKnown };
-  if (product?.totalUnknown) return NOTHING;
-  const counted = shops.some((s) => s.stockKnown);
-  return { records: counted, sales: shops.some((s) => s.salesKnown), stock: counted };
+/** One shop's figures of a product, or all shops'. */
+export function knownOf(shops: readonly DayCloseShop[], product: DayCloseProduct, scope: Scope): Known {
+  if (scope === "all") {
+    return {
+      sales: FULL_OR_NOT(shops.some((s) => s.salesKnown)),
+      opening: FROM_COVERAGE[product.coverage.opening],
+      closing: FROM_COVERAGE[product.coverage.closing],
+    };
+  }
+  return {
+    sales: FULL_OR_NOT(shops[scope].salesKnown),
+    opening: FULL_OR_NOT(product.stock[scope].opening),
+    closing: FULL_OR_NOT(product.stock[scope].closing),
+  };
+}
+
+/** For the totals row of the products shown. */
+export function knownOfRows(shops: readonly DayCloseShop[], rows: readonly DayCloseProduct[], scope: Scope): Known {
+  const merge = (values: Shown[]): Shown =>
+    values.every((v) => v === "full") ? "full" : values.every((v) => v === "unknown") ? "unknown" : "partial";
+  const each = rows.map((p) => knownOf(shops, p, scope));
+  return {
+    sales: FULL_OR_NOT(scope === "all" ? shops.some((s) => s.salesKnown) : shops[scope].salesKnown),
+    opening: merge(each.map((k) => k.opening)),
+    closing: merge(each.map((k) => k.closing)),
+  };
+}
+
+/** A shop's figures with what is unknown left out, for adding up. */
+export function maskFigures(f: Figures, known: StockKnowledge & { sales: boolean }): Figures {
+  return {
+    ...f,
+    opening: known.opening ? f.opening : 0,
+    closing: known.closing ? f.closing : 0,
+    sold: known.sales ? f.sold : 0,
+    difference: known.sales ? f.difference : 0,
+  };
 }
 
 /** Lower case without accents, so "limon" finds "Limón". */
@@ -90,7 +120,9 @@ export function sortProducts(products: readonly DayCloseProduct[], scope: Scope,
   const byName = (a: DayCloseProduct, b: DayCloseProduct) => a.name.localeCompare(b.name, "es");
   if (key === "name") return [...products].sort((a, b) => sign * byName(a, b));
   const value = SORT_VALUES[key];
-  const read = (p: DayCloseProduct) => (scope === "all" && p.totalUnknown ? null : value(figuresOf(p, scope)));
+  // Unknown stock sorts last, like an unknown margin.
+  const stockUnknown = (p: DayCloseProduct) => key === "closing" && (scope === "all" ? p.coverage.closing === "none" : !p.stock[scope].closing);
+  const read = (p: DayCloseProduct) => (stockUnknown(p) ? null : value(figuresOf(p, scope)));
   return [...products].sort((a, b) => {
     const x = read(a);
     const y = read(b);
@@ -156,7 +188,10 @@ export function isFiltered(filter: TableFilter): boolean {
 
 /** Totals of the rows shown. Unfiltered, the margin is the nightly report's own figure. */
 export function tableTotals(view: DayCloseView, rows: readonly DayCloseProduct[], filter: TableFilter): TableTotals {
-  const figures = sumFigures(rows.map((p) => figuresOf(p, filter.scope)));
+  const scope = filter.scope;
+  const figures = sumFigures(
+    rows.map((p) => (scope === "all" ? p.total : maskFigures(p.shops[scope], { sales: view.shops[scope].salesKnown, ...p.stock[scope] }))),
+  );
   if (isFiltered(filter) || figures.marginCents === null) return { figures, rowMarginCents: null };
   const official = filter.scope === "all" ? view.summary.total.marginCents : view.summary.shops[filter.scope].marginCents;
   const rowSum = figures.marginCents;

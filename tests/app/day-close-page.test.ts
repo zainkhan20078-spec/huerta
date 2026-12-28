@@ -43,6 +43,16 @@ describe("/admin/cierre", () => {
     expect(loaded.days).toEqual([]);
   });
 
+  it("opens on yesterday before 06:00, and on today when asked", async () => {
+    await asOwner();
+    vi.setSystemTime(new Date("2027-03-29T05:59:00+02:00"));
+    await expect(open()).rejects.toThrow("loaded");
+    await expect(open("2027-03-29")).rejects.toThrow("loaded");
+    vi.setSystemTime(new Date("2027-03-29T06:00:00+02:00"));
+    await expect(open()).rejects.toThrow("loaded");
+    expect(loaded.days).toEqual(["2027-03-28", "2027-03-29", "2027-03-29"]);
+  });
+
   it("loads today by default (Madrid), a past day when asked, and never a future one", async () => {
     await asOwner();
     for (const dia of [undefined, "2027-03-27", "2027-04-01", "nonsense"]) await expect(open(dia)).rejects.toThrow("loaded");

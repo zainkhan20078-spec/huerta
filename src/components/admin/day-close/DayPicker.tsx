@@ -6,11 +6,14 @@ import { addDays } from "@/lib/time";
 
 export const DAY_CLOSE_PATH = "/admin/cierre";
 
-/** Previous / next day, a date field and "Hoy". A GET form: the chosen day is in the URL. */
-export function DayPicker({ day, today }: { day: string; today: string }) {
+/**
+ * Previous / next day, a date field and "Hoy". A GET form: the chosen day is in the URL.
+ * `defaultDay` is the one shown without it (yesterday before 06:00).
+ */
+export function DayPicker({ day, today, defaultDay }: { day: string; today: string; defaultDay: string }) {
   const previous = addDays(day, -1);
   const next = addDays(day, 1);
-  const href = (d: string) => (d === today ? DAY_CLOSE_PATH : `${DAY_CLOSE_PATH}?dia=${d}`);
+  const href = (d: string) => (d === defaultDay ? DAY_CLOSE_PATH : `${DAY_CLOSE_PATH}?dia=${d}`);
   return (
     <nav aria-label="Elegir día" className="flex flex-wrap items-center gap-2">
       <ButtonLink href={href(previous)} aria-label="Día anterior" icon={<ChevronLeft className="size-6" aria-hidden />} />
@@ -26,7 +29,7 @@ export function DayPicker({ day, today }: { day: string; today: string }) {
       ) : (
         <ButtonLink href={href(next)} aria-label="Día siguiente" icon={<ChevronRight className="size-6" aria-hidden />} />
       )}
-      {day !== today && <ButtonLink href={DAY_CLOSE_PATH}>Hoy</ButtonLink>}
+      {day !== today && <ButtonLink href={href(today)}>Hoy</ButtonLink>}
     </nav>
   );
 }

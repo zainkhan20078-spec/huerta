@@ -5,11 +5,13 @@ import type { NightlyDailyRow, NightlySalesRow, NightlySpoilageRow } from "@/lib
 import { buildNightlyReport, type MarginFigures } from "@/lib/reports/nightly-report";
 import type { PriceMismatchRow } from "@/lib/reports/price-mismatch";
 import { salesKnown, shopDayState } from "@/lib/shop-day";
+import { stockKnownAtEnd, stockKnownAtStart, type ShopGaps } from "@/lib/stock-currency";
 import { shopLabel, type Shop } from "@/lib/shops";
 import {
   HIGH_WASTE_MIN,
   HIGH_WASTE_PERCENT,
   SOLD_OUT_MAX,
+  type Coverage,
   type DayCloseProduct,
   type DayCloseView,
   type Figures,
@@ -19,7 +21,7 @@ import {
   type SourceGap,
   type Verdict,
 } from "./types";
-import { hasActivity, sumFigures } from "./view";
+import { hasActivity, maskFigures, sumFigures } from "./view";
 
 /**
  * Turns the day_close(day) answer into the screen's view model. Pure.
@@ -50,6 +52,11 @@ export interface DayCloseRaw {
   payments: Array<{ shop_id: number; payment_method: PaymentMethod; tickets: number; total: number }>;
   /** Calendar holidays of the day that close the shops. */
   closures: string[];
+  /** stock_currency(day): where the recorded stock is not current. */
+  currency: {
+    shops: Array<{ shop_id: number; gap_before: string | null; gap_on_day: boolean }>;
+    since: Array<{ shop_id: number; product_id: string; day: string }>;
+  };
   late_sales: Array<{ shop_id: number; tickets: number; total: number; later_day_tickets: number }>;
   stock: LedgerStockRow[];
   other_movements: Array<{ shop_id: number; product_id: string; kind: string; grams: number }>;
@@ -155,7 +162,8 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
     shopDayState({ tickets: report.shop_totals.find((t) => t.shop_id === s.id)?.tickets ?? 0, closed: raw.closures.length > 0 }),
   );
   const known = states.map(salesKnown);
-  const stockKnown = known.map((k) => k || openDay);
+  const gapsOf = new Map<number, ShopGaps>(raw.currency.shops.map((s) => [s.shop_id, { gapBefore: s.gap_before, gapOnDay: s.gap_on_day }]));
+  const since = new Map(raw.currency.since.map((r) => [key(r.shop_id, r.product_id), r.day]));
 
   let rowsChecked = 0;
   let rowsWithDifference = 0;
@@ -203,24 +211,32 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
       }
       return f;
     });
-    const where = (test: (f: Figures) => boolean, shown: readonly boolean[] = known) => perShop.flatMap((f, i) => (shown[i] && test(f) ? [i] : []));
-    // Totals add up the shops whose stock is known: every shop today, on a past day only those
-    // with sales data, so that the total's equation holds.
-    const counted = perShop.filter((_, i) => stockKnown[i]);
-    const totalUnknown = counted.length === 0 || (!counted.some(hasActivity) && perShop.some((f, i) => !stockKnown[i] && hasActivity(f)));
+    const stockOf = shops.map((shop) => {
+      const first = since.get(key(shop.id, id));
+      const gaps = gapsOf.get(shop.id);
+      return { opening: stockKnownAtStart(first, gaps), closing: stockKnownAtEnd(first, gaps, day, openDay) };
+    });
+    const where = (test: (f: Figures, i: number) => boolean) => perShop.flatMap((f, i) => (test(f, i) ? [i] : []));
+    const coverage = (side: "opening" | "closing"): Coverage => {
+      const holding = stockOf.filter((_, i) => hasActivity(perShop[i]));
+      const count = holding.filter((s) => s[side]).length;
+      return count === holding.length ? "all" : count === 0 ? "none" : "partial";
+    };
     return {
       id,
       name: nameOf(id),
       category: info.get(id)?.category_bracket ?? names.get(id)?.category_bracket ?? "Otros",
       unit: UNIT,
       shops: perShop,
-      total: sumFigures(counted),
-      totalUnknown,
+      stock: stockOf,
+      total: sumFigures(perShop.map((f, i) => maskFigures(f, { sales: known[i], ...stockOf[i] }))),
+      coverage: { opening: coverage("opening"), closing: coverage("closing") },
       unpublishedCrates: shops.map((s) => unpublished.get(key(s.id, id))?.crates ?? 0),
       gaps,
-      negative: where(isNegative, stockKnown),
-      highWaste: perShop.flatMap((f, i) => (isHighWaste(f, UNIT) ? [i] : [])),
-      soldOut: where((f) => isSoldOut(f, UNIT)),
+      negative: where((f, i) => stockOf[i].closing && isNegative(f)),
+      highWaste: where((f, i) => stockOf[i].opening && isHighWaste(f, UNIT)),
+      soldOut: where((f, i) => stockOf[i].closing && known[i] && isSoldOut(f, UNIT)),
+      wasteUnjudged: where((f, i) => !stockOf[i].opening && f.waste > 0),
       offList: [...new Set(offList.filter((o) => o.productId === id).map((o) => o.shopIndex))],
     };
   });
@@ -253,7 +269,6 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
       closure: states[i] === "closed" ? closure : null,
       verdict: verdicts[i],
       salesKnown: known[i],
-      stockKnown: stockKnown[i],
     })),
     summary: { shops: shopSummaries, total: summary("Total", report.combined, raw.payments) },
     products,

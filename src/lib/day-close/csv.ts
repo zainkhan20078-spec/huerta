@@ -1,7 +1,7 @@
 import { buildCsv, csvEur, csvInt, csvQuantity, type CsvCell } from "@/lib/csv";
 import { unitLabel, type Unit } from "@/lib/quantity";
 import type { DayCloseProduct, DayCloseView, Figures } from "./types";
-import { knownOf, leftOutOfTotals, tableTotals, type Known, type TableFilter } from "./view";
+import { hasActivity, knownOf, knownOfRows, tableTotals, type Known, type Shown, type TableFilter } from "./view";
 
 /**
  * The day-close download: one row per product shown on screen, each shop's columns and the
@@ -24,20 +24,22 @@ const columns = (otherKinds: readonly string[]) => [
   "Cajas sin publicar",
 ];
 
+/** Unknown figures stay empty, never 0. */
 function cells(f: Figures, unit: Unit, otherKinds: readonly string[], crates: number, known: Known): CsvCell[] {
-  const quantity = (amount: number, shown = known.records) => (shown ? csvQuantity({ amount, unit }) : null);
+  const quantity = (amount: number, shown: Shown = "full") => (shown === "unknown" ? null : csvQuantity({ amount, unit }));
+  const money = (cents: number) => (known.sales === "unknown" ? null : csvEur(cents));
   return [
-    quantity(f.opening),
+    quantity(f.opening, known.opening),
     quantity(f.received),
     quantity(f.transferIn),
     quantity(f.transferOut),
     quantity(f.sold, known.sales),
     quantity(f.waste),
     ...otherKinds.map((kind) => quantity(f.other[kind] ?? 0)),
-    quantity(f.closing, known.stock),
+    quantity(f.closing, known.closing),
     quantity(f.difference, known.sales),
-    known.sales ? csvEur(f.revenueCents) : null,
-    known.sales && f.marginCents !== null ? csvEur(f.marginCents) : null,
+    money(f.revenueCents),
+    f.marginCents === null ? null : money(f.marginCents),
     csvInt(crates),
   ];
 }
@@ -46,17 +48,28 @@ function cells(f: Figures, unit: Unit, otherKinds: readonly string[], crates: nu
 const crates = (p: DayCloseProduct, i: number) => p.unpublishedCrates[i] ?? 0;
 const allCrates = (p: DayCloseProduct) => p.unpublishedCrates.reduce((acc, n) => acc + n, 0);
 
+/** The shops holding a product whose stock is not current: their stock is not in the total. */
+const unknownStock = (view: DayCloseView, p: DayCloseProduct) =>
+  view.shops.filter((_, i) => hasActivity(p.shops[i]) && !(p.stock[i].opening && p.stock[i].closing)).map((s) => s.name);
+
 export function dayCloseCsv(view: DayCloseView, rows: readonly DayCloseProduct[], filter: TableFilter): string {
   const kinds = view.otherKinds;
-  const left = leftOutOfTotals(view.shops);
+  const left = view.shops.filter((s) => !s.salesKnown).map((s) => s.name);
   const scopes = [...view.shops.map((s) => s.name), left.length > 0 ? `Total (sin ${left.join(", ")})` : "Total"];
-  const header: CsvCell[] = ["Producto", "Categoría", "Unidad", ...scopes.flatMap((name) => columns(kinds).map((column) => `${name} · ${column}`))];
+  const header: CsvCell[] = [
+    "Producto",
+    "Categoría",
+    "Unidad",
+    ...scopes.flatMap((name) => columns(kinds).map((column) => `${name} · ${column}`)),
+    "Tiendas sin stock conocido",
+  ];
   const body = rows.map((p): CsvCell[] => [
     p.name,
     p.category,
     unitLabel(p.unit),
-    ...p.shops.flatMap((f, i) => cells(f, p.unit, kinds, crates(p, i), knownOf(view.shops, i))),
-    ...cells(p.total, p.unit, kinds, allCrates(p), knownOf(view.shops, "all", p)),
+    ...p.shops.flatMap((f, i) => cells(f, p.unit, kinds, crates(p, i), knownOf(view.shops, p, i))),
+    ...cells(p.total, p.unit, kinds, allCrates(p), knownOf(view.shops, p, "all")),
+    unknownStock(view, p).join(", "),
   ]);
   // Totals as the table shows them (unfiltered, the margin is the nightly report's). Every
   // product is in the same unit; a second unit would need a TOTAL row of its own.
@@ -71,7 +84,7 @@ export function dayCloseCsv(view: DayCloseView, rows: readonly DayCloseProduct[]
         unit,
         kinds,
         rows.reduce((acc, p) => acc + crates(p, i), 0),
-        knownOf(view.shops, i),
+        knownOfRows(view.shops, rows, i),
       ),
     ),
     ...cells(
@@ -79,8 +92,9 @@ export function dayCloseCsv(view: DayCloseView, rows: readonly DayCloseProduct[]
       unit,
       kinds,
       rows.reduce((acc, p) => acc + allCrates(p), 0),
-      knownOf(view.shops, "all"),
+      knownOfRows(view.shops, rows, "all"),
     ),
+    null,
   ];
   return buildCsv([header, ...body, total]);
 }

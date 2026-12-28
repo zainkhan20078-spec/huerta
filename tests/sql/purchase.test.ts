@@ -147,6 +147,18 @@ describe("the buying screen and the 04:30 message", () => {
     expect(pilar.screen.rows.find((r) => r.name === "Naranja")?.reasons).toContain("Fiestas del Pilar en 2 días (sáb 9)");
   });
 
+  it("does not present the recorded stock as stock after days without sales", async () => {
+    // Deliveries on 15 January and no sales until February: shop 2's oranges cannot be known.
+    const { forecast, screen } = await both("2027-02-10");
+    const oranges = screen.rows.find((r) => r.name === "Naranja");
+    expect(oranges?.stockByShop[1]).toBeNull();
+    expect(oranges?.stockShown).toBe("partial");
+    expect(oranges?.reasons.some((r) => r.includes("en stock"))).toBe(false);
+    expect(oranges?.warnings).toContain("Stock desconocido en Shop 2: la cuenta resta lo registrado y puede salir corta");
+    // The arithmetic is still the message's.
+    expect(oranges?.stock).toBe(forecast.products.find((p) => p.product_name === "Naranja")?.current_stock_grams);
+  });
+
   it.each([
     // The window's edges are Madrid midnights, also across the 23 and 25 hour days.
     ["2027-03-29", "2027-03-21T23:00:00Z", "2027-03-28T22:00:00Z"],

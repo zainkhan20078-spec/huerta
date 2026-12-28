@@ -102,9 +102,11 @@ describe("day_close", () => {
     const day = "2027-05-10";
     const make = async (name: string, opening: number) => {
       const id = await createProduct(db(), { name, pricePerKg: 2 });
-      if (opening !== 0) await insertMovement(db(), { shop: 1, product: id, grams: opening, type: "unloading", at: "2027-05-01T08:00:00+02:00" });
+      if (opening !== 0) await insertMovement(db(), { shop: 1, product: id, grams: opening, type: "unloading", at: "2027-05-09T08:00:00+02:00" });
       return id;
     };
+    // The shop sold on the day of the delivery, so its stock is current.
+    await insertSale(db(), { shop: 1, at: "2027-05-09T12:00:00+02:00", items: [{ product: await make("Relleno", 1_000), grams: 1 }] });
     const waste = (id: string, grams: number) => insertMovement(db(), { shop: 1, product: id, grams: -grams, type: "spoilage", at: `${day}T13:00:00+02:00` });
     const sell = (id: string, grams: number, price?: number) => insertSale(db(), { shop: 1, at: `${day}T11:00:00+02:00`, items: [{ product: id, grams, price }] });
 
@@ -234,23 +236,32 @@ describe("day_close", () => {
     const id = await createProduct(db(), { name: "Sin ventas", pricePerKg: 2 });
     await insertMovement(db(), { shop: 1, product: id, grams: 4_000, type: "unloading", at: "2027-03-01T08:00:00+01:00" });
     await insertMovement(db(), { shop: 3, product: id, grams: -100, type: "spoilage", at: "2027-03-09T10:00:00+01:00" });
+    await insertMovement(db(), { shop: 1, product: id, grams: -600, type: "spoilage", at: "2027-03-09T11:00:00+01:00" });
     await insertSale(db(), { shop: 2, at: "2027-03-09T10:00:00+01:00", items: [{ product: id, grams: 300 }] });
 
     const past = await view("2027-03-09");
-    expect(past.shops.map((s) => [s.state, s.verdict, s.salesKnown, s.stockKnown])).toEqual([
-      ["missing", "unchecked", false, false],
-      ["detail", "balanced", true, true],
-      ["missing", "unchecked", false, false],
+    expect(past.shops.map((s) => [s.state, s.verdict, s.salesKnown])).toEqual([
+      ["missing", "unchecked", false],
+      ["detail", "balanced", true],
+      ["missing", "unchecked", false],
     ]);
     expect(past.checks.verdict).toBe("unchecked");
     const p = product(past, "Sin ventas");
-    // The total adds up only the shop with sales data.
-    expect(p.total).toMatchObject({ sold: 300, waste: 0, closing: -300, revenueCents: 60 });
-    expect(p.totalUnknown).toBe(false);
+    // Shop 1 has sold nothing on record since its delivery, shop 3 nothing that day: stock unknown.
+    expect(p.stock).toEqual([
+      { opening: false, closing: false },
+      { opening: true, closing: true },
+      { opening: true, closing: false },
+    ]);
+    expect(p.coverage).toEqual({ opening: "partial", closing: "partial" });
+    expect(p.total).toMatchObject({ sold: 300, waste: 700, closing: -300, revenueCents: 60 });
     expect(p.negative).toEqual([1]);
+    expect(p.highWaste).toEqual([]);
+    expect(p.wasteUnjudged).toEqual([0]);
 
+    // The day still running never counts against a shop; earlier days without sales still do.
     const openDay = await loadDayClose(supabaseOver(db()), "2027-03-09", { openDay: true });
-    expect(openDay.shops.map((s) => s.stockKnown)).toEqual([true, true, true]);
+    expect(product(openDay, "Sin ventas").stock.map((s) => s.closing)).toEqual([false, true, true]);
 
     // 6 December 2027 is a holiday of the calendar: nothing sold there is not missing.
     const holiday = await view("2027-12-06");
@@ -274,6 +285,36 @@ describe("day_close", () => {
     const { readSql } = await import("./helpers");
     await db().exec(readSql("supabase/migrations/20261228100000_day_close.sql"));
     expect(await rows(db(), "select 1 from pg_proc where proname = 'day_close'")).toHaveLength(1);
+  });
+});
+
+describe("current stock (stock_currency)", () => {
+  it("needs sales per product on every opening day since the delivery; holidays do not count", async () => {
+    const fresh = await createTestDb();
+    try {
+      const make = async (name: string, at: string) => {
+        const id = await createProduct(fresh, { name, pricePerKg: 2 });
+        await insertMovement(fresh, { shop: 1, product: id, grams: 9_000, type: "unloading", at });
+        return id;
+      };
+      const early = await make("Lechuga", "2027-11-29T08:00:00+01:00");
+      for (const day of ["2027-11-29", "2027-11-30", "2027-12-02", "2027-12-03", "2027-12-04", "2027-12-05", "2027-12-07"]) {
+        await insertSale(fresh, { shop: 1, at: `${day}T12:00:00+01:00`, items: [{ product: early, grams: 100 }] });
+      }
+      // Delivered after the shop's last day without sales (1 December).
+      await make("Acelga", "2027-12-02T08:00:00+01:00");
+
+      const client = supabaseOver(fresh);
+      const stockOf = async (day: string, name: string) => product(await loadDayClose(client, day), name).stock[0];
+      expect(await stockOf("2027-11-30", "Lechuga")).toEqual({ opening: true, closing: true });
+      expect(await stockOf("2027-12-01", "Lechuga")).toEqual({ opening: true, closing: false });
+      expect(await stockOf("2027-12-02", "Lechuga")).toEqual({ opening: false, closing: false });
+      // 6 December is a holiday: no sales then is not a gap, but 1 December still is.
+      expect(await stockOf("2027-12-07", "Acelga")).toEqual({ opening: true, closing: true });
+      expect(await stockOf("2027-12-07", "Lechuga")).toEqual({ opening: false, closing: false });
+    } finally {
+      await fresh.close();
+    }
   });
 });
 

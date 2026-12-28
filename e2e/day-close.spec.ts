@@ -56,6 +56,8 @@ test("the owner closes the day: it adds up and agrees with the nightly report", 
   await owner.getByRole("navigation", { name: "Secciones del encargado" }).getByRole("link", { name: "Cierre" }).click();
   await expect(owner).toHaveURL(/\/admin\/cierre$/);
   await expect(owner.getByRole("heading", { level: 2, name: /^Cierre del día · / })).toBeVisible();
+  // Before 06:00 the screen opens on yesterday: ask for today, whose sales were just made.
+  await owner.goto(`/admin/cierre?dia=${madridToday()}`);
   await expect(owner.getByText("El día cuadra, según lo registrado")).toBeVisible();
 
   for (const shop of report.shop_totals) {
@@ -82,11 +84,11 @@ test("the owner closes the day: it adds up and agrees with the nightly report", 
 });
 
 test("a past day is shown as closed, and the day after today is not offered", async ({ owner }) => {
-  await owner.goto("/admin/cierre");
+  await owner.goto(`/admin/cierre?dia=${madridToday()}`);
   await expect(owner.getByText("Día abierto")).toBeVisible();
   await expect(owner.getByRole("button", { name: "Día siguiente" })).toBeDisabled();
   await owner.getByRole("link", { name: "Día anterior" }).click();
-  await expect(owner).toHaveURL(/\/admin\/cierre\?dia=\d{4}-\d{2}-\d{2}$/);
+  await expect(owner).toHaveURL(/\/admin\/cierre(\?dia=\d{4}-\d{2}-\d{2})?$/);
   await expect(owner.getByText("Día cerrado")).toBeVisible();
 
   // Before the demo's history: no sales, so no verdict and no zeros.
@@ -111,7 +113,7 @@ test("after closing, the buying screen for tomorrow matches the 04:30 advice", a
   expect(response.status()).toBe(200);
   const { forecast } = MorningForecastSchema.parse(await response.json());
 
-  await owner.goto("/admin/cierre");
+  await owner.goto(`/admin/cierre?dia=${madridToday()}`);
   await owner.getByRole("link", { name: "Compra para mañana" }).click();
   await expect(owner).toHaveURL(/\/admin\/compra$/);
   await expect(owner.getByRole("heading", { level: 2, name: /^Compra para mañana · / })).toBeVisible();

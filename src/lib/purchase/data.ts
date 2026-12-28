@@ -6,7 +6,7 @@ import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { loadShops } from "@/lib/supabase/shops";
 import { DbId, DbInt } from "@/lib/supabase/values";
-import { addDays } from "@/lib/time";
+import { addDays, madridToday } from "@/lib/time";
 import { buildPurchase, CALENDAR_SEARCH_DAYS, HISTORY_DAYS } from "./build";
 import type { StockHistory } from "./stock-outs";
 import type { PurchaseView } from "./types";
@@ -25,12 +25,18 @@ const HistorySchema: z.ZodType<StockHistory> = z.object({
   unpublished: z.array(z.object({ shop_id: DbInt, product_id: DbId, crates: DbInt })),
 });
 
+const CurrencySchema = z.object({
+  shops: z.array(z.object({ shop_id: DbInt, gap_before: z.iso.date().nullable(), gap_on_day: z.boolean() })),
+  since: z.array(z.object({ shop_id: DbInt, product_id: DbId, day: z.iso.date() })),
+});
+
 const CalendarRows = z.array(z.object({ event_date: z.iso.date(), event_name: z.string(), shops_closed: z.boolean() }));
 
 export async function loadPurchase(client: ServiceClient, day: string, now: Date): Promise<PurchaseView> {
-  const [forecast, history, calendar, shops] = await Promise.all([
+  const [forecast, history, currency, calendar, shops] = await Promise.all([
     loadForecastInputs(client, day),
     callRpc(client, "stock_history", { p_from: addDays(day, -HISTORY_DAYS), p_to: addDays(day, -1) }, HistorySchema),
+    callRpc(client, "stock_currency", { p_day: madridToday(now) }, CurrencySchema),
     client
       .from("v_calendar_events")
       .select("event_date, event_name, shops_closed")
@@ -40,5 +46,5 @@ export async function loadPurchase(client: ServiceClient, day: string, now: Date
       .order("event_name"),
     loadShops(client),
   ]);
-  return buildPurchase({ day, now, shops, forecast, history, calendar: readRows("v_calendar_events", CalendarRows, calendar) });
+  return buildPurchase({ day, now, shops, forecast, history, currency, calendar: readRows("v_calendar_events", CalendarRows, calendar) });
 }

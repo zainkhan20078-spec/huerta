@@ -20,6 +20,8 @@ const row = (over: Partial<PurchaseRow>): PurchaseRow => ({
   deltaCrates: -1,
   stock: 2_500,
   stockByShop: [2_500, 0, 0],
+  knownStock: over.stock ?? 2_500,
+  stockShown: "full",
   sold: 70_000,
   openDays: 7,
   average: 10_000,

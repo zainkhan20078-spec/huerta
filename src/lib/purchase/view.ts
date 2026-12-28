@@ -30,7 +30,8 @@ const COMPARE: Record<PurchaseSort, (a: PurchaseRow, b: PurchaseRow) => number> 
   // Biggest changes first, as the 04:30 message orders its alerts.
   change: (a, b) => b.magnitude - a.magnitude || byName(a, b),
   crates: (a, b) => b.crates - a.crates || byName(a, b),
-  stock: (a, b) => a.stock - b.stock || byName(a, b),
+  // Lowest known stock first; unknown stock last.
+  stock: (a, b) => Number(a.stockShown === "unknown") - Number(b.stockShown === "unknown") || a.knownStock - b.knownStock || byName(a, b),
   name: byName,
 };
 

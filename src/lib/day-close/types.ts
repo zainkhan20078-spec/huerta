@@ -58,12 +58,13 @@ export interface DayCloseProduct {
   category: string;
   /** What every quantity of this product is in. */
   unit: Unit;
-  /** One per shop, in the order of DayCloseView.shops. */
+  /** One per shop, in the order of DayCloseView.shops. The stock figures count only where `stock` says so. */
   shops: Figures[];
-  /** The shops whose stock is known, added up (all of them today). */
+  /** Same order as shops. */
+  stock: StockKnowledge[];
+  /** All shops added up; unknown figures (stock, sales) left out. */
   total: Figures;
-  /** True when only shops left out of the total have this product: its total is unknown, not zero. */
-  totalUnknown: boolean;
+  coverage: { opening: Coverage; closing: Coverage };
   /** Crates left at each shop that were not in stock at the end of the day. */
   unpublishedCrates: number[];
   gaps: SourceGap[];
@@ -72,6 +73,8 @@ export interface DayCloseProduct {
   highWaste: number[];
   soldOut: number[];
   offList: number[];
+  /** Waste where the stock is unknown: listed, not judged high or not. */
+  wasteUnjudged: number[];
 }
 
 export interface ShopSummary {
@@ -118,9 +121,16 @@ export interface DayCloseShop {
   verdict: Verdict;
   /** False: sales, takings and margin are unknown, not zero. */
   salesKnown: boolean;
-  /** False: a past day without sales data, so its closing stock is unknown too. */
-  stockKnown: boolean;
 }
+
+/** Whether a product's recorded stock in a shop is current (src/lib/stock-currency.ts). */
+export interface StockKnowledge {
+  opening: boolean;
+  closing: boolean;
+}
+
+/** How much of the shops holding a product a total's stock covers. */
+export type Coverage = "all" | "partial" | "none";
 
 export interface MoneyGap {
   shopIndex: number;

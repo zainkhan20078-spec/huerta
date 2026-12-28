@@ -26,6 +26,9 @@ const signed = (n: number) => (n > 0 ? `+${formatInt(n)}` : formatInt(n));
 const quantity = (row: PurchaseRow, amount: number) => formatQuantity({ amount, unit: row.unit });
 const bare = (row: PurchaseRow, amount: number) => formatQuantityNumber({ amount, unit: row.unit });
 const factor = (n: number) => n.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Current stock, "s/d" when unknown, "†" when some shops' stock is not. */
+const stockText = (row: PurchaseRow, format: (row: PurchaseRow, amount: number) => string) =>
+  row.stockShown === "unknown" ? "s/d" : `${format(row, row.knownStock)}${row.stockShown === "partial" ? " †" : ""}`;
 
 function Difference({ row }: { row: PurchaseRow }) {
   if (row.deltaCrates === null) return <span className="text-ink-muted">sin pedido habitual</span>;
@@ -55,7 +58,7 @@ function Arithmetic({ row, view }: { row: PurchaseRow; view: PurchaseView }) {
     [row.fiestaName ? `× ${row.fiestaName}` : "× sin fiesta cerca", factor(row.fiestaMultiplier)],
     ["Previsión del día", quantity(row, row.expected)],
     [`Con ${formatPercent(Math.round((row.safetyBuffer - 1) * 100))} de margen`, quantity(row, row.buffered)],
-    ["− Stock de las tiendas", quantity(row, row.stock)],
+    [row.stockShown === "full" ? "− Stock de las tiendas" : "− Stock registrado (puede no ser real)", quantity(row, row.stock)],
     ["Falta", quantity(row, row.needed)],
     [`En cajas de ${quantity(row, row.crateSize)}, hacia arriba`, formatCount(row.crates, CRATE_WORDS)],
   ];
@@ -71,8 +74,8 @@ function Arithmetic({ row, view }: { row: PurchaseRow; view: PurchaseView }) {
       </dl>
       <p className="text-sm text-ink-muted">Según: {SOURCE_LABELS[row.source].toLowerCase()}.</p>
       <p className="num text-sm text-ink-muted">
-        Stock ahora: {view.shops.map((s, i) => `${s.name} ${quantity(row, row.stockByShop[i])}`).join(" · ")}. El cálculo es exacto; las cifras de en medio
-        van redondeadas al gramo.
+        Stock ahora: {view.shops.map((s, i) => `${s.name} ${row.stockByShop[i] === null ? "s/d" : quantity(row, row.stockByShop[i])}`).join(" · ")}.
+        El cálculo es exacto; las cifras de en medio van redondeadas al gramo.
       </p>
     </div>
   );
@@ -100,7 +103,7 @@ function TableRows({ row, view, open, onToggle }: { row: PurchaseRow; view: Purc
         <td className={cn(CELL, "num")}>
           <Difference row={row} />
         </td>
-        <td className={cn(CELL, "num")}>{bare(row, row.stock)}</td>
+        <td className={cn(CELL, "num")}>{stockText(row, bare)}</td>
         <td className={cn(CELL, "num")}>{bare(row, row.average)}</td>
         <td className="min-w-48 border-b border-line px-3 py-2 text-left">
           <span className="flex flex-col text-sm">
@@ -129,7 +132,7 @@ function PhoneCard({ row, view, open, onToggle }: { row: PurchaseRow; view: Purc
         <span className="min-w-0 grow">
           <span className="block font-semibold">{row.name}</span>
           <span className="num block text-sm text-ink-muted">
-            Stock {quantity(row, row.stock)} · media {quantity(row, row.average)}/día
+            Stock {stockText(row, quantity)} · media {quantity(row, row.average)}/día
           </span>
           <span className="block text-sm">{row.reasons.join(" · ")}</span>
           <span className="flex flex-col text-sm">

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildCsv, csvEur, csvQuantity, guardText } from "@/lib/csv";
 import { buildDayClose, type DayCloseRaw } from "@/lib/day-close/build";
 import { dayCloseCsv, dayCloseFileName } from "@/lib/day-close/csv";
-import { longDay, parseDayParam } from "@/lib/day-close/day";
+import { defaultCloseDay, longDay, parseDayParam } from "@/lib/day-close/day";
 import type { DayCloseProduct, Figures } from "@/lib/day-close/types";
 import { filterProducts, NO_FILTER, sortProducts, sumFigures, tableTotals, type TableFilter } from "@/lib/day-close/view";
 import { normalizeShops } from "@/lib/shops";
@@ -57,6 +57,20 @@ function raw(over: Partial<DayCloseRaw> = {}): DayCloseRaw {
       { shop_id: 2, payment_method: "card", tickets: 1, total: 1 },
     ],
     closures: [],
+    // Shops 3 and 7 had no sales on the day; their products arrived before it.
+    currency: {
+      shops: [
+        { shop_id: 1, gap_before: null, gap_on_day: false },
+        { shop_id: 2, gap_before: null, gap_on_day: false },
+        { shop_id: 3, gap_before: null, gap_on_day: true },
+        { shop_id: 7, gap_before: null, gap_on_day: true },
+      ],
+      since: [
+        { shop_id: 7, product_id: A, day: "2027-01-01" },
+        { shop_id: 3, product_id: A, day: "2027-01-01" },
+        { shop_id: 3, product_id: B, day: "2027-01-01" },
+      ],
+    },
     late_sales: [],
     stock: [
       stock(1, A, { opening_grams: 5_000, sold_grams: 1_000, closing_grams: 4_000 }),
@@ -123,26 +137,34 @@ describe("day-close view model", () => {
     expect(v.shops.map((s) => s.id)).toEqual([1, 2, 3, 7]);
     const a = byName(v.products, "Limón");
     expect(a.shops[3].closing).toBe(10);
-    // Without sales data its stock is not added to the total.
+    // Without sales data its stock is unknown and not added to the total.
+    expect(a.stock[3]).toEqual({ opening: true, closing: false });
     expect(a.total.closing).toBe(3_900);
+    expect(a.coverage).toEqual({ opening: "all", closing: "partial" });
   });
 
-  it("counts every shop's stock in today's totals, sales or not", () => {
-    const today = buildDayClose("2027-02-01", normalizeShops([]), raw({ stock: [...raw().stock, stock(3, A, { opening_grams: 70, closing_grams: 70 })] }), { openDay: true });
+  it("keeps today's stock for a shop that has not sold yet: today never counts against it", () => {
+    const rows = raw({ stock: [...raw().stock, stock(3, A, { opening_grams: 70, closing_grams: 70 })] });
+    const today = buildDayClose("2027-02-01", normalizeShops([]), rows, { openDay: true });
     const a = byName(today.products, "Limón");
+    expect(a.stock[2]).toEqual({ opening: true, closing: true });
     expect(a.total.closing).toBe(3_970);
-    expect(today.shops.map((s) => [s.salesKnown, s.stockKnown])).toEqual([
-      [true, true],
-      [true, true],
-      [false, true],
-    ]);
+    expect(today.shops.map((s) => s.salesKnown)).toEqual([true, true, false]);
   });
 
-  it("marks the total unknown when only shops without sales data have the product", () => {
-    const v = view({ stock: [...raw().stock, stock(3, B, { opening_grams: 50, closing_grams: 50 })], sales: raw().sales.filter((s) => s.product_id !== B) });
-    expect(byName(v.products, "=Melón").totalUnknown).toBe(false); // shop 1 still has it
-    const only3 = view({ stock: [stock(3, B, { opening_grams: 50, closing_grams: 50 })], sales: raw().sales.filter((s) => s.product_id !== B) });
-    expect(byName(only3.products, "=Melón").totalUnknown).toBe(true);
+  it("shows no stock, total or judgement for stock it cannot know", () => {
+    const rows = raw({
+      stock: [...raw().stock, stock(3, B, { opening_grams: 1_000, waste_grams: 600, closing_grams: 400 })],
+      currency: { ...raw().currency, shops: raw().currency.shops.map((s) => (s.shop_id === 3 ? { ...s, gap_before: "2027-01-31" } : s)) },
+    });
+    const melon = byName(view(rows).products, "=Melón");
+    expect(melon.stock[2]).toEqual({ opening: false, closing: false });
+    expect(melon.coverage).toEqual({ opening: "partial", closing: "partial" });
+    // 600 g of 1000 would be high waste; on unknown stock it is only listed.
+    expect(melon.highWaste).toEqual([]);
+    expect(melon.wasteUnjudged).toEqual([2]);
+    const only3 = view({ ...rows, stock: rows.stock.filter((s) => s.shop_id === 3 && s.product_id === B), sales: [] });
+    expect(byName(only3.products, "=Melón").coverage).toEqual({ opening: "none", closing: "none" });
   });
 
   it("calls a day without sales closed on a holiday, not missing", () => {
@@ -203,12 +225,14 @@ describe("day-close CSV", () => {
     const lines = dayCloseCsv(v, v.products, NO_FILTER).slice(1).split("\r\n");
     const header = lines[0].split(";");
     expect(header.slice(0, 4)).toEqual(['"Producto"', '"Categoría"', '"Unidad"', '"Delicias · Stock inicial"']);
-    expect(header).toHaveLength(3 + 4 * 11);
+    expect(header.at(-1)).toBe('"Tiendas sin stock conocido"');
+    expect(header).toHaveLength(3 + 4 * 11 + 1);
     const column = (line: string, name: string) => line.split(";")[header.indexOf(`"${name}"`)];
     const lemon = lines.find((l) => l.startsWith('"Limón"')) as string;
     expect(column(lemon, "Delicias · Stock final")).toBe("4,000");
     expect(column(lemon, "Shop 2 · Stock final")).toBe("-0,100");
-    // Shop 3 has no sales data: its unknown cells are empty, not 0, and the total says so.
+    // Shop 3 had lemons delivered and has no sales data: its unknown cells are empty, not 0,
+    // and the total says so.
     expect(column(lemon, "Shop 3 · Vendido")).toBe("");
     expect(column(lemon, "Shop 3 · Ventas (€)")).toBe("");
     expect(column(lemon, "Shop 3 · Stock final")).toBe("");
@@ -239,6 +263,16 @@ describe("day-close CSV", () => {
 
 describe("?dia=", () => {
   const today = "2027-03-28";
+
+  it("opens on yesterday before 06:00 Madrid", () => {
+    expect(defaultCloseDay(new Date("2027-03-28T05:59:00+02:00"))).toBe("2027-03-27");
+    expect(defaultCloseDay(new Date("2027-03-28T06:00:00+02:00"))).toBe("2027-03-28");
+    expect(defaultCloseDay(new Date("2027-10-31T00:30:00+02:00"))).toBe("2027-10-30");
+    expect(parseDayParam(undefined, today, "2027-03-27")).toEqual({ day: "2027-03-27", problem: null });
+    expect(parseDayParam(today, today, "2027-03-27")).toEqual({ day: today, problem: null });
+    expect(parseDayParam("x", today, "2027-03-27")).toEqual({ day: "2027-03-27", problem: expect.stringContaining("se muestra ayer") });
+  });
+
   it("accepts a past or present day and otherwise shows today, saying why", () => {
     expect(parseDayParam(undefined, today)).toEqual({ day: today, problem: null });
     expect(parseDayParam("2027-03-27", today)).toEqual({ day: "2027-03-27", problem: null });

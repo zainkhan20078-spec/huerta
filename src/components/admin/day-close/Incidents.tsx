@@ -72,6 +72,7 @@ export function Incidents({ view }: { view: DayCloseView }) {
     const available = f.opening + f.received + f.transferIn;
     return `Merma ${text(p, f.waste)}${available > 0 ? ` · ${formatPercent(roundHalfUp((f.waste / available) * 100, 1))} de lo que había` : ""}`;
   });
+  const unjudged = pick(view, (p) => p.wasteUnjudged, (f) => f.waste, (p, _i, f) => `Merma ${text(p, f.waste)}`);
   const offList: Item[] = [...view.offList]
     .sort((a, b) => b.lines - a.lines || a.name.localeCompare(b.name, "es"))
     .map((o) => ({
@@ -83,7 +84,7 @@ export function Incidents({ view }: { view: DayCloseView }) {
     .sort((a, b) => a.name.localeCompare(b.name, "es") || a.shopIndex - b.shopIndex)
     .map((u) => ({ key: `${u.productId}-${u.shopIndex}`, title: `${u.name} · ${view.shops[u.shopIndex].name}`, detail: formatCount(u.crates, CRATE_WORDS) }));
 
-  const total = negative.length + soldOut.length + waste.length + offList.length + unpublished.length;
+  const total = negative.length + soldOut.length + waste.length + unjudged.length + offList.length + unpublished.length;
 
   return (
     <section aria-labelledby="incidents-heading" className="flex flex-col gap-3">
@@ -102,6 +103,7 @@ export function Incidents({ view }: { view: DayCloseView }) {
             rule={`Al menos ${HIGH_WASTE_MIN.g} g y más del ${HIGH_WASTE_PERCENT} % de lo que había (inicial, recibido y entradas).`}
             items={waste}
           />
+          <Group title="Merma sin valorar" tone="neutral" rule="El stock no se conoce (faltan ventas), así que no se compara con lo que había." items={unjudged} />
           <Group title="Precios distintos a la lista" tone="neutral" items={offList} />
           <Group title="Descargas sin publicar" tone="neutral" rule="Cajas que ya están en la tienda pero no cuentan como stock hasta publicar su precio." items={unpublished} />
         </div>

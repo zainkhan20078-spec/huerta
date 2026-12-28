@@ -19,12 +19,13 @@ import {
   filterProducts,
   isFiltered,
   knownOf,
-  leftOutOfTotals,
+  knownOfRows,
   NO_FILTER,
   sortProducts,
   tableTotals,
   type Scope,
   type Known,
+  type Shown,
   type SortDirection,
   type SortKey,
   type TableFilter,
@@ -77,20 +78,27 @@ const SOURCE_NAMES: Record<Source, string> = { sold: "vendido", received: "recib
 const eur = (cents: number) => formatEur(cents / 100);
 /** "sin datos": a figure that is unknown, which is not the same as 0. */
 const UNKNOWN = "s/d";
-const salesText = (f: Figures, known: Known) => (known.sales ? eur(f.revenueCents) : UNKNOWN);
+const salesText = (f: Figures, known: Known) => (known.sales === "unknown" ? UNKNOWN : eur(f.revenueCents));
 const marginText = (f: Figures, known: Known) =>
-  !known.sales || f.marginCents === null ? UNKNOWN : `${eur(f.marginCents)}${f.linesWithoutCost > 0 ? "*" : ""}`;
+  known.sales === "unknown" || f.marginCents === null ? UNKNOWN : `${eur(f.marginCents)}${f.linesWithoutCost > 0 ? "*" : ""}`;
 
-function isKnown(column: Column, known: Known): boolean {
+/** Sales and stock can be unknown; deliveries, transfers and waste are records. */
+function shownOf(column: Column, known: Known): Shown {
   if (column.key === "sold") return known.sales;
-  return column.key === "closing" ? known.stock : known.records;
+  if (column.key === "opening") return known.opening;
+  return column.key === "closing" ? known.closing : "full";
 }
 
-/** Movements that did not happen read as a dash; stock always as a number; unknown as "s/d". */
+/**
+ * Movements that did not happen read as a dash, stock always as a number, unknown as "s/d";
+ * "†" marks a total that leaves out stock which is not known.
+ */
 function quantity(f: Figures, column: Column, unit: Unit, known: Known): string {
-  if (!isKnown(column, known)) return UNKNOWN;
+  const shown = shownOf(column, known);
+  if (shown === "unknown") return UNKNOWN;
   const amount = column.value(f);
-  return amount === 0 && column.key !== "opening" && column.key !== "closing" ? "–" : formatQuantityNumber({ amount, unit });
+  const text = amount === 0 && column.key !== "opening" && column.key !== "closing" ? "–" : formatQuantityNumber({ amount, unit });
+  return shown === "partial" ? `${text} †` : text;
 }
 
 function hasGap(p: DayCloseProduct, shopIndex: number | null): boolean {
@@ -103,7 +111,7 @@ function hasGap(p: DayCloseProduct, shopIndex: number | null): boolean {
  */
 function Balance({ product, figures, shopIndex, known }: { product: DayCloseProduct; figures: Figures; shopIndex: number | null; known: Known }) {
   const gap = hasGap(product, shopIndex);
-  if (!known.sales && !gap) {
+  if (known.sales === "unknown" && !gap) {
     return (
       <span className="text-ink-muted">
         <span aria-hidden>—</span>
@@ -122,7 +130,7 @@ function Balance({ product, figures, shopIndex, known }: { product: DayCloseProd
   return (
     <span className="num inline-flex items-center justify-end gap-1 font-bold text-alert">
       <TriangleAlert className="size-4 shrink-0" aria-hidden />
-      {!known.sales || figures.difference === 0 ? "Revisar" : `${figures.difference > 0 ? "+" : ""}${formatQuantityNumber({ amount: figures.difference, unit: product.unit })}`}
+      {known.sales === "unknown" || figures.difference === 0 ? "Revisar" : `${figures.difference > 0 ? "+" : ""}${formatQuantityNumber({ amount: figures.difference, unit: product.unit })}`}
     </span>
   );
 }
@@ -182,8 +190,8 @@ function FigureCells({
             CELL,
             "num",
             strong && column.key === "closing" && "font-bold",
-            column.key === "closing" && known.stock && figures.closing < 0 && "text-alert",
-            !isKnown(column, known) && "text-ink-muted",
+            column.key === "closing" && known.closing !== "unknown" && figures.closing < 0 && "text-alert",
+            shownOf(column, known) === "unknown" && "text-ink-muted",
           )}
         >
           {quantity(figures, column, product.unit, known)}
@@ -235,7 +243,7 @@ function ProductRows({
           figures={figures}
           columns={columns}
           shopIndex={scope === "all" ? null : scope}
-          known={knownOf(shops, scope, product)}
+          known={knownOf(shops, product, scope)}
           strong
         />
       </tr>
@@ -246,7 +254,7 @@ function ProductRows({
               <span className="sr-only">{product.name}, </span>
               {shop.name}
             </th>
-            <FigureCells product={product} figures={product.shops[i]} columns={columns} shopIndex={i} known={knownOf(shops, i)} />
+            <FigureCells product={product} figures={product.shops[i]} columns={columns} shopIndex={i} known={knownOf(shops, product, i)} />
           </tr>
         ))}
       {rowNotes.length > 0 && (
@@ -281,6 +289,7 @@ function DesktopTable({
   open: ReadonlySet<string>;
   onToggle: (id: string) => void;
 }) {
+  const known = knownOfRows(view.shops, rows, scope);
   return (
     <div className="hidden max-h-[75dvh] overflow-auto rounded-2xl border border-line bg-surface md:block">
       <table className="w-full border-separate border-spacing-0 text-sm">
@@ -319,18 +328,18 @@ function DesktopTable({
             </th>
             {columns.map((column) => (
               <td key={column.key} className={cn(FOOT, "num")}>
-                {isKnown(column, knownOf(view.shops, scope)) ? formatQuantityNumber({ amount: column.value(totals.figures), unit: rows[0].unit }) : UNKNOWN}
+                {quantity(totals.figures, column, rows[0].unit, known)}
               </td>
             ))}
             <td className={FOOT}>
-              {totals.figures.difference === 0 || !knownOf(view.shops, scope).sales ? (
+              {totals.figures.difference === 0 || known.sales === "unknown" ? (
                 ""
               ) : (
                 <span className="num text-alert">{formatQuantityNumber({ amount: totals.figures.difference, unit: rows[0].unit })}</span>
               )}
             </td>
-            <td className={cn(FOOT, "num")}>{salesText(totals.figures, knownOf(view.shops, scope))}</td>
-            <td className={cn(FOOT, "num")}>{marginText(totals.figures, knownOf(view.shops, scope))}</td>
+            <td className={cn(FOOT, "num")}>{salesText(totals.figures, known)}</td>
+            <td className={cn(FOOT, "num")}>{marginText(totals.figures, known)}</td>
           </tr>
         </tfoot>
       </table>
@@ -348,7 +357,7 @@ function EquationList({ figures, columns, unit, known }: { figures: Figures; col
       {columns.map((column) => (
         <div
           key={column.key}
-          className={cn("flex justify-between gap-2", column.key === "closing" && "font-bold", column.key === "closing" && known.stock && figures.closing < 0 && "text-alert")}
+          className={cn("flex justify-between gap-2", column.key === "closing" && "font-bold", column.key === "closing" && known.closing !== "unknown" && figures.closing < 0 && "text-alert")}
         >
           <dt className="text-ink-muted">
             {column.sign ? `${column.sign} ` : ""}
@@ -385,7 +394,7 @@ function PhoneCard({
   onToggle: () => void;
 }) {
   const figures = figuresOf(product, scope);
-  const known = knownOf(shops, scope, product);
+  const known = knownOf(shops, product, scope);
   const shown = scope === "all" ? shops.map((_, i) => i) : [scope];
   return (
     <li>
@@ -396,9 +405,9 @@ function PhoneCard({
             <Flags product={product} scope={scope} />
           </span>
           <span className="num block text-sm text-ink-muted">
-            Vendido {known.sales ? formatQuantity({ amount: figures.sold, unit: product.unit }) : UNKNOWN} · Quedan{" "}
-            <span className={cn(known.stock && figures.closing < 0 && "text-alert")}>
-              {known.stock ? formatQuantity({ amount: figures.closing, unit: product.unit }) : UNKNOWN}
+            Vendido {known.sales === "unknown" ? UNKNOWN : formatQuantity({ amount: figures.sold, unit: product.unit })} · Quedan{" "}
+            <span className={cn(known.closing !== "unknown" && figures.closing < 0 && "text-alert")}>
+              {known.closing === "unknown" ? UNKNOWN : `${formatQuantity({ amount: figures.closing, unit: product.unit })}${known.closing === "partial" ? " †" : ""}`}
             </span>
           </span>
         </span>
@@ -414,13 +423,13 @@ function PhoneCard({
           {shown.map((i) => (
             <div key={shops[i].id}>
               <h4 className="font-bold">{shops[i].name}</h4>
-              <EquationList figures={product.shops[i]} columns={columns} unit={product.unit} known={knownOf(shops, i)} />
+              <EquationList figures={product.shops[i]} columns={columns} unit={product.unit} known={knownOf(shops, product, i)} />
             </div>
           ))}
           {scope === "all" && (
             <div className="border-t border-line-strong pt-2">
               <h4 className="font-bold">Total</h4>
-              <EquationList figures={product.total} columns={columns} unit={product.unit} known={knownOf(shops, "all", product)} />
+              <EquationList figures={product.total} columns={columns} unit={product.unit} known={knownOf(shops, product, "all")} />
             </div>
           )}
           {notes(product, shops).map((n) => (
@@ -461,9 +470,10 @@ export function ProductTable({ view }: { view: DayCloseView }) {
       return next;
     });
 
-  // Shops without sales data are not in the totals of "Total", and the screen says so.
-  const left = filter.scope === "all" ? leftOutOfTotals(view.shops) : [];
-  const unknown = view.shops.some((s) => !s.salesKnown);
+  // Totals leave out what is unknown, and the screen says so.
+  const left = filter.scope === "all" ? view.shops.filter((s) => !s.salesKnown).map((s) => s.name) : [];
+  const unknownStock = view.products.some((p) => p.stock.some((s) => !s.opening || !s.closing));
+  const unknown = view.shops.some((s) => !s.salesKnown) || unknownStock;
 
   const download = () => downloadTextFile(dayCloseFileName(view.day, filtered), dayCloseCsv(view, rows, filter));
 
@@ -530,8 +540,9 @@ export function ProductTable({ view }: { view: DayCloseView }) {
         {rows.length === inScope
           ? formatCount(rows.length, { one: "producto", other: "productos" })
           : `${formatInt(rows.length)} de ${formatCount(inScope, { one: "producto", other: "productos" })} · los totales son de los que se ven`}
-        {left.length > 0 && ` · los totales no incluyen ${left.join(", ")} (sin datos de ventas)`}
+        {left.length > 0 && ` · las ventas totales no incluyen ${left.join(", ")} (sin datos de ventas)`}
         {unknown && ` · "s/d" es "sin datos"`}
+        {unknownStock && " · el stock solo se da cuando hay ventas de todos los días desde que llegó; † es un total sin el stock desconocido"}
       </p>
 
       {rows.length === 0 ? (
@@ -544,7 +555,7 @@ export function ProductTable({ view }: { view: DayCloseView }) {
               <h3 className="font-bold">
                 Total <span className="num font-semibold text-ink-muted">({formatInt(rows.length)})</span>
               </h3>
-              <EquationList figures={totals.figures} columns={columns} unit={rows[0].unit} known={knownOf(view.shops, filter.scope)} />
+              <EquationList figures={totals.figures} columns={columns} unit={rows[0].unit} known={knownOfRows(view.shops, rows, filter.scope)} />
             </Card>
             <Card>
               <ul aria-label="Productos" className="flex flex-col divide-y divide-line">

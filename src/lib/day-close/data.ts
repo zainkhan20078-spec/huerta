@@ -42,7 +42,12 @@ const DailyRow: z.ZodType<NightlyDailyRow> = z.object({
 
 const SpoilageRow: z.ZodType<NightlySpoilageRow> = z.object({ shop_id: DbInt, product_id: DbId, product_name: z.string(), grams: DbInt });
 
-const DayCloseSchema: z.ZodType<DayCloseRaw> = z.object({
+const CurrencySchema: z.ZodType<DayCloseRaw["currency"]> = z.object({
+  shops: z.array(z.object({ shop_id: DbInt, gap_before: z.iso.date().nullable(), gap_on_day: z.boolean() })),
+  since: z.array(z.object({ shop_id: DbInt, product_id: DbId, day: z.iso.date() })),
+});
+
+const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency">> = z.object({
   sales: z.array(SalesRow),
   daily: z.array(DailyRow),
   spoilage: z.array(SpoilageRow),
@@ -71,9 +76,10 @@ const DayCloseSchema: z.ZodType<DayCloseRaw> = z.object({
 });
 
 export async function loadDayClose(client: ServiceClient, day: string, options: { openDay?: boolean } = {}): Promise<DayCloseView> {
-  const [raw, shops] = await Promise.all([
+  const [raw, currency, shops] = await Promise.all([
     callRpc(client, "day_close", { p_day: day, p_report_time: REPORT_TIME }, DayCloseSchema),
+    callRpc(client, "stock_currency", { p_day: day }, CurrencySchema),
     loadShops(client),
   ]);
-  return buildDayClose(day, shops, { ...raw, spoilage: raw.spoilage.filter((r) => r.grams > 0) }, options);
+  return buildDayClose(day, shops, { ...raw, currency, spoilage: raw.spoilage.filter((r) => r.grams > 0) }, options);
 }

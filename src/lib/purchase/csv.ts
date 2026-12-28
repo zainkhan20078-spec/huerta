@@ -38,7 +38,7 @@ export function purchaseCsv(rows: readonly PurchaseRow[]): string {
       quantity(r.crateSize),
       r.usualCrates === null ? null : csvInt(r.usualCrates),
       r.deltaCrates === null ? null : csvInt(r.deltaCrates),
-      quantity(r.stock),
+      r.stockShown === "unknown" ? null : quantity(r.knownStock),
       quantity(r.sold),
       csvInt(r.openDays),
       quantity(r.average),
