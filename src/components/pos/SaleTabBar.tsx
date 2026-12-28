@@ -63,7 +63,7 @@ export function SaleTabBar({ value, onChange, letters, onJump }: {
                 aria-checked={selected}
                 tabIndex={selected ? 0 : -1}
                 onClick={() => onChange(t.value)}
-                className={cn(PART, selected ? "bg-ink text-white" : "bg-surface text-ink active:bg-canvas")}
+                className={cn(PART, selected ? "bg-ink text-white focus-visible:outline-white" : "bg-surface text-ink active:bg-canvas")}
               >
                 {t.label}
               </button>

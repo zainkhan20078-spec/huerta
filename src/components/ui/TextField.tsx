@@ -49,7 +49,7 @@ export function TextField({ id, label, value, onValueChange, suffix, leading, er
           aria-describedby={describedBy}
           autoComplete="off"
           // As tall as the box, so a tap anywhere in it types.
-          className={cn("-my-px w-full min-w-0 self-stretch bg-transparent text-ink outline-none focus-visible:outline-none!", type.value, numeric && "num", inputClassName)}
+          className={cn("-my-px w-full min-w-0 self-stretch bg-transparent text-ink outline-none", type.value, numeric && "num", inputClassName)}
           {...rest}
         />
         {suffix && <span className={cn("shrink-0 text-ink-muted", type.suffix)}>{suffix}</span>}

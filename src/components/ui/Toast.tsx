@@ -35,7 +35,7 @@ export function Toast({ text, onDismiss, placement, className }: { text: string 
         <button
           type="button"
           onClick={onDismiss}
-          className="pointer-events-auto flex min-h-16 max-w-[35rem] items-center gap-3 rounded-key bg-ink px-5 py-2 text-left text-base text-white shadow-toast focus-visible:outline-white active:scale-[0.98]"
+          className="pointer-events-auto flex min-h-16 max-w-[35rem] items-center gap-3 rounded-key bg-ink px-5 py-2 text-left text-base text-white shadow-toast focus-visible:-outline-offset-4 focus-visible:outline-white active:scale-[0.98]"
         >
           <CircleCheck className="size-6 shrink-0" aria-hidden />
           <span className="num">{text}</span>
