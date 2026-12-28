@@ -1,5 +1,6 @@
 import type { Unit } from "@/lib/quantity";
 import type { ShopDayState } from "@/lib/shop-day";
+import type { ReviewItem } from "./review";
 
 /**
  * The view model of /admin/cierre. Plain serialisable data: built on the server
@@ -75,6 +76,32 @@ export interface DayCloseProduct {
   offList: number[];
   /** Waste where the stock is unknown: listed, not judged high or not. */
   wasteUnjudged: number[];
+  /** Grams per crate, to say stock in crates. */
+  crateSize: number;
+  /**
+   * The shops whose figures of this product add up (stock and sales known), summed: opening +
+   * received + transfers − sold − waste = closing. `sumLeftOut` are the others.
+   */
+  sum: Figures;
+  sumLeftOut: number[];
+}
+
+/**
+ * The day in kilos, "Había + Entró ± Traspasos − Vendido − Merma = Queda". null: not known.
+ * A shop's opening or closing is unknown when any of its products' stock is.
+ */
+export interface KiloSum {
+  opening: number | null;
+  received: number;
+  transferIn: number;
+  transferOut: number;
+  sold: number | null;
+  waste: number;
+  other: Record<string, number>;
+  closing: number | null;
+  difference: number;
+  /** Products of this shop whose stock is not known. */
+  unknownStock: number;
 }
 
 export interface ShopSummary {
@@ -100,6 +127,8 @@ export interface OffListSale {
   soldPriceCents: number;
   listPriceCents: number;
   lines: number;
+  /** Taken minus what the list price would have taken. */
+  differenceCents: number;
 }
 
 export interface UnpublishedDelivery {
@@ -159,4 +188,11 @@ export interface DayCloseView {
     rowsWithDifference: number;
     moneyGaps: MoneyGap[];
   };
+  /**
+   * Per shop, and the shops whose sum is complete added up; `leftOut` are the others, and
+   * total is null when there is none. The day still running counts "nothing sold yet" as 0.
+   */
+  kilos: { shops: KiloSum[]; total: KiloSum | null; leftOut: number[] };
+  /** Every exception, worst first (./review.ts). */
+  review: ReviewItem[];
 }

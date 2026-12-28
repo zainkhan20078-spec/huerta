@@ -66,7 +66,12 @@ function Figures({ summary }: { summary: ShopSummary }) {
 function ShopCard({ shop, summary, openDay }: { shop: DayCloseShop; summary: ShopSummary; openDay: boolean }) {
   return (
     <Frame name={summary.name}>
-      {shop.state === "missing" ? (
+      {shop.state === "total" ? (
+        <>
+          <p className="num text-3xl font-bold">{eur(summary.revenueCents)}</p>
+          <p className="font-semibold text-warn">Sin datos de ventas por producto</p>
+        </>
+      ) : shop.state === "missing" ? (
         <p className="text-xl font-bold text-warn">{openDay ? "Sin ventas todavía" : "Sin datos de ventas"}</p>
       ) : shop.state === "closed" ? (
         <p className="text-xl font-bold text-ink-muted">Cerrada{shop.closure ? ` · ${shop.closure}` : ""}</p>
@@ -79,7 +84,8 @@ function ShopCard({ shop, summary, openDay }: { shop: DayCloseShop; summary: Sho
 
 export function DaySummary({ view, openDay }: { view: DayCloseView; openDay: boolean }) {
   const { lateSales, summary, shops } = view;
-  const missing = shops.filter((s) => !s.salesKnown);
+  const missing = shops.filter((s) => s.state === "missing");
+  const totalOnly = shops.filter((s) => s.state === "total");
   return (
     <section aria-labelledby="summary-heading" className="flex flex-col gap-3">
       <h2 id="summary-heading" className="text-xl font-bold">
@@ -109,6 +115,9 @@ export function DaySummary({ view, openDay }: { view: DayCloseView; openDay: boo
                 <p className="text-sm font-semibold text-warn">
                   Sin {missing.map((s) => s.name).join(", ")}: {openDay ? "sin ventas todavía" : "sin datos de ventas"}
                 </p>
+              )}
+              {totalOnly.length > 0 && (
+                <p className="text-sm font-semibold text-warn">Margen y tiques sin {totalOnly.map((s) => s.name).join(", ")}: solo dio el total</p>
               )}
             </>
           )}

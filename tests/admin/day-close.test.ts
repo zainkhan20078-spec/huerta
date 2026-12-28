@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCsv, csvEur, csvQuantity, guardText } from "@/lib/csv";
 import { buildDayClose, type DayCloseRaw } from "@/lib/day-close/build";
+import { formatEur } from "@/lib/money";
 import { dayCloseCsv, dayCloseFileName } from "@/lib/day-close/csv";
 import { defaultCloseDay, longDay, parseDayParam } from "@/lib/day-close/day";
 import type { DayCloseProduct, Figures } from "@/lib/day-close/types";
@@ -57,6 +58,7 @@ function raw(over: Partial<DayCloseRaw> = {}): DayCloseRaw {
       { shop_id: 2, payment_method: "card", tickets: 1, total: 1 },
     ],
     closures: [],
+    price_differences: [],
     // Shops 3 and 7 had no sales on the day; their products arrived before it.
     currency: {
       shops: [
@@ -82,8 +84,8 @@ function raw(over: Partial<DayCloseRaw> = {}): DayCloseRaw {
     transfer_records: [],
     unpublished: [],
     products: [
-      { id: A, name: "Limón", category_bracket: "Fruta" },
-      { id: B, name: "=Melón", category_bracket: "Hortaliza" },
+      { id: A, name: "Limón", category_bracket: "Fruta", default_crate_weight_grams: 10_000 },
+      { id: B, name: "=Melón", category_bracket: "Hortaliza", default_crate_weight_grams: 8_000 },
     ],
     ...over,
   };
@@ -258,6 +260,81 @@ describe("day-close CSV", () => {
   it("names a filtered download as such", () => {
     expect(dayCloseFileName("2027-02-01", false)).toBe("cierre-2027-02-01.csv");
     expect(dayCloseFileName("2027-02-01", true)).toBe("cierre-2027-02-01-filtrado.csv");
+  });
+});
+
+describe("the day in kilos and the review list", () => {
+  it("adds up each shop whose figures are all known, and names the ones it leaves out", () => {
+    const v = view();
+    for (const [i, s] of v.kilos.shops.entries()) {
+      if (s.opening === null || s.sold === null || s.closing === null) continue;
+      expect(s.opening + s.received + s.transferIn - s.transferOut - s.sold - s.waste, `shop ${i}`).toBe(s.closing);
+    }
+    // Shop 3 never had a product, so its zeros are known; it has no sales though.
+    expect(v.kilos.leftOut).toEqual([2]);
+    const t = v.kilos.total;
+    expect(t).not.toBeNull();
+    expect((t?.opening ?? 0) + (t?.received ?? 0) + (t?.transferIn ?? 0) - (t?.transferOut ?? 0) - (t?.sold ?? 0) - (t?.waste ?? 0)).toBe(t?.closing);
+    const lemon = byName(v.products, "Limón");
+    expect(lemon.sum.closing).toBe(lemon.sum.opening + lemon.sum.received - lemon.sum.sold - lemon.sum.waste);
+    expect(lemon.crateSize).toBe(10_000);
+  });
+
+  it("has no total when no shop adds up, and counts nothing sold yet today as 0", () => {
+    const nothing = view({ sales: [], daily: [], payments: [], stock: [stock(1, A, { opening_grams: 100, closing_grams: 100 })], currency: { shops: [{ shop_id: 1, gap_before: null, gap_on_day: true }], since: [{ shop_id: 1, product_id: A, day: "2027-01-01" }] } });
+    expect(nothing.kilos.total).toBeNull();
+    const morning = buildDayClose("2027-02-01", normalizeShops([]), raw({ sales: [], daily: [], payments: [], stock: [stock(1, A, { opening_grams: 100, closing_grams: 100 })] }), { openDay: true });
+    expect(morning.kilos.total).toMatchObject({ opening: 100, sold: 0, closing: 100 });
+  });
+
+  it("gives a shop with only a day total its money, and no tickets, margin, stock or verdict", () => {
+    const rows = raw({
+      stock: [...raw().stock, stock(3, A, { opening_grams: 500, closing_grams: 500 })],
+      currency: { ...raw().currency, shops: raw().currency.shops.map((s) => (s.shop_id === 3 ? { ...s, gap_on_day: true } : s)) },
+      day_totals: [{ shop_id: 3, cash: 2.5, card: 3, bizum: 0.5 }],
+    });
+    const v = view(rows);
+    expect(v.shops[2]).toMatchObject({ state: "total", salesKnown: false, verdict: "unchecked" });
+    expect(v.summary.shops[2]).toMatchObject({ revenueCents: 600, cashCents: 250, cardCents: 300, bizumCents: 50, tickets: 0 });
+    expect(v.summary.total).toMatchObject({ revenueCents: 1_000, tickets: 3, marginCents: 100 });
+    // Money from a typed total has no tickets behind it: that is not a mismatch.
+    expect(v.checks.moneyGaps).toEqual([]);
+    expect(v.kilos.leftOut).toEqual([2]);
+    expect(v.kilos.shops[2]).toMatchObject({ sold: null, closing: null });
+    expect(v.review[0]).toMatchObject({ kind: "no_detail", title: "Shop 3: faltan las ventas por producto" });
+    expect(v.review[0].reason).toContain("La balanza solo ha dado el total");
+  });
+
+  it("lists what needs a look, worst first, each with its reason", () => {
+    const v = view({
+      stock: [
+        stock(1, A, { opening_grams: 2_115, sold_grams: 1_500, waste_grams: 0, closing_grams: 615 }),
+        stock(2, A, { opening_grams: 2_115, sold_grams: 3_465, closing_grams: -1_350 }),
+        stock(1, B, { opening_grams: 4_000, waste_grams: 2_360, sold_grams: 250, closing_grams: 1_390 }),
+      ],
+      sales: [sale(1, A, 1_500, 3, 1), sale(2, A, 3_465, 7, 2), sale(1, B, 250, 1, 0)],
+      spoilage: [{ shop_id: 1, product_id: B, product_name: "=Melón", grams: 2_360 }],
+      price_mismatches: [{ shop_id: 1, product_id: A, product_name: "Limón", sold_price_per_kg: 2, list_price_per_kg: 2.4, lines: 4 }],
+      price_differences: [{ shop_id: 1, product_id: A, sold_price_per_kg: 2, list_price_per_kg: 2.4, difference: -0.6 }],
+      unpublished: [{ shop_id: 2, product_id: A, crates: 3 }],
+      received_records: [],
+      transfer_records: [],
+    });
+    // A shop that opened the day below zero is not said to have "had" a negative amount.
+    const below = view({ stock: [stock(2, A, { opening_grams: -500, sold_grams: 100, closing_grams: -600 })], sales: [sale(2, A, 100, 1, 0)] });
+    expect(below.review.find((r) => r.kind === "negative")?.reason).toBe("Ya empezó el día en negativo y se vendieron 0,100. Puede faltar una entrada.");
+    expect(v.review.filter((r) => r.kind !== "money").map((r) => [r.kind, r.title])).toEqual([
+      ["no_detail", "Shop 3: faltan las ventas por producto"],
+      ["negative", "Limón, Shop 2"],
+      ["high_waste", "=Melón, Delicias"],
+      ["off_list", "Limón, Delicias"],
+    ]);
+    const [, negative, waste, offList] = v.review.filter((r) => r.kind !== "money");
+    expect(negative.reason).toBe("Había 2,115 y se vendieron 3,465. Hay 3 cajas descargadas sin publicar.");
+    expect(negative.amount).toEqual({ unit: "g", amount: -1_350 });
+    expect(waste.reason).toBe("Merma: el 59 % de lo que había.");
+    expect(offList.reason).toBe(`4 ventas a ${formatEur(2)}/kg. En la lista, a ${formatEur(2.4)}/kg.`);
+    expect(offList.amount).toEqual({ cents: -60 });
   });
 });
 

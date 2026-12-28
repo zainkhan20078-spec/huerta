@@ -15,12 +15,14 @@ import {
   type DayCloseProduct,
   type DayCloseView,
   type Figures,
+  type KiloSum,
   type MoneyGap,
   type ShopSummary,
   type Source,
   type SourceGap,
   type Verdict,
 } from "./types";
+import { reviewItems } from "./review";
 import { hasActivity, maskFigures, sumFigures } from "./view";
 
 /**
@@ -49,6 +51,9 @@ export interface DayCloseRaw {
   daily: NightlyDailyRow[];
   spoilage: NightlySpoilageRow[];
   price_mismatches: PriceMismatchRow[];
+  price_differences: Array<{ shop_id: number; product_id: string; sold_price_per_kg: number; list_price_per_kg: number; difference: number }>;
+  /** Day totals given without sales per product. No source yet: day_close returns none. */
+  day_totals?: Array<{ shop_id: number; cash: number; card: number; bizum: number }>;
   payments: Array<{ shop_id: number; payment_method: PaymentMethod; tickets: number; total: number }>;
   /** Calendar holidays of the day that close the shops. */
   closures: string[];
@@ -63,7 +68,7 @@ export interface DayCloseRaw {
   received_records: Array<{ shop_id: number; product_id: string; grams: number }>;
   transfer_records: Array<{ shop_id: number; product_id: string; in_grams: number; out_grams: number }>;
   unpublished: Array<{ shop_id: number; product_id: string; crates: number }>;
-  products: Array<{ id: string; name: string; category_bracket: string }>;
+  products: Array<{ id: string; name: string; category_bracket: string; default_crate_weight_grams: number }>;
 }
 
 export function isNegative(f: Figures): boolean {
@@ -147,6 +152,9 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
   const names = new Map(raw.sales.map((r) => [r.product_id, r]));
   const nameOf = (id: string) => info.get(id)?.name ?? names.get(id)?.product_name ?? id;
 
+  const differenceKey = (d: { shop_id: number; product_id: string; sold_price_per_kg: number; list_price_per_kg: number }) =>
+    `${d.shop_id}:${d.product_id}:${toCents(d.sold_price_per_kg)}:${toCents(d.list_price_per_kg)}`;
+  const differences = new Map(raw.price_differences.map((d) => [differenceKey(d), toCents(d.difference)]));
   const offList = raw.price_mismatches.map((m) => ({
     shopIndex: indexOf(m.shop_id),
     productId: m.product_id,
@@ -154,12 +162,18 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
     soldPriceCents: toCents(m.sold_price_per_kg),
     listPriceCents: toCents(m.list_price_per_kg),
     lines: m.lines,
+    differenceCents: differences.get(differenceKey(m)) ?? 0,
   }));
 
   // A shop's state comes from its tickets and the calendar, never from a zero figure.
   const closure = raw.closures[0] ?? null;
+  const dayTotals = new Map((raw.day_totals ?? []).map((t) => [t.shop_id, t]));
   const states = shops.map((s) =>
-    shopDayState({ tickets: report.shop_totals.find((t) => t.shop_id === s.id)?.tickets ?? 0, closed: raw.closures.length > 0 }),
+    shopDayState({
+      tickets: report.shop_totals.find((t) => t.shop_id === s.id)?.tickets ?? 0,
+      closed: raw.closures.length > 0,
+      totalOnly: dayTotals.has(s.id),
+    }),
   );
   const known = states.map(salesKnown);
   const gapsOf = new Map<number, ShopGaps>(raw.currency.shops.map((s) => [s.shop_id, { gapBefore: s.gap_before, gapOnDay: s.gap_on_day }]));
@@ -217,6 +231,7 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
       return { opening: stockKnownAtStart(first, gaps), closing: stockKnownAtEnd(first, gaps, day, openDay) };
     });
     const where = (test: (f: Figures, i: number) => boolean) => perShop.flatMap((f, i) => (test(f, i) ? [i] : []));
+    const summed = (i: number) => known[i] && stockOf[i].opening && stockOf[i].closing;
     const coverage = (side: "opening" | "closing"): Coverage => {
       const holding = stockOf.filter((_, i) => hasActivity(perShop[i]));
       const count = holding.filter((s) => s[side]).length;
@@ -231,6 +246,9 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
       stock: stockOf,
       total: sumFigures(perShop.map((f, i) => maskFigures(f, { sales: known[i], ...stockOf[i] }))),
       coverage: { opening: coverage("opening"), closing: coverage("closing") },
+      crateSize: info.get(id)?.default_crate_weight_grams ?? 0,
+      sum: sumFigures(perShop.filter((_, i) => summed(i))),
+      sumLeftOut: where((f, i) => !summed(i) && hasActivity(f)),
       unpublishedCrates: shops.map((s) => unpublished.get(key(s.id, id))?.crates ?? 0),
       gaps,
       negative: where((f, i) => stockOf[i].closing && isNegative(f)),
@@ -242,14 +260,14 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
   });
   products.sort((a, b) => b.total.revenueCents - a.total.revenueCents || a.name.localeCompare(b.name, "es"));
 
-  const shopSummaries = shops.map((s) =>
+  const ticketSummaries = shops.map((s) =>
     summary(
       s.name,
       report.shop_totals.find((t) => t.shop_id === s.id),
       raw.payments.filter((p) => p.shop_id === s.id),
     ),
   );
-  const moneyGaps: MoneyGap[] = shopSummaries.flatMap((s, i) =>
+  const moneyGaps: MoneyGap[] = ticketSummaries.flatMap((s, i) =>
     s.paidCents !== s.revenueCents || s.paidTickets !== s.tickets
       ? [{ shopIndex: i, revenueCents: s.revenueCents, paidCents: s.paidCents, tickets: s.tickets, paidTickets: s.paidTickets }]
       : [],
@@ -261,7 +279,24 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
   });
   const verdict: Verdict = verdicts.includes("unbalanced") ? "unbalanced" : verdicts.includes("unchecked") ? "unchecked" : "balanced";
 
-  return {
+  // A shop with only a day total has its money, not its tickets or margin.
+  const typed = shops.map((s, i) => (states[i] === "total" ? dayTotals.get(s.id) : undefined));
+  const shopSummaries = ticketSummaries.map((s, i) => {
+    const t = typed[i];
+    if (!t) return s;
+    const [cashCents, cardCents, bizumCents] = [toCents(t.cash), toCents(t.card), toCents(t.bizum)];
+    return { ...s, revenueCents: cashCents + cardCents + bizumCents, cashCents, cardCents, bizumCents };
+  });
+  const total = summary("Total", report.combined, raw.payments);
+  shopSummaries.forEach((s, i) => {
+    if (!typed[i]) return;
+    total.revenueCents += s.revenueCents;
+    total.cashCents += s.cashCents;
+    total.cardCents += s.cardCents;
+    total.bizumCents += s.bizumCents;
+  });
+
+  const view = {
     day,
     shops: shops.map((s, i) => ({
       ...s,
@@ -270,7 +305,7 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
       verdict: verdicts[i],
       salesKnown: known[i],
     })),
-    summary: { shops: shopSummaries, total: summary("Total", report.combined, raw.payments) },
+    summary: { shops: shopSummaries, total },
     products,
     otherKinds: [...new Set(raw.other_movements.map((m) => m.kind))].sort(),
     offList,
@@ -281,5 +316,47 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
       laterDayTickets: raw.late_sales.reduce((acc, l) => acc + l.later_day_tickets, 0),
     },
     checks: { verdict, rowsChecked, rowsWithDifference, moneyGaps },
+    kilos: kiloSums(products, known, openDay),
   };
+  return { ...view, review: reviewItems(view, { openDay }) };
+}
+
+/** Each shop's day in kilos, and the shops whose sum is complete added up. */
+function kiloSums(products: readonly DayCloseProduct[], known: readonly boolean[], openDay: boolean): DayCloseView["kilos"] {
+  const shops = known.map((sales, i): KiloSum => {
+    const held = products.filter((p) => hasActivity(p.shops[i]));
+    const f = sumFigures(held.map((p) => p.shops[i]));
+    const every = (side: "opening" | "closing") => held.every((p) => p.stock[i][side]);
+    return {
+      opening: every("opening") ? f.opening : null,
+      received: f.received,
+      transferIn: f.transferIn,
+      transferOut: f.transferOut,
+      // Today, a shop whose stock is current and has no ticket has sold nothing yet.
+      sold: sales || (openDay && every("closing")) ? f.sold : null,
+      waste: f.waste,
+      other: f.other,
+      closing: every("closing") ? f.closing : null,
+      difference: sales ? f.difference : 0,
+      unknownStock: held.filter((p) => !(p.stock[i].opening && p.stock[i].closing)).length,
+    };
+  });
+  const complete = (s: KiloSum) => s.opening !== null && s.sold !== null && s.closing !== null;
+  const counted = shops.filter(complete);
+  const add = (pick: (s: KiloSum) => number) => counted.reduce((acc, s) => acc + pick(s), 0);
+  const other: Record<string, number> = {};
+  for (const s of counted) for (const [kind, grams] of Object.entries(s.other)) other[kind] = (other[kind] ?? 0) + grams;
+  const total: KiloSum = {
+    opening: add((s) => s.opening ?? 0),
+    received: add((s) => s.received),
+    transferIn: add((s) => s.transferIn),
+    transferOut: add((s) => s.transferOut),
+    sold: add((s) => s.sold ?? 0),
+    waste: add((s) => s.waste),
+    other,
+    closing: add((s) => s.closing ?? 0),
+    difference: add((s) => s.difference),
+    unknownStock: shops.reduce((acc, s) => acc + s.unknownStock, 0),
+  };
+  return { shops, total: counted.length === 0 ? null : total, leftOut: shops.flatMap((s, i) => (complete(s) ? [] : [i])) };
 }

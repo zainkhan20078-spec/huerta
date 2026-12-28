@@ -1,5 +1,6 @@
 import { Notice } from "@/components/ui/Notice";
-import type { DayCloseProduct, DayCloseShop, DayCloseView, Source, SourceGap } from "@/lib/day-close/types";
+import { SOURCE_TEXT } from "@/lib/day-close/review";
+import type { DayCloseProduct, DayCloseShop, DayCloseView, SourceGap } from "@/lib/day-close/types";
 import { formatCount, formatEur, formatInt } from "@/lib/money";
 import { formatQuantity, type Unit } from "@/lib/quantity";
 
@@ -8,13 +9,6 @@ import { formatQuantity, type Unit } from "@/lib/quantity";
  * the records (nobody counted the produce), and a shop without sales per product gets no
  * verdict at all.
  */
-
-const SOURCE_TEXT: Record<Source, { record: string; ledger: string }> = {
-  sold: { record: "vendido según los tiques", ledger: "según el stock" },
-  received: { record: "recibido según las descargas publicadas", ledger: "según el stock" },
-  transferIn: { record: "traspasos aprobados que entran", ledger: "según el stock" },
-  transferOut: { record: "traspasos aprobados que salen", ledger: "según el stock" },
-};
 
 const SHOWN = 20;
 

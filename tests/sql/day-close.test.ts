@@ -138,6 +138,16 @@ describe("day_close", () => {
       "Otro precio": { ...none, offList: [0] },
     });
     expect(v.offList).toEqual([expect.objectContaining({ name: "Otro precio", soldPriceCents: 150, listPriceCents: 200, lines: 1 })]);
+    // The line took what 1,50 €/kg gives, not what 2,00 would have.
+    const [line] = await rows<{ diff: number }>(
+      db(),
+      `select (sum(si.line_total - round(si.grams_sold::numeric * 2.00 / 1000, 2)) * 100)::int as diff
+         from public.sale_items si join public.products p on p.id = si.product_id where p.name = 'Otro precio'`,
+    );
+    expect(v.offList[0].differenceCents).toBe(line.diff);
+    expect(v.offList[0].differenceCents).toBeLessThan(0);
+    expect(product(v, "Otro precio").crateSize).toBe(10_000);
+    expect(v.review.map((r) => r.kind)).toContain("off_list");
     expect(v.shops[0].verdict).toBe("balanced");
     expect(v.checks.rowsWithDifference).toBe(0);
   });

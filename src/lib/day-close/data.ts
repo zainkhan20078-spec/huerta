@@ -52,6 +52,9 @@ const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency">> = z.object({
   daily: z.array(DailyRow),
   spoilage: z.array(SpoilageRow),
   price_mismatches: PriceMismatchRowsSchema,
+  price_differences: z.array(
+    z.object({ shop_id: DbInt, product_id: DbId, sold_price_per_kg: DbNum, list_price_per_kg: DbNum, difference: DbNum }),
+  ),
   payments: z.array(z.object({ shop_id: DbInt, payment_method: PaymentMethodSchema, tickets: DbInt, total: DbNum })),
   closures: z.array(z.string()),
   late_sales: z.array(z.object({ shop_id: DbInt, tickets: DbInt, total: DbNum, later_day_tickets: DbInt })),
@@ -72,7 +75,7 @@ const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency">> = z.object({
   received_records: z.array(z.object({ shop_id: DbInt, product_id: DbId, grams: DbInt })),
   transfer_records: z.array(z.object({ shop_id: DbInt, product_id: DbId, in_grams: DbInt, out_grams: DbInt })),
   unpublished: z.array(z.object({ shop_id: DbInt, product_id: DbId, crates: DbInt })),
-  products: z.array(z.object({ id: DbId, name: z.string(), category_bracket: z.string() })),
+  products: z.array(z.object({ id: DbId, name: z.string(), category_bracket: z.string(), default_crate_weight_grams: DbInt })),
 });
 
 export async function loadDayClose(client: ServiceClient, day: string, options: { openDay?: boolean } = {}): Promise<DayCloseView> {

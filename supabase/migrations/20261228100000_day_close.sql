@@ -46,6 +46,20 @@ begin
     'spoilage', (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from public.daily_spoilage(p_day) r),
     'price_mismatches', (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from public.daily_price_mismatches(p_day) r),
 
+    -- Off-list lines: what they took minus what the list price would have (line_total's rounding).
+    'price_differences', (
+      select coalesce(jsonb_agg(to_jsonb(d)), '[]'::jsonb)
+        from (
+          select s.shop_id, si.product_id, si.price_per_kg_snapshot as sold_price_per_kg, si.list_price_per_kg,
+                 sum(si.line_total - round(si.grams_sold::numeric * si.list_price_per_kg / 1000, 2)) as difference
+            from public.sales s
+            join public.sale_items si on si.sale_id = s.id
+           where s.created_at >= v_start and s.created_at < v_end
+             and si.price_per_kg_snapshot <> si.list_price_per_kg
+           group by s.shop_id, si.product_id, si.price_per_kg_snapshot, si.list_price_per_kg
+        ) d
+    ),
+
     -- Holidays on which the shops close (a shop with no sales that day is closed, not missing).
     'closures', (
       select coalesce(jsonb_agg(ce.event_name order by ce.event_name), '[]'::jsonb)
@@ -194,7 +208,8 @@ begin
     ),
 
     'products', (
-      select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'category_bracket', p.category_bracket)), '[]'::jsonb)
+      select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'category_bracket', p.category_bracket,
+                                                   'default_crate_weight_grams', p.default_crate_weight_grams)), '[]'::jsonb)
         from public.products p
     )
   )
