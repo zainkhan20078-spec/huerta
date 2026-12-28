@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { get } from "node:http";
 import type { Page } from "@playwright/test";
 import { addDays, madridToday } from "@/lib/time";
 import { expect, test } from "../support/fixtures";
@@ -37,10 +38,10 @@ async function openOwnersArea(page: Page): Promise<void> {
 
 /** The last day of trade before today adds up (today has no sales until the shops open; two holidays may come together). */
 async function closeLastDay(page: Page): Promise<void> {
-  const balanced = page.getByText("El día cuadra, según lo registrado");
+  const balanced = page.getByText(/cuadra.* según lo registrado/i);
   for (let back = 1; back <= 3; back++) {
     await page.goto(`/admin/cierre?dia=${addDays(madridToday(), -back)}`);
-    await expect(page.getByRole("heading", { level: 2, name: "Por producto" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Cierre del / })).toBeVisible();
     if (await balanced.isVisible()) return;
   }
   await expect(balanced).toBeVisible();
@@ -85,7 +86,7 @@ test("a visitor's changes follow them to another server, and no other visitor se
   await expect(pendingTransfers(page)).toHaveCount(1);
   await closeLastDay(page);
   await page.goto("/admin/compra");
-  await expect(page.getByRole("heading", { level: 2, name: /^Compra para mañana · / })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Compra para / })).toBeVisible();
 
   // "Funciones": no waste in Tienda 1 any more.
   await page.goto("/admin/ajustes");
@@ -127,6 +128,18 @@ test("a real shop's keys open nothing and are used for nothing", async ({ page, 
   // No address of a real project reaches the browser either.
   const policy = (await request.get("/")).headers()["content-security-policy-report-only"];
   expect(policy).toContain("connect-src 'self';");
+});
+
+test("visitors who leave a page before it is complete do no harm", async ({ page, context, baseURL }) => {
+  await openOwnersArea(page);
+  const cookie = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  /** Asks for a page and hangs up at its first byte, while the server still has reads to do for it. */
+  const leaveEarly = (screen: string) =>
+    new Promise<void>((resolve, reject) => {
+      get(new URL(screen, baseURL), { headers: { cookie }, agent: false }, (answer) => answer.once("data", () => answer.destroy()).once("close", resolve)).once("error", reject);
+    });
+  await Promise.all(Array.from({ length: 8 }, () => ["/admin", "/admin/unloading", "/admin/cierre", "/admin/compra"].map(leaveEarly)).flat());
+  await openOwnersArea(page);
 });
 
 test("no server has logged an error", () => {

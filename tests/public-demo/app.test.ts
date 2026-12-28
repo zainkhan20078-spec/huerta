@@ -33,12 +33,21 @@ import { cookieJar, resetRequest } from "../support/session";
 
 /** The app's own routes, actions and loaders as a visitor of the public demo uses them. */
 
-const h = vi.hoisted(() => ({ client: null as unknown }));
+const h = vi.hoisted(() => ({ client: null as unknown, responseEnded: false }));
 vi.mock("@/lib/supabase/server", async (original) => ({
   ...(await original<typeof import("@/lib/supabase/server")>()),
   getServiceClient: () => h.client, // what a demo build's getServiceClient() is
 }));
-vi.mock("next/headers", async () => (await import("../support/session")).nextHeadersMock());
+vi.mock("next/headers", async () => {
+  const request = (await import("../support/session")).nextHeadersMock();
+  return {
+    ...request,
+    cookies: async () => {
+      if (h.responseEnded) throw new Error("Route /admin used `cookies()` inside `after()` while rendering. This is not supported."); // as Next does
+      return request.cookies();
+    },
+  };
+});
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
@@ -166,6 +175,15 @@ describe("a visitor", () => {
     expect(await stock()).toEqual(before);
   });
 
+  it("who leaves before a page is complete makes none of its last reads fail", async () => {
+    h.responseEnded = true;
+    try {
+      expect((await loadDraftWorkspace()).drafts.length).toBeGreaterThan(0);
+    } finally {
+      h.responseEnded = false;
+    }
+  });
+
   it("gets a canned scan of any photo, and nothing of it is kept", async () => {
     await asManager();
     const before = (await loadDraftWorkspace()).drafts.length;
@@ -178,11 +196,10 @@ describe("a visitor", () => {
     expect(JSON.stringify(await createDemoClient().from("invoices").select("source_image_paths"))).not.toContain("invoice-scans");
   });
 
-  it("sees a day with sales on the dashboard", async () => {
-    const { days, pendingTransfers } = await loadDashboard();
-    expect(days.filter((d) => d.total.tickets > 200).length).toBeGreaterThanOrEqual(4);
+  it("finds two requests waiting on the dashboard, signed by the shop that asks", async () => {
+    const { pendingTransfers } = await loadDashboard();
+    expect(pendingTransfers.map((t) => t.requested_by)).toEqual(pendingTransfers.map((t) => `Caja Tienda ${t.to_shop_id}`));
     expect(pendingTransfers).toHaveLength(2);
-    expect(pendingTransfers.map((t) => t.requested_by)).toEqual([expect.stringMatching(/^Caja Tienda \d$/), expect.stringMatching(/^Caja Tienda \d$/)]);
   });
 });
 

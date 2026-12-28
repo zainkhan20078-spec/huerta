@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { unstable_rethrow } from "next/navigation";
 import { isProduction } from "../env";
 import type { Database } from "../supabase/database.types";
 import type { ServiceClient } from "../supabase/server";
@@ -26,6 +27,20 @@ export async function openDemoShop(): Promise<void> {
   await demoShop(demoSecret());
 }
 
+/**
+ * The cookies of the visitor who is asking, or null once the response has ended: a visitor left
+ * before the page was complete, Next now refuses cookies(), and nobody reads what the page still
+ * asks for.
+ */
+async function visitorCookies() {
+  try {
+    return await cookies();
+  } catch (err) {
+    unstable_rethrow(err); // Next's own signal, not a failure
+    return null;
+  }
+}
+
 async function demoFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const request = new Request(input, init);
   const url = new URL(request.url);
@@ -33,8 +48,8 @@ async function demoFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   // Nothing a visitor uploads is kept.
   if (service !== "rest") return Response.json({ statusCode: "404", error: "not_found", message: "The public demo stores no files" }, { status: 404 });
 
-  const jar = await cookies();
-  const cookie = VISITOR_COOKIES.map((name) => jar.get(name)?.value ?? "").join("");
+  const jar = await visitorCookies();
+  const cookie = VISITOR_COOKIES.map((name) => jar?.get(name)?.value ?? "").join("");
   // The first screens of a visitor who has changed nothing do not wait for the shop to open.
   if (cookie === "" && request.method === "GET" && !isShopOpen()) {
     const rows = preparedRows(`${segments.join("/")}?${url.searchParams.get("select")}`);
@@ -50,7 +65,7 @@ async function demoFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
   }
   // handleRest answers 5xx only when Postgres itself broke.
   if (answer.response.status >= 500) forgetShop();
-  if (answer.cookie !== null) {
+  if (answer.cookie !== null && jar !== null) {
     cookieValues(answer.cookie).forEach((value, i) => {
       if (value === "") jar.delete(VISITOR_COOKIES[i]);
       else jar.set(VISITOR_COOKIES[i], value, { httpOnly: true, secure: isProduction(), sameSite: "lax", path: "/", maxAge: VISITOR_COOKIE_SECONDS });
