@@ -515,9 +515,11 @@ to `VISITOR_RPCS`, or its change is lost at once.
 `tests/public-demo/attack.test.ts` holds what an attack found):
 
 - Requests wait in one queue in which internet addresses take turns (`x-forwarded-for`, which Vercel writes itself),
-  so a flood from one address holds up that address. (It is known only while a request waits.) At most 300 wait. One more, and the newest of the address with
+  so a flood from one address holds up that address. The next turn goes to whoever was served or came longest ago.
+  (The address is known only while a request waits, and another proxy in front of Vercel would hide it.) At most 300 wait. One more, and the newest of the address with
   most waiting hears `DEMO_BUSY` (503) at once: the till sends it again, the screens explain it. There is no limit in
   seconds, because that turns ordinary visitors away from a slow server.
+- Each upload route takes four photos at a time (`uploads.ts`) and answers the rest with `DEMO_BUSY`.
 - A feature switch that cannot be read is an error here, never a default (`src/lib/features/server.ts`).
 - While changes are being applied the open copy belongs to nobody, so a failure half-way never shows one
   visitor's rows to the next.

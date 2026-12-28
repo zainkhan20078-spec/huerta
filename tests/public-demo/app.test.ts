@@ -291,6 +291,24 @@ describe("what a visitor scans", () => {
   });
 });
 
+describe("many photos at once", () => {
+  it("are taken a few at a time, and the others hear that the demo is busy", async () => {
+    await asManager();
+    const send = async () => {
+      const form = new FormData();
+      form.append("files", new File([Buffer.from("ffd8ffe000104a46494600010100000100010000ffd9", "hex")], "factura.jpg", { type: "image/jpeg" }));
+      const answer = await parseInvoices(new Request("http://demo.test/", { method: "POST", body: form }));
+      return { status: answer.status, body: await answer.json() };
+    };
+    const answers = await Promise.all(Array.from({ length: 20 }, send));
+    expect(answers.filter((a) => a.status === 200)).toHaveLength(4);
+    for (const { status, body } of answers.filter((a) => a.status !== 200)) {
+      expect([status, body]).toEqual([503, { error: { code: "DEMO_BUSY", message: expect.stringMatching(/demo está muy ocupada.*vuelve a intentarlo/) } }]);
+    }
+    expect((await send()).status).toBe(200); // as soon as those are answered
+  });
+});
+
 describe("a visitor who goes on and on", () => {
   it("can scan and unload fifteen invoices, line by line, before the list is full", async () => {
     await asManager();
