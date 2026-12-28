@@ -1,0 +1,44 @@
+import "server-only";
+import { z } from "zod";
+import { loadForecastInputs } from "@/lib/forecast/data";
+import { readRows } from "@/lib/supabase/read";
+import { callRpc } from "@/lib/supabase/rpc-errors";
+import type { ServiceClient } from "@/lib/supabase/server";
+import { loadShops } from "@/lib/supabase/shops";
+import { DbId, DbInt } from "@/lib/supabase/values";
+import { addDays } from "@/lib/time";
+import { buildPurchase, CALENDAR_SEARCH_DAYS, HISTORY_DAYS } from "./build";
+import type { StockHistory } from "./stock-outs";
+import type { PurchaseView } from "./types";
+
+/**
+ * The reads of /admin/compra: the forecast inputs exactly as the 04:30 job loads them
+ * (loadForecastInputs), the stock history that explains them, and the calendar.
+ */
+
+const StockRow = z.object({ shop_id: DbInt, product_id: DbId, grams: DbInt });
+
+const HistorySchema: z.ZodType<StockHistory> = z.object({
+  current: z.array(StockRow),
+  opening: z.array(StockRow),
+  days: z.array(z.object({ shop_id: DbInt, product_id: DbId, day: z.iso.date(), net_grams: DbInt, sold_grams: DbInt })),
+  unpublished: z.array(z.object({ shop_id: DbInt, product_id: DbId, crates: DbInt })),
+});
+
+const CalendarRows = z.array(z.object({ event_date: z.iso.date(), event_name: z.string(), shops_closed: z.boolean() }));
+
+export async function loadPurchase(client: ServiceClient, day: string, now: Date): Promise<PurchaseView> {
+  const [forecast, history, calendar, shops] = await Promise.all([
+    loadForecastInputs(client, day),
+    callRpc(client, "stock_history", { p_from: addDays(day, -HISTORY_DAYS), p_to: addDays(day, -1) }, HistorySchema),
+    client
+      .from("v_calendar_events")
+      .select("event_date, event_name, shops_closed")
+      .gte("event_date", addDays(day, -HISTORY_DAYS))
+      .lte("event_date", addDays(day, CALENDAR_SEARCH_DAYS))
+      .order("event_date")
+      .order("event_name"),
+    loadShops(client),
+  ]);
+  return buildPurchase({ day, now, shops, forecast, history, calendar: readRows("v_calendar_events", CalendarRows, calendar) });
+}

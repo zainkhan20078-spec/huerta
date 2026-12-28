@@ -814,6 +814,10 @@ export type Database = {
         Args: { p_day: string; p_report_time?: string };
         Returns: Json;
       };
+      stock_history: {
+        Args: { p_from: string; p_to: string };
+        Returns: Json;
+      };
     };
     Enums: {
       product_category: "Fruta" | "Verdura" | "Hortaliza" | "Frutos Secos" | "Otros";

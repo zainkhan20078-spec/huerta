@@ -1,0 +1,59 @@
+import { buildCsv, csvFactor, csvInt, csvQuantity, type CsvCell } from "@/lib/csv";
+import { unitLabel } from "@/lib/quantity";
+import { SOURCE_LABELS, type PurchaseRow } from "./types";
+
+/** The buying list as a download, one row per product shown; see src/lib/csv.ts for the format. */
+
+const HEADER = [
+  "Producto",
+  "Categoría",
+  "Unidad",
+  "Comprar (cajas)",
+  "Falta",
+  "Por caja",
+  "Pedido habitual (cajas)",
+  "Diferencia (cajas)",
+  "Stock",
+  "Vendido 7 días",
+  "Días abiertos",
+  "Media diaria",
+  "Factor del día",
+  "Multiplicador de fiesta",
+  "Fiesta",
+  "Previsión",
+  "Según",
+  "Motivo",
+  "Avisos",
+];
+
+export function purchaseCsv(rows: readonly PurchaseRow[]): string {
+  const body = rows.map((r): CsvCell[] => {
+    const quantity = (amount: number) => csvQuantity({ amount, unit: r.unit });
+    return [
+      r.name,
+      r.category,
+      unitLabel(r.unit),
+      csvInt(r.crates),
+      quantity(r.needed),
+      quantity(r.crateSize),
+      r.usualCrates === null ? null : csvInt(r.usualCrates),
+      r.deltaCrates === null ? null : csvInt(r.deltaCrates),
+      quantity(r.stock),
+      quantity(r.sold),
+      csvInt(r.openDays),
+      quantity(r.average),
+      csvFactor(r.weekdayFactor),
+      csvFactor(r.fiestaMultiplier),
+      r.fiestaName ?? "",
+      quantity(r.expected),
+      SOURCE_LABELS[r.source],
+      r.reasons.join(" · "),
+      r.warnings.join(" · "),
+    ];
+  });
+  return buildCsv([HEADER, ...body]);
+}
+
+export function purchaseFileName(day: string, filtered: boolean): string {
+  return `compra-${day}${filtered ? "-filtrado" : ""}.csv`;
+}

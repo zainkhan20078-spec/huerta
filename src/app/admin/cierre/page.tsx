@@ -1,3 +1,4 @@
+import { ShoppingCart } from "lucide-react";
 import type { Metadata } from "next";
 import { DayPicker, DAY_CLOSE_PATH } from "@/components/admin/day-close/DayPicker";
 import { DaySummary } from "@/components/admin/day-close/DaySummary";
@@ -6,6 +7,7 @@ import { ProductTable } from "@/components/admin/day-close/ProductTable";
 import { Verdict } from "@/components/admin/day-close/Verdict";
 import { RefreshButton } from "@/components/admin/RefreshButton";
 import { Badge } from "@/components/ui/Badge";
+import { ButtonLink } from "@/components/ui/ButtonLink";
 import { Notice } from "@/components/ui/Notice";
 import { requireOwnerPage } from "@/lib/auth/page-auth";
 import { loadDayClose } from "@/lib/day-close/data";
@@ -59,6 +61,10 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
       <DaySummary view={view} openDay={isToday} />
       <Incidents view={view} />
       <ProductTable view={view} />
+      {/* The day is closed: next, what to buy for tomorrow. */}
+      <ButtonLink href="/admin/compra" variant="primary" size="xl" icon={<ShoppingCart className="size-6" aria-hidden />} className="self-start">
+        Compra para mañana
+      </ButtonLink>
     </div>
   );
 }

@@ -39,6 +39,7 @@ describe("migration", () => {
       SQL_FILES.calendar,
       "supabase/migrations/20261227000000_cost_surcharge_price_check.sql",
       "supabase/migrations/20261228100000_day_close.sql",
+      "supabase/migrations/20261228100100_stock_history.sql",
     ]);
   });
 

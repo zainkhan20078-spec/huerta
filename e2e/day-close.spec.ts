@@ -12,7 +12,8 @@ import { findProduct, inventory } from "./support/till";
 /**
  * "Cierre del día": the owner reaches it from the admin navigation, the day adds up, its
  * figures are the nightly report's (read as Vercel Cron reads it, without sending), and the
- * table and its CSV follow the search. A day without sales gets no verdict.
+ * table and its CSV follow the search. A day without sales gets no verdict. From the end of
+ * the day close, "Compra para mañana" shows the 04:30 advice for tomorrow, crate by crate.
  */
 
 const NightlyReportSchema = z.object({
@@ -93,4 +94,44 @@ test("a past day is shown as closed, and the day after today is not offered", as
   await expect(owner.getByText("No se puede comprobar: sin datos de ventas por producto")).toBeVisible();
   await expect(owner.getByRole("region", { name: "Caja del día" }).getByText("Sin datos de ventas").first()).toBeVisible();
   await expect(owner.getByText("El día cuadra, según lo registrado")).toHaveCount(0);
+});
+
+const MorningForecastSchema = z.object({
+  forecast: z.object({
+    closed: z.object({ event_name: z.string() }).nullable(),
+    products: z.array(z.object({ product_name: z.string(), recommended_crates: z.number().int() })),
+  }),
+});
+
+test("after closing, the buying screen for tomorrow matches the 04:30 advice", async ({ owner, request }) => {
+  const tomorrow = addDays(madridToday(), 1);
+  const response = await request.get(`/api/cron/morning-forecast?dry_run=1&date=${tomorrow}`, {
+    headers: { Authorization: `Bearer ${e2eEnv().cronSecret}` },
+  });
+  expect(response.status()).toBe(200);
+  const { forecast } = MorningForecastSchema.parse(await response.json());
+
+  await owner.goto("/admin/cierre");
+  await owner.getByRole("link", { name: "Compra para mañana" }).click();
+  await expect(owner).toHaveURL(/\/admin\/compra$/);
+  await expect(owner.getByRole("heading", { level: 2, name: /^Compra para mañana · / })).toBeVisible();
+  if (forecast.closed !== null) {
+    await expect(owner.getByText(`Las tiendas cierran ese día (${forecast.closed.event_name}): no hay recomendación`)).toBeVisible();
+    return;
+  }
+
+  const table = owner.getByRole("table", { name: "Compra recomendada por producto, en cajas y kilos" });
+  const shown = await table
+    .locator("tbody tr")
+    .evaluateAll((trs) => trs.map((tr) => [tr.querySelector("th button span span")?.textContent ?? "", tr.querySelector("td")?.textContent ?? ""]));
+  expect(Object.fromEntries(shown)).toEqual(Object.fromEntries(forecast.products.map((p) => [p.product_name, String(p.recommended_crates)])));
+
+  const downloading = owner.waitForEvent("download");
+  await owner.getByRole("button", { name: "Descargar CSV" }).click();
+  const csv = readFileSync(await (await downloading).path(), "utf8");
+  expect(csv.startsWith('\uFEFF"Producto";"Categoría";"Unidad";"Comprar (cajas)";')).toBe(true);
+
+  await owner.getByRole("link", { name: "Lista para el mercado" }).click();
+  await expect(owner.getByRole("heading", { level: 2, name: /^Lista para el mercado · / })).toBeVisible();
+  await expect(owner.getByRole("listitem")).toHaveCount(forecast.products.filter((p) => p.recommended_crates > 0).length);
 });

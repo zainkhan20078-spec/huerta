@@ -9,6 +9,7 @@ Spec: `docs/SPEC.md` §S1, §S7.
 | `supabase/migrations/20261227000000_cost_surcharge_price_check.sql` | Tax-inclusive cost and list price on every sale line, `daily_price_mismatches` (§1, §3). Re-runnable. |
 | `supabase/migrations/20261216000100_calendar.sql` | **Production data**: holiday / fiesta calendar 2026-12 … 2027-12 (§6). Re-runnable. |
 | `supabase/migrations/20261228100000_day_close.sql` | `day_close` for `/admin/cierre` (§3). Read-only, re-runnable. |
+| `supabase/migrations/20261228100100_stock_history.sql` | `stock_history` for `/admin/compra` (§3). Read-only, re-runnable. |
 | `supabase/seed.sql` | **Demo data only** (fictional suppliers, catalogue, facturas, a week of sales, a transfer, baselines). Never run in production. |
 | `supabase/config.toml` | Supabase CLI config (`supabase start` / `supabase db reset`). |
 | `src/lib/supabase/database.types.ts` | Generated TypeScript mirror — the contract the app compiles against. |
@@ -154,6 +155,7 @@ authorises the caller first, validates with Zod, then calls them. Every jsonb re
 | `report_sales_by_product_shop(p_day)` | rows | Uncosted lines counted in `lines_without_cost`, excluded from `cost_eur`/`gross_margin_eur` (0 when none costed). `cost_known_revenue` = revenue of the costed lines only (0 when none): the margin-percent denominator. |
 | `daily_spoilage(p_day)` | rows `{shop_id, product_id, product_name, grams}` | Merma of one Madrid day per shop × product, `grams` positive. Ordered by shop, product name. |
 | `day_close(p_day, p_report_time?)` | jsonb | Everything `/admin/cierre` shows for one Madrid day in one snapshot: the four report functions above and below, payments, late tickets, holidays, the ledger per shop × product (opening, movements, closing; other movement kinds apart; a `sale` counts at the time of the sale) and the records it is checked against. One value, so PostgREST's row cap does not apply. `INVALID_PAYLOAD`. |
+| `stock_history(p_from, p_to)` | jsonb | For `/admin/compra`: stock per shop × product now and at the start of `p_from`, net and sold grams of each day of the range (≤ 62 days; a `sale` counts at the time of the sale) and crates not yet published. `INVALID_PAYLOAD`. |
 | `daily_price_mismatches(p_day)` | rows `{shop_id, product_id, product_name, sold_price_per_kg, list_price_per_kg, lines}` | Sale lines of one Madrid day whose price differs from the list price recorded with them, grouped by shop × product × both prices. Lines without a list price are left out. `INVALID_PAYLOAD` on a null day. |
 | `forecast_inputs(p_day)` | rows | Active products. Window = 7 Madrid days before `p_day`; `open_days_7d` excludes `shops_closed` dates (min 1); stock sums active shops, negative shop balances count as 0; historical baseline = avg crates per published invoice day on `p_day`'s weekday in the previous 28 days. |
 | `try_start_cron_run(p_job_name, p_run_date)` | boolean | First caller wins. Re-claimable after `finish_cron_run(..., 'failed'|'error')` or after 30 min stuck in `running`. |
@@ -216,8 +218,8 @@ supabase db push               # applies migrations to the hosted project (never
 ```
 
 **SQL editor (hosted project)**: paste and run, in this order, `supabase/migrations/20261216000000_init.sql`,
-`supabase/migrations/20261216000100_calendar.sql`, `supabase/migrations/20261227000000_cost_surcharge_price_check.sql` and
-`supabase/migrations/20261228100000_day_close.sql` (re-running any of them is harmless). Run `supabase/seed.sql`
+`supabase/migrations/20261216000100_calendar.sql`, `supabase/migrations/20261227000000_cost_surcharge_price_check.sql` 
+`supabase/migrations/20261228100000_day_close.sql` and `supabase/migrations/20261228100100_stock_history.sql` (re-running any of them is harmless). Run `supabase/seed.sql`
 only on a demo/staging project.
 
 The first production setup (region, sign-ups off, legacy JWT secret, checks) is the checklist in
