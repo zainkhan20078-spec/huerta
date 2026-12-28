@@ -261,6 +261,12 @@ describe("production environment check", () => {
     expect(() => assertProductionEnv()).toThrow(/GEMINI_API_KEY[\s\S]*TELEGRAM_BOT_TOKEN/);
   });
 
+  it.each(["0", "true", "yes", " 1", "1 ", "01", " "])("refuses to start with PUBLIC_DEMO=%j, naming only that variable", (flag) => {
+    vi.stubEnv("PUBLIC_DEMO", flag);
+    expect(() => assertProductionEnv()).toThrow(/PUBLIC_DEMO: must be exactly 1/);
+    expect(() => assertProductionEnv()).not.toThrow(/OWNER_PIN|STAFF_PIN|GEMINI|TELEGRAM|TWILIO|CRON_SECRET/);
+  });
+
   it("does not demand them of the public demo", () => {
     vi.stubEnv("PUBLIC_DEMO", "1");
     expect(() => assertProductionEnv()).not.toThrow();

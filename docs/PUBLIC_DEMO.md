@@ -1,113 +1,161 @@
 # Public demo
 
-A hosted copy of the app with invented data that looks like a busy shop, safe to link from a
-portfolio. It is a **separate** Supabase project and a **separate** Vercel project. It never touches
-the real shop.
+A copy of the app with invented data, safe to link from a portfolio. It uses its **own** Supabase
+project and its **own** Vercel project, both called `huerta-demo`. It never touches the real shop.
+(This is not the local [demo mode](DEMO.md), which runs only on your computer.)
 
-This is not the local [demo mode](DEMO.md) (`DEMO_MODE`), which only runs on your own computer.
+About half an hour. You need your GitHub repository, a free [Supabase](https://supabase.com)
+account and a free [Vercel](https://vercel.com) account. You install nothing.
 
-## What visitors get
+**†** marks a screen label or a result that could not be confirmed in Supabase's, Vercel's or
+GitHub's documentation. It may look a little different. If something does not match and you are not
+sure, stop and ask.
 
-- A yellow banner on every screen saying the data is invented (Spanish and English).
-- Fixed demo PINs, written on the PIN screen: **1234** (manager) and **5678** (shop). They are part
-  of the code, work only on the demo, and are not secrets.
-- Tills with a simulated scale already switched on.
-- Sales in the 3 shops **every day**, Sundays and holidays included, during shop hours
-  (09:00–14:00 and 17:00–20:30 Madrid time), deliveries when stock runs low, some waste, a delivery
-  waiting to be priced and pending transfer requests. Before 09:00, "today" is still empty; the last
-  7 days are full.
+## Before you start
 
-Every night the data goes back to the start, with a full week of history. Between resets, a visit
-fills in the hours that have passed, after the page has loaded (reload to see them).
+1. On your repository's GitHub page, with the branch button showing `main`, open
+   `supabase/demo/setup.sql`. **You should see** a file. If it is not there, stop: the demo is not
+   published yet.
 
-## How the safety switches work
+## 1. Create the database
 
-The demo behaviour needs **both**:
+1. In Supabase, choose an organization on the **Free** plan. If yours says Pro or Team, create a new
+   organization on the Free plan: a project in a paid one costs money every month.
+2. Press **New project**. Name it `huerta-demo`, region **Central EU (Frankfurt)**, and keep the
+   database password somewhere private. **You should see** `huerta-demo` at the top of the page.
 
-1. the setting `PUBLIC_DEMO=1` on the Vercel project, and
-2. a mark inside the database that only [`supabase/demo/setup.sql`](../supabase/demo/setup.sql)
-   creates, when someone runs it by hand.
+   You get two free projects. If Supabase asks you to upgrade, stop and ask for help. Never upgrade,
+   and never pause or delete the shop's project to make room.
+3. Open **Authentication → Sign In / Providers**, turn **off** "Allow new users to sign up" and save†.
+4. Open **Realtime → Settings**, turn **off** "Allow public access to channels" and save†.
 
-With the setting but no mark, the app behaves like a normal shop: no invented data, no banner, no
-PINs on screen.
+## 2. Fill the database
 
-Because the demo database is emptied every night, there are more locks around that:
+Check that the top of the page says `huerta-demo` before **every** step here.
 
-- `setup.sql` refuses to run until you edit one line in it, and on a database that already has
-  products, suppliers, invoices, sales or stock. It writes no data itself.
-- The invented data is loaded by the website, on its first visit, into an empty marked database.
-- The nightly reset does nothing unless the website has been visited in demo mode since the last
-  reset, and **stops for good** if it finds a single sale that no demo till made.
+1. Open **SQL Editor**, paste this and press **Run**:
 
-## Setup
+   ```sql
+   select count(*) as tables_already_here from pg_tables where schemaname = 'public';
+   ```
 
-About half an hour. You need the GitHub repository, a free [Supabase](https://supabase.com) account
-and a free [Vercel](https://vercel.com) account. You do not need to install anything.
+   **You should see** `0`†. Any other number means this is not a new, empty project: run nothing more.
+2. On GitHub, open the folder [`supabase/migrations/`](../supabase/migrations). Take the file with
+   the oldest date in its name, press **Copy raw file**† (two overlapping squares), paste it into a
+   new, empty query and press **Run**. **You should see** "Success"†.
 
-### 1. Create the database
+   Supabase may warn about "destructive operations"†. In the new demo project that is expected:
+   confirm it.
+3. Do the same with each of the other files there, oldest first. If you see a red **Error**, stop.
+4. Copy [`supabase/demo/setup.sql`](../supabase/demo/setup.sql) the same way and paste it into a new
+   query. **Do not run it yet.**
+5. **In Supabase, never on GitHub**, find the comment that says `EDIT THIS LINE`. In the line just
+   below it, change only `NO`, so that it reads:
 
-1. Supabase → **New project**. Name it something you cannot confuse with the shop, such as
-   `huerta-demo`. Region: **Frankfurt (eu-central-1)**. Keep the database password somewhere safe.
-2. Authentication → Sign In / Providers → turn **off** "Allow new users to sign up".
-3. Realtime → Settings → turn **off** "Allow public access".
+   ```sql
+   select set_config('huerta.demo_confirmation', 'THIS IS THE DEMO PROJECT', true);
+   ```
 
-### 2. Prepare it
+6. Check the project name, make sure no text is highlighted, and press **Run** (confirm the warning†).
+   **You should see** "Success"†.
 
-In the **demo** project (check the name at the top of the page every time), open **SQL Editor**. For
-each file below: open it on GitHub, copy the whole file, paste it into a new query, press **Run**
-and wait for "Success" before the next one.
-
-1. Every file in [`supabase/migrations/`](../supabase/migrations), in name order (oldest date first).
-2. [`supabase/demo/setup.sql`](../supabase/demo/setup.sql). **Before pressing Run**, find the line
-   marked `EDIT THIS LINE` and replace `NO` with `THIS IS THE DEMO PROJECT`.
-3. Check that the nightly reset is scheduled. Run this; it must return one row,
-   `huerta-public-demo-reset`, with `active` true:
+   If it says `DEMO_SETUP_REFUSED`:
+   - `edit the line`: the line was not changed, or the wrong one was.
+   - `apply the migrations first`: do steps 2 and 3.
+   - `this database already has data`: you are in the wrong project. Close it. Never delete or empty
+     anything to get past this message.
+7. Run this:
 
    ```sql
    select jobname, schedule, active from cron.job;
    ```
 
-   If it says `cron.job` does not exist, turn on **pg_cron** (Database → Extensions) and run
-   `select cron.schedule('huerta-public-demo-reset', '0 2 * * *', 'select public.public_demo_reset()');`
+   **You should see** one row: `huerta-public-demo-reset`, `0 2 * * *`, active. This is the nightly
+   reset.
 
-Run nothing else: not `supabase/seed.sql` and not `supabase/local-stubs.sql`. If step 2 says
-`DEMO_SETUP_REFUSED`, read the rest of the message: you have not edited the line, or you are in the
-wrong project.
+   If there is no row, or it says `cron.job` does not exist: open **Integrations → Cron**, enable
+   `pg_cron`†, run the line below, then run the check again.
 
-### 3. Create the website
+   ```sql
+   select cron.schedule('huerta-public-demo-reset', '0 2 * * *', 'select public.public_demo_reset()');
+   ```
 
-1. Vercel → **Add New → Project** → import the same GitHub repository again. Give it a different
-   name, such as `huerta-demo`. Framework: Next.js. Its production branch must contain this file.
-2. Before deploying, add these **Environment Variables** (Production). The three Supabase values are
-   in the **demo** project: Project Settings → API.
+Run nothing else: not `supabase/seed.sql` and not `supabase/local-stubs.sql`.
+
+## 3. Create the website
+
+1. In Vercel, pick your personal **Hobby** account in the switcher at the top, not a Pro team. Never
+   press **Upgrade** or start a trial.
+2. Open [vercel.com/new](https://vercel.com/new), choose the same GitHub repository, and name the
+   project `huerta-demo`. **Do not press Deploy yet.**
+3. In Supabase (`huerta-demo`), press **Connect** and copy the project address. It looks like
+   `https://abcdefghij.supabase.co`. Copy nothing after `.co`.
+4. In Supabase, open **Settings → API Keys**. You need the **publishable** key (starts
+   `sb_publishable_`) and a **secret** key (starts `sb_secret_`).
+5. Make two secrets. Open **PowerShell** on your computer and run this line. It copies a new random
+   secret without showing it:
+
+   ```powershell
+   $b = New-Object byte[] 36; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b) | Set-Clipboard
+   ```
+
+   Paste it into `AUTH_SECRET` (next step). Run the line **again** for `CRON_SECRET`.
+6. In Vercel, under **Environment Variables**, add exactly these six. If it asks for a **Type**,
+   choose **Secret** where the last column says yes, otherwise **Config**. Two names say ANON and
+   SERVICE_ROLE although the keys are now called publishable and secret: that is expected.
 
 | Name | Value | Secret? |
 | --- | --- | --- |
 | `PUBLIC_DEMO` | `1` | no |
-| `NEXT_PUBLIC_SUPABASE_URL` | the demo project's URL | no |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | the demo project's `anon` key | no (the browser sees it) |
-| `SUPABASE_SERVICE_ROLE_KEY` | the demo project's `service_role` key | **yes** |
-| `AUTH_SECRET` | a new random text of 40+ characters (a password manager can make one) | **yes** |
-| `CRON_SECRET` | another new random text of 20+ characters | **yes** |
+| `NEXT_PUBLIC_SUPABASE_URL` | the demo project's address | no |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | the **publishable** key | no |
+| `SUPABASE_SERVICE_ROLE_KEY` | the **secret** key | **yes** |
+| `AUTH_SECRET` | the first random secret | **yes** |
+| `CRON_SECRET` | the second random secret | **yes** |
 
-Never reuse the real shop's secrets or keys. There are no PIN variables: the demo uses its own.
+   Paste secrets **only** into Vercel's value boxes: never into GitHub, a chat, an email or a
+   screenshot. Never use the real shop's keys or secrets. Add nothing else.
+7. Press **Deploy**. **You should see** the build finish successfully.
+8. In the project, open **Settings → Domains** and copy the short address that ends `.vercel.app`.
+   Use that one in your portfolio: the long ones ask visitors to log in to Vercel.
+9. Open the short address in a private window. **You should see** "¿Dónde trabajas hoy?" under a
+   yellow banner.
+10. Press a shop under **Cajas (TPV)**. **You should see** the demo PINs: **1234** (manager) and
+    **5678** (shop). Enter `5678`.
+11. The first visit loads the data. Wait a few seconds and reload. **You should see** products with
+    prices and stock†.
 
-Add nothing else. In particular **no** `GEMINI_API_KEY` and no Telegram or Twilio variable (the demo
-refuses to start if it finds one), and no `SUPABASE_JWT_SECRET`: without it the public Realtime
-connection stays off and the tills simply refresh every few seconds.
+## If something is wrong
 
-3. **Deploy**. Open the site, pick a till and check that the banner and the PINs are there. The first
-   visit loads the data: wait a few seconds and reload.
+**Every page shows an error.** In Vercel open `huerta-demo` → **Logs** and find
+`Production environment is not valid` (the free plan keeps logs for one hour, so reload the site
+first).
 
-If there is no banner, the mark is missing (run step 2.2 in the demo project) or `PUBLIC_DEMO` is
-not `1` (fix it, then redeploy). Until both are there, logging in says the service is not configured.
+- It lists `OWNER_PIN`, `GEMINI_API_KEY` or `TELEGRAM_…`: **do not add them.** `PUBLIC_DEMO` is
+  missing or empty. Add it with the value `1`.
+- It names `PUBLIC_DEMO`: change its value to exactly `1`.
+- It says `must not hold real credentials`: delete the variable it names.
+- Any other name: correct that variable.
 
-The scheduled jobs in `vercel.json` also appear on this project. In the demo they do nothing.
+**The site opens with no banner.** The database is not marked: do step 2.6 in the demo project, wait
+a few seconds and reload.
 
-## Resetting the data
+**After changing any variable:** check the project is `huerta-demo`, open **Deployments**, press the
+**⋯** button on the latest one, then **Redeploy**.
 
-It happens by itself every night (02:00 UTC). To do it now, open the site once, then run in the
-**demo** project's SQL Editor:
+## Using it
+
+- Sales happen in the 3 shops every day, during shop hours (09:00–14:00 and 17:00–20:30 Madrid
+  time). Before 09:00 "today" is still empty. The last 7 days are full.
+- Every night (02:00 UTC) everything goes back to the start.
+- Visitors share the data until then: one can see what another did.
+- **A free Supabase project pauses after about a week without use.** The site then shows errors. In
+  Supabase open the project and press **Resume project**. Open the demo before sending the link.
+- Vercel's free plan is for non-commercial use†.
+
+### Reset it now
+
+Open the site once, then run in the **demo** project's SQL Editor:
 
 ```sql
 select public.public_demo_reset();
@@ -115,30 +163,25 @@ select public.public_demo_reset();
 
 | Answer | Meaning |
 | --- | --- |
-| `reset` | Done: everything is back, with a full week of history. |
+| `reset` | Done. |
 | `idle` | Nothing to do: nobody has opened the site since the last reset. |
-| `blocked` | A sale that no demo till made is in the database. It will never be wiped. Check you are in the demo project; if you are, create a new demo project. |
+| `blocked` | A sale that no demo till made is in the database, so it will never be wiped. If the name at the top is not your demo project, stop and ask for help. If it is, replace the demo project. |
 
-After an update that adds a file to `supabase/migrations/`, run that file too. After an update that
-changes `setup.sql`, create a fresh demo project: the file only runs on an empty database.
+### Updates and replacing the demo
 
-## Limits
+- An update adds a file to `supabase/migrations/`: run that file in the demo project.
+- An update changes `supabase/demo/setup.sql`: replace the demo project.
 
-- **Free Supabase projects pause after about a week without activity.** The site then shows errors,
-  and the nightly reset does not run. Open the project in Supabase and press **Restore**. Open the
-  demo before sending someone the link.
-- Free plans also cap the number of projects and the database size.
-- Vercel's free plan is for non-commercial use.
-- Visitors share one set of data until the night's reset: one can see what another did.
+To replace it: check the name is `huerta-demo`, delete **only** that project (**Settings → General →
+Delete project**), redo parts 1 and 2, put the new address and both new keys into the Vercel
+`huerta-demo` project, and redeploy.
 
-## What visitors cannot do
+## What protects the real shop and the demo
 
-- Upload anything that is kept: scans and crate photos are not stored, and get a ready-made answer.
-- Reach Gemini, Telegram or WhatsApp.
-- Type text that others will read: a manual item must be a product that already exists.
-- Set a price outside 0,10–60 €/kg, or a cost above the price.
-- Sell more than 60 kg in one ticket, date a sale more than 24 hours back, or receive more than
-  100 crates or 2.000 kg of one product.
-- Have more than 5 transfer requests pending per shop.
-- Make more than 120 changes an hour each, or 1500 an hour all together.
-- Lock everyone out with wrong PINs: 5 wrong PINs block that visitor's address for 15 minutes only.
+- The demo needs **both** `PUBLIC_DEMO=1` in Vercel **and** the mark that only `setup.sql` puts in the
+  database. With one of them alone, nothing is invented or wiped.
+- `setup.sql` will not run without your edit, or on a database that already has data.
+- The nightly reset stops for good if it finds a single sale that no demo till made.
+- Visitors cannot get uploads stored, reach Gemini, Telegram or WhatsApp, or type text others read.
+  Prices stay between 0,10 and 60 €/kg, quantities and changes per hour are capped, and wrong PINs
+  only block the person typing them.
