@@ -20,7 +20,7 @@ vi.mock("@/lib/supabase/server", async (importOriginal) => ({
   getServiceClient: mocks.getServiceClient,
 }));
 
-const { confirmUnloading, createManualItem, publishDrafts, undoUnloading } = await import("@/app/admin/unloading/actions");
+const { changePrice, closeLeftovers, confirmUnloading, createManualItem, publishDrafts, undoUnloading } = await import("@/app/admin/unloading/actions");
 const { ConfigError } = await import("@/lib/env");
 
 const SUPABASE_URL = "https://abc123.supabase.co";
@@ -344,5 +344,25 @@ describe("createManualItem", () => {
     await asStaff(2);
     expect(await createManualItem(input)).toEqual({ ok: false, error: { code: "FORBIDDEN", message: "Solo el encargado puede hacer esto." } });
     expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("changePrice and closeLeftovers (CDN)", () => {
+  it("sends one price and nothing else", async () => {
+    mocks.rpc.mockResolvedValue({ data: {}, error: null });
+    const id = uuid();
+    await expect(changePrice({ product_id: id, price_per_kg: 2.39 })).resolves.toMatchObject({ ok: true });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("set_product_price", { p_product_id: id, p_price: { price_per_kg: 2.39 } });
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 1000, 2.395])("refuses a price of %s", async (price_per_kg) => {
+    await expect(changePrice({ product_id: uuid(), price_per_kg })).resolves.toMatchObject({ ok: false });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 when no line had crates left", async () => {
+    mocks.rpc.mockResolvedValue({ data: 0, error: null });
+    await expect(closeLeftovers({ invoice_line_ids: [uuid()], reason: "not_arrived" })).resolves.toMatchObject({ ok: false });
   });
 });

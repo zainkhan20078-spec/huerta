@@ -15,6 +15,7 @@ import { splitLeftovers } from "@/lib/admin/leftovers";
 import { madridToday } from "@/lib/time";
 import { DraftList } from "./DraftList";
 import { ManualItemModal } from "./ManualItemModal";
+import { PriceChangeModal } from "../products/PriceChangeModal";
 import { OpenPublishedList } from "./OpenPublishedList";
 import { PublishBar } from "./PublishBar";
 import { PublishConfirmModal } from "./PublishConfirmModal";
@@ -22,7 +23,7 @@ import { UnloadingHead } from "./UnloadingHead";
 import { useDraftPriceEdits } from "./useDraftPriceEdits";
 
 /** The one modal of the workspace that is open (the crate scan's AssignShopModal lives in UnloadingHead). */
-type OpenModal = { kind: "manual" } | { kind: "publish" } | { kind: "correct"; invoiceLineId: string } | { kind: "sum"; invoiceLineId: string } | { kind: "leftover"; invoiceLineId: string } | null;
+type OpenModal = { kind: "manual" } | { kind: "publish" } | { kind: "correct"; invoiceLineId: string } | { kind: "sum"; invoiceLineId: string } | { kind: "leftover"; invoiceLineId: string } | { kind: "price" } | null;
 
 /**
  * /admin/unloading client root (§S3): scan facturas and crates, review and edit prices,
@@ -58,7 +59,7 @@ export function UnloadingWorkspace({ drafts, openPublished, shops, products, cle
     <div className={cn("flex flex-col gap-8", drafts.length > 0 && "pb-24")}>
       <Toast text={toast} onDismiss={clearToast} placement="owner" />
 
-      <UnloadingHead lines={unloadable} shops={shops} hasDrafts={drafts.length > 0} waiting={drafts.length + open.today.length} onAddManual={() => setModal({ kind: "manual" })} onDone={showToast} />
+      <UnloadingHead lines={unloadable} shops={shops} hasDrafts={drafts.length > 0} waiting={drafts.length + open.today.length} onAddManual={() => setModal({ kind: "manual" })} onChangePrice={() => setModal({ kind: "price" })} onDone={showToast} />
 
       {drafts.length > 0 && (
         <DraftList
@@ -82,6 +83,7 @@ export function UnloadingWorkspace({ drafts, openPublished, shops, products, cle
       {modal?.kind === "manual" && <ManualItemModal shops={shops} products={products} onClose={close} onDone={closeWith} />}
       {summed && <CostModal draft={summed} onIva={(rate) => setIva(summed.line.product_id, rate)} onClose={close} />}
       {modal?.kind === "publish" && <PublishConfirmModal summary={summary} drafts={drafts} shops={shops} onClose={close} onDone={closeWith} />}
+      {modal?.kind === "price" && <PriceChangeModal products={products} shops={shops} waiting={drafts} onClose={close} onDone={closeWith} />}
       {leftover && <LeftoverModal line={leftover} shops={shops} onClose={close} onDone={closeWith} />}
       {correctLine && <CorrectUnloadingModal line={correctLine} shops={shops} onClose={close} />}
     </div>

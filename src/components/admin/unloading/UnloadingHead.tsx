@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, ClipboardPlus, FileScan } from "lucide-react";
+import { Camera, ClipboardPlus, FileScan, PencilLine } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useRef, useTransition, type ChangeEvent } from "react";
 import { flushSync } from "react-dom";
@@ -29,6 +29,7 @@ export interface UnloadingHeadProps {
   /** Drafts and today's published lines still on the van: old leftovers do not count for the next step. */
   waiting: number;
   onAddManual: () => void;
+  onChangePrice: () => void;
   /** A crate scan was unloaded: the parent shows `message` as a toast. */
   onDone: (message: string) => void;
 }
@@ -38,7 +39,7 @@ export interface UnloadingHeadProps {
  * into draft lines), "Escanear cajas" (AI counts the crates, then AssignShopModal records the
  * unloading) and "Añadir a mano". Owns both scan pipelines and their notices.
  */
-export function UnloadingHead({ lines, shops, hasDrafts, waiting, onAddManual, onDone }: UnloadingHeadProps) {
+export function UnloadingHead({ lines, shops, hasDrafts, waiting, onAddManual, onChangePrice, onDone }: UnloadingHeadProps) {
   const router = useRouter();
   const [, startRefresh] = useTransition();
   const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
@@ -48,6 +49,8 @@ export function UnloadingHead({ lines, shops, hasDrafts, waiting, onAddManual, o
   const invoiceOn = on("invoice_scan");
   const crateOn = on("crate_scan");
   const manualOn = on("manual_items");
+  const priceOn = on("direct_price");
+  const keys = [invoiceOn, crateOn, manualOn, priceOn].filter(Boolean).length;
   const invoiceInputRef = useRef<HTMLInputElement>(null);
   const crateInputRef = useRef<HTMLInputElement>(null);
 
@@ -83,7 +86,9 @@ export function UnloadingHead({ lines, shops, hasDrafts, waiting, onAddManual, o
       <input ref={invoiceInputRef} type="file" accept="image/*,application/pdf" multiple className="sr-only" tabIndex={-1} aria-hidden onChange={onInvoiceFiles} />
       <input ref={crateInputRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden onChange={onCratePhoto} />
 
+      {/* From 1280 px the four keys fit beside the title; below that they go under it. */}
       <ScreenHead
+        className="lg:max-xl:grid"
         title="Descarga y precios"
         lead={
           hasDrafts ? undefined : <p className="num text-ink-muted">
@@ -94,7 +99,7 @@ export function UnloadingHead({ lines, shops, hasDrafts, waiting, onAddManual, o
         }
         english={SCREENS_IN_ENGLISH.unloading}
         wideKeys={
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3 lg:justify-end">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3 xl:justify-end">
             {invoiceOn && (
               <Button
                 variant={variant("invoice")}
@@ -113,8 +118,13 @@ export function UnloadingHead({ lines, shops, hasDrafts, waiting, onAddManual, o
               </Button>
             )}
             {manualOn && (
-              <Button variant={variant("manual")} size="lg" icon={<ClipboardPlus className="size-6" aria-hidden />} onClick={onAddManual} className={cn(invoiceOn === crateOn && "max-sm:col-span-2")}>
+              <Button variant={variant("manual")} size="lg" icon={<ClipboardPlus className="size-6" aria-hidden />} onClick={onAddManual} className={cn(keys % 2 === 1 && "max-sm:col-span-2")}>
                 Añadir a mano
+              </Button>
+            )}
+            {priceOn && (
+              <Button size="lg" icon={<PencilLine className="size-6" aria-hidden />} onClick={onChangePrice} className={cn(keys % 2 === 1 && !manualOn && "max-sm:col-span-2")}>
+                Cambiar un precio
               </Button>
             )}
           </div>

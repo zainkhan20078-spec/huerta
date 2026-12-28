@@ -1,5 +1,6 @@
 import { SHOP_IDS, type ShopId } from "@/lib/contracts";
 import { formatCount, formatInt, formatPercent, toCents } from "@/lib/money";
+import { bigPriceChanges, type PriceChange } from "@/lib/closing/price-words";
 import { gramsForCrates, remainingCrates, type ResolvedDraft } from "./drafts";
 import { isLowMarkup, toPublishItem, type PricingIssue, type PublishItem } from "./pricing";
 import { rateQuestion } from "./rates";
@@ -28,6 +29,8 @@ export interface PublishSummary {
   perShop: Record<ShopId, ShopIntake>;
   /** Distinct products whose POS €/kg changes (already active products only). */
   priceChanges: number;
+  /** Those whose price moves so much that it is said out loud. */
+  bigChanges: PriceChange[];
   /** Products that become visible on the POS for the first time. */
   newProducts: number;
   /** Distinct products that will show the OFERTA badge. */
@@ -104,13 +107,17 @@ export function computePublishSummary(drafts: readonly ResolvedDraft[]): Publish
     if (d.line.needs_review) needsReview.push(ref(d));
   }
 
+  const changed: PriceChange[] = [];
   let priceChanges = 0;
   let newProducts = 0;
   let promoCount = 0;
   for (const d of winningDraftsByProduct(drafts).values()) {
     if (d.isPromo) promoCount += 1;
     if (!d.line.product_is_active) newProducts += 1;
-    else if (d.pricing.price !== null && toCents(d.pricing.price) !== toCents(d.line.product_current_price_per_kg)) priceChanges += 1;
+    else if (d.pricing.price !== null && toCents(d.pricing.price) !== toCents(d.line.product_current_price_per_kg)) {
+      priceChanges += 1;
+      changed.push({ name: d.line.product_name, from: d.line.product_current_price_per_kg, to: d.pricing.price });
+    }
   }
 
   return {
@@ -118,6 +125,7 @@ export function computePublishSummary(drafts: readonly ResolvedDraft[]): Publish
     totalLines: drafts.length,
     perShop,
     priceChanges,
+    bigChanges: bigPriceChanges(changed),
     newProducts,
     promoCount,
     unassigned,

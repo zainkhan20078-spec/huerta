@@ -12,7 +12,8 @@ import { figure, int, keepTogether, kg } from "@/lib/admin/figures";
 import { PRICING_ISSUE_MESSAGES } from "@/lib/admin/pricing";
 import { publishSentence, type PublishSummary } from "@/lib/admin/publish-summary";
 import type { DraftLineDto } from "@/lib/admin/types";
-import { useFeature } from "@/lib/features/client";
+import { useFeature, useFeatures } from "@/lib/features/client";
+import { bigChangesSentence, reachSentence, SIGN_SENTENCE } from "@/lib/closing/price-words";
 import { CRATE_WORDS, formatCount, formatInt, formatPercent, LOW_MARKUP_THRESHOLD_PERCENT } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
 import { UNLOADING_SIGN_IN } from "./sign-in";
@@ -88,6 +89,7 @@ function Doubts({ summary, crateScanOn, windowDays }: { summary: PublishSummary;
       ),
     });
   }
+  if (summary.bigChanges.length > 0) doubts.push({ key: "big", text: bigChangesSentence(summary.bigChanges) });
   if (summary.lowMarkup.length > 0) {
     doubts.push({
       key: "low",
@@ -117,6 +119,8 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
   const { publish, pending, error } = usePublish(drafts);
   const offers = useFeature("offers");
   const crateScanOn = useFeature("crate_scan");
+  const scaleList = useFeature("scale_price_list");
+  const on = useFeatures();
   // Without the list of leftovers, crates can be unloaded for a few days only.
   const windowDays = useFeature("purchase_check") ? null : OPEN_PUBLISHED_WINDOW_DAYS;
 
@@ -161,7 +165,13 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
 
         <IntakeTable summary={summary} shops={shops} />
         <p className="num">
-          <span className="font-semibold">{publishSentence(summary, offers)}</span> Los precios{offers ? ", las ofertas" : ""} y las fotos nuevas salen al momento en las 3 tiendas.
+          <span className="font-semibold">{publishSentence(summary, offers)}</span>{" "}
+          {reachSentence(
+            shops.map((s) => ({ id: s.id, till: on("till", s.id) })),
+            `Los precios${offers ? ", las ofertas" : ""} y las fotos nuevas salen`,
+            scaleList,
+          )}
+          {summary.priceChanges > 0 && ` ${SIGN_SENTENCE}`}
         </p>
         <Doubts summary={summary} crateScanOn={crateScanOn} windowDays={windowDays} />
       </div>

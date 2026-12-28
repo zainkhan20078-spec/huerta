@@ -14,8 +14,8 @@ import {
   type PublishSkipReason,
 } from "@/lib/admin/rpc-results";
 import { PublishDraftsActionSchema, UndoUnloadingInputSchema, type UndoUnloadingInput } from "@/lib/admin/schemas";
-import { ConfirmUnloadingInputSchema, UuidSchema, type ActionResult, type ConfirmUnloadingInput, type ManualItemInput, type PublishDraftsInput, type ShopId } from "@/lib/contracts";
-import { parseInput } from "@/lib/errors";
+import { ConfirmUnloadingInputSchema, PricePerKgSchema, UuidSchema, type ActionResult, type ConfirmUnloadingInput, type ManualItemInput, type PublishDraftsInput, type ShopId } from "@/lib/contracts";
+import { AppError, parseInput } from "@/lib/errors";
 import { featureOn, requireFeature } from "@/lib/features/server";
 import { log } from "@/lib/log";
 import { readRows } from "@/lib/supabase/read";
@@ -120,6 +120,22 @@ async function keepOfferFlags(db: ServiceClient, items: PublishDraftsInput["item
   const lines = readRows("invoice_lines.offer_flags", LineOfferRowsSchema, await query);
   const flags = new Map(lines.map((line) => [line.id.toLowerCase(), line.products?.is_promo ?? false]));
   return items.map((item) => ({ ...item, is_promo: flags.get(item.invoice_line_id.toLowerCase()) ?? false }));
+}
+
+const ChangePriceSchema = z.object({ product_id: UuidSchema, price_per_kg: PricePerKgSchema, is_promo: z.boolean().optional() });
+
+/** "Cambiar un precio" -> set_product_price: the price and nothing else, no invoice, cost or stock. */
+export async function changePrice(input: z.input<typeof ChangePriceSchema>): Promise<ActionResult<{ product_id: string }>> {
+  return action("admin/changePrice", "owner", async () => {
+    await requireFeature("direct_price");
+    const { product_id, price_per_kg, is_promo } = parseInput(ChangePriceSchema, input);
+    if (!(price_per_kg > 0)) throw new AppError(400, "INVALID_PRICE", "El precio de venta debe ser mayor que 0.");
+    const offer = is_promo !== undefined && (await featureOn("offers")) ? { is_promo } : {};
+    await callRpc(getServiceClient(), "set_product_price", { p_product_id: product_id, p_price: { price_per_kg, ...offer } }, z.unknown());
+
+    revalidateAdmin();
+    return { product_id };
+  });
 }
 
 const CloseLeftoversSchema = z.object({
