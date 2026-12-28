@@ -2,7 +2,7 @@
 
 import { useCallback, useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { Notice } from "@/components/ui/Notice";
-import { Toast } from "@/components/ui/Toast";
+import { Toast, TOAST_MS } from "@/components/ui/Toast";
 import { useCheckout } from "@/hooks/useCheckout";
 import { useLiveCatalog } from "@/hooks/useLiveCatalog";
 import { useSaleQueue } from "@/hooks/useSaleQueue";
@@ -16,18 +16,18 @@ import { FeaturesProvider, useTillFeatures } from "@/lib/features/client";
 import type { FeatureKey } from "@/lib/features/registry";
 import { isOn, paymentMethodsOn } from "@/lib/features/resolve";
 import { withoutOffers } from "@/lib/features/till";
-import type { PosCategory } from "@/lib/pos/catalog";
 import { randomUuid } from "@/lib/pos/device";
 import type { PosInventoryResponse, SpoilageResponse } from "@/lib/pos/schemas";
 import { spoilageLedgerEvent, spoilageRecordedMessage, type SpoilageTarget } from "@/lib/pos/spoilage-client";
 import { EMPTY_TICKET, MAX_TICKET_LINES, ticketReducer, ticketTotal } from "@/lib/pos/ticket";
 import { checkScaleWeight, checkWeighing, isScaleUnavailable, type WeighingCheck } from "@/lib/pos/weighing";
-import { shopName, type Shop } from "@/lib/shops";
-import { CatalogStatusBanner } from "./CatalogStatusBanner";
+import type { Shop } from "@/lib/shops";
 import { PosTopBar, type PosTab } from "./PosTopBar";
 import { SaleView, type TapNotice } from "./SaleView";
+import type { SaleTab } from "./sale-tabs";
 import { ScaleSettingsModal } from "./ScaleSettingsModal";
 import { ScaleSimulatorPanel } from "./ScaleSimulatorPanel";
+import { displayShopName } from "./shop-display-name";
 import { SpoilageConfirmModal } from "./SpoilageConfirmModal";
 import { StockHub } from "./StockHub";
 import { TicketPanel } from "./TicketPanel";
@@ -38,10 +38,12 @@ export interface PosTerminalProps {
   shopId: ShopId;
   shops: readonly Shop[];
   initial: PosInventoryResponse;
+  /** Ids for "Más vendidos", most sold first (kept for the whole visit). */
+  popular: readonly string[];
   /** The server could not load the catalog; the client reconciliation will retry. */
   initialLoadFailed: boolean;
-  /** Public demo: start on the simulated scale, there is no hardware. */
-  simulateScale?: boolean;
+  /** Public demo: start on the simulated scale (there is no hardware) and say it is a demo. */
+  demo?: boolean;
 }
 
 /**
@@ -61,22 +63,22 @@ function weighingNotice(check: Extract<WeighingCheck, { ok: false }>): TapNotice
  * offline-safe checkout, merma and the multi-shop stock hub. This component only wires the
  * screens together; it never subscribes to scale readings (see useSerialScale).
  */
-export function PosTerminal({ shopId, shops, initial, initialLoadFailed, simulateScale = false }: PosTerminalProps) {
-  const scale = useSerialScale(simulateScale);
+export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed, demo = false }: PosTerminalProps) {
+  const scale = useSerialScale(demo);
   const queue = useSaleQueue();
   const catalog = useLiveCatalog(initial, shopId);
   const checkout = useCheckout(queue, shopId);
   const spoilage = useSpoilageMode();
 
   const [tab, setTab] = useState<PosTab>("venta");
-  const [category, setCategory] = useState<PosCategory>("Todo");
+  const [category, setCategory] = useState<SaleTab>("top");
   const [ticket, dispatch] = useReducer(ticketReducer, EMPTY_TICKET);
   const [payment, setPayment] = useState<PaymentMethod>("cash");
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** A merma waiting for a typed weight (no live scale). */
   const [typedFor, setTypedFor] = useState<Product | null>(null);
   const [notice, showNotice, clearNotice] = useTransient<TapNotice>(3_500);
-  const [toast, showToast, clearToast] = useTransient<string>(3_500);
+  const [toast, showToast, clearToast] = useTransient<string>(TOAST_MS);
   const [flashProductId, flashProduct] = useTransient<string>(700);
   const lineCount = ticket.lines.length;
   const { confirm: confirmSpoilage } = spoilage;
@@ -93,7 +95,7 @@ export function PosTerminal({ shopId, shops, initial, initialLoadFailed, simulat
   const shownTab: PosTab = !stockOn ? "venta" : !tillOn && !wasteOn ? "stock" : tab;
   const offersOn = on("offers");
   const products = useMemo(() => (offersOn ? catalog.products : withoutOffers(catalog.products)), [offersOn, catalog.products]);
-  const shownCategory: PosCategory = offersOn || category !== "Ofertas" ? category : "Todo";
+  const shownCategory: SaleTab = offersOn || category !== "Ofertas" ? category : "Todo";
   const methods = paymentMethodsOn(features, shopId);
   const method = methods.includes(payment) ? payment : (methods[0] ?? payment);
   const serialOn = on("scale");
@@ -164,13 +166,13 @@ export function PosTerminal({ shopId, shops, initial, initialLoadFailed, simulat
   };
 
   // Nothing left for this tablet: it says so, and keeps sending the sales charged before.
-  if (!tillOn && !wasteOn && !stockOn) return <TillOff shopId={shopId} shopName={shopName(shops, shopId)} queue={queue} />;
+  if (!tillOn && !wasteOn && !stockOn) return <TillOff shopId={shopId} shopName={displayShopName(shops, shopId)} queue={queue} />;
 
   const screen = (
     <div className={cn("flex h-dvh flex-col overflow-hidden bg-canvas text-ink", TICKET_SIZE)}>
       <PosTopBar
         shopId={shopId}
-        shopName={shopName(shops, shopId)}
+        shopName={displayShopName(shops, shopId)}
         scale={scale}
         queue={queue}
         tab={shownTab}
@@ -178,10 +180,14 @@ export function PosTerminal({ shopId, shops, initial, initialLoadFailed, simulat
         onOpenScaleSettings={() => setSettingsOpen(true)}
         spoilageActive={spoilageActive}
         onToggleSpoilage={toggleSpoilage}
+        demo={demo}
+        catalogError={catalog.syncError}
+        neverLoaded={initialLoadFailed && catalog.lastSyncAt === null}
       />
-      <ScaleSimulatorPanel controller={scale} />
-      <CatalogStatusBanner error={catalog.syncError} neverLoaded={initialLoadFailed && catalog.lastSyncAt === null} shopId={shopId} />
-      {!tillOn && (
+      {/* Nothing is weighed on "Otras tiendas": only the real shop's warning stays there. */}
+      <ScaleSimulatorPanel controller={scale} demo={demo} controls={shownTab === "venta"} />
+      {/* On the product screen the merma banner says it (SaleView). */}
+      {!tillOn && shownTab !== "venta" && (
         <div className="mx-3 mt-3">
           <Notice tone="info">La caja está apagada en esta tablet: aquí no se vende.</Notice>
         </div>
@@ -195,7 +201,9 @@ export function PosTerminal({ shopId, shops, initial, initialLoadFailed, simulat
             shopId={shopId}
             category={shownCategory}
             onCategoryChange={setCategory}
+            popular={popular}
             spoilageActive={spoilageActive}
+            tillOff={!tillOn}
             onExitSpoilage={tillOn ? toggleSpoilage : undefined}
             notice={notice}
             flashProductId={flashProductId}
@@ -224,6 +232,7 @@ export function PosTerminal({ shopId, shops, initial, initialLoadFailed, simulat
       ) : (
         <StockHub
           products={products}
+          popular={popular}
           inventory={catalog.inventory}
           transfers={catalog.transfers}
           shopId={shopId}
