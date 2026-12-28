@@ -171,6 +171,13 @@ export function errorReply(locale: BotLocale): string {
   return locale === "es" ? "No se ha podido procesar. Inténtalo de nuevo en unos segundos." : "Something went wrong. Please try again in a few seconds.";
 }
 
+/** To a decision about a transfer that the database did not answer: it may have gone through. */
+export function noAnswerReply(locale: BotLocale): string {
+  return locale === "es"
+    ? "La base de datos no responde y no se sabe si se ha hecho. Prueba otra vez en unos segundos: no se hará dos veces."
+    : "The database did not answer, so it may or may not be done. Try again in a few seconds: it is never done twice.";
+}
+
 export function unauthorizedText(locale: BotLocale): string {
   return locale === "es" ? "No autorizado" : "Not authorized";
 }

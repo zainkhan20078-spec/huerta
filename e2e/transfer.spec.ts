@@ -1,6 +1,6 @@
 import { TransferRequestResponseSchema } from "@/lib/contracts";
 import { expect, test } from "./support/fixtures";
-import { nextPost, openTill, serverStock, TILL_SYNC_TIMEOUT } from "./support/till";
+import { findProduct, inventory, nextPost, openTill, serverStock, TILL_SYNC_TIMEOUT } from "./support/till";
 
 /** Spec §S6 "Pedir Traspaso": a till asks another shop for crates; the owner approves; the stock moves. */
 
@@ -57,4 +57,36 @@ test("Tienda 1 asks Tienda 3 for a crate, the owner approves it and the crate's 
   expect(await serverStock(till, 3, product)).toBe(before.shop3 - transfer.grams_amount);
   expect(await serverStock(till, 1, product)).toBe(before.shop1 + transfer.grams_amount);
   await expect(requestRow).toContainText("Aprobado", { timeout: TILL_SYNC_TIMEOUT });
+});
+
+test("an approval whose answer never arrives is not told as a failure, and pressing again does not move the crates twice", async ({ till, owner }) => {
+  const product = "Naranja";
+  const found = findProduct(await inventory(till), product);
+  if (found === null) throw new Error(`${product} is not on sale`);
+  // From Tienda 3, whose till is off: nothing limits what it gives.
+  const asked = await till.request.post("/api/pos/transfers", { data: { from_shop_id: 3, to_shop_id: 1, product_id: found.id, crates_requested: 1 } });
+  const { transfer } = TransferRequestResponseSchema.parse(await asked.json());
+  const before = await serverStock(till, 1, product);
+
+  await owner.goto("/admin");
+  const card = owner.locator(`article[aria-labelledby="transfer-${transfer.id}"]`);
+  // The owner's phone loses the network right after "Aprobar": the server does it, and its answer is lost.
+  await owner.route(
+    (url) => url.pathname === "/admin",
+    async (route) => {
+      await route.fetch();
+      await route.abort("connectionreset");
+    },
+    { times: 1 },
+  );
+  await card.getByRole("button", { name: "Aprobar" }).click();
+  const transfers = owner.getByRole("region", { name: /^Traspasos/ });
+  await expect(transfers.getByText("No se sabe si el traspaso se ha resuelto")).toBeVisible();
+  await expect(transfers.getByText("No se ha podido resolver el traspaso")).toHaveCount(0);
+  expect(await serverStock(till, 1, product)).toBe(before + transfer.grams_amount);
+
+  await card.getByRole("button", { name: "Aprobar" }).click();
+  await expect(transfers.getByText(/^Ese traspaso ya estaba aprobado/)).toBeVisible();
+  await expect(card).toBeHidden();
+  expect(await serverStock(till, 1, product)).toBe(before + transfer.grams_amount);
 });

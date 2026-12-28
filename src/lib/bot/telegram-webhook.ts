@@ -9,7 +9,7 @@ import {
   approvalReply,
   callbackToast,
   conflictReply,
-  errorReply,
+  noAnswerReply,
   notEnoughStockReply,
   rejectionReply,
   resultLine,
@@ -153,7 +153,7 @@ function present(locale: BotLocale, action: TransferAction, result: Resolution):
       // The buttons stay: stock may arrive. Telegram cuts an alert at 200 characters.
       return { toast: "error", alert: notEnoughStockReply(locale, result.shortfall).slice(0, 200), result: null, reply: null };
     case "RPC_ERROR":
-      return { toast: "error", alert: errorReply(locale), result: null, reply: null };
+      return { toast: "error", alert: noAnswerReply(locale), result: null, reply: null };
     default: {
       const unreachable: never = result;
       throw new Error(`unhandled transfer failure ${JSON.stringify(unreachable)}`);

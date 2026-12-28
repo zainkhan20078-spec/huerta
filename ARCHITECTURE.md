@@ -192,6 +192,10 @@ AI failures come from `aiAppError()` (`src/lib/ai/errors.ts`): 504 `AI_TIMEOUT`,
 ### 4.4 Database access (`src/lib/supabase/`)
 - `getServiceClient()` (server only, bypasses RLS): queries abort after 8 s, any request (Storage
   included) after 15 s. Bucket names only from `STORAGE_BUCKETS`.
+- **No answer is not a refusal.** The database may finish after those 8 s. A write is safe to ask for again only when
+  the database does it once however often it is asked (sales, waste, manual items and transfers by their id): the till's
+  queue asks until it hears, and `decideTransfer()` (`src/lib/admin/decide-transfer.ts`) asks once more, so an approval that
+  went through is never told as a failure. When nobody knows, the screen says so.
 - Reads: `readRows(source, schema, await query)` returns the parsed rows or throws `DbError`.
   Single row: `schema.nullable()` + `.maybeSingle()`; `null` means not found (throw a 404 `AppError`).
 - RPCs: `callRpc(db, fn, args, schema)` (§3.6). Use `z.unknown()` for void functions.

@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
-import { TransferResolutionSchema, type TransferResolution } from "@/lib/admin/rpc-results";
+import { decideTransfer, type TransferDecision } from "@/lib/admin/decide-transfer";
+import type { TransferResolution } from "@/lib/admin/rpc-results";
 import { AppError } from "@/lib/errors";
 import { log } from "@/lib/log";
 import type { Shop } from "@/lib/shops";
@@ -51,16 +52,16 @@ function knownFailure(err: unknown): KnownFailure | null {
   return KNOWN_FAILURES.find((code) => code === err.code) ?? null;
 }
 
-async function resolveTransfer(run: () => Promise<TransferRpcResult>, fn: string): Promise<TransferActionResult> {
+async function resolveTransfer(client: ServiceClient, decision: TransferDecision, transferId: string, reason: string | null = null): Promise<TransferActionResult> {
   try {
-    return { ok: true, data: await run() };
+    return { ok: true, data: await decideTransfer(client, decision, transferId, reason) };
   } catch (err) {
     if (err instanceof AppError && err.code === "TRANSFER_EXCEEDS_STOCK") {
       return { ok: false, code: err.code, shortfall: TransferShortfallSchema.safeParse(err.details).data ?? null };
     }
     const code = knownFailure(err);
     if (code) return { ok: false, code };
-    log.error("bot.transfer_rpc_failed", { rpc: fn }, err);
+    log.error("bot.transfer_rpc_failed", { rpc: `${decision}_stock_transfer` }, err);
     return { ok: false, code: "RPC_ERROR" };
   }
 }
@@ -77,15 +78,11 @@ export function createTransferStore(client: ServiceClient): TransferStore {
     },
 
     async approve(transferId) {
-      const transfer_id = DbId.parse(transferId);
-      return resolveTransfer(() => callRpc(client, "approve_stock_transfer", { transfer_id }, TransferResolutionSchema), "approve_stock_transfer");
+      return resolveTransfer(client, "approve", DbId.parse(transferId));
     },
 
     async reject(transferId, reason) {
-      const transfer_id = DbId.parse(transferId);
-      const p_reason = ReasonSchema.parse(reason);
-      const args = p_reason === null ? { transfer_id } : { transfer_id, p_reason };
-      return resolveTransfer(() => callRpc(client, "reject_stock_transfer", args, TransferResolutionSchema), "reject_stock_transfer");
+      return resolveTransfer(client, "reject", DbId.parse(transferId), ReasonSchema.parse(reason));
     },
 
     async findPendingIdsByPrefix(code, limit = 5) {

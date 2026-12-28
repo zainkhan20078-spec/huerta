@@ -13,8 +13,10 @@ import type { Db } from "../sql/helpers";
  * `maxRows` adds what the emulation does not do and PostgREST does (db-max-rows, 1000 on
  * Supabase, supabase/config.toml): an answer that is a list of rows is cut to that many,
  * silently, while an exact count still reports them all.
+ *
+ * `lose`: whether the answer to a request gets lost on its way back. What it asked for has been done.
  */
-export function supabaseOver(db: Db, options: { maxRows?: number } = {}): ServiceClient {
+export function supabaseOver(db: Db, options: { maxRows?: number; lose?: (path: string) => boolean } = {}): ServiceClient {
   const demo: DemoDb = {
     dataDir: "",
     query: async <T>(sql: string, params: readonly unknown[] = []) => (await db.query<T>(sql, [...params])).rows,
@@ -34,6 +36,7 @@ export function supabaseOver(db: Db, options: { maxRows?: number } = {}): Servic
       readBody: () => request.text(),
       role: "service_role",
     });
+    if (options.lose?.(segments.join("/"))) throw new TypeError("fetch failed");
     return options.maxRows === undefined ? response : capRows(response, url, options.maxRows);
   };
 

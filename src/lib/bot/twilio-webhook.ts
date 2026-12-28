@@ -10,6 +10,7 @@ import {
   approvalReply,
   conflictReply,
   errorReply,
+  noAnswerReply,
   noPendingWithCode,
   notEnoughStockReply,
   notFoundReply,
@@ -66,7 +67,7 @@ function failureReply(locale: BotLocale, failure: TransferFailure): string {
     case "TRANSFER_EXCEEDS_STOCK":
       return notEnoughStockReply(locale, failure.shortfall);
     case "RPC_ERROR":
-      return errorReply(locale);
+      return noAnswerReply(locale);
     default: {
       const unreachable: never = failure;
       throw new Error(`unhandled transfer failure ${JSON.stringify(unreachable)}`);

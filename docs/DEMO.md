@@ -100,7 +100,7 @@ backend. It reads `OWNER_PIN`, `STAFF_PIN` and `CRON_SECRET` (16+ characters) fr
     2,60 or 2,82 €/kg (it alternates, so every run publishes a price change);
   - a publish of **every** draft on the unloading screen: the two above and any of yours (a draft
     with an invalid price blocks the publish and fails the run);
-  - a Shop 3 → Shop 1 transfer of 1 crate of a product Shop 3 has, approved by the owner;
+  - two Shop 3 → Shop 1 transfers of 1 crate, approved by the owner: one of a product Shop 3 has, one of Naranja;
   - the run's PIN attempts, including one wrong PIN, on a device paired by that run (so they
     never lock `/login`).
 

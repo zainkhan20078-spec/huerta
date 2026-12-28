@@ -3,14 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { action } from "@/lib/actions";
-import { TransferResolutionSchema, type TransferResolution } from "@/lib/admin/rpc-results";
+import { decideTransfer, type TransferDecision } from "@/lib/admin/decide-transfer";
+import type { TransferResolution } from "@/lib/admin/rpc-results";
 import { TransferDecisionInputSchema, type TransferDecisionInput } from "@/lib/admin/schemas";
 import type { ActionResult, TransferStatus } from "@/lib/contracts";
 import { parseInput } from "@/lib/errors";
 import { requireFeature } from "@/lib/features/server";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
-import { callRpc } from "@/lib/supabase/rpc-errors";
 import { getServiceClient } from "@/lib/supabase/server";
 import { loadShopsOrLabels } from "@/lib/supabase/shops";
 
@@ -26,9 +26,7 @@ export interface TransferDecisionResult {
   message: string;
 }
 
-type Decision = "approve" | "reject";
-
-function describe(r: TransferResolution, decision: Decision, shops: readonly Shop[]): string {
+function describe(r: TransferResolution, decision: TransferDecision, shops: readonly Shop[]): string {
   const what = `${formatCount(r.crates_requested, CRATE_WORDS)} de ${r.product_name}`;
   if (decision === "approve") {
     return r.already_resolved
@@ -38,15 +36,12 @@ function describe(r: TransferResolution, decision: Decision, shops: readonly Sho
   return r.already_resolved ? `Ese traspaso ya estaba rechazado (${what}).` : `Traspaso rechazado: ${what}.`;
 }
 
-async function decide(source: string, decision: Decision, input: TransferDecisionInput): Promise<ActionResult<TransferDecisionResult>> {
+async function decide(source: string, decision: TransferDecision, input: TransferDecisionInput): Promise<ActionResult<TransferDecisionResult>> {
   return action(source, "owner", async () => {
     const { transfer_id } = parseInput(TransferDecisionInputSchema, input);
     await requireFeature("transfers");
     const db = getServiceClient();
-    const r =
-      decision === "approve"
-        ? await callRpc(db, "approve_stock_transfer", { transfer_id }, TransferResolutionSchema)
-        : await callRpc(db, "reject_stock_transfer", { transfer_id }, TransferResolutionSchema);
+    const r = await decideTransfer(db, decision, transfer_id);
     // Only a fresh approval names the shops.
     const shops = decision === "approve" && !r.already_resolved ? await loadShopsOrLabels(db, source) : [];
     revalidatePath("/admin");

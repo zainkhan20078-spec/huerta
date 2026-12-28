@@ -18,6 +18,8 @@ import { CountPill } from "../CountPill";
 type Decision = "approve" | "reject";
 
 const SIGN_IN = loginHref("/admin");
+/** No answer came, so it may have been decided all the same. Any other failure is an answer. */
+const UNANSWERED: ReadonlySet<string | undefined> = new Set(["NETWORK", "DB_UNAVAILABLE", "INTERNAL_ERROR"]);
 
 function decideTransfer(transferId: string, decision: Decision) {
   return decision === "approve" ? approveTransfer({ transfer_id: transferId }) : rejectTransfer({ transfer_id: transferId });
@@ -62,6 +64,7 @@ export function PendingTransfers({ transfers, shops, today }: { transfers: reado
   const [target, setTarget] = useState<{ id: string; decision: Decision } | null>(null);
   const [already, setAlready] = useState<string | null>(null);
   const waiting = transfers.filter((t) => t.status === "pending").length;
+  const unanswered = UNANSWERED.has(decide.error?.code);
 
   const resolve = async (transfer: TransferDto, decision: Decision) => {
     setTarget({ id: transfer.id, decision });
@@ -82,7 +85,9 @@ export function PendingTransfers({ transfers, shops, today }: { transfers: reado
     <section aria-labelledby="transfers-heading" className="max-w-[62rem]">
       {decide.error && (
         <div className="mb-3 max-w-[40rem]">
-          <ErrorNotice title="No se ha podido resolver el traspaso" error={decide.error} signInHref={SIGN_IN} />
+          <ErrorNotice title={unanswered ? "No se sabe si el traspaso se ha resuelto" : "No se ha podido resolver el traspaso"} error={decide.error} signInHref={SIGN_IN}>
+            {unanswered && " Si ya estaba hecho, no se hará dos veces."}
+          </ErrorNotice>
         </div>
       )}
       <h2 id="transfers-heading" className="mb-3 flex min-h-7 items-center gap-2 text-xl font-bold">
