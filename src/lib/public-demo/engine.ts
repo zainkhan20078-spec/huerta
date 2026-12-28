@@ -46,6 +46,8 @@ interface Job {
   key: string;
   /** The internet address it comes from; "" where no host reports one (a developer's computer). */
   from: string;
+  /** When it came. */
+  came: number;
   /** Of one address, the request that is due first goes first: the oldest, but those with much to apply let others pass. */
   due: number;
   /** Never rejects. */
@@ -198,11 +200,13 @@ export class DemoShop {
   /** One request to the REST API, answered for the visitor whose browser at the address `from` sent `cookie`. */
   request(req: RestRequest, cookie: string, from: string): Promise<DemoAnswer> {
     const visitor = this.visitorOf(cookie);
+    const came = performance.now();
     return new Promise((resolve, reject) => {
       this.waiting.push({
         key: visitor.key,
         from,
-        due: performance.now() + visitor.cost * YIELD_MS,
+        came,
+        due: came + visitor.cost * YIELD_MS,
         run: () => this.serve(req, visitor).then(resolve, reject),
         refuse: () => resolve({ response: Response.json({ code: "DEMO_BUSY", message: "DEMO_BUSY" }, { status: 503 }), cookie: null }),
       });
@@ -411,7 +415,8 @@ export class DemoShop {
 
   /** Takes a request out of the queue: of the address that was not served for longest, the one that is due first. */
   private next(eligible: (job: Job) => boolean): Job | undefined {
-    const servedAt = (job: Job) => this.lastServed.get(job.from) ?? 0;
+    // An address not served yet counts from when it came: else whoever changes theirs all the time always goes first.
+    const servedAt = (job: Job) => this.lastServed.get(job.from) ?? job.came;
     let next: Job | undefined;
     for (const job of this.waiting) {
       if (eligible(job) && (!next || (servedAt(job) - servedAt(next) || job.due - next.due) < 0)) next = job;

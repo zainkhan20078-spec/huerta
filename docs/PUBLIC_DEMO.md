@@ -72,17 +72,19 @@ deployment: open **Deployments**, press **⋯** on the latest one and choose **R
 The demo has no way to the shop, and no visitor can see or change what another one does. In December
 2026 somebody attacked it on purpose to check this; what they broke is repaired. What remains:
 
-- **Slow it down.** Visitors take turns by internet address. If somebody sends hundreds of requests at
-  once, the others wait up to about a second for each step, and whoever shares that address, such as
-  the same office or Wi-Fi, some seconds. Many attackers from many addresses can slow it down for
-  everybody. What is too much is answered with "La demo está muy ocupada". It recovers by itself as
-  soon as the flood stops.
+- **Slow it down.** Visitors take turns by internet address. While somebody sends hundreds of requests
+  at once, the others wait some seconds for each screen. Whoever shares that address, such as the same
+  office or Wi-Fi, waits longest or reads "La demo está muy ocupada". Somebody with hundreds of
+  addresses can shut out everybody. It recovers by itself soon after the flood stops.
 - **Use up the free allowance of the month,** if they keep that up for some hours. The demo then
   shows `DEPLOYMENT_PAUSED`.
 
 If it happens, open the project in Vercel, then **Firewall**, **⋯** at the top right, **Enable Attack
 Mode**, and choose 24 hours. It is free. Visitors then pass a short check before the demo opens.
 ([What Vercel says about it](https://vercel.com/docs/vercel-firewall/attack-mode).)
+
+**Do not put another service such as Cloudflare in front of the demo.** All visitors would then seem to
+come from the same few addresses, and one of them could hold up all the rest.
 
 ## Looking after it
 

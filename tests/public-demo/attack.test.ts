@@ -209,6 +209,28 @@ describe("many visitors at once", () => {
     expect(before.filter((who) => who.startsWith("attacker")).length).toBeLessThanOrEqual(1);
   });
 
+  it("does not let addresses nobody has seen before go first for ever", async () => {
+    const shop = await open();
+    await look(new Browser(), shop);
+    const pg = database(shop);
+    const query = pg.query.bind(pg);
+    vi.spyOn(pg, "query").mockImplementation(async (text, ...rest) => {
+      if (text.includes("shops")) await new Promise((resolve) => setTimeout(resolve, 15));
+      return query(text, ...rest);
+    });
+    const order: string[] = [];
+    /** Each from an address of its own, as somebody sends them who changes it every time. */
+    const strangers = (count: number, net: string) => Array.from({ length: count }, (_, i) => ask(new Browser(`${net}.${i}`), shop).then(() => order.push("stranger")));
+    const visitor = new Browser("198.51.100.7");
+    const [first, early] = [ask(visitor, shop), strangers(20, "203.0.113")];
+    await first;
+    await vi.waitFor(() => expect(order.length).toBeGreaterThan(4), { interval: 5 });
+    // The visitor is inside already. Everybody after this line comes later.
+    const again = ask(visitor, shop).then(() => order.push("visitor"));
+    await Promise.all([...early, again, ...strangers(60, "192.0.2")]);
+    expect(order.slice(order.indexOf("visitor") + 1).length).toBeGreaterThanOrEqual(60);
+  });
+
   it("refuses at once what is too much, and only to whoever asks for most", async () => {
     const shop = await open();
     await look(new Browser(), shop);
