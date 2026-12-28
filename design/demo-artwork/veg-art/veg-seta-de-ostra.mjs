@@ -89,9 +89,9 @@ function foot(r) {
     straw += brush([[x + (r() - 0.5) * 70, y + 14 + r() * 22], [x + Math.cos(a) * (60 + r() * 40), y + 30 + Math.sin(a) * 40]], [8, 2], 6);
   }
   return [
-    ink(smooth([[x - 52, y - 18], [x, y - 36], [x + 58, y - 14], [x + 70, y + 30], [x + 18, y + 56], [x - 40, y + 34]]), INK.cream),
     ink(straw, INK.arcilla),
-    ink(smooth([[x - 36, y + 6], [x + 6, y - 4], [x + 52, y + 8], [x + 48, y + 40], [x + 6, y + 50], [x - 28, y + 34]]), INK.canela),
-    ink(dots(r, 24, [x - 34, y, x + 50, y + 44], [2, 4]), INK.cuero),
+    ink(smooth([[x - 54, y - 14], [x - 8, y - 40], [x + 50, y - 22], [x + 74, y + 24], [x + 44, y + 40], [x + 20, y + 62], [x - 8, y + 36], [x - 46, y + 42], [x - 36, y + 14]]), INK.cream),
+    ink(brush([[x - 34, y + 12], [x + 4, y + 26], [x + 52, y + 16]], (t) => 15 * Math.sin(Math.PI * t) + 1, 20), INK.arcilla),
+    ink(dots(r, 18, [x - 34, y + 4, x + 60, y + 40], [2, 3.6]), INK.canela),
   ].join("");
 }

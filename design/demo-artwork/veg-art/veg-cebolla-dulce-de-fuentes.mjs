@@ -51,27 +51,23 @@ function roots(r, x, y) {
   return ink(d, INK.cream);
 }
 
-/** A quarter cut from the onion: layer arching over layer, white and thick. */
+/** A wedge lying on its skin: one flat cut face, layer inside layer, white and thick. */
 function wedge(r) {
-  // the heart of the onion sits at the point; every layer arches round it
-  const O = [600, 560];
-  const arc = (R, from, to) =>
-    Array.from({ length: 9 }, (_, i) => {
-      const a = ((from + ((to - from) * i) / 8) * Math.PI) / 180;
-      return [O[0] + Math.cos(a) * R, O[1] + Math.sin(a) * R * 0.96, i === 0 || i === 8 ? 1 : 0];
-    });
-  const slab = (R, dx = 0, dy = 0) => smooth([[O[0], O[1], 1], ...arc(R, -104, -4)].map(([x, y, c]) => [x + dx, y + dy, c]));
+  // the flat side is up; the layers all curve round the middle of that edge
+  const C = [674, 448];
+  const FACE = [
+    [-152, 4, 1], [-122, 62], [-64, 104], [16, 118], [92, 100], [142, 58], [164, -12, 1], [92, 0], [6, 2], [-80, 8],
+  ];
+  const layer = (f, dx = 0, dy = 0) => smooth(FACE.map(([x, y, c]) => [C[0] + dx + x * f, C[1] + dy + y * f, c]));
   return [
-    // its thickness, seen along the skin
-    ink(slab(206, 30, 14), INK.cuero),
-    ink(slab(194, 22, 10), INK.cream),
-    ink(slab(204), INK.arcilla),
-    ink(slab(186), INK.paper),
-    ...[154, 114, 74].map((R, i) => ink(slab(R + 10), [INK.brote, INK.brote, INK.lima][i]) + ink(slab(R), INK.paper)),
-    ink(slab(38), INK.lima),
-    // the stub of the root plate at the point
-    ink(brush([[O[0] - 12, O[1] - 6], [O[0] + 4, O[1] + 4], [O[0] + 30, O[1] + 6]], [17, 13]), INK.cuero),
-    ink([-16, 0, 16].map((u) => brush([[O[0] + u, O[1] + 4], [O[0] + u * 1.6 - 6, O[1] + 30]], [8, 2])).join(""), INK.cream),
-    ink(dots(r, 26, [560, 380, 780, 520], [2, 3.4]), INK.paja),
+    ink(layer(1.02, 12, 22), INK.cuero),
+    ink(layer(1.02), INK.arcilla),
+    ink(layer(0.91), INK.paper),
+    ...[0.72, 0.52, 0.32].map((f, i) => ink(layer(f + 0.045), [INK.brote, INK.brote, INK.lima][i]) + ink(layer(f), INK.paper)),
+    ink(layer(0.16), INK.lima),
+    // the root end it keeps at one tip
+    ink(brush([[518, 446], [530, 458], [538, 478]], [13, 11]), INK.cuero),
+    ink([[500, 432], [496, 456], [504, 480]].map(([x, y]) => brush([[524, 456], [(524 + x) / 2, (456 + y) / 2 - 3], [x, y]], [8, 2], 8)).join(""), INK.cream),
+    ink(dots(r, 22, [560, 456, 800, 548], [2, 3.4]), INK.paja),
   ].join("");
 }

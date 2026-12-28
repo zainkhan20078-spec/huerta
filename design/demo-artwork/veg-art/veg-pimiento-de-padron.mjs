@@ -16,13 +16,13 @@ const art = {
   draw(r) {
     const green = [INK.verde, INK.hoja, INK.lima];
     const dark = [INK.bosque, INK.verde, INK.hoja];
-    const pale = [INK.hoja, INK.oliva, INK.brote];
+    const pale = [INK.hoja, INK.lima, INK.brote];
     const red = [INK.granate, INK.rojo, INK.coral];
     // [x, y, turn, size, colours], back of the heap first
     const heap = [
       [514, 236, -48, 1.16, dark], [626, 186, 8, 1.2, pale], [732, 236, 40, 1.18, dark], [456, 320, -84, 1.12, green],
       [566, 280, 30, 1.26, green], [684, 292, -30, 1.24, pale], [792, 320, 74, 1.12, green], [518, 366, 112, 1.16, dark],
-      [626, 366, -100, 1.06, red], [730, 372, 130, 1.18, green],
+      [630, 356, -138, 1.04, red], [730, 372, 130, 1.18, green],
     ];
     const bowl = smooth([[352, 396, 1], [470, 432], [608, 446], [748, 432], [866, 396, 1], [838, 500], [762, 566], [608, 590], [456, 566], [380, 500]]);
     const mouth = smooth([[352, 396, 1], [420, 326], [608, 296], [798, 326], [866, 396, 1], [748, 432], [608, 446], [470, 432]]);
