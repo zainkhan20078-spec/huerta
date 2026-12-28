@@ -75,9 +75,32 @@ describe("ProductTile with a photo", () => {
     expect(html).not.toContain("grayscale");
   });
 
-  it("greys the photo when the shop has none left", () => {
+  it("greys the photo and the price card when the shop has none left", () => {
     const html = render({ size: "card", name: "Acelga", category: "Hortaliza", imageUrl: "/img/acelga.jpg", pricePerKg: 1.89, soldOut: true });
     expect(html).toContain("grayscale");
+    expect(html).toContain("bg-line");
+    expect(html).not.toContain("bg-pizarra");
+  });
+
+  it("mutes a sold-out tile without a photo: grey strip, grey price card, muted name", () => {
+    const html = render({ size: "card", name: "Acelga", category: "Hortaliza", imageUrl: null, pricePerKg: 1.89, promo: true, soldOut: true });
+    expect(html).not.toContain(CATEGORY_VISUAL.Hortaliza.strip);
+    expect(html).not.toContain("bg-cartel");
+    expect(html).toContain("text-ink-muted");
+    expect(html).toContain(">OFERTA</span>");
+  });
+
+  it("steps long names down a size so they fit two lines", () => {
+    const size = (name: string, promo = false) =>
+      render({ size: "card", name, category: "Otros", imageUrl: null, promo }).match(/<p class="cartel[^"]*?\s(text-(?:base|lg|xl|2xl|3xl))\b/)?.[1];
+    expect(size("Naranja")).toBe("text-3xl");
+    expect(size("Espárrago Triguero")).toBe("text-2xl");
+    expect(size("Espárrago Blanco de Navarra")).toBe("text-xl");
+    expect(size("Borraja de la Huerta de Zaragoza")).toBe("text-lg");
+    expect(size("Aceituna Negra de Aragón Arrugada en Aceite")).toBe("text-base");
+    // The OFERTA card is taller than the plain one.
+    expect(size("Lechuga Iceberg")).toBe("text-3xl");
+    expect(size("Lechuga Iceberg", true)).toBe("text-2xl");
   });
 
   it("goes through /_next/image only for this project's product-images bucket", () => {

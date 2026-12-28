@@ -52,9 +52,9 @@ const ProductCard = memo(function ProductCard({
         soldOut={out}
       />
       {/* A tile without a photo already carries the name. Out-of-stock products stay sellable (the ledger may go negative). */}
-      <span className="flex flex-col px-2.5 py-1.5 leading-snug">
-        {NAME_BELOW_PHOTO && isSafeImageSrc(product.image_url) && <span className="truncate text-lg font-semibold">{product.name}</span>}
-        <span className={cn("num text-sm", out ? "text-ink-faint" : "text-ink-muted")}>{stockText}</span>
+      <span className="flex flex-col px-2 py-1.5 leading-snug">
+        {NAME_BELOW_PHOTO && isSafeImageSrc(product.image_url) && <span className={cn("truncate text-lg font-semibold", out && "text-ink-muted")}>{product.name}</span>}
+        <span className={cn("num", out ? "text-base font-bold text-alert-ink" : "text-sm text-ink-muted")}>{stockText}</span>
       </span>
     </button>
   );

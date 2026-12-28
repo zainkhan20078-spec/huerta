@@ -388,9 +388,13 @@ variant props; `className` is for layout only (margin, width, grid placement, `s
 ### 8.3 POS cards and product images
 - POS product cards are **4:3** (`ProductTile size="card"`): the price card sits bottom left (30 px
   condensed figure and "€/kg" on `bg-pizarra`; on `bg-cartel` headed "OFERTA" when `is_promo`). With a
-  photo, the name and the crates left go **under** it (a sold-out photo turns grey); without one, the
-  tile is white with a 6 px strip in the category colour (`CATEGORY_VISUAL`) and the name in large
-  condensed type. The accessible name is "{name}, {price} €/kg[, oferta], {stock}".
+  photo, the name and the crates left go **under** it; without one, the tile is white with a 6 px strip
+  in the category colour (`CATEGORY_VISUAL`) and the name in condensed type just above the price card,
+  on the same left edge, at most two lines (the size steps down with the name's length). The accessible
+  name is "{name}, {price} €/kg[, oferta], {stock}".
+- A sold-out card stays a button (the till still sells it) but turns grey: strip and price card in
+  `line`, name muted, photo greyed, and "Sin stock" in bold red where the crates were.
+- Tapping a category tab, the selected one included, puts the grid back at its top.
 - Phones (below `sm`): the ticket shows only payment, a total key that opens the lines, and "Cobrar".
 - Only https public objects of **this project's `product-images` bucket** (the host of
   `NEXT_PUBLIC_SUPABASE_URL`) are optimised by `/_next/image` (`isOptimizableProductImage` in

@@ -1,7 +1,7 @@
 "use client";
 
 import { Trash2, X } from "lucide-react";
-import { useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import type { Product, ShopId } from "@/lib/contracts";
@@ -40,12 +40,22 @@ function emptyText(products: number, neverLoaded: boolean): string {
 /** The "Venta" screen beside the ticket: category tabs, merma banner and the product grid. */
 export function SaleView({ products, inventory, shopId, category, onCategoryChange, spoilageActive, onExitSpoilage, notice, flashProductId, onSelect, neverLoaded = false }: SaleViewProps) {
   const visible = useMemo(() => filterProducts(products, category), [products, category]);
+  // A tab tap starts at the top of its list (it is also the way back up from a long scroll).
+  // Keeping the old offset would drop the cashier in the middle of the alphabet.
+  const gridBox = useRef<HTMLDivElement>(null);
+  const selectCategory = useCallback(
+    (next: PosCategory) => {
+      if (gridBox.current) gridBox.current.scrollTop = 0;
+      onCategoryChange(next);
+    },
+    [onCategoryChange],
+  );
   return (
     // min-w-0: the grid and the tabs may never push the ticket column off-screen (1024 px tablets).
     <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-2 max-sm:p-2">
       {/* A tap notice is drawn over the tabs, never above the grid: no product moves under a finger. */}
       <div className="relative">
-        <CategoryTabs value={category} onChange={onCategoryChange} />
+        <CategoryTabs value={category} onChange={selectCategory} />
         {notice && (
           // 2px past the bottom, to cover the tabs' key edge as well.
           <div className="pointer-events-none absolute inset-x-0 top-0 -bottom-0.5 z-10">
@@ -65,7 +75,7 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
         </div>
       )}
       {/* The margin and padding leave room for the tiles' focus ring and edge. */}
-      <div className="-m-1 min-h-0 flex-1 overflow-y-auto p-1">
+      <div ref={gridBox} className="-m-1 min-h-0 flex-1 overflow-y-auto p-1">
         {visible.length === 0 ? (
           <p className="p-8 text-center text-lg text-ink-muted">{emptyText(products.length, neverLoaded)}</p>
         ) : (

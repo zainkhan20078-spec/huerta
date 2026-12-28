@@ -39,7 +39,7 @@ export type ProductTileProps =
       promo?: boolean;
       /** Top-right overlay (the till's "added" check). */
       marker?: ReactNode;
-      /** The shop has none left: the photo turns grey. */
+      /** The shop has none left: the whole face turns grey (the till still sells it). */
       soldOut?: boolean;
     })
   | (TileBase & { size: "thumb" });
@@ -48,8 +48,9 @@ export type ProductTileProps =
  * The 4:3 product picture, identical on the till and on the owner's screens.
  * - With a loadable photo: the photo, with the price card bottom left.
  * - Without one (or when it fails to load): white, a strip in the category colour, the product
- *   NAME in large condensed type and the same price card. Most tiles look like this until photos
- *   are published, so it must read well on its own.
+ *   NAME in large condensed type just above the price card, both on the same left edge. Most
+ *   tiles look like this until photos are published, so it must read well on its own.
+ * - Sold out: grey strip, grey price card and muted name (grey photo), seen from arm's length.
  * Purely visual (aria-hidden): the caller names the product (button aria-label or heading).
  */
 export function ProductTile(props: ProductTileProps) {
@@ -57,6 +58,7 @@ export function ProductTile(props: ProductTileProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const photo = isSafeImageSrc(imageUrl) && imageUrl !== failedSrc ? imageUrl : null;
   const card = props.size === "card" ? props : null;
+  const soldOut = card?.soldOut ?? false;
 
   return (
     <div aria-hidden className={cn("@container relative aspect-[4/3] w-full overflow-hidden", photo ? "bg-canvas" : "bg-surface", className)}>
@@ -68,12 +70,12 @@ export function ProductTile(props: ProductTileProps) {
           sizes={IMAGE_SIZES[props.size]}
           unoptimized={!isOptimizableProductImage(photo)}
           onError={() => setFailedSrc(photo)}
-          className={cn("object-cover", card?.soldOut && "opacity-60 grayscale")}
+          className={cn("object-cover", soldOut && "opacity-60 grayscale")}
         />
       )}
-      {!photo && <span className={cn("absolute inset-x-0 top-0 h-1.5", CATEGORY_VISUAL[category].strip)} />}
+      {!photo && <span className={cn("absolute inset-x-0 top-0 h-1.5", soldOut ? "bg-line" : CATEGORY_VISUAL[category].strip)} />}
       {card ? (
-        <CardFace name={name} hasPhoto={photo !== null} pricePerKg={card.pricePerKg} promo={card.promo ?? false} marker={card.marker} />
+        <CardFace name={name} hasPhoto={photo !== null} pricePerKg={card.pricePerKg} promo={card.promo ?? false} marker={card.marker} soldOut={soldOut} />
       ) : (
         !photo && <CategoryIcon category={category} className="absolute inset-0 m-auto size-8 text-ink-faint" />
       )}
@@ -81,32 +83,58 @@ export function ProductTile(props: ProductTileProps) {
   );
 }
 
-function CardFace({ name, hasPhoto, pricePerKg, promo, marker }: { name: string; hasPhoto: boolean; pricePerKg: number | undefined; promo: boolean; marker: ReactNode }) {
+/**
+ * Type size by name length, so a name reads whole on two lines of the narrowest tile. The
+ * OFERTA card is taller, so the name above it stops one size down.
+ */
+function nameSize(name: string, promo: boolean): string {
+  const length = name.length;
+  if (length > 37) return "text-base";
+  if (length > 31) return "text-lg";
+  if (length > 21) return "text-xl";
+  if (length > 17 || (promo && length > 12)) return "text-2xl @max-[11rem]:text-xl";
+  return "text-3xl @max-[11rem]:text-2xl";
+}
+
+function CardFace({
+  name,
+  hasPhoto,
+  pricePerKg,
+  promo,
+  marker,
+  soldOut,
+}: {
+  name: string;
+  hasPhoto: boolean;
+  pricePerKg: number | undefined;
+  promo: boolean;
+  marker: ReactNode;
+  soldOut: boolean;
+}) {
   const tagged = pricePerKg !== undefined || promo;
   return (
     <>
-      {!hasPhoto && (
-        // The name sits in the space above the price card (taller when it says OFERTA).
-        <div className={cn("absolute inset-x-0 top-1.5 flex items-center justify-center px-2 text-center", !tagged ? "bottom-0" : promo ? "bottom-16" : "bottom-12")}>
-          <p className="cartel line-clamp-2 text-3xl leading-none hyphens-auto wrap-break-word @max-[11rem]:text-2xl @max-[11rem]:leading-none">{name}</p>
-        </div>
-      )}
       {hasPhoto && !NAME_BELOW_PHOTO && <p className="absolute inset-x-0 top-0 truncate bg-scrim px-2.5 py-1 text-base font-semibold text-white">{name}</p>}
       {marker && <div className="absolute top-3 right-2">{marker}</div>}
-      {tagged && <PriceCard pricePerKg={pricePerKg} promo={promo} />}
+      {/* One left edge: without a photo the name sits just above the price card. */}
+      <div className="absolute inset-x-2 bottom-2 flex flex-col items-start gap-1">
+        {!hasPhoto && <p className={cn("cartel line-clamp-2 max-w-full leading-none hyphens-auto wrap-break-word", nameSize(name, promo), soldOut && "text-ink-muted")}>{name}</p>}
+        {tagged && <PriceCard pricePerKg={pricePerKg} promo={promo} soldOut={soldOut} />}
+      </div>
     </>
   );
 }
 
-/** The price card, as on a crate in the shop: dark slate, or yellow for an offer. */
-function PriceCard({ pricePerKg, promo }: { pricePerKg: number | undefined; promo: boolean }) {
+/** The price card, as on a crate in the shop: dark slate, yellow for an offer, grey when sold out. */
+function PriceCard({ pricePerKg, promo, soldOut }: { pricePerKg: number | undefined; promo: boolean; soldOut: boolean }) {
+  const colours = soldOut ? "bg-line text-ink-muted" : promo ? "bg-cartel text-on-cartel" : "bg-pizarra text-white";
   return (
-    <p className={cn("num absolute bottom-2 left-2 grid grid-cols-[auto_auto] items-baseline gap-x-1 rounded-tag px-2.5 py-1", promo ? "bg-cartel text-on-cartel" : "bg-pizarra text-white")}>
+    <p className={cn("num grid grid-cols-[auto_auto] items-baseline gap-x-1 rounded-tag px-2.5 py-1", colours)}>
       {promo && <span className="col-span-2 text-sm font-bold tracking-wide">OFERTA</span>}
       {pricePerKg !== undefined && (
         <>
           <span className={PRICE_FIGURE}>{formatPriceNumber(pricePerKg)}</span>
-          <span className={cn("text-sm font-semibold", !promo && "text-tiza")}>€/kg</span>
+          <span className={cn("text-sm font-semibold", !promo && !soldOut && "text-tiza")}>€/kg</span>
         </>
       )}
     </p>
