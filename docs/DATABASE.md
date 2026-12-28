@@ -8,10 +8,10 @@ Spec: `docs/SPEC.md` §S1, §S7.
 | `supabase/migrations/20261216000000_init.sql` | The whole schema. Re-runnable (every statement is guarded). |
 | `supabase/migrations/20261227000000_cost_surcharge_price_check.sql` | Tax-inclusive cost and list price on every sale line, `daily_price_mismatches` (§1, §3). Re-runnable. |
 | `supabase/migrations/20261216000100_calendar.sql` | **Production data**: holiday / fiesta calendar 2026-12 … 2027-12 (§6). Re-runnable. |
-| `supabase/migrations/20261228100000_day_close.sql` | `day_close` for `/admin/cierre` (§3). Read-only, re-runnable. |
+| `supabase/migrations/20261228100000_day_close.sql` | `day_close` for `/admin/cierre` and `daily_costed_sales`, the base of margin % (§3). Read-only, re-runnable. |
 | `supabase/migrations/20261228100100_stock_history.sql` | `stock_history` for `/admin/compra` (§3). Read-only, re-runnable. |
-| `supabase/migrations/20261228100150_stock_currency.sql` | `stock_currency`: where recorded stock is not current (§3). Read-only, re-runnable. |
-| `supabase/migrations/20261228100200_weekly_closing_days.sql` | `shops.closed_weekdays` (weekdays a shop does not open, 0 = Sunday; NULL = not set) and `set_shop_closed_weekdays`; `forecast_inputs`, `v_calendar_events` and `private.shop_closed_on` answer as before until a day is set (§3). Re-runnable. |
+| `supabase/migrations/20261228100190_count_movements.sql` | The `count` movement type. Alone: a new enum value cannot be used in the transaction that adds it. Re-runnable. |
+| `supabase/migrations/20261228100200_closing_days_and_current_stock.sql` | Weekly closing days (`shops.closed_weekdays`, 0 = Sunday; NULL = not set; `closed_weekdays_since`), days marked as not opened, stock restarts and `stock_currency` (§3). Replaces no earlier function or view. Re-runnable. |
 | `supabase/migrations/20261228200000_feature_switches.sql` | The owner's feature switches (§1, §3, §5). Re-runnable, and independent of every later file. |
 | `supabase/migrations/20261228210000_calendar_2027_official.sql` | **Production data**: the one 2027 closure that the official lists added, Monday 16 August (§6). Re-runnable. |
 | `supabase/seed.sql` | **Demo data only** (fictional suppliers, catalogue, facturas, a week of sales, a transfer, baselines). Never run in production. |
@@ -46,14 +46,14 @@ calendar_events · webhook_events · cron_runs · auth_pin_attempts   (stand-alo
 ```sql
 create type public.product_category as enum ('Fruta','Verdura','Hortaliza','Frutos Secos','Otros');
 create type public.invoice_status   as enum ('draft','published');
-create type public.movement_type    as enum ('unloading','sale','transfer_in','transfer_out','spoilage');
+create type public.movement_type    as enum ('unloading','sale','transfer_in','transfer_out','spoilage'); -- + 'count' (20261228100190)
 create type public.transfer_status  as enum ('pending','approved','rejected');
 create type public.payment_method   as enum ('cash','card','bizum');
 ```
 
 ### Tables (all in `public`, all with RLS enabled)
 
-**shops** — `id smallint PK check (id > 0)`, `name text not null`, `address text not null default ''`, `is_active boolean not null default true`, `created_at timestamptz not null default now()`. The migration inserts `(1,'Shop 1',…),(2,'Shop 2',…),(3,'Shop 3',…)` `on conflict do nothing` (address placeholder `'Zaragoza'`).
+**shops** — `id smallint PK check (id > 0)`, `name text not null`, `address text not null default ''`, `is_active boolean not null default true`, `closed_weekdays smallint[] null` (days off, 0 = Sunday; null: not set), `closed_weekdays_since date null` (first day they were known), `created_at timestamptz not null default now()`. Days a shop was marked as not opened are in **shop_closed_days**, stock restarts in **shop_stock_restarts** (both `(shop_id, day)`). The migration inserts `(1,'Shop 1',…),(2,'Shop 2',…),(3,'Shop 3',…)` `on conflict do nothing` (address placeholder `'Zaragoza'`).
 
 **suppliers** — `id uuid PK default gen_random_uuid()`, `name text not null` (unique index on `lower(btrim(name))`), `tax_id text null` (unique index on `upper(btrim(tax_id))` where not null — Spanish CIF/NIF), `created_at`.
 
@@ -116,6 +116,7 @@ Stock of (shop, product) = `sum(inventory_ledger.grams_delta)`. Grams are intege
 | `sale` | − | `sale_items.id` | `record_sale` |
 | `transfer_out` / `transfer_in` | − / + | `stock_transfers.id` | `approve_stock_transfer` |
 | `spoilage` | − | client-generated event id | `record_spoilage` (merma) |
+| `count` | + or − | — | `restart_shop_stock` ("Empezar de cero", note `reinicio`) |
 
 Invariants (enforced in the database, covered by tests):
 - **Append-only**: row triggers reject UPDATE/DELETE, a statement trigger rejects TRUNCATE
@@ -162,10 +163,13 @@ authorises the caller first, validates with Zod, then calls them. Every jsonb re
 | `daily_shop_sales(p_from, p_to)` | rows like `v_daily_shop_sales` | Inclusive Madrid days. `gross_margin_eur` is **null** when no line of a (day, shop) has a cost — parse with `.nullable()`. |
 | `report_sales_by_product_shop(p_day)` | rows | Uncosted lines counted in `lines_without_cost`, excluded from `cost_eur`/`gross_margin_eur` (0 when none costed). `cost_known_revenue` = revenue of the costed lines only (0 when none): the margin-percent denominator. |
 | `daily_spoilage(p_day)` | rows `{shop_id, product_id, product_name, grams}` | Merma of one Madrid day per shop × product, `grams` positive. Ordered by shop, product name. |
-| `day_close(p_day, p_report_time?)` | jsonb | Everything `/admin/cierre` shows for one Madrid day in one snapshot: the four report functions above and below, payments, late tickets, holidays, what off-list lines took against the list price, crate weights, the ledger per shop × product (opening, movements, closing; other movement kinds apart; a `sale` counts at the time of the sale) and the records it is checked against. One value, so PostgREST's row cap does not apply. `INVALID_PAYLOAD`. |
+| `daily_costed_sales(p_from, p_to)` | rows `{day, shop_id, cost_known_revenue, margin, lines_without_cost}` | The takings and the **unrounded** margin of the lines with a known cost, per Madrid day and shop: the base of margin % (`src/lib/margin.ts`). `INVALID_PAYLOAD`. |
+| `day_close(p_day, p_report_time?)` | jsonb | Everything `/admin/cierre` shows for one Madrid day in one snapshot: the report functions above and below (`daily_costed_sales` included), payments, late tickets, holidays, what off-list lines took against the list price, crate weights, the ledger per shop × product (opening, movements, closing; other movement kinds apart; a `sale` counts at the time of the sale) and the records it is checked against. One value, so PostgREST's row cap does not apply. `INVALID_PAYLOAD`. |
 | `stock_history(p_from, p_to)` | jsonb | For `/admin/compra`: stock per shop × product now and at the start of `p_from`, net and sold grams of each day of the range (≤ 62 days; a `sale` counts at the time of the sale) and crates not yet published. `INVALID_PAYLOAD`. |
-| `stock_currency(p_day)` | jsonb | Per shop the last opening day before `p_day` without sales per product (and whether `p_day` is one), and per shop × product its first delivery. Stock is shown as current only if no such day lies on or after it (`src/lib/stock-currency.ts`). `INVALID_PAYLOAD`. |
-| `set_shop_closed_weekdays(p_shop_id, p_weekdays)` | void | The owner's weekly closing days for one shop (0 = Sunday .. 6; empty: opens every day). With any set, `forecast_inputs` averages each shop over the days it opened, adds up the shops open on `p_day` and counts their stock only, and weekdays every active shop closes are closures in `v_calendar_events` ("Cierre semanal", nil-uuid product ids). `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`. |
+| `stock_currency(p_day)` | jsonb | Per shop the last opening day before `p_day` whose sales are missing (whether `p_day` is one, and its last restart), and per shop × product the day its stock is counted from: the first delivery or a later restart. An empty day is missing only if the closing days were already set then (`closed_weekdays_since`) or the till was off; holidays, days off and days marked as not opened never are. `src/lib/stock-currency.ts` applies it, with the till switched halfway (`src/lib/till-days.ts`). `INVALID_PAYLOAD`. |
+| `mark_shop_not_opened(p_shop_id, p_day, p_did_not_open)` | void | "Ese día no abrió" (false: undone). `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`, `DAY_NOT_ALLOWED` (a future day), `DAY_HAS_TICKETS`. |
+| `restart_shop_stock(p_shop_id)` | `{products, grams}` | "Empezar de cero": one `count` ledger row (note `reinicio`) per product with a balance brings it to 0; the stock is counted from that day. Nothing is deleted. `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`. |
+| `set_shop_closed_weekdays(p_shop_id, p_weekdays)` | void | The owner's weekly closing days for one shop (0 = Sunday .. 6; empty: opens every day). The first time also records `closed_weekdays_since`. The screens and the 04:30 advice apply them (`src/lib/closing-days.ts`). `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`. |
 | `daily_price_mismatches(p_day)` | rows `{shop_id, product_id, product_name, sold_price_per_kg, list_price_per_kg, lines}` | Sale lines of one Madrid day whose price differs from the list price recorded with them, grouped by shop × product × both prices. Lines without a list price are left out. `INVALID_PAYLOAD` on a null day. |
 | `forecast_inputs(p_day)` | rows | Active products. Window = 7 Madrid days before `p_day`; `open_days_7d` excludes `shops_closed` dates (min 1); stock sums active shops, negative shop balances count as 0; historical baseline = avg crates per published invoice day on `p_day`'s weekday in the previous 28 days. |
 | `set_feature_settings(p_changes, p_expected_revision, p_changed_by, p_changed_from?)` | `{revision, overrides}` | The only write of the switches. `p_changes` = `[{key, shop_id\|null, enabled\|null}]` (null = default). Under `pg_advisory_xact_lock(hashtext('feature_settings'))` it applies them only if the revision is still `p_expected_revision` (`SETTINGS_CONFLICT`, nothing written) and records each real change. `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`. The rules (locked features, last payment method) are checked by the server against that revision. |
@@ -235,7 +239,7 @@ supabase db push               # applies migrations to the hosted project (never
 **SQL editor (hosted project)**: paste and run, in this order, `supabase/migrations/20261216000000_init.sql`,
 `supabase/migrations/20261216000100_calendar.sql`, `supabase/migrations/20261227000000_cost_surcharge_price_check.sql`,
 `supabase/migrations/20261228100000_day_close.sql`, `supabase/migrations/20261228100100_stock_history.sql`,
-`supabase/migrations/20261228100150_stock_currency.sql`, `supabase/migrations/20261228100200_weekly_closing_days.sql`,
+`supabase/migrations/20261228100190_count_movements.sql`, `supabase/migrations/20261228100200_closing_days_and_current_stock.sql`,
 `supabase/migrations/20261228200000_feature_switches.sql` and `supabase/migrations/20261228210000_calendar_2027_official.sql`
 (re-running any of them is harmless). Run `supabase/seed.sql`
 only on a demo/staging project.

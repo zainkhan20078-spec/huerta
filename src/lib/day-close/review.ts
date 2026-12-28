@@ -94,9 +94,9 @@ export function reviewItems(view: Input): ReviewItem[] {
       return item("difference", "error", h, reason.charAt(0).toUpperCase() + reason.slice(1), difference === 0 ? null : quantity(h, difference));
     });
 
-  // A day still running has no missing sales yet.
+  // A shop with its till on that has not sold yet today is "not_yet", not missing.
   const noDetail: ReviewItem[] = view.shops.flatMap((s, i) =>
-    s.state === "total" || (s.state === "missing" && !view.openDay)
+    s.state === "total" || s.state === "missing"
       ? [
           {
             kind: "no_detail" as const,
@@ -105,7 +105,9 @@ export function reviewItems(view: Input): ReviewItem[] {
             reason:
               s.state === "total"
                 ? "La balanza solo ha dado el total. Sin ellas no se sabe qué queda."
-                : "No hay ventas registradas ese día. Sin ellas no se sabe qué queda.",
+                : s.tillOff
+                  ? "Con la caja apagada no se registran sus ventas. Sin ellas no se sabe qué queda."
+                  : "No hay ventas registradas ese día. Sin ellas no se sabe qué queda.",
             amount: null,
             productId: null,
             shopIndex: i,

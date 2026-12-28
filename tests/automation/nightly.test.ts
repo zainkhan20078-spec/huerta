@@ -247,6 +247,39 @@ describe("formatNightlyReport", () => {
   });
 });
 
+describe("shops whose figures are not known", () => {
+  const noShop3: NightlyInputs = { ...fixture, sales: fixture.sales.filter((r) => r.shop_id !== 3), daily: fixture.daily.filter((d) => d.shop_id !== 3) };
+  const text = (inputs: NightlyInputs) => formatNightlyReport(buildNightlyReport(inputs), { locale: "es", style: "plain" });
+
+  it("reads a shop with its till off as unknown, not as 0 €, and names the shops the total adds up", () => {
+    const message = text({ ...noShop3, unknownShops: [3] });
+    expect(message).toContain("Shop 3\nSin caja: no se sabe lo que vendió.");
+    expect(message).toMatch(/\nShop 3 +s\/d +s\/d\n/);
+    expect(message).not.toMatch(/Shop 3 +0,000 kg/);
+    expect(message).toContain("Total Shop 1 y Shop 2");
+    expect(message).not.toContain("Total 3 tiendas");
+  });
+
+  it("does not say nothing was sold when a shop's sales are not known", () => {
+    expect(text({ ...fixture, sales: [], daily: [], unknownShops: [3] })).toBe(
+      "Cierre 16/12/2026\n\nShop 1 y Shop 2: sin ventas hoy.\n\nShop 3: sin caja, no se sabe lo que vendió.",
+    );
+  });
+
+  it("notes a till switched off for part of the day", () => {
+    expect(text({ ...fixture, partDayShops: [1] })).toContain("La caja estuvo apagada parte del día: faltan ventas.");
+  });
+
+  it("leaves unknown stock out of \"Sin vender\" and says which shops it counts", () => {
+    const report = buildNightlyReport({ ...fixture, unknownStock: [{ shop_id: 3, product_id: TOMATE }] });
+    expect(report.products[0]).toMatchObject({ stock_grams: 20_000, stock_shops: [1, 2] });
+    expect(formatNightlyReport(report, { locale: "es", style: "plain" })).toMatch(/Sin vender \(Shop 1 y Shop 2\) +20,000 kg/);
+    const none = buildNightlyReport({ ...fixture, unknownStock: [1, 2, 3].map((shop_id) => ({ shop_id, product_id: TOMATE })) });
+    expect(none.products[0].stock_grams).toBeNull();
+    expect(formatNightlyReport(none, { locale: "es", style: "plain" })).toMatch(/Sin vender +s\/d/);
+  });
+});
+
 describe("price mismatches in the nightly report", () => {
   const withMismatches: NightlyInputs = {
     ...fixture,
@@ -293,10 +326,18 @@ function okHandlers(overrides: { sales?: unknown[]; spoilage?: unknown[] } = {})
     daily_costed_sales: () => ({ data: [], error: null }),
     daily_spoilage: () => ({ data: overrides.spoilage ?? [], error: null }),
     daily_price_mismatches: () => ({ data: [], error: null }),
+    stock_currency: () => ({ data: { shops: [], since: [] }, error: null }),
   };
 }
 
-const shopsOk = () => ({ data: [{ id: 1, name: "Shop 1" }], error: null });
+const shopsOk = () => ({ data: [{ id: 1, name: "Shop 1", closed_weekdays: null }], error: null });
+/** What says which sales and stock are not known: nothing, here. */
+const nothingUnknown = {
+  feature_settings: () => ({ data: [], error: null }),
+  feature_setting_changes: () => ({ data: [], error: null }),
+  shop_closed_days: () => ({ data: [], error: null }),
+  calendar_events: () => ({ data: [], error: null }),
+};
 
 describe("loadNightlyInputs", () => {
   it("Zod-parses the RPC/view rows, always lists the 3 shops and reads stock only for the products sold", async () => {
@@ -319,8 +360,10 @@ describe("loadNightlyInputs", () => {
           data: [{ shop_id: 1, product_id: LECHUGA, product_name: "Lechuga", sold_price_per_kg: "2.50", list_price_per_kg: 3, lines: "2" }],
           error: null,
         }),
+        stock_currency: () => ({ data: { shops: [], since: [] }, error: null }),
       },
       from: {
+        ...nothingUnknown,
         v_shop_live_inventory: () => ({
           data: [
             { shop_id: 1, product_id: TOMATE, remaining_grams: 20000, default_crate_weight_grams: 10000 },
@@ -331,8 +374,8 @@ describe("loadNightlyInputs", () => {
         }),
         shops: () => ({
           data: [
-            { id: 1, name: "Shop 1" },
-            { id: 4, name: "Otra" },
+            { id: 1, name: "Shop 1", closed_weekdays: null },
+            { id: 4, name: "Otra", closed_weekdays: null },
           ],
           error: null,
         }),
@@ -345,6 +388,7 @@ describe("loadNightlyInputs", () => {
       { name: "daily_costed_sales", args: { p_from: "2026-12-16", p_to: "2026-12-16" } },
       { name: "daily_spoilage", args: { p_day: "2026-12-16" } },
       { name: "daily_price_mismatches", args: { p_day: "2026-12-16" } },
+      { name: "stock_currency", args: { p_day: "2026-12-16" } },
     ]);
     expect(inputs.sales[0]).toMatchObject({ revenue: 45.67, grams_sold: 12345, cost_known_revenue: 45.67 });
     expect(inputs.inventory).toEqual([{ shop_id: 1, product_id: TOMATE, remaining_grams: 20000, default_crate_weight_grams: 10000 }]);
@@ -367,10 +411,10 @@ describe("loadNightlyInputs", () => {
   });
 
   it("does not read the inventory view at all on a day without sales", async () => {
-    const fake = createFakeSupabase({ rpc: okHandlers({ sales: [] }), from: { shops: shopsOk } });
+    const fake = createFakeSupabase({ rpc: okHandlers({ sales: [] }), from: { ...nothingUnknown, shops: shopsOk } });
     const inputs = await loadNightlyInputs(fake.client, "2026-12-16");
     expect(inputs.inventory).toEqual([]);
-    expect(fake.queries.map((q) => q.table)).toEqual(["shops"]);
+    expect(fake.queries.map((q) => q.table)).not.toContain("v_shop_live_inventory");
   });
 
   it("pages through the view until the exact count is reached, even when the server caps pages below the requested size", async () => {
@@ -379,6 +423,7 @@ describe("loadNightlyInputs", () => {
     const fake = createFakeSupabase({
       rpc: okHandlers({ sales: [saleRow(pid(1)), saleRow(pid(2)), saleRow(pid(1), 2)] }),
       from: {
+        ...nothingUnknown,
         shops: shopsOk,
         v_shop_live_inventory: (q) => {
           const [from] = (opArgs(q, "range") ?? [0]) as [number];
@@ -400,6 +445,7 @@ describe("loadNightlyInputs", () => {
     const fake = createFakeSupabase({
       rpc: okHandlers({ sales: [saleRow(pid(1))] }),
       from: {
+        ...nothingUnknown,
         shops: shopsOk,
         v_shop_live_inventory: (q) => {
           const [from] = (opArgs(q, "range") ?? [0]) as [number];
@@ -417,6 +463,7 @@ describe("loadNightlyInputs", () => {
     const fake = createFakeSupabase({
       rpc: okHandlers({ sales: sold.map((id) => saleRow(id)) }),
       from: {
+        ...nothingUnknown,
         shops: shopsOk,
         v_shop_live_inventory: (q) => {
           const ids = (opArgs(q, "in")?.[1] ?? []) as string[];

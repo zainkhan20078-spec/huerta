@@ -23,6 +23,7 @@ export type Database = {
           is_active: boolean;
           created_at: string;
           closed_weekdays: number[] | null;
+          closed_weekdays_since: string | null;
         };
         Insert: {
           id: number;
@@ -31,6 +32,7 @@ export type Database = {
           is_active?: boolean;
           created_at?: string;
           closed_weekdays?: number[] | null;
+          closed_weekdays_since?: string | null;
         };
         Update: {
           id?: number;
@@ -39,6 +41,7 @@ export type Database = {
           is_active?: boolean;
           created_at?: string;
           closed_weekdays?: number[] | null;
+          closed_weekdays_since?: string | null;
         };
         Relationships: [];
       };
@@ -626,6 +629,58 @@ export type Database = {
         };
         Relationships: [];
       };
+      shop_closed_days: {
+        Row: {
+          shop_id: number;
+          day: string;
+          marked_at: string;
+        };
+        Insert: {
+          shop_id: number;
+          day: string;
+          marked_at?: string;
+        };
+        Update: {
+          shop_id?: number;
+          day?: string;
+          marked_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "shop_closed_days_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      shop_stock_restarts: {
+        Row: {
+          shop_id: number;
+          day: string;
+          restarted_at: string;
+        };
+        Insert: {
+          shop_id: number;
+          day: string;
+          restarted_at?: string;
+        };
+        Update: {
+          shop_id?: number;
+          day?: string;
+          restarted_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "shop_stock_restarts_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       feature_settings: {
         Row: {
           key: string;
@@ -907,13 +962,21 @@ export type Database = {
         Args: { p_from: string; p_to: string };
         Returns: Json;
       };
-      stock_currency: {
-        Args: { p_day: string };
-        Returns: Json;
-      };
       set_shop_closed_weekdays: {
         Args: { p_shop_id: number; p_weekdays: number[] };
         Returns: undefined;
+      };
+      mark_shop_not_opened: {
+        Args: { p_shop_id: number; p_day: string; p_did_not_open: boolean };
+        Returns: undefined;
+      };
+      restart_shop_stock: {
+        Args: { p_shop_id: number };
+        Returns: Json;
+      };
+      stock_currency: {
+        Args: { p_day: string };
+        Returns: Json;
       };
       feature_settings_snapshot: {
         Args: { p_history?: number };
@@ -931,7 +994,7 @@ export type Database = {
     Enums: {
       product_category: "Fruta" | "Verdura" | "Hortaliza" | "Frutos Secos" | "Otros";
       invoice_status: "draft" | "published";
-      movement_type: "unloading" | "sale" | "transfer_in" | "transfer_out" | "spoilage";
+      movement_type: "unloading" | "sale" | "transfer_in" | "transfer_out" | "spoilage" | "count";
       transfer_status: "pending" | "approved" | "rejected";
       payment_method: "cash" | "card" | "bizum";
     };

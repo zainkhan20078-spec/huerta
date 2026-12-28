@@ -83,7 +83,7 @@ export function dayShopTable(view: DayCloseView): ShopTableGroup[] {
   const counted = view.kilos.total === null ? names.map((_, i) => i) : names.flatMap((_, i) => (view.kilos.leftOut.includes(i) ? [] : [i]));
 
   // A shop that gave only its total has its money and nothing else; one without data has nothing.
-  const missing = (i: number) => view.shops[i].state === "missing" && !view.openDay;
+  const missing = (i: number) => view.shops[i].state === "missing";
   const detail = (i: number) => !missing(i) && view.shops[i].state !== "total";
   const { shops, total: all } = view.summary;
   /** A shop without data already has "s/d" everywhere: only one that gave its total and no more needs to be told apart. */
@@ -149,7 +149,7 @@ const asKilos = (f: Figures, known: { opening: boolean; closing: boolean; sold: 
 /** One product's day, shop by shop, with what it took and earned. */
 export function productShopTable(view: DayCloseView, product: DayCloseProduct): ShopTableGroup[] {
   const names = view.shops.map((s) => s.name);
-  const soldKnown = (i: number) => view.shops[i].salesKnown || (view.openDay && product.stock[i].closing);
+  const soldKnown = (i: number) => view.shops[i].salesKnown;
   const counted = names.flatMap((_, i) => (soldKnown(i) && product.stock[i].opening && product.stock[i].closing ? [i] : []));
   const shops = product.shops.map((f, i) => asKilos(f, { ...product.stock[i], sold: soldKnown(i) }));
   const selling = names.flatMap((_, i) => (soldKnown(i) ? [i] : []));

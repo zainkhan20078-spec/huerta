@@ -44,9 +44,11 @@ export interface ProductReportLine {
   by_shop: Array<{ shop_id: number; grams_sold: number; revenue: number }>;
   total_grams: number;
   total_revenue: number;
-  /** Unsold stock across all shops (negative per-shop balances count as 0). */
-  stock_grams: number;
+  /** Unsold stock of the shops whose stock is known (negative balances count as 0); null: none is. */
+  stock_grams: number | null;
   stock_crates: number | null;
+  /** The shops `stock_grams` adds up. */
+  stock_shops: number[];
 }
 
 export interface ShopReportLine extends MarginFigures {
@@ -79,6 +81,10 @@ export interface NightlyReport {
   spoilage: SpoilageShopLine[];
   /** Lines charged at another price than the list price, per shop (empty when there is none). */
   price_mismatches: MismatchShopLine[];
+  /** Shops whose sales are not known: their zeros above mean nothing. */
+  unknown_shops: number[];
+  /** Shops whose till was off for part of the day. */
+  part_day_shops: number[];
 }
 
 /** One decimal, rounded once from the unrounded base, as the message prints it. */
@@ -134,17 +140,19 @@ export function buildNightlyReport(inputs: NightlyInputs): NightlyReport {
     byProduct.set(r.product_id, list);
   }
 
+  const unknownStock = new Set((inputs.unknownStock ?? []).map((u) => `${u.shop_id}:${u.product_id}`));
   const stockByProduct = new Map<string, { grams: number; crateWeight: number | null }>();
   for (const inv of inputs.inventory) {
     const cur = stockByProduct.get(inv.product_id) ?? { grams: 0, crateWeight: null };
-    cur.grams += Math.max(0, inv.remaining_grams);
+    if (!unknownStock.has(`${inv.shop_id}:${inv.product_id}`)) cur.grams += Math.max(0, inv.remaining_grams);
     cur.crateWeight = cur.crateWeight ?? inv.default_crate_weight_grams;
     stockByProduct.set(inv.product_id, cur);
   }
 
   const products: ProductReportLine[] = [...byProduct.entries()].map(([productId, rows]) => {
     const stock = stockByProduct.get(productId);
-    const stockGrams = stock?.grams ?? 0;
+    const counted = shops.filter((s) => !unknownStock.has(`${s.id}:${productId}`)).map((s) => s.id);
+    const stockGrams = counted.length === 0 ? null : (stock?.grams ?? 0);
     const by_shop = shops.map((s) => {
       const shopRows = rows.filter((r) => r.shop_id === s.id);
       return { shop_id: s.id, grams_sold: shopRows.reduce((acc, r) => acc + r.grams_sold, 0), revenue: sumEur(shopRows.map((r) => r.revenue)) };
@@ -157,7 +165,8 @@ export function buildNightlyReport(inputs: NightlyInputs): NightlyReport {
       total_grams: by_shop.reduce((acc, s) => acc + s.grams_sold, 0),
       total_revenue: sumEur(by_shop.map((s) => s.revenue)),
       stock_grams: stockGrams,
-      stock_crates: stock?.crateWeight ? gramsToCrates(stockGrams, stock.crateWeight) : null,
+      stock_crates: stockGrams !== null && stock?.crateWeight ? gramsToCrates(stockGrams, stock.crateWeight) : null,
+      stock_shops: counted,
     };
   });
   products.sort((a, b) => toCents(b.total_revenue) - toCents(a.total_revenue) || a.product_name.localeCompare(b.product_name, "es"));
@@ -183,6 +192,8 @@ export function buildNightlyReport(inputs: NightlyInputs): NightlyReport {
     combined: figures(inputs.sales, tickets, lineItems, combinedMargin, addMarginBases(shops.map((s) => shopMarginBase(inputs, s.id)))),
     spoilage: buildSpoilage(inputs.spoilage, shopMap),
     price_mismatches: buildMismatches(inputs.priceMismatches, shopMap),
+    unknown_shops: [...(inputs.unknownShops ?? [])],
+    part_day_shops: [...(inputs.partDayShops ?? [])],
   };
 }
 

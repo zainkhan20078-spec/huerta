@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DayCloseScreen, dayCloseTitle } from "@/components/admin/day-close/DayCloseScreen";
 import { shopsObject, shortShops, shortTotalOf, theOthers, theShops, totalOf } from "@/lib/admin/shop-words";
 import type { Sum } from "@/lib/admin/sum";
@@ -15,6 +15,9 @@ import { normalizeShops } from "@/lib/shops";
 import { A, B, raw, sale, stock } from "../support/day-close-view";
 
 /** What /admin/cierre says and shows: the verdict, the sums on slate, the shop table and the ledger. */
+
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }) }));
+vi.mock("@/components/admin/day-close/actions", () => ({ markShopNotOpened: vi.fn(), restartShopStock: vi.fn() }));
 
 const DAY = "2027-02-01";
 const NUMBERED = normalizeShops([1, 2, 3].map((id) => ({ id, name: `Tienda ${id}` })));

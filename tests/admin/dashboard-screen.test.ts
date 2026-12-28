@@ -93,6 +93,28 @@ describe("the days", () => {
   });
 });
 
+describe("a shop whose till is off", () => {
+  const today = (over: Partial<DashboardInputs> = {}) => sales({ sales: [...three(TODAY).slice(0, 2), ...WEEK], ...over }).days[0];
+
+  it("is unknown today, never 0", () => {
+    expect(today({ tillOff: [3] }).shops[2]).toMatchObject({ revenueCents: null, tickets: null });
+    // With its till on it has simply not sold yet.
+    expect(today().shops[2]).toMatchObject({ revenueCents: 0, tickets: 0 });
+  });
+
+  it("is nothing sold on a day the owner said it did not open", () => {
+    expect(today({ tillOff: [3], notOpened: [{ day: TODAY, shop_id: 3 }] }).shops[2]).toMatchObject({ revenueCents: 0, tickets: 0 });
+  });
+
+  it("is a closed day when every shop is off or did not open, weekly day or marked", () => {
+    const off = SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: [1] }));
+    expect(sales({ sales: WEEK, closingDays: off }).days[0].closed).toBe("Cierre semanal");
+    const marked = sales({ sales: WEEK, notOpened: [1, 2, 3].map((shop_id) => ({ day: TODAY, shop_id })) });
+    expect(todaySentence(marked)).toContain("Hoy no abrió ninguna tienda.");
+    expect(weekTable(marked, "revenue").rows[0].closed).toBe("No abrió ninguna tienda");
+  });
+});
+
 describe("the shops together", () => {
   it("get their average ticket and margin from the sums, never an average of averages", () => {
     const [today] = sales().days;

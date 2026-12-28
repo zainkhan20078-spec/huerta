@@ -19,6 +19,8 @@ import type { ServiceClient } from "./server";
 /** Exactly the codes the migrations raise (tests/lib/supabase/rpc-errors.test.ts checks it). */
 export const RPC_ERROR_CODES = [
   "CRATES_EXCEED_REMAINING",
+  "DAY_HAS_TICKETS",
+  "DAY_NOT_ALLOWED",
   "INVALID_PAYLOAD",
   "INVOICE_LINE_NOT_FOUND",
   "INVOICE_LINE_NOT_PUBLISHED",
@@ -49,6 +51,8 @@ export interface RpcErrorEntry {
 
 export const RPC_ERRORS = {
   CRATES_EXCEED_REMAINING: { status: 422, message: "No quedan tantas cajas pendientes en esa factura. Baja el número de cajas." },
+  DAY_HAS_TICKETS: { status: 409, message: "Ese día tiene tickets: la tienda abrió. Actualiza la pantalla." },
+  DAY_NOT_ALLOWED: { status: 422, message: "Ese día todavía no ha llegado." },
   INVALID_PAYLOAD: { status: 422, message: "Los datos no son válidos. Revísalos e inténtalo de nuevo." },
   INVOICE_LINE_NOT_FOUND: { status: 404, message: "Esa línea de factura ya no existe. Actualiza la pantalla." },
   INVOICE_LINE_NOT_PUBLISHED: { status: 409, message: "Esa línea todavía no está publicada." },

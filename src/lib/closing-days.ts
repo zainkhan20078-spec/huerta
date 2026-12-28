@@ -14,8 +14,10 @@ export interface ShopClosingDays {
 /** Where the owner sets them (ClosingDaysSettings in "Funciones"). */
 export const CLOSING_DAYS_HREF = "/admin/ajustes#cierre-semanal";
 
-/** The names and marker of the rows v_calendar_events adds for days every shop closes. */
+/** Why a shop was closed on a day: its weekly day off (also the rows v_calendar_events adds)… */
 export const WEEKLY_CLOSURE_NAME = "Cierre semanal";
+/** …or because the owner said it did not open (shop_closed_days). */
+export const NOT_OPENED_NAME = "No abrió";
 const WEEKLY_CLOSURE_ID = "00000000-0000-0000-0000-000000000000";
 
 export function isWeeklyClosure(affectedProductIds: readonly string[]): boolean {

@@ -7,6 +7,7 @@ import { isOn } from "@/lib/features/resolve";
 import { pageFeatureOverrides } from "@/lib/features/server";
 import { isPublicDemo } from "@/lib/public-demo/config";
 import { purchaseHref } from "@/lib/purchase/day";
+import { tillOffShops } from "@/lib/shop-facts";
 import { addDays } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Resumen" };
@@ -20,7 +21,7 @@ export default async function AdminDashboardPage() {
   const overrides = await pageFeatureOverrides();
   const show = { transfers: isOn(overrides, "transfers"), priceMismatches: isOn(overrides, "price_mismatch") };
   const now = new Date();
-  const data = await loadDashboard(now, show);
+  const data = await loadDashboard(now, { ...show, tillOff: tillOffShops(overrides) });
   return (
     <DashboardScreen
       data={data}

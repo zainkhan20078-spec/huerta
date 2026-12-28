@@ -26,7 +26,7 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
   const defaultDay = defaultCloseDay(now);
   const { day, problem } = parseDayParam(dia, today, defaultDay);
   const overrides = await pageFeatureOverrides();
-  const view = await loadDayClose(getServiceClient(), day, { openDay: day === today, priceMismatches: isOn(overrides, "price_mismatch") });
+  const view = await loadDayClose(getServiceClient(), day, { openDay: day === today, priceMismatches: isOn(overrides, "price_mismatch"), now, overrides });
   // The day is closed: next, what to buy.
   const buying = isOn(overrides, "tomorrow_buying") ? buyingAfter(day, now) : null;
 

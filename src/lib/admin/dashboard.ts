@@ -1,5 +1,5 @@
-import { closureReason } from "@/lib/calendar-names";
-import { closesWeekly, type ShopClosingDays } from "@/lib/closing-days";
+import { closedPhrase, closureReason } from "@/lib/calendar-names";
+import { closesWeekly, NOT_OPENED_NAME, WEEKLY_CLOSURE_NAME, type ShopClosingDays } from "@/lib/closing-days";
 import { addMarginBases, marginPercent } from "@/lib/margin";
 import { formatCount, roundHalfUp, toCents } from "@/lib/money";
 import { shopDayState } from "@/lib/shop-day";
@@ -55,18 +55,33 @@ export interface DashboardInputs {
   closingDays: readonly ShopClosingDays[];
   /** Days of which a shop gave only the total. Nothing records one yet. */
   totals?: ReadonlyArray<{ day: string; shop_id: number; revenue: number }>;
+  /** Shops whose till is off now: today without a ticket, their sales are not known. */
+  tillOff?: readonly number[];
+  /** Days the owner said a shop did not open. */
+  notOpened?: ReadonlyArray<{ day: string; shop_id: number }>;
+}
+
+/** Why every shop was shut that day, or null when one was open. */
+function allClosed(holiday: string | null, reasons: ReadonlyArray<string | null>): string | null {
+  if (holiday !== null) return holiday;
+  if (reasons.length === 0 || reasons.includes(null)) return null;
+  return reasons.includes(WEEKLY_CLOSURE_NAME) ? WEEKLY_CLOSURE_NAME : NOT_OPENED_NAME;
 }
 
 /** Every day with every shop, newest first. */
-export function buildDashboardDays({ today, shops, sales, costed, closures, closingDays, totals = [] }: DashboardInputs): DashboardDay[] {
+export function buildDashboardDays({ today, shops, sales, costed, closures, closingDays, totals = [], tillOff = [], notOpened = [] }: DashboardInputs): DashboardDay[] {
   return Array.from({ length: DASHBOARD_DAYS }, (_, i) => {
     const day = addDays(today, -i);
     const holiday = closures.get(day) ?? null;
-    const figures = shops.map((shop): DayFigures => {
+    const reasons = shops.map(
+      (shop) => holiday ?? (closesWeekly(closingDays, shop.id, day) ? WEEKLY_CLOSURE_NAME : notOpened.some((n) => n.day === day && n.shop_id === shop.id) ? NOT_OPENED_NAME : null),
+    );
+    const figures = shops.map((shop, s): DayFigures => {
       const row = sales.find((s) => s.day === day && s.shop_id === shop.id);
       const total = totals.find((t) => t.day === day && t.shop_id === shop.id);
       const cost = costed.find((c) => c.day === day && c.shop_id === shop.id);
-      switch (shopDayState({ tickets: row?.tickets ?? 0, closed: holiday !== null || closesWeekly(closingDays, shop.id, day), totalOnly: total !== undefined })) {
+      const running = day === today && !tillOff.includes(shop.id);
+      switch (shopDayState({ tickets: row?.tickets ?? 0, closed: reasons[s] !== null, totalOnly: total !== undefined, running })) {
         case "detail":
           return row === undefined
             ? NOT_KNOWN
@@ -81,13 +96,13 @@ export function buildDashboardDays({ today, shops, sales, costed, closures, clos
         case "total":
           return { ...NOT_KNOWN, revenueCents: toCents(total?.revenue ?? 0) };
         case "closed":
+        case "not_yet":
           return NOT_SOLD;
         case "missing":
-          // Today has only begun: no sale yet is not a day without data.
-          return day === today ? NOT_SOLD : NOT_KNOWN;
+          return NOT_KNOWN;
       }
     });
-    return { day, closed: figures.every((f) => f.tickets === 0) ? holiday : null, shops: figures };
+    return { day, closed: figures.every((f) => f.tickets === 0) ? allClosed(holiday, reasons) : null, shops: figures };
   });
 }
 
@@ -156,7 +171,8 @@ export function todaySentence(sales: DashboardSales): string {
   const state = todayState(sales);
   if (state.kind === "sold") return `Hasta las ${formatTimeMadrid(sales.asOf)}.`;
   if (state.kind === "not_yet") return "Todavía no hay ventas hoy.";
-  return `Cerrado hoy por ${state.reason}.${state.last === null ? "" : ` El último día de venta fue el ${formatLongDayEs(state.last.day)}.`}`;
+  const why = sales.days[0].closed === NOT_OPENED_NAME ? "Hoy no abrió ninguna tienda." : `Cerrado hoy por ${state.reason}.`;
+  return `${why}${state.last === null ? "" : ` El último día de venta fue el ${formatLongDayEs(state.last.day)}.`}`;
 }
 
 /** A day's sales as the sum of the shops. */
@@ -204,8 +220,9 @@ export function todayNotes(sales: DashboardSales, measures: readonly Measure[]):
   const [today, yesterday] = sales.days;
   const lastWeek = sales.days[WEEK_DAYS];
   const out: string[] = [];
-  if (today.closed === null && lastWeek.closed !== null) out.push(`El ${weekdayName(lastWeek.day)} pasado se cerró por ${closureReason(lastWeek.closed)}.`);
-  if (todayState(sales).kind === "not_yet" && yesterday.closed !== null) out.push(`Ayer se cerró por ${closureReason(yesterday.closed)}.`);
+  const shut = (name: string) => (name === NOT_OPENED_NAME ? "no abrió ninguna tienda" : `se cerró por ${closureReason(name)}`);
+  if (today.closed === null && lastWeek.closed !== null) out.push(`El ${weekdayName(lastWeek.day)} pasado ${shut(lastWeek.closed)}.`);
+  if (todayState(sales).kind === "not_yet" && yesterday.closed !== null) out.push(`Ayer ${shut(yesterday.closed)}.`);
   if (measures.some((m) => m.cells.includes(UNKNOWN))) out.push(UNKNOWN_NOTE);
   out.push(...leftOutNote(today.shops));
   return out;
@@ -255,7 +272,7 @@ export function weekTable(sales: DashboardSales, by: WeekMeasure): WeekTable {
       day: d.day,
       label: d.day === sales.today ? "Hoy" : name,
       short: d.day === sales.today ? "Hoy" : `${name.slice(0, 3)} ${Number(d.day.slice(8, 10))}`,
-      closed: d.closed === null ? null : `Cerrado por ${closureReason(d.closed)}`,
+      closed: d.closed === null ? null : closedPhrase(d.closed),
       cells: d.shops.map((f) => figure(pick([f]), format)),
       total: figure(pick(d.shops), format),
       beside: figure(beside.pick(d.shops), beside.format),

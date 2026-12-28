@@ -67,7 +67,8 @@ describe("day-close view model", () => {
     const a = byName(today.products, "Limón");
     expect(a.stock[2]).toEqual({ opening: true, closing: true });
     expect(a.total.closing).toBe(3_970);
-    expect(today.shops.map((s) => s.salesKnown)).toEqual([true, true, false]);
+    // Its till is on: that it has sold nothing yet is known, and it is not a shop without data.
+    expect(today.shops.map((s) => [s.state, s.salesKnown])).toEqual([["detail", true], ["detail", true], ["not_yet", true]]);
   });
 
   it("shows no stock, total or judgement for stock it cannot know", () => {
