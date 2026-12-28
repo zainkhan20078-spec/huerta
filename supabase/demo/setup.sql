@@ -55,6 +55,9 @@ create table if not exists public.public_demo_state (
 );
 insert into public.public_demo_state (id) values (true) on conflict do nothing;
 
+-- The screens are in Spanish: "Tienda 1", as in supabase/seed.sql (the migration says "Shop 1").
+update public.shops set name = 'Tienda ' || id where name like 'Shop %';
+
 -- Recent visitor writes, for the abuse limit. client_key is a keyed hash, never an IP.
 create table if not exists public.public_demo_writes (
   id bigint generated always as identity primary key,

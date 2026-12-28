@@ -23,7 +23,10 @@ export const DEMO_TILL_DEVICE_ID = "public-demo-till";
 /** Who the demo's invoices, waste entries and transfer requests are signed by. Anything unsigned counts as real data. */
 export const DEMO_SUPPLIER_NAME = "Hortofrutícola El Cierzo Imaginario S.L.";
 export const DEMO_SPOILAGE_NOTE = "Demo: merma de visitante";
-export const demoRequestedBy = (requestedBy: string): string => `Demo · ${requestedBy}`;
+const DEMO_SIGNATURE = "Demo · ";
+export const demoRequestedBy = (requestedBy: string): string => `${DEMO_SIGNATURE}${requestedBy}`;
+/** The demo's own signature on a transfer request ("Demo · Caja 2"): for its guards, not for people. */
+export const isDemoRequester = (requestedBy: string | null): boolean => requestedBy?.startsWith(DEMO_SIGNATURE) ?? false;
 
 /**
  * What the demo's per-visitor limits count: an IPv4 address, or the /64 of an IPv6 one (one

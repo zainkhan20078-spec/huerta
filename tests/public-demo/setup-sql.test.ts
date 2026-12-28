@@ -154,6 +154,10 @@ describe("on the demo database", () => {
     ]);
   });
 
+  it("gives the shops the Spanish names of the local demo", async () => {
+    expect(await rows(db, "select name from public.shops order by id")).toEqual([{ name: "Tienda 1" }, { name: "Tienda 2" }, { name: "Tienda 3" }]);
+  });
+
   it("takes no visitor write before the data is loaded", async () => {
     expect(await value<string>(db, "public.public_demo_allow_write('early')")).toBe("starting");
   });
