@@ -163,8 +163,9 @@ Run `select public.public_demo_reset();`: if it answers `blocked`, replace the d
   real holiday calendar: more on Fridays, Saturdays and before fiestas, nothing when the shops are
   closed (the owner screen then says "Cerrado hoy" and shows the last day of trade). Before 09:00,
   "today" is still empty.
-- Each open day has something to look at when closing it: waste, products that ran out, one count
-  below zero and a few sales at an old price.
+- Each open day has something to look at when closing it (*Cierre*): waste, products that ran out, one
+  count below zero and a few sales at an old price. The day still adds up to the gram.
+- *Compra para mañana* works from that week. The shops open every weekday, and visitors cannot change it.
 - Every night (02:00 UTC) everything goes back to the start, with a week of history.
 - Visitors share the data until then: one can see what another did.
 - **A free Supabase project pauses after about a week without use.** The site then shows errors. In

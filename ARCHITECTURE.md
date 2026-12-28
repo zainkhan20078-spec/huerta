@@ -71,7 +71,8 @@ When the code and this file disagree, fix whichever is wrong in the same change.
 src/app/                      pages and layouts (App Router)
   page.tsx, login/            launcher, PIN sign-in (login/actions.ts: loginWithPin)
   pos/[shopId]/               the till (page, error, loading)
-  admin/                      owner dashboard and unloading/pricing (actions.ts, unloading/actions.ts)
+  admin/                      owner dashboard, unloading/pricing (actions.ts, unloading/actions.ts), the day
+                              close (cierre/) and what to buy (compra/); the last two only read
   api/                        route handlers (§4.6), all through route()
   error.tsx, global-error.tsx, not-found.tsx
 src/instrumentation.ts        production env check at start; onRequestError logging
@@ -91,6 +92,7 @@ src/lib/                      shared and server code
   ai/, storage/               Gemini extraction, crate analysis, uploads and file sniffing
   pos/, offline/, scale/, audio/   till logic, offline sale queue, serial scale, chime
   admin/                      owner-screen queries and pricing
+  day-close/, purchase/       /admin/cierre and /admin/compra: loader, pure view model, CSV
   bot/, notifications/, reports/, forecast/   owner bot, transfer alerts, nightly report, buying advisor, cron runner
   demo/                       local demo backend (docs/DEMO.md); never active in production
 supabase/migrations/          the schema (frozen baseline + later files), supabase/seed.sql (demo only)

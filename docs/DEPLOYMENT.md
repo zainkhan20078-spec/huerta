@@ -142,14 +142,14 @@ showcase deployment ([PUBLIC_DEMO.md](PUBLIC_DEMO.md)). Vercel sets `VERCEL_GIT_
     ```
 
 16. **Load the catalogue.** Production starts with no products. The owner signs in at
-    `https://<domain>/admin` with `OWNER_PIN`, scans the first facturas ("Scan Facturas"), assigns
-    the crates to the shops and presses "Approve & Push to All 3 Cajas".
+    `https://<domain>/admin` with `OWNER_PIN`, scans the first facturas ("Escanear facturas"),
+    assigns the crates to the shops and presses "Publicar en las 3 tiendas".
 17. **Pair each tablet.** On Shop 1's tablet open `https://<domain>/pos/1` and enter `STAFF_PIN`
     (the tablet stays signed in for 30 days). Connect the scale from the till's settings. Repeat
     with `/pos/2` and `/pos/3`.
-18. **First sale and a test transfer.** Sell one item on each till: the pill must read
-    "Online • Sincronizado" and the owner dashboard must show the sale. Request one crate from
-    another shop ("Stock Otras Tiendas" → "Pedir Traspaso"): the owner gets the message with
+18. **First sale and a test transfer.** Sell one item on each till: its status must read
+    "En línea y al día" and the owner dashboard must show the sale. Request one crate from
+    another shop ("Otras tiendas" → "Pedir traspaso"): the owner gets the message with
     Aprobar / Rechazar; approve it and check both shops' stock.
 
 ## Rollback

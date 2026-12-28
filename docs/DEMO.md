@@ -44,6 +44,8 @@ catalogue does not have yet), and a crate photo reports 1 to all remaining crate
 line. Add a real key to `.env.local` to use Gemini instead. The canned answers exist only in demo
 mode, never in production.
 
+The products' pictures are the files in `public/demo/products/` (`supabase/seed.sql` sets their paths).
+
 ## Where the data lives
 
 Everything is in `.demo/` in the project folder (ignored by git):
@@ -84,10 +86,11 @@ backend. It reads `OWNER_PIN`, `STAFF_PIN` and `CRON_SECRET` (16+ characters) fr
   **your `.demo/` data**, and every run leaves behind:
   - three Shop 1 sales: 1 kg of Naranja (cash); 500 g of Tomate Daniela (cash, charged offline);
     1230 g of Naranja + 500 g of Tomate Daniela (card);
+  - one sale of 500 g of Naranja (cash) in each of the three shops, for the day close;
   - a 250 g merma of Lechuga in Shop 1;
   - one canned factura from the scan, with its draft lines;
   - the manual item `Producto E2E`: 10 kg in 2 crates, one for Shop 1 and one for Shop 3, at
-    2,60 or 2,70 €/kg (it alternates, so every run publishes a price change);
+    2,60 or 2,82 €/kg (it alternates, so every run publishes a price change);
   - a publish of **every** draft on the unloading screen: the two above and any of yours (a draft
     with an invalid price blocks the publish and fails the run);
   - a Shop 3 → Shop 1 transfer of 1 crate of a product Shop 3 has, approved by the owner;
@@ -97,7 +100,8 @@ backend. It reads `OWNER_PIN`, `STAFF_PIN` and `CRON_SECRET` (16+ characters) fr
   The cron checks are dry runs and store nothing. `npm run demo:reset` brings the seed back.
 - **In CI** (`.github/workflows/e2e.yml`) it starts its own server on a throwaway data folder
   (`DEMO_DATA_DIR=.demo-e2e`, new with every checkout).
-- **Browser.** On a laptop it drives the Microsoft Edge installed on the machine (`channel:
+- **Browser.** On a laptop it drives the Microsoft Edge installed on the machine, drawing in software
+  so that a graphics driver that stops answering cannot freeze it (`playwright.config.ts`, `channel:
   "msedge"`); without Edge, `npx playwright install msedge`. CI installs Playwright's Chromium
   (`npx playwright install --with-deps chromium`).
 - A browser console message containing "Content Security Policy" (the policy is report-only, so

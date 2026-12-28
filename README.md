@@ -75,8 +75,7 @@ identifiers (IndexedDB and storage keys, the JWT issuer and audiences) keep `fru
 
 ## What it does
 
-The screens are in Spanish, the shops' language; a few button names (*Scan Facturas*, *Approve &
-Push to All 3 Cajas*, *+ Add Manual Item*) are kept exactly as the brief wrote them.
+The screens are in Spanish, the shops' language.
 
 **At the counter** (one tablet per shop)
 
@@ -85,14 +84,14 @@ Push to All 3 Cajas*, *+ Add Manual Item*) are kept exactly as the brief wrote t
   to record the sale as paid by cash, card or Bizum (Huerta records the method; it is not connected
   to a card terminal or to Bizum).
 - **Offline-safe checkout.** Cobrar saves the sale on the tablet first and syncs it in the
-  background. A pill shows *Online • Sincronizado* or *Modo Offline • Pendiente (n)*; sales the
+  background. The status reads *En línea y al día* or *Sin conexión: 2 ventas por enviar*; sales the
   server rejects go to a list where staff can retry or discard them.
 - **Scale connection.** Talks to an RS-232/USB shop scale through the browser's Web Serial API,
   with the baud rate and poll command set per tablet, and reconnects to the last adapter. A
   simulator bar stands in when no scale is attached.
-- **Stock in the other shops.** *Stock Otras Tiendas* shows the kg and crates of every product in
+- **Stock in the other shops.** *Otras tiendas* shows the kg and crates of every product in
   all three shops, marked *Bajo* or *Agotado*. Tapping another shop's cell requests crates from it
-  (*Pedir Traspaso*): a pending transfer is created and the owner is alerted. Sales never wait on
+  (*Pedir traspaso*): a pending transfer is created and the owner is alerted. Sales never wait on
   recorded stock, so a shop's stock can go negative until more is booked in: the till screenshots
   sell 1,250 kg of Aceituna Empeltre marked *Sin stock*, and [the MP4](docs/demo/huerta-demo.mp4)
   then shows Shop 1 at −1,250 kg.
@@ -106,12 +105,17 @@ Push to All 3 Cajas*, *+ Add Manual Item*) are kept exactly as the brief wrote t
 - **Dashboard.** Pending transfers with *Aprobar* / *Rechazar*, the number of products waiting to be
   published, and today's revenue, tickets, average ticket and gross margin per shop, plus the
   last 7 days. It has its own phone layout.
-- **Deliveries and pricing.** *Scan Facturas*: Gemini reads photos or PDFs of supplier invoices into
-  draft lines. *Scan Crates (Descarga)*: it counts the crates in a photo, matches them to an invoice
+- **Day close.** *Cierre*: whether one day adds up, to the gram, per shop and product (opening stock,
+  deliveries, transfers, sales, waste, closing stock), what needs a look, takings by payment method,
+  and a CSV. It speaks for the records only: nobody counts the shelves.
+- **What to buy.** *Compra para mañana*: the 04:30 advice product by product, with the reason for each
+  figure, and a list to take to the market. It never places an order.
+- **Deliveries and pricing.** *Escanear facturas*: Gemini reads photos or PDFs of supplier invoices into
+  draft lines. *Escanear cajas*: it counts the crates in a photo, matches them to an invoice
   line and asks which shop they were unloaded at. Each draft shows the supplier's cost, the crates
   per shop, a *Revisar* flag when the AI's figures look wrong, a markup % (20 / 35 / 50 presets)
-  linked both ways to the €/kg price, and an *OFERTA* toggle. *Approve & Push to All 3 Cajas*
-  publishes prices and stock to every till; *+ Add Manual Item* covers produce without a factura.
+  linked both ways to the €/kg price, and an *OFERTA* toggle. *Publicar en las 3 tiendas*
+  publishes prices and stock to every till; *Añadir a mano* covers produce without a factura.
 - **Transfer approvals by message.** A transfer request reaches the owner on Telegram (inline
   buttons) or on WhatsApp through Twilio (quick replies, or typing `APROBAR <código>`). Approving
   moves the grams between the two shops' stock. Only the owner's own chat or number is accepted.
@@ -282,7 +286,7 @@ The end-to-end tests read as a day in the shops, for example:
 
 - [a sale charged offline waits on the device and reaches the server once the network is back](e2e/pos-offline.spec.ts)
 - [a two-line ticket paid by card is recorded with the till's total and takes the exact grams off the stock](e2e/pos-sale.spec.ts)
-- [Shop 1 asks Shop 3 for a crate, the owner approves it and the crate's grams move between the shops](e2e/transfer.spec.ts)
+- [Tienda 1 asks Tienda 3 for a crate, the owner approves it and the crate's grams move between the shops](e2e/transfer.spec.ts)
 - [a merma of 250 g of Lechuga takes exactly 250 g off the shop's stock](e2e/merma.spec.ts)
 
 <details>

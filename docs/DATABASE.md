@@ -222,7 +222,7 @@ supabase db push               # applies migrations to the hosted project (never
 ```
 
 **SQL editor (hosted project)**: paste and run, in this order, `supabase/migrations/20261216000000_init.sql`,
-`supabase/migrations/20261216000100_calendar.sql`, `supabase/migrations/20261227000000_cost_surcharge_price_check.sql` 
+`supabase/migrations/20261216000100_calendar.sql`, `supabase/migrations/20261227000000_cost_surcharge_price_check.sql`,
 `supabase/migrations/20261228100000_day_close.sql`, `supabase/migrations/20261228100100_stock_history.sql`,
 `supabase/migrations/20261228100150_stock_currency.sql` and `supabase/migrations/20261228100200_weekly_closing_days.sql` (re-running any of them is harmless). Run `supabase/seed.sql`
 only on a demo/staging project.
