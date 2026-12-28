@@ -7,7 +7,7 @@ import { enterPin, wrongPin } from "./support/login";
 test("without a session, a till page asks for the PIN and an API call answers 401", async ({ page }) => {
   await page.goto("/pos/1");
   await expect(page).toHaveURL(/\/login\?next=%2Fpos%2F1$/);
-  await expect(page.getByRole("heading", { name: "Caja Shop 1 — PIN" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Caja Tienda 1 — PIN" })).toBeVisible();
 
   const response = await page.request.get("/api/pos/inventory");
   expect(response.status()).toBe(401);
@@ -37,5 +37,5 @@ test("on a paired till whose session ended, a wrong PIN is refused and STAFF_PIN
 
   await enterPin(till, env.staffPin);
   await expect(till).toHaveURL(/\/pos\/1$/);
-  await expect(till.getByRole("heading", { level: 1, name: /^Caja · / })).toBeVisible();
+  await expect(till.getByRole("heading", { level: 1, name: /^Caja / })).toBeVisible();
 });

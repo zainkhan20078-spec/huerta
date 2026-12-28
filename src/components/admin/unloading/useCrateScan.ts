@@ -15,7 +15,7 @@ export type CrateScanState =
 const NO_LINES_MESSAGE = "No quedan cajas pendientes en ninguna factura. Escanea primero las facturas.";
 
 /**
- * "Scan Crates (Descarga)": compress -> POST /api/ai/analyze-crate-photo with the draft
+ * "Escanear cajas": compress -> POST /api/ai/analyze-crate-photo with the draft
  * line ids. Owns the photo's object URL: it is revoked as soon as the state stops
  * referencing it (modal closed, error, new scan, unmount).
  */

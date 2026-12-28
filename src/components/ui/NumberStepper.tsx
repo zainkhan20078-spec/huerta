@@ -42,7 +42,7 @@ export function NumberStepper({ value, onChange, min = 0, max = Number.MAX_SAFE_
   };
 
   return (
-    <div role="group" aria-label={label} className={cn("inline-flex items-stretch overflow-hidden rounded-2xl border border-line bg-surface", className)}>
+    <div role="group" aria-label={label} className={cn("inline-flex items-stretch overflow-hidden rounded-key border border-field bg-surface shadow-key", className)}>
       <button
         type="button"
         aria-label={`Restar ${step}`}

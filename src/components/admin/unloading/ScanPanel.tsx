@@ -26,9 +26,9 @@ export interface ScanPanelProps {
 }
 
 /**
- * The ways goods come in: "Scan Facturas" (AI reads the invoices into draft lines),
- * "Scan Crates (Descarga)" (AI counts the crates, then AssignShopModal records the
- * unloading) and "+ Add Manual Item". Owns both scan pipelines and their notices.
+ * The ways goods come in: "Escanear facturas" (AI reads the invoices into draft lines),
+ * "Escanear cajas" (AI counts the crates, then AssignShopModal records the unloading) and
+ * "Añadir a mano". Owns both scan pipelines and their notices.
  */
 export function ScanPanel({ lines, shops, primary, onAddManual, onDone }: ScanPanelProps) {
   const router = useRouter();

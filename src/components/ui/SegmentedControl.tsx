@@ -23,18 +23,18 @@ export interface SegmentedControlProps<T extends string | number> {
   className?: string;
 }
 
-/** The track around the segments. Also for segment-styled links or toggle buttons (AdminNav, markup presets). */
+/** The row of keys. Also for segment-styled links or toggle buttons (AdminNav, markup presets). */
 export function segmentGroupClass({ fullWidth }: { fullWidth?: boolean }): string {
-  return cn("gap-1 rounded-2xl border border-line bg-canvas p-1", fullWidth ? "flex w-full" : "inline-flex");
+  return cn("gap-2", fullWidth ? "flex w-full" : "inline-flex");
 }
 
-/** One segment: ≥64 px tall, black when selected. */
+/** One segment: a key ≥64 px tall, black when selected. */
 export function segmentClass({ selected, size = "md", fullWidth }: { selected: boolean; size?: "md" | "lg"; fullWidth?: boolean }): string {
   return cn(
-    "inline-flex min-h-16 select-none items-center justify-center gap-2 rounded-xl border px-4 font-semibold transition-transform duration-75 active:scale-[0.98] disabled:opacity-40",
+    "inline-flex min-h-16 select-none items-center justify-center gap-2 rounded-key border px-4 font-semibold shadow-key transition-transform duration-75 active:scale-[0.98] active:shadow-none disabled:opacity-40",
     size === "lg" ? "text-lg" : "text-base",
     fullWidth && "flex-1",
-    selected ? "border-ink bg-ink text-white" : "border-transparent bg-transparent text-ink-muted active:bg-line",
+    selected ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink active:bg-canvas",
   );
 }
 

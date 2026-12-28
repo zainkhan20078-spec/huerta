@@ -28,32 +28,46 @@ export interface SaleViewProps {
   /** The card that just added a line (green check for a moment). */
   flashProductId: string | null;
   onSelect: (product: Product) => void;
+  /** The catalog has not loaded even once: an empty grid must not say there are no products. */
+  neverLoaded?: boolean;
 }
 
-/** The "Venta" screen beside the ticket: category tabs, merma banner, tap notices and the product grid. */
-export function SaleView({ products, inventory, shopId, category, onCategoryChange, spoilageActive, onExitSpoilage, notice, flashProductId, onSelect }: SaleViewProps) {
+function emptyText(products: number, neverLoaded: boolean): string {
+  if (products > 0) return "No hay productos en esta categoría.";
+  return neverLoaded ? "Sin catálogo todavía. Reintentando…" : "Todavía no hay productos publicados.";
+}
+
+/** The "Venta" screen beside the ticket: category tabs, merma banner and the product grid. */
+export function SaleView({ products, inventory, shopId, category, onCategoryChange, spoilageActive, onExitSpoilage, notice, flashProductId, onSelect, neverLoaded = false }: SaleViewProps) {
   const visible = useMemo(() => filterProducts(products, category), [products, category]);
   return (
     // min-w-0: the grid and the tabs may never push the ticket column off-screen (1024 px tablets).
-    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3">
-      <CategoryTabs value={category} onChange={onCategoryChange} />
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-2 max-sm:p-2">
+      {/* A tap notice is drawn over the tabs, never above the grid: no product moves under a finger. */}
+      <div className="relative">
+        <CategoryTabs value={category} onChange={onCategoryChange} />
+        {notice && (
+          // 2px past the bottom, to cover the tabs' key edge as well.
+          <div className="pointer-events-none absolute inset-x-0 top-0 -bottom-0.5 z-10">
+            <Notice tone={notice.tone} fill>
+              <span className="text-lg font-semibold max-sm:text-base">{notice.text}</span>
+            </Notice>
+          </div>
+        )}
+      </div>
       {spoilageActive && (
-        <div role="status" className="flex items-center gap-3 rounded-2xl border-2 border-alert bg-alert-soft py-1 pl-4 pr-1 text-alert">
+        <div role="status" className="flex items-center gap-3 rounded-card border-2 border-alert bg-alert-soft py-1 pr-1 pl-4 text-alert-ink">
           <Trash2 className="size-7 shrink-0" aria-hidden />
-          <p className="min-w-0 flex-1 text-xl font-semibold">Modo merma: pesa y toca el producto</p>
+          <p className="min-w-0 flex-1 text-xl font-semibold max-sm:text-base">Modo merma: pesa y toca el producto</p>
           <Button variant="ghost" icon={<X className="size-6" aria-hidden />} onClick={onExitSpoilage} className="shrink-0">
             Salir
           </Button>
         </div>
       )}
-      {notice && (
-        <Notice tone={notice.tone}>
-          <span className="text-lg font-semibold">{notice.text}</span>
-        </Notice>
-      )}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* The margin and padding leave room for the tiles' focus ring and edge. */}
+      <div className="-m-1 min-h-0 flex-1 overflow-y-auto p-1">
         {visible.length === 0 ? (
-          <p className="p-8 text-center text-lg text-ink-muted">{products.length === 0 ? "Todavía no hay productos publicados." : "No hay productos en esta categoría."}</p>
+          <p className="p-8 text-center text-lg text-ink-muted">{emptyText(products.length, neverLoaded)}</p>
         ) : (
           <ProductGrid products={visible} inventory={inventory} shopId={shopId} flashProductId={flashProductId} onSelect={onSelect} />
         )}

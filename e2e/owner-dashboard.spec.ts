@@ -8,7 +8,7 @@ import { enableScaleSimulator, nextPost, openTill, ticket, weighAndTap } from ".
 
 test("a sale on the Shop 1 till shows up in the owner's figures for today", async ({ till, owner }) => {
   await owner.goto("/admin");
-  const before = await todayOnDashboard(owner, "Shop 1");
+  const before = await todayOnDashboard(owner, "Tienda 1");
 
   await openTill(till);
   await enableScaleSimulator(till);
@@ -18,7 +18,7 @@ test("a sale on the Shop 1 till shows up in the owner's figures for today", asyn
   const sale = RecordSaleResponseSchema.parse(await (await saleResponse).json());
 
   await owner.reload();
-  expect(await todayOnDashboard(owner, "Shop 1")).toEqual({
+  expect(await todayOnDashboard(owner, "Tienda 1")).toEqual({
     revenueCents: before.revenueCents + toCents(sale.total_amount),
     tickets: before.tickets + 1,
   });

@@ -13,6 +13,10 @@ const QUICK_WEIGHTS = [
   { grams: 2000, label: "2 kg" },
 ] as const;
 
+// Phones: one row that scrolls sideways, quick weights first, so the grid keeps its height.
+const QUICK_KEY = "num shrink-0 max-sm:min-w-16 max-sm:gap-1 max-sm:px-3";
+const QUICK_ICON = "size-5 max-sm:hidden";
+
 /**
  * Slider fallback when there is no scale (testing / unsupported browsers). 0–15 kg in 5 g steps.
  * Renders nothing unless the simulator is on (Ajustes de la balanza → Usar simulador).
@@ -21,8 +25,11 @@ export function ScaleSimulatorPanel({ controller }: { controller: ScaleControlle
   const scale = useScaleSnapshot(controller);
   if (scale.status !== "simulated") return null;
   return (
-    <section aria-label="Simulador de balanza" className="flex flex-wrap items-center gap-3 border-b border-warn/40 bg-warn-soft px-4 py-2">
-      <span className="inline-flex items-center gap-2 font-semibold text-warn">
+    <section
+      aria-label="Simulador de balanza"
+      className="flex flex-wrap items-center gap-3 border-b border-warn/40 bg-warn-soft px-4 py-2 max-sm:flex-nowrap max-sm:gap-2 max-sm:overflow-x-auto max-sm:px-2 max-sm:py-1.5"
+    >
+      <span className="inline-flex items-center gap-2 font-semibold text-warn-ink max-sm:sr-only">
         <SlidersHorizontal className="size-5" aria-hidden />
         Simulador
       </span>
@@ -35,15 +42,15 @@ export function ScaleSimulatorPanel({ controller }: { controller: ScaleControlle
         onChange={(e) => controller.setSimulatedGrams(Number(e.target.value))}
         aria-label="Peso simulado"
         aria-valuetext={formatKg(scale.grams)}
-        className="h-16 min-w-48 flex-1 cursor-pointer accent-primary"
+        className="h-16 min-w-48 flex-1 cursor-pointer accent-primary max-sm:order-last max-sm:min-w-40 max-sm:shrink-0"
       />
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 max-sm:shrink-0 max-sm:flex-nowrap max-sm:gap-1.5">
         {QUICK_WEIGHTS.map((q) => (
-          <Button key={q.grams} className="num" icon={<Weight className="size-5" aria-hidden />} onClick={() => controller.setSimulatedGrams(q.grams)}>
+          <Button key={q.grams} className={QUICK_KEY} icon={<Weight className={QUICK_ICON} aria-hidden />} onClick={() => controller.setSimulatedGrams(q.grams)}>
             {q.label}
           </Button>
         ))}
-        <Button icon={<RotateCcw className="size-5" aria-hidden />} onClick={() => controller.setSimulatedGrams(0)}>
+        <Button className={QUICK_KEY} icon={<RotateCcw className={QUICK_ICON} aria-hidden />} onClick={() => controller.setSimulatedGrams(0)}>
           Cero
         </Button>
       </div>

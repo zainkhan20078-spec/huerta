@@ -30,21 +30,21 @@ export interface CrateCountStepProps {
 }
 
 /**
- * The spec's sentence "Detected [ 15 ] crates of Tomate Daniela (50 left on factura).
- * Which shop are you unloading at?" with the editable count and one big button per shop.
+ * The spec's question ("Detected 15 crates of Tomate Daniela, 50 left on factura. Which shop are
+ * you unloading at?") in two steps: the editable count, then one big button per shop.
  */
 export function CrateCountStep({ line, shops, remaining, detected, prefill, crates, onCratesChange, pendingShop, error, onConfirm }: CrateCountStepProps) {
   const busy = pendingShop !== null;
   const blocked = busy || remaining <= 0;
   return (
     <>
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-3 text-2xl font-bold leading-snug">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-3 text-2xl leading-snug font-bold">
         <span>Detected</span>
         <NumberStepper value={crates} onChange={onCratesChange} min={1} max={Math.max(1, remaining)} label="Cajas a descargar" disabled={blocked} />
         <span>
           crates of {line.product_name} (<span className="num">{formatInt(remaining)}</span> left on factura). Which shop are you unloading at?
         </span>
-      </p>
+      </div>
 
       {remaining <= 0 && <Notice tone="error">Esta línea ya está descargada por completo. Elige otro producto.</Notice>}
       {line.status === "published" && remaining > 0 && (
@@ -59,21 +59,23 @@ export function CrateCountStep({ line, shops, remaining, detected, prefill, crat
       {prefill.noneDetected && remaining > 0 && <Notice tone="warn">La IA no ha contado cajas en la foto. Indica el número a mano.</Notice>}
       {error && <ErrorNotice error={error} signInHref={UNLOADING_SIGN_IN} />}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" role="group" aria-label="Tienda de descarga">
-        {shops.map((shop) => (
-          <Button
-            key={shop.id}
-            variant="primary"
-            size="xl"
-            fullWidth
-            icon={<Store className="size-7" aria-hidden />}
-            loading={pendingShop === shop.id}
-            disabled={blocked}
-            onClick={() => onConfirm(shop.id)}
-          >
-            {shop.name}
-          </Button>
-        ))}
+      <div className="flex flex-col gap-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" role="group" aria-label="Tienda de descarga">
+          {shops.map((shop) => (
+            <Button
+              key={shop.id}
+              variant="primary"
+              size="xl"
+              fullWidth
+              icon={<Store className="size-7" aria-hidden />}
+              loading={pendingShop === shop.id}
+              disabled={blocked}
+              onClick={() => onConfirm(shop.id)}
+            >
+              {shop.name}
+            </Button>
+          ))}
+        </div>
       </div>
     </>
   );

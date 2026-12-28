@@ -16,25 +16,29 @@ function dayLabel(day: string, today: string): string {
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1, 3)} ${day.slice(8, 10)}/${day.slice(5, 7)}`;
 }
 
-/** Phones: one row per day with the total first, then each shop and the margin on a second line. */
+/** Phones: one row per day with the total first, then each shop and the margin in four columns. */
 function WeekList({ days, shops, today }: WeekProps) {
   return (
     <Card className="sm:hidden">
       <ul aria-label="Ventas de los últimos 7 días" className="flex flex-col divide-y divide-line">
         {days.map((d) => (
-          <li key={d.day} className="flex flex-col gap-1 px-4 py-3">
+          <li key={d.day} className="flex flex-col gap-1.5 px-4 py-3">
             <p className="flex items-baseline justify-between gap-3">
               <span className="num font-semibold">{dayLabel(d.day, today)}</span>
-              <span className="num text-lg font-bold">{formatEur(d.total.revenue)}</span>
+              <span className="num cartel text-2xl">{formatEur(d.total.revenue)}</span>
             </p>
-            <p className="num flex flex-wrap gap-x-2 text-sm text-ink-muted">
+            <dl className="num grid grid-cols-4 gap-x-2 text-sm">
               {shops.map((s) => (
-                <span key={s.id} className="whitespace-nowrap">
-                  {s.name} {formatEur(d.byShop[s.id].revenue)} ·
-                </span>
+                <div key={s.id} className="min-w-0">
+                  <dt className="truncate text-ink-muted">{s.name}</dt>
+                  <dd className="font-semibold">{formatEur(d.byShop[s.id].revenue)}</dd>
+                </div>
               ))}
-              <span className="whitespace-nowrap">margen {formatEur(d.total.gross_margin_eur)}</span>
-            </p>
+              <div className="min-w-0">
+                <dt className="truncate text-ink-muted">Margen</dt>
+                <dd className="font-semibold">{formatEur(d.total.gross_margin_eur)}</dd>
+              </div>
+            </dl>
           </li>
         ))}
       </ul>

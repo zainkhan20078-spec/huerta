@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { centsIn } from "./money";
 
 export interface DayFigures {
@@ -7,12 +7,16 @@ export interface DayFigures {
 }
 
 /**
- * One shop's card under "Hoy" on the owner dashboard (/admin, already open). The cards are
- * the layout from 640 px up; the suite runs at 1280 px.
+ * One shop's row of the "Hoy" table on the owner dashboard (/admin, already open). Before the
+ * first sale of the day the table is replaced by "Todavía no hay ventas hoy.".
  */
 export async function todayOnDashboard(owner: Page, shop: string): Promise<DayFigures> {
-  const card = owner.getByRole("region", { name: /^Hoy · / }).getByRole("heading", { level: 3, name: shop }).locator("..");
-  const revenue = await card.getByRole("paragraph").first().innerText();
-  const tickets = await card.locator("div").filter({ has: owner.getByText("Tickets", { exact: true }) }).getByRole("definition").innerText();
+  const today = owner.getByRole("region", { name: /^Hoy, / });
+  await expect(today).toBeVisible();
+  if (await today.getByText("Todavía no hay ventas hoy.").isVisible()) return { revenueCents: 0, tickets: 0 };
+  // Columns after the shop name: ventas, tickets, ticket medio, margen.
+  const cells = today.getByRole("row").filter({ has: owner.getByRole("rowheader", { name: shop, exact: true }) }).getByRole("cell");
+  const revenue = await cells.nth(0).innerText();
+  const tickets = await cells.nth(1).innerText();
   return { revenueCents: centsIn(revenue), tickets: Number(tickets.replace(/\./g, "")) };
 }

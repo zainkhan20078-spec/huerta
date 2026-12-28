@@ -16,6 +16,8 @@ export interface ErrorScreenProps {
   homeHref?: string;
   /** Whole-page screens (root, global, till) centre themselves in the viewport. */
   fullPage?: boolean;
+  /** "info" for what is not a failure, such as a wrong address. */
+  tone?: "error" | "info";
 }
 
 /** Server digest of an error forwarded from a Server Component (matches the server logs). */
@@ -27,11 +29,11 @@ function errorDigest(error: unknown): string | null {
  * The one shape of every error / not-found boundary: an error Notice plus the ways
  * out (retry, home). Error details stay in the server logs; only the digest is shown.
  */
-export function ErrorScreen({ title, message, error, retry, retryLabel = "Reintentar", homeHref, fullPage }: ErrorScreenProps) {
+export function ErrorScreen({ title, message, error, retry, retryLabel = "Reintentar", homeHref, fullPage, tone = "error" }: ErrorScreenProps) {
   const digest = errorDigest(error);
   const body = (
     <div className={cn("mx-auto flex w-full max-w-xl flex-col gap-4", fullPage && "px-4")}>
-      <Notice tone="error" title={title}>
+      <Notice tone={tone} title={title}>
         {message}
         {digest && <span className="num mt-1 block text-sm">Ref.: {digest}</span>}
       </Notice>

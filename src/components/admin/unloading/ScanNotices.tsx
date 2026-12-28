@@ -26,7 +26,7 @@ function uploadHint(files: number, requests: number): string {
   return `${what} en ${formatCount(requests, { one: "envío", other: "envíos" })}. Puede tardar un minuto por envío.`;
 }
 
-/** "Scan Facturas": progress, the summary of what was read, or why nothing was. */
+/** "Escanear facturas": progress, the summary of what was read, or why nothing was. */
 export function InvoiceScanNotice({ state, onClose }: { state: InvoiceScanState; onClose: () => void }): ReactNode {
   switch (state.status) {
     case "idle":
@@ -67,7 +67,7 @@ export function InvoiceScanNotice({ state, onClose }: { state: InvoiceScanState;
   }
 }
 
-/** "Scan Crates (Descarga)": progress, or why the photo could not be used. A ready scan opens AssignShopModal instead. */
+/** "Escanear cajas": progress, or why the photo could not be used. A ready scan opens AssignShopModal instead. */
 export function CrateScanNotice({ state, onClose, onRetake }: { state: CrateScanState; onClose: () => void; onRetake: () => void }): ReactNode {
   switch (state.status) {
     case "idle":

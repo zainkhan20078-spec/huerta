@@ -45,7 +45,7 @@ export function CorrectUnloadingModal({ line, shops, onClose }: CorrectUnloading
       onClose={onClose}
       dismissible={!undo.pending}
       size="lg"
-      title={`Corregir descargas · ${line.product_name}`}
+      title={`Corregir descargas de ${line.product_name}`}
       footer={
         <Button variant="secondary" size="lg" fullWidth disabled={undo.pending} onClick={onClose}>
           Cerrar
@@ -64,14 +64,14 @@ export function CorrectUnloadingModal({ line, shops, onClose }: CorrectUnloading
         ) : (
           <ul className="flex flex-col gap-3">
             {events.map((ev) => (
-              <li key={ev.id} className="flex flex-col gap-3 rounded-2xl border border-line p-4 sm:flex-row sm:items-center sm:justify-between">
+              <li key={ev.id} className="flex flex-col gap-3 rounded-card border border-line p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-lg font-bold">
-                    {shopName(shops, ev.shop_id)} · <span className="num">{formatCount(ev.confirmed_crates, CRATE_WORDS)}</span>
+                    <span className="num">{formatCount(ev.confirmed_crates, CRATE_WORDS)}</span> en {shopName(shops, ev.shop_id)}
                   </p>
                   <p className="num text-sm text-ink-muted">
-                    {formatTimeMadrid(ev.created_at)}
-                    {ev.ai_detected_crates !== null ? ` · IA: ${formatInt(ev.ai_detected_crates)}` : " · manual"}
+                    A las {formatTimeMadrid(ev.created_at)}
+                    {ev.ai_detected_crates !== null ? `, la IA contó ${formatInt(ev.ai_detected_crates)}` : ", a mano"}
                   </p>
                 </div>
                 {ev.posted ? (
@@ -85,7 +85,7 @@ export function CorrectUnloadingModal({ line, shops, onClose }: CorrectUnloading
                       No
                     </Button>
                     <Button variant="danger" icon={<Trash2 className="size-5" aria-hidden />} loading={undo.pending} onClick={() => remove(ev)}>
-                      Borrar
+                      Sí, deshacer
                     </Button>
                   </div>
                 ) : (

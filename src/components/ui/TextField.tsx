@@ -34,8 +34,8 @@ export function TextField({ id, label, value, onValueChange, suffix, leading, er
       </label>
       <div
         className={cn(
-          "flex min-h-16 items-center gap-2 rounded-xl border bg-surface px-4 focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary",
-          error ? "border-alert" : "border-line",
+          "flex min-h-16 items-center gap-2 rounded-key border bg-surface px-4 focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary",
+          error ? "border-alert" : "border-field",
         )}
       >
         {leading && <span className="flex shrink-0 items-center text-ink-muted">{leading}</span>}
@@ -52,7 +52,7 @@ export function TextField({ id, label, value, onValueChange, suffix, leading, er
         {suffix && <span className={cn("shrink-0 text-ink-muted", type.suffix)}>{suffix}</span>}
       </div>
       {error ? (
-        <p id={`${id}-error`} className="text-sm font-semibold text-alert">
+        <p id={`${id}-error`} className="text-sm font-semibold text-alert-ink">
           {error}
         </p>
       ) : (

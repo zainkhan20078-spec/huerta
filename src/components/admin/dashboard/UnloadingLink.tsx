@@ -7,7 +7,7 @@ export function UnloadingLink({ draftCount }: { draftCount: number }) {
   return (
     <Link
       href="/admin/unloading"
-      className="flex min-h-20 items-center gap-4 rounded-2xl border border-line bg-surface px-5 py-3 active:scale-[0.98] active:bg-canvas"
+      className="flex min-h-20 items-center gap-4 rounded-key border border-line bg-surface px-5 py-3 shadow-key active:scale-[0.98] active:bg-canvas active:shadow-none"
     >
       <Truck className="size-8 shrink-0 text-primary" aria-hidden />
       <span className="flex-1">

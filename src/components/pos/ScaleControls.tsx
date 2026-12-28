@@ -1,6 +1,6 @@
 "use client";
 
-import { Settings, SlidersHorizontal, Usb } from "lucide-react";
+import { LoaderCircle, Settings, SlidersHorizontal, Usb } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { TONE_CLASSES, type Tone } from "@/components/ui/tones";
@@ -29,24 +29,40 @@ export function scaleStatusText(scale: Pick<ScaleSnapshot, "status" | "error" | 
 
 /**
  * Top-bar scale status, the one action the current state needs, and the settings button.
- * "Conectar balanza" is secondary: "Cobrar" stays the till's only green action.
+ * "Conectar balanza" is secondary: "Cobrar" stays the till's only green action. Phones show the
+ * actions as icon keys with the same names.
  */
 export function ScaleControls({ controller, onOpenSettings }: { controller: ScaleController; onOpenSettings: () => void }) {
   const scale = useScaleSnapshot(controller);
   const status = scaleStatusText(scale);
   const needsConnect = scale.status === "idle" || scale.status === "error" || scale.status === "connecting";
+  const connecting = scale.status === "connecting";
   return (
     <div className="flex items-center gap-2">
-      <p className={cn("hidden max-w-56 text-sm font-semibold leading-tight xl:block", TONE_CLASSES[status.tone].text)}>{status.text}</p>
+      <p className={cn("hidden max-w-56 text-sm leading-tight font-semibold xl:block", TONE_CLASSES[status.tone].text)}>{status.text}</p>
       {needsConnect && (
-        <Button icon={<Usb className="size-6 text-warn" aria-hidden />} loading={scale.status === "connecting"} onClick={controller.connect}>
-          Conectar balanza
-        </Button>
+        <>
+          <Button icon={<Usb className="size-6 text-warn" aria-hidden />} loading={connecting} onClick={controller.connect} className="max-sm:hidden">
+            Conectar balanza
+          </Button>
+          <IconButton
+            label="Conectar balanza"
+            variant="secondary"
+            icon={connecting ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden /> : <Usb className="text-warn" aria-hidden />}
+            disabled={connecting}
+            aria-busy={connecting || undefined}
+            onClick={controller.connect}
+            className="sm:hidden"
+          />
+        </>
       )}
       {scale.status === "unsupported" && (
-        <Button icon={<SlidersHorizontal className="size-6" aria-hidden />} onClick={controller.enableSimulation}>
-          Usar simulador
-        </Button>
+        <>
+          <Button icon={<SlidersHorizontal className="size-6" aria-hidden />} onClick={controller.enableSimulation} className="max-sm:hidden">
+            Usar simulador
+          </Button>
+          <IconButton label="Usar simulador" variant="secondary" icon={<SlidersHorizontal aria-hidden />} onClick={controller.enableSimulation} className="sm:hidden" />
+        </>
       )}
       <IconButton label="Ajustes de la balanza" variant="secondary" icon={<Settings aria-hidden />} onClick={onOpenSettings} />
     </div>

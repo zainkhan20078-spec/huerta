@@ -14,7 +14,7 @@ export type InvoiceScanState =
   /** `fileErrors`: why each file could not be read, when the server said so (else []). */
   | { status: "error"; code: string; message: string; fileErrors: ParseInvoicesResponse["errors"] };
 
-/** "Scan Facturas": compress -> POST /api/ai/parse-invoices (in batches) -> summary; `onParsed` refreshes the drafts. */
+/** "Escanear facturas": compress -> POST /api/ai/parse-invoices (in batches) -> summary; `onParsed` refreshes the drafts. */
 export function useInvoiceScan(onParsed: () => void) {
   const [state, setState] = useState<InvoiceScanState>({ status: "idle" });
 

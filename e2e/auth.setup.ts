@@ -8,15 +8,15 @@ import { enterPin } from "./support/login";
  * PIN attempts of earlier runs never count against it.
  */
 
-setup("STAFF_PIN unlocks the Shop 1 till", async ({ page }) => {
+setup("STAFF_PIN unlocks the Tienda 1 till", async ({ page }) => {
   await page.goto("/pos/1");
   await expect(page).toHaveURL(/\/login\?next=%2Fpos%2F1$/);
-  await expect(page.getByRole("heading", { name: "Caja Shop 1 — PIN" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Caja Tienda 1 — PIN" })).toBeVisible();
 
   await enterPin(page, e2eEnv().staffPin);
 
   await expect(page).toHaveURL(/\/pos\/1$/);
-  await expect(page.getByRole("heading", { level: 1, name: /^Caja · / })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Caja / })).toBeVisible();
   await page.context().storageState({ path: authFile("staff") });
 });
 

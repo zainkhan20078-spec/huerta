@@ -133,6 +133,10 @@ const pctFmt = new Intl.NumberFormat(ES, { ...GROUPING, minimumFractionDigits: 0
 const intFmt = new Intl.NumberFormat(ES, { ...GROUPING, maximumFractionDigits: 0 });
 const crateFmt = new Intl.NumberFormat(ES, { ...GROUPING, minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const costFmt = new Intl.NumberFormat(ES, { ...GROUPING, minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const priceFmt = new Intl.NumberFormat(ES, { ...GROUPING, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const stockFineFmt = new Intl.NumberFormat(ES, { ...GROUPING, maximumFractionDigits: 1 });
+const stockWholeFmt = new Intl.NumberFormat(ES, { ...GROUPING, maximumFractionDigits: 0 });
+const cratesShortFmt = new Intl.NumberFormat(ES, { ...GROUPING, maximumFractionDigits: 1 });
 const plural = new Intl.PluralRules("es");
 
 /** 12.5 -> "12,50 €" */
@@ -195,6 +199,39 @@ export function formatCount(value: number, forms: CountWords): string {
 /** 3.25 -> "3,3" crates */
 export function formatCrates(value: number): string {
   return crateFmt.format(value);
+}
+
+// ---------------------------------------------------------------------------
+// Screen-only forms: rounded for reading at a glance. Bot messages and reports
+// keep the exact formatters above.
+// ---------------------------------------------------------------------------
+
+/** 1.79 -> "1,79": the large figure of a price card ("€/kg" is written small beside it). */
+export function formatPriceNumber(value: number): string {
+  return priceFmt.format(value);
+}
+
+/**
+ * Stock and intake weights: one decimal under 10 kg ("3,8 kg"), whole kilos from there up
+ * ("39 kg"). Never for a weighed quantity (scale, ticket, merma): those keep grams (formatKg).
+ */
+export function formatStockKg(grams: number): string {
+  const fmt = Math.abs(grams) < 10_000 ? stockFineFmt : stockWholeFmt;
+  // A few grams below zero round to "-0": show "0". (signDisplay "negative" throws on older browsers.)
+  const kg = fmt.format(grams / 1000);
+  return `${kg === "-0" ? "0" : kg} kg`;
+}
+
+/** 2 -> "2 cajas", 1 -> "1 caja", 0.8 -> "0,8 cajas": no trailing ",0". */
+export function formatCratesCount(value: number): string {
+  const shown = roundHalfUp(value, 1);
+  return `${cratesShortFmt.format(shown)} ${pluralWord(shown, CRATE_WORDS)}`;
+}
+
+/** 41.67 -> "42 %": margins, where decimals add nothing. */
+export function formatPercentWhole(value: number): string {
+  // "+ 0" turns a rounded -0 into 0.
+  return `${intFmt.format(roundHalfUp(value, 0) + 0)} %`;
 }
 
 /**

@@ -6,7 +6,7 @@
  * - warn: needs attention, nothing lost (amber)
  * - alert: failed or blocked (alert red, soft)
  * - neutral: plain information, counts
- * - promo: the OFERTA badge (solid alert red, white text)
+ * - promo: the OFERTA badge (the shop's yellow price card)
  */
 export type Tone = "ok" | "warn" | "alert" | "neutral" | "promo";
 
@@ -20,10 +20,10 @@ export interface ToneClasses {
 
 export const TONE_CLASSES: Record<Tone, ToneClasses> = {
   ok: { border: "border-primary/40", bg: "bg-primary-soft", text: "text-primary-press", dot: "bg-primary" },
-  warn: { border: "border-warn/40", bg: "bg-warn-soft", text: "text-warn", dot: "bg-warn" },
-  alert: { border: "border-alert/40", bg: "bg-alert-soft", text: "text-alert", dot: "bg-alert" },
+  warn: { border: "border-warn/40", bg: "bg-warn-soft", text: "text-warn-ink", dot: "bg-warn" },
+  alert: { border: "border-alert/40", bg: "bg-alert-soft", text: "text-alert-ink", dot: "bg-alert" },
   neutral: { border: "border-line", bg: "bg-surface", text: "text-ink", dot: "bg-ink-faint" },
-  promo: { border: "border-alert", bg: "bg-alert", text: "text-white", dot: "bg-white" },
+  promo: { border: "border-cartel", bg: "bg-cartel", text: "text-on-cartel", dot: "bg-on-cartel" },
 };
 
 /** border + background + text classes of a tone, for a bordered element. */

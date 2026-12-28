@@ -45,13 +45,13 @@ export function gramsForCrates(line: Pick<DraftLineDto, "crates_bought" | "total
 // Display
 // ---------------------------------------------------------------------------
 
-/** "Frutas Ebro SL · Marca Huerta Sol · Factura A-100" (supplier always, brand and number when known). */
+/** "Frutas Ebro SL, marca Huerta Sol, factura A-100" (supplier always, brand and number when known). */
 export function draftLineSubtitle(line: Pick<DraftLineDto, "supplier_name" | "invoice_source" | "brand_name" | "invoice_number">): string {
   const supplier = line.supplier_name ?? (line.invoice_source === "manual" ? "Entrada manual" : "Proveedor desconocido");
   const parts = [supplier];
-  if (line.brand_name) parts.push(`Marca ${line.brand_name}`);
-  if (line.invoice_number) parts.push(`Factura ${line.invoice_number}`);
-  return parts.join(" · ");
+  if (line.brand_name) parts.push(`marca ${line.brand_name}`);
+  if (line.invoice_number) parts.push(`factura ${line.invoice_number}`);
+  return parts.join(", ");
 }
 
 /** Picture of a draft card: the proposed crate crop, else the product's current POS image. */
@@ -156,9 +156,9 @@ export function otherChoices(drafts: readonly DraftLineDto[], excludeIds: Readon
  */
 export function pickLineNotice(analysis: AnalyzeCratePhotoResponse, drafts: readonly DraftLineDto[]): string {
   if (analysis.matched_invoice_line_id === null || analysis.confidence_score < AUTO_MATCH_MIN_CONFIDENCE) {
-    return "La IA no está segura de qué producto es. Elige la línea de la factura correcta.";
+    return "La IA no está segura de qué producto es. Elige la línea correcta de la factura.";
   }
-  if (autoMatchedLineId(analysis, drafts) !== null) return "Elige la línea de la factura correcta.";
+  if (autoMatchedLineId(analysis, drafts) !== null) return "Elige la línea correcta de la factura.";
   return "La línea que ha detectado la IA ya no tiene cajas pendientes. Elige otra línea.";
 }
 

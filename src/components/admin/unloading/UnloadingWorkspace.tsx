@@ -44,7 +44,7 @@ export function UnloadingWorkspace({ drafts, openPublished, shops }: DraftWorksp
 
   return (
     <div className="flex flex-col gap-6 pb-44">
-      <Toast text={toast} onDismiss={clearToast} placement="below-header" />
+      <Toast text={toast} onDismiss={clearToast} placement="owner" />
 
       <ScanPanel lines={unloadable} shops={shops} primary={drafts.length === 0} onAddManual={() => setModal({ kind: "manual" })} onDone={showToast} />
 

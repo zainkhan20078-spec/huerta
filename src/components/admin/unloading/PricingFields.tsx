@@ -18,7 +18,8 @@ import {
   type PricingIssue,
   type PricingState,
 } from "@/lib/admin/pricing";
-import { COST_SURCHARGE_PERCENT, formatPercent, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS } from "@/lib/money";
+import { cn } from "@/lib/cn";
+import { COST_SURCHARGE_PERCENT, formatPercent, formatPercentWhole, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS } from "@/lib/money";
 
 export interface PricingFieldsProps {
   /** Unique per card, used for input ids. */
@@ -32,7 +33,7 @@ export interface PricingFieldsProps {
   showIssues?: boolean;
 }
 
-const LOW_MARKUP_MESSAGE = `Markup por debajo del ${formatPercent(LOW_MARKUP_THRESHOLD_PERCENT)}`;
+const LOW_MARKUP_MESSAGE = `Margen sobre coste por debajo del ${formatPercent(LOW_MARKUP_THRESHOLD_PERCENT)}`;
 
 /** The messages of the issues whose code starts with `prefix`, or undefined when there are none. */
 function issueText(issues: readonly PricingIssue[], prefix: "MARKUP" | "PRICE"): string | undefined {
@@ -41,9 +42,10 @@ function issueText(issues: readonly PricingIssue[], prefix: "MARKUP" | "PRICE"):
 }
 
 /**
- * The pricing decision of one product: the two bi-directionally synced inputs of the spec,
- * "Markup %" (with the 20% Promo / 35% Standard / 50% Premium presets) and "Final Retail
- * Price (€/kg)", then the OFERTA switch. Logic lives in src/lib/admin/pricing.ts.
+ * The pricing decision of one product: the two bi-directionally synced inputs of the spec
+ * ("Margen sobre coste" with the 20 % oferta / 35 % normal / 50 % premium presets, and "Precio
+ * de venta") side by side where there is room, then the OFERTA switch. Logic lives in
+ * src/lib/admin/pricing.ts.
  */
 export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChange, disabled, showIssues = true }: PricingFieldsProps) {
   const low = isLowMarkup(state);
@@ -51,8 +53,9 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
   const issues = showIssues ? validatePricing(state) : [];
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2">
+    <div className="@container flex flex-col gap-4">
+      {/* Side by side from 26rem (the preset keys go under both), stacked on phones: markup, presets, price. */}
+      <div className="grid grid-cols-1 items-start gap-x-3 gap-y-3 @[26rem]:grid-cols-2">
         <TextField
           id={`${idPrefix}-markup`}
           label="Markup %"
@@ -68,7 +71,22 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
           leading={low ? <AlertTriangle className="size-6 text-alert" aria-hidden /> : undefined}
           error={issueText(issues, "MARKUP") ?? (low ? LOW_MARKUP_MESSAGE : undefined)}
         />
-        <div role="group" aria-label="Markup rápido" className={segmentGroupClass({ fullWidth: true })}>
+        <TextField
+          id={`${idPrefix}-price`}
+          label="Final Retail Price (€/kg)"
+          size="lg"
+          numeric
+          suffix="€/kg"
+          inputMode="decimal"
+          enterKeyHint="done"
+          disabled={disabled}
+          value={state.priceInput}
+          onValueChange={(raw) => onChange(setPrice(state, raw))}
+          onBlur={() => onChange(normalizePriceInput(state))}
+          error={issueText(issues, "PRICE")}
+          className="@max-[26rem]:order-last"
+        />
+        <div role="group" aria-label="Márgenes rápidos" className={cn(segmentGroupClass({ fullWidth: true }), "@[26rem]:col-span-2")}>
           {MARKUP_PRESETS.map((preset) => {
             const active = isPresetActive(state, preset.value);
             return (
@@ -87,32 +105,18 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
         </div>
       </div>
 
-      <TextField
-        id={`${idPrefix}-price`}
-        label="Final Retail Price (€/kg)"
-        size="lg"
-        numeric
-        suffix="€/kg"
-        inputMode="decimal"
-        enterKeyHint="done"
-        disabled={disabled}
-        value={state.priceInput}
-        onValueChange={(raw) => onChange(setPrice(state, raw))}
-        onBlur={() => onChange(normalizePriceInput(state))}
-        error={issueText(issues, "PRICE")}
-      />
-
-      <div className="text-sm text-ink-muted">
-        <p>
-          Margen bruto sobre venta: <span className="num font-bold text-ink">{margin === null ? "—" : formatPercent(margin)}</span>
-        </p>
-        <p>
-          Markup y margen incluyen IVA + recargo de equivalencia (<span className="num">{formatPercent(COST_SURCHARGE_PERCENT)}</span>) sobre el coste
-          proveedor.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-64 text-sm text-ink-muted">
+          <p>
+            Margen bruto sobre venta: <span className="num font-bold text-ink">{margin === null ? "—" : formatPercentWhole(margin)}</span>
+          </p>
+          <p>
+            Los dos márgenes incluyen IVA + recargo de equivalencia (<span className="num">{formatPercent(COST_SURCHARGE_PERCENT)}</span>) sobre el coste del
+            proveedor.
+          </p>
+        </div>
+        <Toggle label="OFERTA" checked={isPromo} disabled={disabled} onChange={onPromoChange} />
       </div>
-
-      <Toggle label="OFERTA" checked={isPromo} disabled={disabled} onChange={onPromoChange} className="self-start" />
     </div>
   );
 }

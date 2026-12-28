@@ -2,12 +2,21 @@
 
 import Image from "next/image";
 import { useState, type ReactNode } from "react";
-import { PromoBadge } from "@/components/ui/Badge";
 import { cn } from "@/lib/cn";
 import type { CategoryBracket } from "@/lib/contracts";
 import { isOptimizableProductImage, isSafeImageSrc } from "@/lib/images";
-import { formatPricePerKg } from "@/lib/money";
+import { formatPriceNumber } from "@/lib/money";
 import { CATEGORY_VISUAL, CategoryIcon } from "./CategoryIcon";
+
+/**
+ * Owner decision 3 (spec §S4/§S6 put the name and the price together on a scrim): the name goes
+ * under the photo and the price card stands alone on it. false draws the name back on top of
+ * the photo, and ProductGrid stops repeating it below.
+ */
+export const NAME_BELOW_PHOTO = true;
+
+/** Owner decision 2 (spec §S6 asked for bold 20 px): 30 px condensed. For 20 px: "text-xl font-bold leading-tight". */
+const PRICE_FIGURE = "cartel text-3xl leading-none";
 
 /** next/image `sizes`: till cards and the review card are at most ~260 px wide; thumbs are 5rem. */
 const IMAGE_SIZES = { card: "(min-width: 640px) 260px, 50vw", thumb: "80px" } as const;
@@ -15,7 +24,7 @@ const IMAGE_SIZES = { card: "(min-width: 640px) 260px, 50vw", thumb: "80px" } as
 interface TileBase {
   name: string;
   category: CategoryBracket;
-  /** products.image_url (or a draft's proposed crop). Unsafe or broken URLs get the tinted tile. */
+  /** products.image_url (or a draft's proposed crop). Unsafe or broken URLs get the photo-less tile. */
   imageUrl: string | null;
   /** Outer shape only (rounded-*, border): the tile itself has none. */
   className?: string;
@@ -24,31 +33,33 @@ interface TileBase {
 export type ProductTileProps =
   | (TileBase & {
       size: "card";
-      /** Bottom band, e.g. "2,99 €/kg". Omit where the price is edited next to the tile. */
+      /** The price card, e.g. "2,99" beside "€/kg". Omit where the price is edited next to the tile. */
       pricePerKg?: number;
-      /** Shows the OFERTA badge top-left. */
+      /** A yellow price card headed OFERTA. */
       promo?: boolean;
-      /** Top-right overlay (e.g. the till's "added" check); replaces the category glyph. */
+      /** Top-right overlay (the till's "added" check). */
       marker?: ReactNode;
+      /** The shop has none left: the photo turns grey. */
+      soldOut?: boolean;
     })
   | (TileBase & { size: "thumb" });
 
 /**
  * The 4:3 product picture, identical on the till and on the owner's screens.
- * - With a loadable photo: the photo, a dark scrim band with the name and the €/kg price.
- * - Without one (or when it fails to load): the category tint with the product NAME in
- *   large type, a small category glyph and a solid price band, so no tile reads as an
- *   empty placeholder.
+ * - With a loadable photo: the photo, with the price card bottom left.
+ * - Without one (or when it fails to load): white, a strip in the category colour, the product
+ *   NAME in large condensed type and the same price card. Most tiles look like this until photos
+ *   are published, so it must read well on its own.
  * Purely visual (aria-hidden): the caller names the product (button aria-label or heading).
  */
 export function ProductTile(props: ProductTileProps) {
   const { name, category, imageUrl, className } = props;
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const photo = isSafeImageSrc(imageUrl) && imageUrl !== failedSrc ? imageUrl : null;
-  const visual = CATEGORY_VISUAL[category];
+  const card = props.size === "card" ? props : null;
 
   return (
-    <div aria-hidden className={cn("@container relative aspect-[4/3] w-full overflow-hidden", photo ? "bg-canvas" : visual.tint, className)}>
+    <div aria-hidden className={cn("@container relative aspect-[4/3] w-full overflow-hidden", photo ? "bg-canvas" : "bg-surface", className)}>
       {photo && (
         <Image
           src={photo}
@@ -57,50 +68,47 @@ export function ProductTile(props: ProductTileProps) {
           sizes={IMAGE_SIZES[props.size]}
           unoptimized={!isOptimizableProductImage(photo)}
           onError={() => setFailedSrc(photo)}
-          className="object-cover"
+          className={cn("object-cover", card?.soldOut && "opacity-60 grayscale")}
         />
       )}
-      {props.size === "card" ? (
-        <CardOverlay name={name} category={category} hasPhoto={photo !== null} pricePerKg={props.pricePerKg} promo={props.promo ?? false} marker={props.marker} />
+      {!photo && <span className={cn("absolute inset-x-0 top-0 h-1.5", CATEGORY_VISUAL[category].strip)} />}
+      {card ? (
+        <CardFace name={name} hasPhoto={photo !== null} pricePerKg={card.pricePerKg} promo={card.promo ?? false} marker={card.marker} />
       ) : (
-        !photo && <CategoryIcon category={category} className={cn("absolute inset-0 m-auto size-8", visual.ink)} />
+        !photo && <CategoryIcon category={category} className="absolute inset-0 m-auto size-8 text-ink-faint" />
       )}
     </div>
   );
 }
 
-function CardOverlay({
-  name,
-  category,
-  hasPhoto,
-  pricePerKg,
-  promo,
-  marker,
-}: {
-  name: string;
-  category: CategoryBracket;
-  hasPhoto: boolean;
-  pricePerKg: number | undefined;
-  promo: boolean;
-  marker: ReactNode;
-}) {
-  const { ink } = CATEGORY_VISUAL[category];
-  const showBand = hasPhoto || pricePerKg !== undefined;
+function CardFace({ name, hasPhoto, pricePerKg, promo, marker }: { name: string; hasPhoto: boolean; pricePerKg: number | undefined; promo: boolean; marker: ReactNode }) {
+  const tagged = pricePerKg !== undefined || promo;
   return (
-    <div className="absolute inset-0 flex flex-col">
-      <div className="flex min-h-0 flex-1 items-start justify-between gap-2 p-2.5">
-        <div className="flex min-w-0 flex-col items-start gap-1.5">
-          {promo && <PromoBadge />}
-          {!hasPhoto && <p className={cn("line-clamp-2 text-lg font-semibold leading-tight wrap-break-word @[12rem]:text-2xl", ink)}>{name}</p>}
-        </div>
-        {marker ?? (!hasPhoto && <CategoryIcon category={category} className={cn("size-6 shrink-0 opacity-60", ink)} />)}
-      </div>
-      {showBand && (
-        <div className={cn("px-3 py-1.5 text-white", hasPhoto ? "bg-scrim" : "bg-ink")}>
-          {hasPhoto && <p className="truncate text-base font-semibold leading-tight">{name}</p>}
-          {pricePerKg !== undefined && <p className="num text-xl font-bold leading-tight">{formatPricePerKg(pricePerKg)}</p>}
+    <>
+      {!hasPhoto && (
+        // The name sits in the space above the price card (taller when it says OFERTA).
+        <div className={cn("absolute inset-x-0 top-1.5 flex items-center justify-center px-2 text-center", !tagged ? "bottom-0" : promo ? "bottom-16" : "bottom-12")}>
+          <p className="cartel line-clamp-2 text-3xl leading-none hyphens-auto wrap-break-word @max-[11rem]:text-2xl @max-[11rem]:leading-none">{name}</p>
         </div>
       )}
-    </div>
+      {hasPhoto && !NAME_BELOW_PHOTO && <p className="absolute inset-x-0 top-0 truncate bg-scrim px-2.5 py-1 text-base font-semibold text-white">{name}</p>}
+      {marker && <div className="absolute top-3 right-2">{marker}</div>}
+      {tagged && <PriceCard pricePerKg={pricePerKg} promo={promo} />}
+    </>
+  );
+}
+
+/** The price card, as on a crate in the shop: dark slate, or yellow for an offer. */
+function PriceCard({ pricePerKg, promo }: { pricePerKg: number | undefined; promo: boolean }) {
+  return (
+    <p className={cn("num absolute bottom-2 left-2 grid grid-cols-[auto_auto] items-baseline gap-x-1 rounded-tag px-2.5 py-1", promo ? "bg-cartel text-on-cartel" : "bg-pizarra text-white")}>
+      {promo && <span className="col-span-2 text-sm font-bold tracking-wide">OFERTA</span>}
+      {pricePerKg !== undefined && (
+        <>
+          <span className={PRICE_FIGURE}>{formatPriceNumber(pricePerKg)}</span>
+          <span className={cn("text-sm font-semibold", !promo && "text-tiza")}>€/kg</span>
+        </>
+      )}
+    </p>
   );
 }

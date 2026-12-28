@@ -10,8 +10,6 @@ export const metadata: Metadata = { title: "Encargado" };
  * (requireOwnerPage / action("owner")), not here: layouts do not re-render on client
  * navigation. Phones: title and "Salir" on one row, the nav full width under them.
  * From sm up: title, then the nav and "Salir" on the right of the same row.
- * The header's height sets the owner toast offset (ToastPlacement "below-header" in
- * src/components/ui/Toast.tsx): change both together.
  */
 export default function AdminLayout({ children }: { children: ReactNode }) {
   return (

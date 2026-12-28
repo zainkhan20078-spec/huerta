@@ -4,17 +4,17 @@ import { nextPost, openTill, serverStock, TILL_SYNC_TIMEOUT } from "./support/ti
 
 /** Spec §S6 "Pedir Traspaso": a till asks another shop for crates; the owner approves; the stock moves. */
 
-/** A Shop 3 stock cell the Shop 1 till can ask from: "Pedir traspaso de {product} desde Shop 3: {n} cajas disponibles". */
-const FROM_SHOP_3 = /^Pedir traspaso de (.+) desde Shop 3: /;
+/** A Tienda 3 stock cell the Tienda 1 till can ask from: "Pedir traspaso de {product} desde Tienda 3: {n} cajas disponibles". */
+const FROM_SHOP_3 = /^Pedir traspaso de (.+) desde Tienda 3: /;
 
-test("Shop 1 asks Shop 3 for a crate, the owner approves it and the crate's grams move between the shops", async ({ till, owner }) => {
+test("Tienda 1 asks Tienda 3 for a crate, the owner approves it and the crate's grams move between the shops", async ({ till, owner }) => {
   await openTill(till);
   await till.getByRole("radio", { name: "Stock Otras Tiendas" }).click();
 
-  // Whatever Shop 3 has in stock right now: earlier runs may have emptied some products.
+  // Whatever Tienda 3 has in stock right now: earlier runs may have emptied some products.
   const offer = till.getByRole("button", { name: FROM_SHOP_3 }).first();
   const product = FROM_SHOP_3.exec((await offer.getAttribute("aria-label")) ?? "")?.[1];
-  if (product === undefined) throw new Error("Shop 3 has nothing to transfer");
+  if (product === undefined) throw new Error("Tienda 3 has nothing to transfer");
   const before = { shop1: await serverStock(till, 1, product), shop3: await serverStock(till, 3, product) };
 
   // The stock table is shown whole and the screen scrolls, never its own box: with a long request
@@ -27,7 +27,7 @@ test("Shop 1 asks Shop 3 for a crate, the owner approves it and the crate's gram
 
   // The cashier scrolls to the cell: it must then be on screen whole, however long the request list below is.
   await offer.scrollIntoViewIfNeeded();
-  await expect(offer, `the ${product} cell of Shop 3`).toBeInViewport({ ratio: 1 });
+  await expect(offer, `the ${product} cell of Tienda 3`).toBeInViewport({ ratio: 1 });
   await offer.click();
   const dialog = till.getByRole("dialog", { name: "Pedir Traspaso" });
   const requestResponse = nextPost(till, "/api/pos/transfers");
@@ -36,16 +36,16 @@ test("Shop 1 asks Shop 3 for a crate, the owner approves it and the crate's gram
   expect(transfer).toMatchObject({ from_shop_id: 3, to_shop_id: 1, crates_requested: 1, status: "pending" });
 
   // The demo has no Telegram/WhatsApp bot: the request is stored and the till says to call the owner.
-  await expect(dialog.getByText("Solicitud enviada al encargado")).toBeVisible();
+  await expect(dialog.getByText("Traspaso guardado, pero sin avisar")).toBeVisible();
   await dialog.getByRole("button", { name: "Cerrar", exact: true }).click();
   // Newest first, so the first row for the product is this request.
-  const requestRow = till.getByRole("region", { name: "Traspasos pedidos por Shop 1" }).getByRole("listitem").filter({ hasText: product }).first();
+  const requestRow = till.getByRole("region", { name: "Traspasos pedidos por Tienda 1" }).getByRole("listitem").filter({ hasText: product }).first();
   await expect(requestRow).toContainText("Pendiente", { timeout: TILL_SYNC_TIMEOUT });
 
   await owner.goto("/admin");
   // Located by the transfer id: an older request with the same wording may still be pending.
   const card = owner.locator(`article[aria-labelledby="transfer-${transfer.id}"]`);
-  await expect(card).toHaveAccessibleName(`Shop 1 pide 1 caja de ${product} a Shop 3`);
+  await expect(card).toHaveAccessibleName(`Tienda 1 pide 1 caja de ${product} a Tienda 3`);
   await card.getByRole("button", { name: "Aprobar" }).click();
   await expect(card).toBeHidden();
 

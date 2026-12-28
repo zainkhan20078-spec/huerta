@@ -3,7 +3,8 @@ import { expect, test } from "./support/fixtures";
 import { nextPost } from "./support/till";
 
 /**
- * Spec §S2-§S3 "Scan Facturas": photos of the supplier's invoices become draft lines to price.
+ * Spec §S2-§S3 "Scan Facturas" ("Escanear facturas"): photos of the supplier's invoices become
+ * draft lines to price.
  * Without GEMINI_API_KEY the demo answers any image with a canned factura from one of its two
  * suppliers (src/lib/demo/ai-responder.ts), so the pipeline runs end to end with no AI account.
  */

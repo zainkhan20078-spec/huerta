@@ -57,7 +57,7 @@ export interface DraftLineDto {
 }
 
 export interface DraftWorkspaceDto {
-  /** Draft lines: the price cards, and everything "Approve & Push" sends. */
+  /** Draft lines: the price cards, and everything "Publicar en las 3 tiendas" sends. */
   drafts: DraftLineDto[];
   /**
    * Recently published lines that still have crates on the van. They can still be

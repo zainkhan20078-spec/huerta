@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/Badge";
 import { loadDashboard } from "@/lib/admin/queries";
 import { requireOwnerPage } from "@/lib/auth/page-auth";
 import { formatInt } from "@/lib/money";
-import { formatDateMadrid } from "@/lib/time";
+import { formatLongDayEs } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Resumen" };
 
@@ -23,12 +23,12 @@ export default async function AdminDashboardPage() {
   const { today, shops, days, priceMismatches, pendingTransfers, draftCount } = await loadDashboard();
 
   return (
-    <div className="flex flex-col gap-8 pb-8">
+    <div className="flex flex-col gap-6 pb-8">
       <section aria-labelledby="transfers-heading" className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <h2 id="transfers-heading" className="text-xl font-bold">
             Traspasos pendientes{" "}
-            <Badge tone="neutral" className="align-middle">
+            <Badge tone="neutral" shape="pill" className="align-middle">
               {formatInt(pendingTransfers.length)}
             </Badge>
           </h2>
@@ -41,7 +41,7 @@ export default async function AdminDashboardPage() {
 
       <section aria-labelledby="today-heading" className="flex flex-col gap-3">
         <h2 id="today-heading" className="text-xl font-bold">
-          Hoy · <span className="num">{formatDateMadrid(`${today}T12:00:00Z`)}</span>
+          Hoy, <span className="num">{formatLongDayEs(today)}</span>
         </h2>
         <TodayShopCards day={days[0]} shops={shops} />
       </section>
@@ -49,7 +49,7 @@ export default async function AdminDashboardPage() {
       <section aria-labelledby="mismatch-heading" className="flex flex-col gap-3">
         <h2 id="mismatch-heading" className="text-xl font-bold">
           Precios distintos hoy{" "}
-          <Badge tone="neutral" className="align-middle">
+          <Badge tone="neutral" shape="pill" className="align-middle">
             {formatInt(priceMismatches.reduce((acc, m) => acc + m.lines, 0))}
           </Badge>
         </h2>

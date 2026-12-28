@@ -17,6 +17,11 @@
 begin;
 
 -- -----------------------------------------------------------------------------
+-- Shops: Spanish demo names (the migration's rows are "Shop 1" to "Shop 3")
+-- -----------------------------------------------------------------------------
+update public.shops set name = 'Tienda ' || id where name like 'Shop %';
+
+-- -----------------------------------------------------------------------------
 -- Suppliers (fictional)
 -- -----------------------------------------------------------------------------
 insert into public.suppliers (id, name, tax_id) values
@@ -244,11 +249,11 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
--- Pending transfer: Shop 1 asks Shop 3 for 2 crates of Tomate Daniela.
+-- Pending transfer: Tienda 1 asks Tienda 3 for 2 crates of Tomate Daniela.
 -- -----------------------------------------------------------------------------
 insert into public.stock_transfers (id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, requested_at, requested_by)
 select 'e1000000-0000-4000-8000-000000000001', 3, 1, p.id, 2, 2 * p.default_crate_weight_grams::bigint,
-       now() - interval '20 minutes', 'Demo · Caja Shop 1'
+       now() - interval '20 minutes', 'Caja Tienda 1'
   from public.products p
  where p.id = 'b1000000-0000-4000-8000-000000000014'
 on conflict do nothing;

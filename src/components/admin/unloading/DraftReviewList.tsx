@@ -1,5 +1,4 @@
 import { PackageOpen } from "lucide-react";
-import { CategoryIcon } from "@/components/product/CategoryIcon";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { groupDraftsByCategory, type ResolvedDraft } from "@/lib/admin/drafts";
@@ -39,9 +38,10 @@ export function DraftReviewList({ drafts, shops, hasOpenPublished, onPricingChan
   return groupDraftsByCategory(drafts, (d) => d.line).map((group) => (
     <section key={group.category} aria-labelledby={headingId(group.category)} className="flex flex-col gap-3">
       <h2 id={headingId(group.category)} className="flex items-center gap-2 text-xl font-bold">
-        <CategoryIcon category={group.category} className="size-6 text-primary" />
         {group.category}
-        <Badge tone="neutral">{formatInt(group.items.length)}</Badge>
+        <Badge tone="neutral" shape="pill">
+          {formatInt(group.items.length)}
+        </Badge>
       </h2>
       <div className="flex flex-col gap-4">
         {group.items.map((d) => (
