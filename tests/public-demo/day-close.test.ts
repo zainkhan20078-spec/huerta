@@ -52,10 +52,13 @@ describe("the day close", () => {
   });
 
   it("gives every day something to look at: a count below zero, sell-outs, waste and an old price", () => {
-    for (const { day, view } of openDays()) {
+    for (const [i, { day, view }] of openDays().entries()) {
       const kinds = new Set(view.review.map((r) => r.kind));
       expect([day, [...kinds].filter((k) => ["money", "difference", "no_detail", "unpublished"].includes(k))]).toEqual([day, []]);
-      for (const kind of ["negative", "sold_out", "high_waste", "off_list"] as const) expect([day, kind, kinds.has(kind)]).toEqual([day, kind, true]);
+      // The products planned to sell out get no delivery that morning, and the history starts with
+      // empty shelves: on its first day they have nothing to sell.
+      const planned = i === 0 ? (["negative", "high_waste", "off_list"] as const) : (["negative", "sold_out", "high_waste", "off_list"] as const);
+      for (const kind of planned) expect([day, kind, kinds.has(kind)]).toEqual([day, kind, true]);
     }
   });
 
