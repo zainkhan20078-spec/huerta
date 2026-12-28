@@ -29,14 +29,28 @@ let cached: ServiceClient | null = null;
  * caller's session has been authorized (ARCHITECTURE.md §5).
  */
 export function getServiceClient(): ServiceClient {
-  if (cached) return cached;
+  cached ??= process.env.PUBLIC_DEMO === "1" ? demoModule().createDemoClient() : createShopClient();
+  return cached;
+}
+
+/**
+ * PUBLIC_DEMO is decided when the app is built (src/lib/public-demo/config.ts): a shop's build has
+ * no demo in it, and the demo's build has no client for a real database. "require", because the
+ * build of a shop then leaves the module out.
+ */
+function demoModule(): typeof import("../public-demo/client") {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  if (process.env.PUBLIC_DEMO === "1") return require("../public-demo/client");
+  throw new Error("not the public demo");
+}
+
+function createShopClient(): ServiceClient {
   const { url, serviceRoleKey } = getSupabaseServiceEnv();
-  cached = createClient<Database>(url, serviceRoleKey, {
+  return createClient<Database>(url, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     db: { timeout: DB_TIMEOUT_MS },
     global: { headers: { "x-application-name": "fruterias-server" }, fetch: fetchWithTimeout(REQUEST_TIMEOUT_MS) },
   });
-  return cached;
 }
 
 /** Storage bucket names (created by the init migration). */

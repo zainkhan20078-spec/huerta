@@ -8,7 +8,7 @@ import { DbNum } from "../supabase/values";
 
 /**
  * The canned scan of the public demo. The local demo's answer (../demo) with every supplier,
- * cost and weight replaced by the hosted demo's own invented ones (supabase/demo/setup.sql).
+ * cost and weight replaced by the hosted demo's own invented ones (supabase/demo/catalogue.sql).
  */
 
 const ProductRows = z.array(z.object({ name: z.string(), current_retail_price_per_kg: DbNum, default_crate_weight_grams: z.number() }));

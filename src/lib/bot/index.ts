@@ -1,7 +1,6 @@
 import "server-only";
 import { ConfigError, getBotSettings, getTelegramEnv, getTwilioEnv, type BotLocale, type BotProvider } from "@/lib/env";
 import { log } from "@/lib/log";
-import { isPublicDemo } from "@/lib/public-demo/state";
 import type { MessageStyle } from "./format";
 import { createTelegramApi, TelegramApiError } from "./telegram";
 import { createTwilioApi, sendTransferRequest, TwilioApiError } from "./whatsapp";
@@ -37,10 +36,8 @@ export function getBotLocale(): BotLocale {
   }
 }
 
-/** The configured owner channel, or null when its environment is incomplete (or in the public demo). */
-export async function resolveOwnerChannel(): Promise<OwnerChannel | null> {
-  // Public demo: no visitor may make the app send a Telegram or WhatsApp message.
-  if (await isPublicDemo()) return null;
+/** The configured owner channel, or null when its environment is incomplete. */
+export function resolveOwnerChannel(): OwnerChannel | null {
   try {
     const { provider, locale } = getBotSettings();
     if (provider === "telegram") return { provider, style: "telegram-html", locale, env: getTelegramEnv() };
@@ -97,7 +94,7 @@ export function renderOwnerText(message: OwnerMessage, style: MessageStyle, loca
 export async function sendOwnerMessage(message: OwnerMessage, options: SendOptions = {}): Promise<OwnerSendResult> {
   let channel: OwnerChannel | null;
   try {
-    channel = options.channel !== undefined ? options.channel : await resolveOwnerChannel();
+    channel = options.channel !== undefined ? options.channel : resolveOwnerChannel();
   } catch (err) {
     log.error("bot.channel_unavailable", {}, err);
     return { delivered: false, channel: "none", messageRef: null, error: "NOT_CONFIGURED" };

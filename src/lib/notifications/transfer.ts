@@ -120,7 +120,7 @@ export async function loadTransferRequestView(client: ServiceClient, transferId:
 
 export interface NotifyDeps {
   getClient: () => ServiceClient;
-  resolveChannel: () => OwnerChannel | null | Promise<OwnerChannel | null>;
+  resolveChannel: () => OwnerChannel | null;
   fetchImpl?: typeof fetch;
   now?: () => Date;
   /** The "Avisos" switch; absent = on. */
@@ -134,7 +134,7 @@ export async function notifyTransferRequestWith(transferId: string, deps: Notify
   const transferIdNorm = id.data.toLowerCase();
   try {
     if (deps.alertsOn && !(await deps.alertsOn())) return { delivered: false, reason: "switched_off" };
-    const channel = await deps.resolveChannel();
+    const channel = deps.resolveChannel();
     if (!channel) return { delivered: false, reason: "not_configured" };
     const client = deps.getClient();
     const loaded = await loadTransferRequestView(client, transferIdNorm);

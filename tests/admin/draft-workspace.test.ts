@@ -99,3 +99,20 @@ describe("loadDraftWorkspace", () => {
     expect((err as DbError).message).toMatch(/^invoice_lines\.open_published: unexpected shape \(.*crates_bought/);
   });
 });
+
+describe("loadDraftWorkspace in the public demo", () => {
+  it.each([
+    ["", 1000],
+    ["1", 150],
+  ])("with PUBLIC_DEMO=%j reads at most %i published lines", async (flag, max) => {
+    vi.stubEnv("PUBLIC_DEMO", flag);
+    try {
+      const fake = useDb({ draft: { data: [], error: null }, published: { data: [], error: null } });
+      await loadDraftWorkspace(NOW);
+      const published = fake.queries.find((call) => call.table === "invoice_lines" && statusOf(call) === "published")!;
+      expect(opArgs(published, "limit")).toEqual([[max]]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

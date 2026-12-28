@@ -7,7 +7,6 @@ import { TransferDecisionInputSchema, type TransferDecisionInput } from "@/lib/a
 import type { ActionResult, TransferStatus } from "@/lib/contracts";
 import { parseInput } from "@/lib/errors";
 import { requireFeature } from "@/lib/features/server";
-import { limitDemoWrite } from "@/lib/public-demo/limits";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
 import { shopName, type Shop } from "@/lib/shops";
 import { callRpc } from "@/lib/supabase/rpc-errors";
@@ -42,7 +41,6 @@ async function decide(source: string, decision: Decision, input: TransferDecisio
   return action(source, "owner", async () => {
     const { transfer_id } = parseInput(TransferDecisionInputSchema, input);
     await requireFeature("transfers");
-    await limitDemoWrite();
     const db = getServiceClient();
     const r =
       decision === "approve"

@@ -1,3 +1,5 @@
+import { restartDemo } from "@/lib/public-demo/actions";
+
 /** Height of the banner; the full-height screens (min-h-dvh, h-dvh) give it up. */
 const HEIGHT = "2.25rem";
 
@@ -21,6 +23,12 @@ export function DemoBanner() {
       <p lang="en" className="text-ink-muted">
         Simulated data<span className="max-sm:hidden">, not a real shop</span>.
       </p>
+      {/* Forgets this visitor's changes. */}
+      <form action={restartDemo} className="ml-auto">
+        <button type="submit" className="min-h-8 px-2 font-semibold underline">
+          Empezar de nuevo
+        </button>
+      </form>
     </aside>
   );
 }

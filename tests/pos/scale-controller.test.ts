@@ -161,16 +161,13 @@ describe("sources switched off in Funciones", () => {
 
 describe("ScaleController", () => {
   it("reports unsupported browsers and still allows the simulator", () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
     const { ctl } = setup({ serial: null });
     ctl.start();
     expect(ctl.getSnapshot().status).toBe("unsupported");
     ctl.enableSimulation();
-    ctl.setSimulatedGrams(1_234);
-    vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
-    expect(ctl.getSnapshot()).toMatchObject({ status: "simulated", grams: 1_235, stable: true });
+    ctl.setSimulatedGrams(20_000);
+    expect(ctl.getSnapshot()).toMatchObject({ status: "simulated", grams: 15_000, stable: true });
     ctl.setSimulatedGrams(-5);
-    vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
     expect(ctl.getSnapshot().grams).toBe(0);
     ctl.disableSimulation();
     expect(ctl.getSnapshot().status).toBe("unsupported");
@@ -351,7 +348,22 @@ describe("ScaleController", () => {
   });
 });
 
-describe("the simulated scale", () => {
+describe("the practice scale of a real shop", () => {
+  it("reads the chosen grams at once, still, and stops at 15 kg, as before the demo", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+    const ctl = new ScaleController({ getSerial: () => null, reducedMotion: () => false });
+    ctl.start();
+    ctl.enableSimulation();
+    for (const [asked, grams] of [[1_003, 1_003], [500, 500], [500, 500], [1.6, 2], [20_000, 15_000], [-5, 0]]) {
+      ctl.setSimulatedGrams(asked);
+      expect(ctl.getSnapshot()).toMatchObject({ grams, kg: grams / 1000, stable: true, overload: false });
+    }
+    expect(vi.getTimerCount()).toBe(0); // nothing is left moving
+    ctl.stop();
+  });
+});
+
+describe("the public demo's counter scale", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
   });
@@ -359,6 +371,7 @@ describe("the simulated scale", () => {
   function simulated(deps: ScaleControllerDeps = {}) {
     const ctl = new ScaleController({ getSerial: () => null, reducedMotion: () => false, ...deps });
     ctl.start();
+    ctl.useCounterScale();
     ctl.enableSimulation();
     return ctl;
   }
@@ -378,7 +391,7 @@ describe("the simulated scale", () => {
     expect(seen.every((r) => !r.stable && r.grams % 5 === 0)).toBe(true);
     expect(new Set(seen.map((r) => r.grams)).size).toBeGreaterThan(2);
     vi.advanceTimersByTime(100);
-    expect(reading(ctl)).toEqual({ grams: 1_005, stable: true, overload: false });
+    expect(reading(ctl)).toEqual({ grams: 1_015, stable: true, overload: false });
   });
 
   it("refuses a tap while moving, as with a real scale, and takes it once still", () => {
@@ -386,7 +399,7 @@ describe("the simulated scale", () => {
     ctl.setSimulatedGrams(500);
     expect(checkScaleWeight(ctl.getSnapshot(), { simulator: true })).toMatchObject({ ok: false, problem: "unstable" });
     vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
-    expect(checkScaleWeight(ctl.getSnapshot(), { simulator: true })).toEqual({ ok: true, grams: 500 });
+    expect(checkScaleWeight(ctl.getSnapshot(), { simulator: true })).toEqual({ ok: true, grams: 510 });
   });
 
   it("returns to zero when the goods are lifted off", () => {
@@ -413,13 +426,12 @@ describe("the simulated scale", () => {
   it("settles at once with reduced motion", () => {
     const ctl = simulated({ reducedMotion: () => true });
     ctl.setSimulatedGrams(750);
-    expect(reading(ctl)).toEqual({ grams: 750, stable: true, overload: false });
+    expect(reading(ctl)).toEqual({ grams: 760, stable: true, overload: false });
   });
 
-  it("weighs uneven amounts in the public demo, the same every run", () => {
+  it("weighs uneven amounts, the same every run", () => {
     const amounts = () => {
       const ctl = simulated({ reducedMotion: () => true });
-      ctl.varySimulatedWeights();
       return [500, 1_000, 500, 2_000].map((grams) => {
         ctl.setSimulatedGrams(grams);
         return reading(ctl).grams;
@@ -443,7 +455,6 @@ describe("the simulated scale", () => {
 
   it("tells the slider about a new choice even when the reading stays the same", () => {
     const ctl = simulated({ reducedMotion: () => true });
-    ctl.varySimulatedWeights();
     ctl.setSimulatedGrams(500); // reads 510
     const told = vi.fn();
     ctl.subscribe(told);

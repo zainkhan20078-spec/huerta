@@ -1,61 +1,33 @@
-import { existsSync, readFileSync } from "node:fs";
-import type { PGlite } from "@electric-sql/pglite";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { computeForecast } from "@/lib/forecast/advisor";
-import { demoImageSlugs } from "@/lib/public-demo/image-files";
 import { loadForecastInputs } from "@/lib/forecast/data";
+import type { DemoShop } from "@/lib/public-demo/engine";
 import type { ServiceClient } from "@/lib/supabase/server";
-import { one, readSql, rows } from "../sql/helpers";
-import { clientFor, markedProject, scalar } from "./harness";
+import { buildShop } from "../../scripts/build-public-demo.mjs";
+import { DemoShop as Shop } from "@/lib/public-demo/engine";
+import { readSql } from "../sql/helpers";
+import { Browser, closeAll, open, sql } from "./harness";
 
 /**
  * The demo's catalogue and its trade: invented prices, a calendar it follows, days that add
- * up to the gram and something to act on when closing them. The clock is faked, so the
- * database's now() is whatever date a test needs.
+ * up to the gram and something to act on when closing them.
  */
 
-/** Sets the clock of both JavaScript and PGlite. */
-const clockAt = (iso: string) => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date(iso));
-};
+const demoAt = (iso: string, history?: number): Promise<DemoShop> => open(Date.parse(iso), history);
+const rows = sql;
+const one = async <T>(shop: DemoShop, text: string): Promise<T> => (await sql<T>(shop, text))[0];
+const scalar = async <T>(shop: DemoShop, expression: string): Promise<T> => (await one<{ v: T }>(shop, `select ${expression} as v`)).v;
 
-/** Simulates up to the faked now, as visits would. */
-async function catchUp(pg: PGlite): Promise<void> {
-  for (let i = 0; i < 80; i++) {
-    await pg.exec("update public.public_demo_state set last_tick_at = null where id");
-    const result = await scalar<{ status: string; caught_up?: boolean }>(pg, "public.public_demo_tick(300)");
-    expect(result.status).toBe("ok");
-    if (result.caught_up) return;
-  }
-  throw new Error("never caught up");
-}
-
-/** The simulator draws from a secret salt: pinned, so every run trades the same. */
-const salt = process.env.DEMO_SALT ?? "5f0c2a1e-7b4d-4c3a-9e11-2d6a8b9c0f13";
-
-async function demoAt(iso: string): Promise<PGlite> {
-  clockAt(iso);
-  const pg = await markedProject();
-  await pg.exec(`update public.public_demo_state set id_salt = '${salt}' where id`);
-  await catchUp(pg);
-  return pg;
-}
-
-afterEach(() => {
-  vi.useRealTimers();
-});
+afterAll(closeAll);
 
 const DAY = (column: string) => `(${column} at time zone 'Europe/Madrid')::date`;
 
 describe("catalogue", () => {
-  let pg: PGlite;
+  let pg: DemoShop;
   beforeAll(async () => {
     pg = await demoAt("2027-03-10T12:00:00Z");
   }, 300_000);
-  afterAll(async () => {
-    await pg.close();
-  });
 
   it("has about 120 products on sale at any time of year, sold by weight, some only in season", async () => {
     const all = await one<{ total: number; active: number }>(pg, "select count(*)::int as total, count(*) filter (where is_active)::int as active from public.products");
@@ -78,7 +50,7 @@ describe("catalogue", () => {
 
     const ours = await rows<{ name: string; price: string; cost: string }>(
       pg,
-      "select p.name, p.current_retail_price_per_kg::text as price, d.cost_per_kg::text as cost from public.products p join public.public_demo_products d on d.product_id = p.id",
+      "select p.name, p.current_retail_price_per_kg::text as price, d.cost::text as cost from public.products p join demo.products d on d.product_id = p.id",
     );
     let compared = 0;
     for (const p of ours) {
@@ -103,32 +75,24 @@ describe("catalogue", () => {
     ).toBeGreaterThanOrEqual(75);
   });
 
-  it("gives a product a picture only when its file is there, and after a reset too", async () => {
-    const paths = () => rows<{ name: string; image_url: string }>(pg, "select name, image_url from public.products where image_url is not null order by name");
-    expect(await paths()).toEqual([]);
-    const slugs = "array['brocoli','platano-de-canarias','pimiento-de-padron','judia-de-embun','nispero','no-such-product']";
-    await pg.exec("update public.public_demo_state set last_tick_at = now(), simulated_until = now() where id");
-    await pg.exec(`select public.public_demo_tick(1, ${slugs})`);
-    const expected = [
-      ["Brócoli", "brocoli"],
-      ["Judía de Embún", "judia-de-embun"],
-      ["Níspero", "nispero"],
-      ["Pimiento de Padrón", "pimiento-de-padron"],
-      ["Plátano de Canarias", "platano-de-canarias"],
-    ].map(([name, slug]) => ({ name, image_url: `/demo/products/${slug}.webp` }));
-    expect(await paths()).toEqual(expected);
-    await pg.exec("update public.public_demo_state set last_tick_at = null where id; select public.public_demo_tick(1)");
-    expect(await paths()).toEqual(expected);
-    await pg.exec("select public.public_demo_reset()");
-    expect(await paths()).toEqual(expected);
-    // With the files of this checkout: every path has one, and every file has a product.
-    const files = demoImageSlugs();
-    await pg.exec(`update public.public_demo_state set last_tick_at = null where id`);
-    await pg.query("select public.public_demo_tick(1, $1::text[])", [files]);
-    const set = await paths();
-    for (const p of set) expect([p.name, existsSync(`public${p.image_url}`)]).toEqual([p.name, true]);
-    expect(set.map((p) => p.image_url.slice("/demo/products/".length, -".webp".length)).sort()).toEqual(files);
-  }, 300_000);
+  it("gives a product a picture only when its file is there", async () => {
+    const slugs = ["brocoli", "platano-de-canarias", "pimiento-de-padron", "judia-de-embun", "nispero", "no-such-product"];
+    const shop = await Shop.open(new Uint8Array((await buildShop(process.cwd(), slugs)).folder), "s", () => Date.parse("2027-03-10T12:00:00Z"), 0);
+    const paths = await rows<{ name: string; image_url: string }>(shop, "select name, image_url from public.products where image_url is not null order by name");
+    await shop.close();
+    expect(paths).toEqual(
+      [
+        ["Brócoli", "brocoli"],
+        ["Judía de Embún", "judia-de-embun"],
+        ["Níspero", "nispero"],
+        ["Pimiento de Padrón", "pimiento-de-padron"],
+        ["Plátano de Canarias", "platano-de-canarias"],
+      ].map(([name, slug]) => ({ name, image_url: `/demo/products/${slug}.webp` })),
+    );
+    // The files of this checkout: each belongs to a product.
+    const files = existsSync("public/demo/products") ? readdirSync("public/demo/products").filter((f) => f.endsWith(".webp")).length : 0;
+    expect(await scalar<number>(pg, "(select count(image_url)::int from public.products)")).toBe(files);
+  });
 
   it("stays well inside the API's 1000-row answers", async () => {
     // What the till, the dashboard and the advisor read in one go: products, then products by shop.
@@ -146,17 +110,10 @@ describe("catalogue", () => {
 });
 
 describe("several weeks of trade", () => {
-  let pg: PGlite;
+  let pg: DemoShop;
   // Around the new year: closed days (25 December, 1 and 6 January) and the Nochevieja rush.
   beforeAll(async () => {
-    pg = await demoAt("2026-12-23T23:00:00Z");
-    for (const day of ["2026-12-30", "2027-01-06", "2027-01-13"]) {
-      clockAt(`${day}T23:00:00Z`);
-      await catchUp(pg);
-    }
-  }, 600_000);
-  afterAll(async () => {
-    await pg.close();
+    pg = await demoAt("2027-01-13T23:00:00Z", 28);
   });
 
   it("reconciles every day, product and shop to the gram, from the records of each movement", async () => {
@@ -240,8 +197,8 @@ describe("several weeks of trade", () => {
 });
 
 describe("the buying recommendation", () => {
-  async function recommendation(pg: PGlite, day: string) {
-    const { rows: inputs, events } = await loadForecastInputs(clientFor(pg) as unknown as ServiceClient, day);
+  async function recommendation(pg: DemoShop, day: string) {
+    const { rows: inputs, events } = await loadForecastInputs(new Browser().client(pg) as unknown as ServiceClient, day);
     return computeForecast(day, inputs, events);
   }
 
@@ -252,35 +209,25 @@ describe("the buying recommendation", () => {
     ["the days before Reyes", "2027-01-04T05:00:00Z", "2027-01-04", 0.85],
   ])("is sensible for %s", async (_what, now, day, weekdayFactor) => {
     const pg = await demoAt(now);
-    try {
-      // Right after the nightly reset.
-      expect(await scalar<string>(pg, "public.public_demo_reset()")).toBe("reset");
-      const forecast = await recommendation(pg, day);
-      expect(forecast.closed).toBeNull();
-      expect(forecast.day_of_week_factor).toBe(weekdayFactor);
-      expect(forecast.products.length).toBeGreaterThan(90);
-      // Something to order, differences with the usual order, but not everything out of line.
-      expect(forecast.products.filter((p) => p.recommended_crates > 0).length).toBeGreaterThan(8);
-      expect(forecast.alerts.length).toBeGreaterThan(5);
-      // (A fiesta alerts every product; differences with the usual order must not.)
-      expect(forecast.alerts.filter((p) => p.alert_reasons.includes("baseline_delta")).length).toBeLessThan(forecast.products.length * 0.7);
-      for (const p of forecast.products) expect([p.product_name, p.recommended_crates <= 60]).toEqual([p.product_name, true]);
-      if (day === "2026-12-29") {
-        const grapes = forecast.products.find((p) => p.product_name === "Uva Blanca")!;
-        expect(grapes.fiesta_multiplier).toBe(3.5);
-      }
-    } finally {
-      await pg.close();
+    const forecast = await recommendation(pg, day);
+    expect(forecast.closed).toBeNull();
+    expect(forecast.day_of_week_factor).toBe(weekdayFactor);
+    expect(forecast.products.length).toBeGreaterThan(90);
+    // Something to order, differences with the usual order, but not everything out of line.
+    expect(forecast.products.filter((p) => p.recommended_crates > 0).length).toBeGreaterThan(8);
+    expect(forecast.alerts.length).toBeGreaterThan(5);
+    // (A fiesta alerts every product; differences with the usual order must not.)
+    expect(forecast.alerts.filter((p) => p.alert_reasons.includes("baseline_delta")).length).toBeLessThan(forecast.products.length * 0.7);
+    for (const p of forecast.products) expect([p.product_name, p.recommended_crates <= 60]).toEqual([p.product_name, true]);
+    if (day === "2026-12-29") {
+      const grapes = forecast.products.find((p) => p.product_name === "Uva Blanca")!;
+      expect(grapes.fiesta_multiplier).toBe(3.5);
     }
-  }, 300_000);
+  });
 
   it("says the shops are closed on a closed day", async () => {
     const pg = await demoAt("2027-01-01T11:00:00Z");
-    try {
-      expect(await recommendation(pg, "2027-01-01")).toMatchObject({ closed: { event_name: "Año Nuevo" }, products: [] });
-      expect(await scalar<number>(pg, `(select count(*)::int from public.sales where ${DAY("created_at")} = date '2027-01-01')`)).toBe(0);
-    } finally {
-      await pg.close();
-    }
-  }, 300_000);
+    expect(await recommendation(pg, "2027-01-01")).toMatchObject({ closed: { event_name: "Año Nuevo" }, products: [] });
+    expect(await scalar<number>(pg, `(select count(*)::int from public.sales where ${DAY("created_at")} = date '2027-01-01')`)).toBe(0);
+  });
 });

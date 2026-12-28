@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Session } from "@/lib/auth/session";
 import { ProductSchema, StockTransferSchema, type Product, type StockTransfer } from "@/lib/contracts";
 import { AppError } from "@/lib/errors";
-import { viewerOverrides } from "@/lib/features/server";
+import { overridesInForce } from "@/lib/features/server";
 import { withholdFromTill } from "@/lib/features/till";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc } from "@/lib/supabase/rpc-errors";
@@ -71,7 +71,7 @@ async function loadRecentTransfers(db: ServiceClient, session: Session, now: Dat
 export async function loadPosInventory(db: ServiceClient, session: Session, now: Date): Promise<PosInventoryResponse> {
   const [products, snapshot, transfers] = await Promise.all([loadActiveProducts(db), loadInventorySnapshot(db), loadRecentTransfers(db, session, now)]);
   const shared = snapshot.features?.overrides;
-  const overrides = await viewerOverrides(shared);
+  const overrides = overridesInForce(shared);
   const data = { products, inventory: snapshot.rows, max_ledger_id: snapshot.max_ledger_id, transfers };
   return { ...withholdFromTill(data, session, overrides), ...(shared === undefined ? {} : { features: overrides }) };
 }
