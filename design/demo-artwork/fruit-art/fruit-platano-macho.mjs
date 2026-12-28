@@ -1,5 +1,6 @@
-// Plátano macho, the cooking plantain: far bigger than a banana, flat-sided with hard
-// ridges, green going black in patches. Cut on the bias, as it is for the pan.
+// Plátano macho, the cooking plantain: a hand of three, far thicker than any banana,
+// flat-sided, turning from green to yellow with big black patches, still joined at
+// the cut stalk. One thick slice shows the salmon flesh.
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { dots, oval, poly, smooth, spine } from "../lib/shapes.mjs";
@@ -8,19 +9,22 @@ import { disc, stroke, swell } from "../fruit-kit.mjs";
 const art = {
   ground: INK.lavanda,
   draw(r) {
-    return [
-      plantain(r, "back", [[414, 40], [554, 62], [690, 132], [786, 244], [826, 356]], 138),
-      plantain(r, "front", [[310, 122], [450, 170], [592, 242], [710, 340], [790, 450]], 156),
-      chunk(r, 600, 466, 80, -12),
-      chunk(r, 724, 516, 74, 20),
+    // each finger runs from its neck at the stalk, lower right, to its tip
+    const hand = [
+      finger(r, "c", [[786, 438], [800, 286], [744, 122], [612, 6]], 128),
+      finger(r, "b", [[766, 456], [704, 302], [576, 164], [398, 90]], 138),
+      finger(r, "a", [[750, 482], [616, 388], [458, 278], [292, 232]], 144),
+      crown(r),
     ].join("");
+    return `<g transform="translate(-52 -14)">${hand}</g>` + slice(r, 566, 508, 68, -14);
   },
 };
 
 export default art;
 
-function plantain(r, id, points, width) {
-  const half = (t) => (width / 2) * Math.min(1, 0.3 + t * 2.6) * Math.min(1, 0.34 + (1 - t) * 3);
+function finger(r, id, points, width) {
+  // a narrow neck, thick nearly to the end, then a blunt point
+  const half = (t) => (width / 2) * Math.min(1, 0.4 + t * 2.8) * Math.min(1, 0.24 + (1 - t) * 3.4);
   const line = spine(points, 64);
   const at = (f) => line.map((p) => [p.x - p.ty * half(p.t) * f, p.y + p.tx * half(p.t) * f]);
   const body = poly([...at(1), ...at(-1).reverse()]);
@@ -29,67 +33,72 @@ function plantain(r, id, points, width) {
   const xs = line.map((p) => p.x);
   const ys = line.map((p) => p.y);
   const box = [Math.min(...xs) - 60, Math.min(...ys) - 60, Math.max(...xs) + 60, Math.max(...ys) + 60];
-
-  // the black patches that come before it turns yellow
-  let bruises = "";
-  let smudges = "";
-  for (const t of [0.16, 0.34, 0.5, 0.66, 0.84]) {
-    const p = line[Math.round(t * 64)];
-    const f = (r() - 0.5) * 1.2;
-    const [x, y] = [p.x - p.ty * half(p.t) * f, p.y + p.tx * half(p.t) * f];
+  const along = (t) => line[Math.round(t * 64)];
+  const patch = (t, f, long, wide, jitter) => {
+    const p = along(t);
     const rot = (Math.atan2(p.ty, p.tx) * 180) / Math.PI;
-    bruises += smooth(oval(x, y, 30 + r() * 26, 8 + r() * 10, { count: 11, jitter: 0.55, rot, r }));
-    smudges += smooth(oval(x + 6, y + 2, 9 + r() * 12, 3.5 + r() * 4, { count: 7, jitter: 0.5, rot, r }));
-  }
-  const tip = line[0];
-  const end = line[line.length - 1];
+    return smooth(oval(p.x - p.ty * half(t) * f, p.y + p.tx * half(t) * f, long, wide, { count: 13, rot, jitter, r }));
+  };
 
+  let black = "";
+  for (const [t, f] of [[0.2, -0.5], [0.42, 0.5], [0.62, -0.2], [0.8, 0.3]]) {
+    black += patch(t, f + (r() - 0.5) * 0.3, 24 + r() * 26, 13 + r() * 12, 0.5);
+  }
+  const tip = along(1);
   return [
-    ink(body, INK.bosque),
+    ink(body, INK.aceite),
     inside(
       `macho-${id}`,
       body,
-      // three flat faces, each its own ink
-      ink(band(-1, 0.5), INK.aceite) +
-        ink(band(-1, -0.04), INK.oliva) +
-        ink(band(-1, -0.58), INK.pera) +
-        ink(ridge(-0.04, 6), INK.paja) +
-        ink(ridge(0.5, 11), INK.umbria) +
-        ink(ridge(-0.58, 5), INK.aceite) +
-        ink(bruises, INK.nogal) +
-        ink(smudges, INK.key) +
-        ink(dots(r, 70, box, [1.8, 3.6]), INK.nogal),
+      // three flat faces with a hard ridge between each
+      ink(band(-0.34, 1), INK.oliva) +
+        ink(band(0.28, 1), INK.pera) +
+        ink(patch(0.34, -0.66, 62, 20, 0.4) + patch(0.68, 0.66, 52, 18, 0.4), INK.oro) +
+        ink(ridge(-0.34, 11), INK.umbria) +
+        ink(ridge(0.28, 8), INK.aceite) +
+        ink(black, INK.nogal) +
+        ink(patch(0.42, 0.5, 14, 7, 0.4) + patch(0.62, -0.2, 16, 8, 0.4), INK.key) +
+        ink(dots(r, 90, box, [1.8, 3.8]), INK.nogal),
     ),
-    stroke([[tip.x + tip.tx * 10, tip.y + tip.ty * 10], [tip.x - tip.tx * 20, tip.y - tip.ty * 20], [tip.x - tip.tx * 40, tip.y - tip.ty * 40 - 6]], [width * 0.3, 20], INK.nogal),
-    stroke([[end.x - end.tx * 16, end.y - end.ty * 16], [end.x + end.tx * 20, end.y + end.ty * 20], [end.x + end.tx * 46, end.y + end.ty * 46]], [width * 0.34, 30], INK.aceite),
-    ink(disc(r, end.x + end.tx * 48, end.y + end.ty * 48, 20, 17), INK.nogal),
+    stroke([[tip.x - tip.tx * 14, tip.y - tip.ty * 14], [tip.x + tip.tx * 8, tip.y + tip.ty * 8], [tip.x + tip.tx * 30, tip.y + tip.ty * 30]], [width * 0.26, 13], INK.nogal),
   ].join("");
 }
 
-/** A thick round cut off the fruit: five soft corners, thick skin, peach flesh, a three-rayed heart. */
-function chunk(r, cx, cy, R, rot) {
+/** The stub of the bunch stalk, cut across, where the three necks meet. */
+function crown(r) {
+  const knob = [[716, 476], [748, 434], [800, 420], [840, 446], [846, 500], [806, 544], [756, 546], [724, 520]];
+  return [
+    ink(smooth(knob), INK.aceite),
+    ink(smooth(knob.map(([x, y]) => [x * 0.93 + 46, y * 0.93 + 28])), INK.oliva),
+    stroke([[730, 470], [770, 486], [800, 478]], [18, 8], INK.umbria),
+    ink(smooth(oval(800, 516, 40, 30, { count: 11, rot: -30, jitter: 0.1, r })), INK.nogal),
+    ink(smooth(oval(798, 513, 30, 21, { count: 11, rot: -30, jitter: 0.12, r })), INK.paja),
+    ink([[786, 508], [802, 504], [812, 518], [794, 522]].map(([x, y]) => disc(r, x, y, 4)).join(""), INK.cuero),
+  ].join("");
+}
+
+/** A thick round off a fourth: heavy skin, salmon flesh, the faint three-part heart. */
+function slice(r, cx, cy, R, rot) {
   const corners = (f, dx = 0, dy = 0) =>
     smooth(
       Array.from({ length: 10 }, (_, i) => {
         const a = ((rot + i * 36) * Math.PI) / 180;
-        const rad = R * f * (i % 2 ? 0.9 : 1.04);
-        return [cx + dx + Math.cos(a) * rad, cy + dy + Math.sin(a) * rad * 0.9];
+        const rad = R * f * (i % 2 ? 0.91 : 1.05);
+        return [cx + dx + Math.cos(a) * rad, cy + dy + Math.sin(a) * rad * 0.88];
       }),
     );
-  let heart = "";
-  for (let i = 0; i < 3; i++) {
+  const heart = [0, 1, 2].map((i) => {
     const a = ((rot + 20 + i * 120) * Math.PI) / 180;
-    heart += swell([[cx, cy], [cx + Math.cos(a) * R * 0.2, cy + Math.sin(a) * R * 0.18], [cx + Math.cos(a) * R * 0.42, cy + Math.sin(a) * R * 0.38]], 9);
-    heart += disc(r, cx + Math.cos(a + 0.45) * R * 0.3, cy + Math.sin(a + 0.45) * R * 0.27, 4);
-    heart += disc(r, cx + Math.cos(a - 0.45) * R * 0.3, cy + Math.sin(a - 0.45) * R * 0.27, 4);
-  }
+    return swell([[cx, cy], [cx + Math.cos(a) * R * 0.22, cy + Math.sin(a) * R * 0.2], [cx + Math.cos(a) * R * 0.46, cy + Math.sin(a) * R * 0.4]], 5);
+  });
   return [
-    ink(corners(1, 14, 30), INK.umbria),
-    ink(corners(1, 8, 17), INK.aceite),
-    ink(corners(1), INK.oliva),
-    ink(corners(0.82), INK.paja),
-    ink(corners(0.64), INK.cream),
-    ink(heart, INK.canela),
-    ink(disc(r, cx, cy, 8), INK.cuero),
+    ink(corners(1, 12, 26), INK.umbria),
+    ink(corners(1, 6, 13), INK.aceite),
+    ink(corners(1), INK.pera),
+    ink(corners(0.77), INK.paja),
+    // rose printed thinly over straw makes the salmon of a plantain's flesh
+    ink(corners(0.77), INK.rosa, 'opacity="0.5"'),
+    ink(heart.join(""), INK.paja),
+    ink(dots(r, 16, [cx - R * 0.4, cy - R * 0.36, cx + R * 0.4, cy + R * 0.36], [1.8, 3]), INK.cuero),
   ].join("");
 }
