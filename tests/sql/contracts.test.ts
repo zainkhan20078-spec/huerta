@@ -16,8 +16,7 @@ import { createTestDb, EVERY_DAY, rows, setOpeningDays, setTills, unload, value 
 
 /**
  * One use of each shared contract, the way a feature uses it. Look here first when you start one;
- * the rules behind each are tested beside it (this folder, tests/lib). The database is real; only
- * what "Terminar" does is a stand-in.
+ * the rules behind each are tested beside it (this folder, tests/lib). The database is real.
  *
  * A delivery of tomatoes (2 crates of 10 kg at 1,00 €) and cola (3 cases of 12 for 36,00 €): one
  * crate and two cases to Shop 1. Shop 1 sells at the till, Shop 3 on its scale.
@@ -93,13 +92,8 @@ it("«¿Seguro?»: asked on the tablet with the poll's row, and answered in the 
 
 it("a tablet's entry: stored, sent with the moment, answered once; one SQL function for its kind", async () => {
   // private.apply_<kind>(event) returns the kind's result. It may raise, or ask with private.ask(): then nothing is stored.
-  await db.exec(`
-    create or replace function private.apply_day_finish(p_event public.till_events) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
-    begin
-      return jsonb_build_object('finished_at', p_event.occurred_at);
-    end; $$;`);
-  const stored = TillEventSchema.parse({ event_id: randomUUID(), kind: "day_finish", shop_id: 3, day: today, occurred_at: new Date().toISOString(), payload: { waste_done: true } });
-  expect(eventFeature(stored)).toBeNull(); // else: await requireFeatureAt(feature, shop_id, occurredAt)
+  const stored = TillEventSchema.parse({ event_id: randomUUID(), kind: "day_finish", shop_id: 3, day: today, occurred_at: new Date().toISOString(), payload: {} });
+  expect(eventFeature(stored)).toBe("close_shop"); // await requireFeatureAt(feature, shop_id, occurredAt)
   const request = TillEventRequestSchema.parse({ ...stored, sent_at: new Date().toISOString(), unsent_sales: 0 });
   // The route adds who is asking, from the session.
   const send = async () => TillEventAnswerSchema.parse(await value(db, "public.submit_till_event($1::jsonb)", [JSON.stringify({ ...request, actor: "staff" })]));

@@ -1,6 +1,6 @@
 import { sumEur, toCents } from "@/lib/money";
 import { mostThereCanBe, type StockRow } from "@/lib/stock";
-import { addDays } from "@/lib/time";
+import { addDays, daysBetween } from "@/lib/time";
 import type { Question, TillEventPayload } from "./events";
 import type { ClosingInfo, ScaleTotal } from "./types";
 
@@ -99,7 +99,7 @@ function previousOf(scaleNo: number, day: string, info: Pick<ClosingInfo, "scale
  * A day on which the tablet sold is refused to staff outright (DAY_HAS_TICKETS): the screen does
  * not offer this step then.
  */
-export function scaleQuestion(payload: ScaleSales, day: string, info: Pick<ClosingInfo, "today" | "previous_day" | "days" | "scale_totals">): Question | null {
+export function scaleQuestion(payload: ScaleSales, day: string, info: Pick<ClosingInfo, "today" | "previous_day" | "days" | "days_without_total" | "scale_totals">): Question | null {
   const answers = payload.answers ?? {};
   const covered = info.days.filter((d) => d.day >= payload.day_from && d.day <= day);
   if (covered.some((d) => d.tickets.count > 0) && answers.mixed === undefined) return { question: "mixed", data: { day } };
@@ -111,9 +111,12 @@ export function scaleQuestion(payload: ScaleSales, day: string, info: Pick<Closi
   const earlier = bookingsOf(info.scale_totals.filter((t) => t.day < payload.day_from));
   const last = earlier.at(0);
   const oneDay = payload.day_from === day;
-  if (last && oneDay && day === info.today && answers.skipped_day === undefined && info.previous_day > last.day) {
+  if (last && oneDay && answers.skipped_day === undefined) {
+    // Where nobody has said when the shop opens, only the day before today can be told.
     const sold = info.days.some((d) => d.day === info.previous_day && d.tickets.count > 0);
-    if (!sold) return { question: "skipped_day", data: { day: info.previous_day } };
+    const without = info.days_without_total ?? (day === info.today && !sold ? [info.previous_day] : []);
+    const skipped = without.filter((d) => d > last.day && d < payload.day_from);
+    if (skipped.length > 0) return { question: "skipped_day", data: { day: skipped[0], days: skipped } };
   }
 
   const used = payload.scales.filter(inUse);
@@ -144,15 +147,20 @@ export function scaleQuestion(payload: ScaleSales, day: string, info: Pick<Closi
   if (gone !== undefined && answers.scale_missing === undefined) return { question: "scale_missing", data: { scale_no: gone } };
 
   const takings = toCents(takingsOf(payload, info));
-  const singleDays = earlier.filter((b) => b.dayFrom === b.day && b.takings !== null).map((b) => toCents(b.takings ?? 0));
+  const singleDays = earlier.filter((b) => b.dayFrom === b.day).map((b) => toCents(b.takings ?? 0)).filter((cents) => cents > 0);
   const lastTakings = last && last.dayFrom === last.day ? toCents(last.takings ?? 0) : 0;
   const deducting = used.some((s) => s.deducts === true);
   if (oneDay && !deducting && answers.includes_previous === undefined && lastTakings > 0 && 2 * takings >= 3 * lastTakings) {
     return { question: "includes_previous", data: { last_day: last?.day, last_takings: lastTakings / 100, takings: takings / 100 } };
   }
-  const highest = Math.max(0, ...singleDays);
-  if (singleDays.length >= 3 && takings > 2 * highest && answers.much_higher === undefined) {
+  // A digit too many or too few, for each day covered. A day that took nothing says nothing.
+  const [highest, lowest] = [Math.max(...singleDays), Math.min(...singleDays)];
+  const covering = daysBetween(payload.day_from, day) + 1;
+  if (singleDays.length >= 3 && takings > 2 * highest * covering && answers.much_higher === undefined) {
     return { question: "much_higher", data: { takings: takings / 100, highest: highest / 100 } };
+  }
+  if (singleDays.length >= 3 && takings > 0 && 2 * takings < lowest && answers.much_lower === undefined) {
+    return { question: "much_lower", data: { takings: takings / 100, lowest: lowest / 100 } };
   }
   return null;
 }

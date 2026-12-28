@@ -80,6 +80,7 @@ export interface ScaleCase {
 
 const total = (printed_total: number, o: { scale_no?: number; was_reset?: boolean; deducts?: boolean } = {}) => ({ scale_no: 1, was_reset: true, printed_total, ...o });
 const LAST_NIGHT = [{ before: 1, scale: 1, total: 612.4 }] as const;
+const MONTH = [{ before: 3, scale: 1, total: 700 }, { before: 2, scale: 1, total: 650 }, { before: 1, scale: 1, total: 612.4 }] as const;
 const NOT_CLEARED = [{ before: 1, scale: 1, total: 612.4, reset: false }] as const;
 
 export const SCALE_CASES: readonly ScaleCase[] = [
@@ -106,5 +107,9 @@ export const SCALE_CASES: readonly ScaleCase[] = [
     answers: { includes_previous: "only_today" },
     asks: "much_higher",
   },
+  { name: "three days in one total, each of them an ordinary day", history: MONTH.map((h) => ({ ...h, before: h.before + 3 })), from: 2, scales: [total(1900)], asks: null },
+  { name: "a digit too few", history: MONTH, scales: [total(59.24)], asks: "much_lower" },
+  { name: "a digit too few, confirmed", history: MONTH, scales: [total(59.24)], answers: { much_lower: "yes" }, asks: null },
+  { name: "a slow day", history: MONTH, scales: [total(306.2)], asks: null },
   { name: "ten times as much with only one night to compare", history: LAST_NIGHT, scales: [total(5924)], answers: { includes_previous: "only_today" }, asks: null },
 ];

@@ -35,6 +35,11 @@ export const CashResultSchema = z.discriminatedUnion("status", [
     /** counted − expected: negative = "Faltan". */
     difference: DbNum.nullable(),
     float_left: DbNum.nullable(),
+    /** Charged that day after the money was counted, so not in the sum; null = nothing. */
+    after_count: z.object({ count: DbInt, total: DbNum, cash: DbNum }).nullable(),
+    /** The sum as far as it goes, where only the Bizum is missing: there is no verdict yet. */
+    without_bizum: DbNum.nullable(),
+    /** Of the sales the tablet still had to send then, those that have not arrived yet. */
     unsent_sales: DbInt,
     counted_at: z.string(),
     count_id: DbId,
@@ -43,6 +48,17 @@ export const CashResultSchema = z.discriminatedUnion("status", [
   }),
 ]);
 export type CashResult = z.infer<typeof CashResultSchema>;
+
+export const CashMovementSchema = z.object({
+  id: DbId,
+  direction: z.enum(["in", "out"]),
+  reason: z.string(),
+  amount: DbNum,
+  occurred_at: z.string(),
+  /** The movement this one takes back. */
+  cancels: DbId.nullable(),
+});
+export type CashMovement = z.infer<typeof CashMovementSchema>;
 
 /** One day of rpc cash_days(): the owner's month of one drawer. */
 export const CashDaysSchema = z.array(
@@ -54,37 +70,68 @@ export const CashDaysSchema = z.array(
       closed: z.boolean(),
       /** What the owner took out ("Para el encargado"). */
       withdrawn: DbNum,
+      /** Every version of the count, oldest first; the last one is the result above. */
+      counts: z.array(
+        z.object({
+          count_id: DbId,
+          counted_at: z.string(),
+          made_at: z.string(),
+          opening_float: DbNum.nullable(),
+          card_total: DbNum.nullable(),
+          bizum_total: DbNum.nullable(),
+          typed_takings: DbNum.nullable(),
+          counted: DbNum,
+          float_left: DbNum.nullable(),
+          /** The sum as the person saw it. */
+          shown: z.record(z.string(), z.unknown()).nullable(),
+        }),
+      ),
+      /** Entries taken back stay, with the one that takes them back. */
+      movements: z.array(CashMovementSchema),
     }),
   ),
 );
 export type CashDay = z.infer<typeof CashDaysSchema>[number];
 
-export const CashMovementSchema = z.object({
-  id: DbId,
-  direction: z.enum(["in", "out"]),
-  reason: z.string(),
-  amount: DbNum,
-  /** The movement this one takes back. */
-  cancels: DbId.nullable(),
-});
-export type CashMovement = z.infer<typeof CashMovementSchema>;
-
 export const ClosingDaySchema = z.object({
   day: z.string(),
   state: ShopDaySchema.shape.state,
+  /** null = not closed. */
   finished_at: z.string().nullable(),
-  waste_done: z.boolean(),
   /** The products of "Qué queda", fixed by the first count of that closing; null before it. */
   count_list: z.array(DbId).nullable(),
-  counted: z.array(DbId),
-  /** Entries taken back are gone. */
-  waste: z.array(z.object({ event_id: DbId, product_id: DbId, grams: DbInt.nullable(), units: DbInt.nullable() })),
+  /** How many it asks for, fixed or not; 0 = nothing to count, null = a past day that never began it. */
+  to_count: DbInt.nullable(),
+  /** The last answer for each product. */
+  counted: z.array(z.object({ product_id: DbId, grams: DbInt.nullable(), units: DbInt.nullable(), quarters: DbInt.nullable(), counted_at: z.string() })),
+  /** Entries taken back stay (voided_at), out of every sum. */
+  waste: z.array(
+    z.object({
+      event_id: DbId,
+      product_id: DbId,
+      grams: DbInt.nullable(),
+      units: DbInt.nullable(),
+      at: z.string(),
+      /** How it was entered; null on rows from before the queue. */
+      entry: z.enum(["scale", "typed", "crates", "units"]).nullable(),
+      voided_at: z.string().nullable(),
+      /** Only for the owner: it looked odd, somebody confirmed it, it was more than a week on its way. */
+      doubtful: z.boolean().optional(),
+      asked: z.boolean().optional(),
+      late: z.boolean().optional(),
+    }),
+  ),
   booking: z
     .object({
       id: DbId,
       day_from: z.string(),
+      day_to: z.string(),
       has_products: z.boolean(),
+      made_at: z.string(),
+      /** null = cannot be worked out: an earlier total it takes off is gone. */
       takings: DbNum.nullable(),
+      /** What stood here before it was put right, oldest first. */
+      earlier: z.array(z.object({ takings: DbNum.nullable(), made_at: z.string() })),
       scales: z.array(
         z.object({
           scale_no: DbInt,
@@ -97,6 +144,11 @@ export const ClosingDaySchema = z.object({
     })
     .nullable(),
   cash: CashResultSchema,
+  /**
+   * The change that should be in the drawer when the day begins: what the last count of the day before left. All
+   * null before the first count ever; `amount` null and `day` set: that day was not counted.
+   */
+  float: z.object({ amount: DbNum.nullable(), day: z.string().nullable(), after_cash: DbNum.nullable(), counted_before: z.boolean() }),
   movements: z.array(CashMovementSchema),
   tickets: z.object({ count: DbInt, total: DbNum, bizum: DbNum }),
 });
@@ -132,8 +184,9 @@ export const ChangedPriceSchema = z.object({
 });
 export type ChangedPrice = z.infer<typeof ChangedPriceSchema>;
 
-/** `closing` of rpc till_snapshot(p_shop_id): one shop, no costs, no margins, no other shop. */
+/** `closing` of rpc till_snapshot(p_shop_id), and rpc closing_info(p_shop_id, p_day): one shop, no costs, no margins. */
 export const ClosingInfoSchema = z.object({
+  /** The day it was asked for. */
   today: z.string(),
   /** The shop's opening day before today: the other day staff may still finish. */
   previous_day: z.string(),
@@ -142,14 +195,18 @@ export const ClosingInfoSchema = z.object({
   days: z.tuple([ClosingDaySchema, ClosingDaySchema]),
   /** At most 8. Used until count_list is fixed. */
   count_candidates: z.array(DbId),
+  /** Products counted here at least once: a first count is an opening balance (countQuestion). */
+  counted_before: z.array(DbId),
   /** Crates left in the shop whose price is not published yet: on the shelf, not in the stock. */
   waiting: z.array(z.object({ product_id: DbId, quantity: DbInt })),
-  /** What was left in the drawer last time; null the first day ever. */
-  float: z.object({ amount: DbNum, day: z.string() }).nullable(),
+  /** What a crate of the last delivery here weighs, only where the product's crates usually weigh something else. */
+  crate_grams: z.array(z.object({ product_id: DbId, grams: DbInt })),
+  /** Opening days since the last total with neither total nor ticket, oldest first, at most 6; null = opening days not set. */
+  days_without_total: z.array(z.string()).nullable(),
   /** The last 30 days, newest first. */
   scale_totals: z.array(ScaleTotalSchema),
-  /** null = this shop never confirmed any: every price is new. [] where the till sells. */
-  prices: z.array(ChangedPriceSchema).nullable(),
+  /** Comes with the list of prices for the scale (base step 3); until then it is absent. */
+  prices: z.array(ChangedPriceSchema).nullable().optional(),
 });
 export type ClosingInfo = z.infer<typeof ClosingInfoSchema>;
 
@@ -190,8 +247,8 @@ export const DayCountSchema = z.object({
 export type DayCount = z.infer<typeof DayCountSchema>;
 export const DayCountsSchema = z.array(DayCountSchema);
 
-/** The steps of "Cerrar tienda", in order. */
-export const CLOSING_STEPS = ["waste", "counts", "scale_sales", "cash_count"] as const;
+/** The steps of "Cerrar tienda", in order. Waste is noted all day and is none. */
+export const CLOSING_STEPS = ["counts", "scale_sales", "cash_count"] as const;
 export type ClosingStepId = (typeof CLOSING_STEPS)[number];
 export type StepStatus = "todo" | "partial" | "done";
 

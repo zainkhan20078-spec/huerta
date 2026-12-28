@@ -17,7 +17,8 @@ const rowOf = (c: StockCase): StockRow => ({
 });
 
 const emptyDay = (day: string): ClosingDay => ({
-  day, state: "missing", finished_at: null, waste_done: false, count_list: null, counted: [], waste: [], booking: null,
+  day, state: "missing", finished_at: null, count_list: null, to_count: 0, counted: [], waste: [], booking: null,
+  float: { amount: null, day: null, after_cash: null, counted_before: false },
   cash: { status: "none", cash_in: 0, cash_out: 0 }, movements: [], tickets: { count: 0, total: 0, bizum: 0 },
 });
 
@@ -29,7 +30,13 @@ function infoOf(c: Pick<ScaleCase, "history">): ClosingInfo {
     nights.set(h.before, [...(nights.get(h.before) ?? []), row]);
     return row;
   });
-  return { today: TODAY, previous_day: addDays(TODAY, -1), opening_days_set: true, days: [emptyDay(addDays(TODAY, -1)), emptyDay(TODAY)], count_candidates: [], waiting: [], float: null, scale_totals: totals.reverse(), prices: [] };
+  // The shop opens every day.
+  const last = Math.min(...c.history.map((h) => h.before));
+  const without = Number.isFinite(last) ? Array.from({ length: Math.min(last, 7) - 1 }, (_, i) => addDays(TODAY, i + 1 - Math.min(last, 7))) : [];
+  return {
+    today: TODAY, previous_day: addDays(TODAY, -1), opening_days_set: true, days: [emptyDay(addDays(TODAY, -1)), emptyDay(TODAY)],
+    count_candidates: [], counted_before: [], waiting: [], crate_grams: [], days_without_total: without, scale_totals: totals.reverse(),
+  };
 }
 
 const payloadOf = (c: ScaleCase) => ({ day_from: addDays(TODAY, -(c.from ?? 0)), scales: [...c.scales], answers: c.answers });
@@ -67,7 +74,7 @@ describe("a scale total", () => {
     const info = infoOf({ history: [] });
     const payload = { day_from: TODAY, scales: [{ scale_no: 1, printed_total: 100, was_reset: true }] };
     const id = "22222222-2222-4222-8222-222222222222";
-    info.days[1] = { ...info.days[1], booking: { id, day_from: TODAY, has_products: false, takings: 90, scales: [] } };
+    info.days[1] = { ...info.days[1], booking: { id, day_from: TODAY, day_to: TODAY, has_products: false, made_at: "2026-12-28T20:12:00Z", takings: 90, earlier: [], scales: [] } };
     expect(scaleQuestion(payload, TODAY, info)).toEqual({ question: "replace", data: { booking_id: id, takings: 90 } });
     expect(scaleQuestion({ ...payload, replaces: id }, TODAY, info)).toBeNull();
     info.days[1] = { ...info.days[1], booking: null, tickets: { count: 3, total: 12, bizum: 0 } };

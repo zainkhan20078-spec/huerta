@@ -105,9 +105,11 @@ export const ScaleSalesPayloadSchema = z.object({
   answers: z
     .object({
       skipped_day: z.literal("only_today").optional(),
-      includes_previous: z.enum(["only_today", "both_days"]).optional(),
+      /** "Sí, hoy y ayer" is no answer of its own: the scale then `deducts`, or day_from moves. */
+      includes_previous: z.literal("only_today").optional(),
       repeat: z.literal("yes_today").optional(),
       much_higher: z.literal("yes").optional(),
+      much_lower: z.literal("yes").optional(),
       scale_missing: z.literal("gone").optional(),
       unexplained: z.literal("accept").optional(),
       mixed: z.literal("different_sales").optional(),
@@ -122,6 +124,11 @@ export const CashCountPayloadSchema = z.object({
   bizum_total: AnsweredEurSchema,
   float_left: AnsweredEurSchema,
   counted: EurSchema,
+  /**
+   * When the money was counted: the last key of "Contado". Sales after it are not in the sum. A version made
+   * later, with the Bizum that was missing, repeats it.
+   */
+  counted_at: InstantSchema,
   /** Only in a shop with neither till nor scale totals. */
   typed_takings: EurSchema.optional(),
   /** The sum as the person saw it. */
@@ -129,8 +136,8 @@ export const CashCountPayloadSchema = z.object({
 });
 
 export const CASH_REASONS = {
-  out: ["supplier", "expense", "withdrawal", "owed"],
-  in: ["change_added", "debt_paid", "other"],
+  out: ["supplier", "expense", "withdrawal", "other"],
+  in: ["change_added", "other"],
 } as const;
 
 export const CashMovementPayloadSchema = z.union([
@@ -153,7 +160,8 @@ export const ShownPriceSchema = z
 
 export const PricesSetPayloadSchema = z.object({ prices: z.array(ShownPriceSchema).min(1).max(1000) });
 
-export const DayFinishPayloadSchema = z.object({ waste_done: z.boolean() });
+/** The shop has closed. The tablet sends it behind the entry that fills the last gap, or at "Terminar". */
+export const DayFinishPayloadSchema = z.object({});
 
 const envelope = {
   event_id: UuidSchema,
@@ -206,12 +214,11 @@ export const TillEventRequestSchema = z.discriminatedUnion("kind", [
 export type TillEventRequest = z.infer<typeof TillEventRequestSchema>;
 
 /**
- * The switch an entry belongs to; null = "Terminar", which has none. For the route:
- *   const feature = eventFeature(event);
- *   if (feature) await requireFeatureAt(feature, event.shop_id, occurredAt);
+ * The switch an entry belongs to. For the route:
+ *   await requireFeatureAt(eventFeature(event), event.shop_id, occurredAt);
  * with the time put right (correctedTime), so what was noted before the switch went off arrives.
  */
-export function eventFeature(event: Pick<TillEvent, "kind" | "payload">): FeatureKey | null {
+export function eventFeature(event: Pick<TillEvent, "kind" | "payload">): FeatureKey {
   switch (event.kind) {
     case "waste":
       return "waste";
@@ -226,7 +233,7 @@ export function eventFeature(event: Pick<TillEvent, "kind" | "payload">): Featur
     case "prices_set":
       return "scale_price_list";
     case "day_finish":
-      return null;
+      return "close_shop";
   }
 }
 
@@ -246,6 +253,7 @@ export const QUESTION_IDS = [
   "scale_missing",
   "includes_previous",
   "much_higher",
+  "much_lower",
 ] as const;
 export type QuestionId = (typeof QUESTION_IDS)[number];
 

@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { PGlite, type Transaction } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect } from "vitest";
+import { QuestionSchema, TillEventAnswerSchema, TillEventRequestSchema, type Question, type TillEventAnswer } from "@/lib/closing/events";
 import type { SaleItemInput } from "@/lib/contracts";
 import { migrationFiles as projectMigrationFiles, readScript, schemaScripts } from "../../scripts/lib/schema.mjs";
 
@@ -160,6 +161,20 @@ export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6] as const;
 /** A Madrid wall-clock time as an ISO instant. */
 export async function madridInstant(db: Db, day: string, time: string): Promise<string> {
   return value<string>(db, "to_char((($1 || ' ' || $2)::timestamp at time zone 'Europe/Madrid') at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')", [day, time]);
+}
+
+/** One entry of a tablet's queue, as the route sends it. `at`: when it was made (default: now, by the database's clock). */
+export async function submitEntry(db: Db, kind: string, shop: number, day: string, payload: object, o: { at?: string; actor?: "staff" | "owner"; id?: string; unsent?: number } = {}): Promise<TillEventAnswer> {
+  const now = await value<string>(db, "to_char(now() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')");
+  const request = TillEventRequestSchema.parse({ event_id: o.id ?? crypto.randomUUID(), kind, shop_id: shop, day, occurred_at: o.at ?? now, sent_at: now, unsent_sales: o.unsent ?? 0, payload });
+  return TillEventAnswerSchema.parse(await value(db, "public.submit_till_event($1::jsonb)", [JSON.stringify({ ...request, actor: o.actor ?? "staff" })]));
+}
+
+/** What an entry was refused with: the code, or the question that is still open. */
+export async function refusal(entry: Promise<unknown>): Promise<string | Question> {
+  const err = await entry.then(() => null, (e: PgError) => e);
+  if (err === null) throw new Error("The entry was stored.");
+  return err.message === "ANSWER_NEEDED" ? QuestionSchema.parse(JSON.parse(err.detail ?? "null")) : err.message;
 }
 
 export async function createProduct(db: Db, p: ProductFixture): Promise<string> {
