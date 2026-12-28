@@ -58,7 +58,7 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
       <div className="grid grid-cols-1 items-start gap-x-3 gap-y-3 @[26rem]:grid-cols-2">
         <TextField
           id={`${idPrefix}-markup`}
-          label="Markup %"
+          label="Margen sobre coste (%)"
           size="lg"
           numeric
           suffix="%"
@@ -73,7 +73,7 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
         />
         <TextField
           id={`${idPrefix}-price`}
-          label="Final Retail Price (€/kg)"
+          label="Precio de venta (€/kg)"
           size="lg"
           numeric
           suffix="€/kg"

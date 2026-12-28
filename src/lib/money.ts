@@ -10,9 +10,9 @@ export const DEFAULT_MARKUP_PERCENT = 35;
 /** Markup % below which the review screen renders the markup in alert red. */
 export const LOW_MARKUP_THRESHOLD_PERCENT = 15;
 export const MARKUP_PRESETS = [
-  { value: 20, label: "20% Promo" },
-  { value: 35, label: "35% Standard" },
-  { value: 50, label: "50% Premium" },
+  { value: 20, label: "20\u00a0% oferta" },
+  { value: 35, label: "35\u00a0% normal" },
+  { value: 50, label: "50\u00a0% premium" },
 ] as const;
 
 /**

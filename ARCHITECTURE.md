@@ -51,10 +51,12 @@ When the code and this file disagree, fix whichever is wrong in the same change.
    The browser never writes to Supabase.
 5. Money and weight math only through `src/lib/money.ts` (integer sub-units, half-up). Grams are integers everywhere.
 6. Business dates are **Europe/Madrid** days (`src/lib/time.ts`; SQL: `(ts AT TIME ZONE 'Europe/Madrid')::date`).
-7. User-facing text in **Spanish**, sentence case, except strings the spec quotes verbatim (kept as
-   written: "Scan Facturas", "Scan Crates (Descarga)", "Approve & Push to All 3 Cajas", "Detected …
-   crates of …", "+ Add Manual Item", "Stock Otras Tiendas", "Pedir Traspaso", "Cobrar", "OFERTA", status
-   pill texts). "Caja" is a crate or one till; the three tills together are "tiendas".
+7. User-facing text in plain **Spanish**, sentence case, one name per action. "Caja" is a crate or one
+   till ("Caja Tienda 1"); the three tills together are "tiendas". The spec's English labels are now:
+   "Escanear facturas", "Escanear cajas", "Publicar en las 3 tiendas", "¿Cuántas cajas de …?" + "¿En qué
+   tienda descargas?", "Añadir a mano", "Otras tiendas", "Pedir traspaso", "Margen sobre coste (%)",
+   "Precio de venta (€/kg)"; "Cobrar" and "OFERTA" are unchanged. Bot messages and reports keep their
+   own wording.
 8. **One rhythm per kind of work.** Route handlers use `route()`, server actions `action()`, the browser
    `requestJson()` / `useMutation()` (§4, §7). Expected failures are thrown as `AppError`; nothing returns error objects.
 9. **One logger: `src/lib/log.ts`** (§4.5). Nothing else in `src/` calls `console.*` (ESLint `no-console`

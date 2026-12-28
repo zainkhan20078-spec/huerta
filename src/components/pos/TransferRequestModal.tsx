@@ -60,7 +60,7 @@ export function TransferRequestModal({
       open
       onClose={onClose}
       dismissible={!send.pending}
-      title="Pedir Traspaso"
+      title="Pedir traspaso"
       footer={
         unalerted !== null ? (
           <Button fullWidth size="xl" icon={<X className="size-7" aria-hidden />} onClick={onClose}>
@@ -68,7 +68,7 @@ export function TransferRequestModal({
           </Button>
         ) : (
           <Button variant="primary" size="xl" fullWidth loading={send.pending} icon={<ArrowRightLeft className="size-7" aria-hidden />} onClick={() => void submit()}>
-            Pedir Traspaso
+            Pedir traspaso
           </Button>
         )
       }

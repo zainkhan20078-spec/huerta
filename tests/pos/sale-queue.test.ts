@@ -402,15 +402,15 @@ describe("queuePill", () => {
   const base: SaleQueueSnapshot = { ...INITIAL_QUEUE_SNAPSHOT, storage: "indexeddb" };
 
   it("says in plain Spanish whether sales are waiting, and how many", () => {
-    expect(queuePill(base, true)).toMatchObject({ tone: "ok", label: "Online • Sincronizado", count: null });
-    expect(queuePill(base, false)).toMatchObject({ tone: "warn", label: "Modo Offline • Sincronizado", count: null });
-    expect(queuePill({ ...base, pendingCount: 2 }, false)).toMatchObject({ tone: "warn", label: "Modo Offline • Pendiente (2)", count: 2 });
-    expect(queuePill({ ...base, pendingCount: 2, offline: true }, true)).toMatchObject({ tone: "warn", label: "Modo Offline • Pendiente (2)" });
-    expect(queuePill({ ...base, pendingCount: 1, syncing: true }, true)).toMatchObject({ label: "Online • Sincronizando (1)", count: 1 });
+    expect(queuePill(base, true)).toMatchObject({ tone: "ok", label: "En línea y al día", count: null });
+    expect(queuePill(base, false)).toMatchObject({ tone: "warn", label: "Sin conexión, nada pendiente", count: null });
+    expect(queuePill({ ...base, pendingCount: 2 }, false)).toMatchObject({ tone: "warn", label: "Sin conexión: 2 ventas por enviar", count: 2 });
+    expect(queuePill({ ...base, pendingCount: 2, offline: true }, true)).toMatchObject({ tone: "warn", label: "Sin conexión: 2 ventas por enviar" });
+    expect(queuePill({ ...base, pendingCount: 1, syncing: true }, true)).toMatchObject({ label: "Enviando ventas", count: 1 });
     expect(queuePill({ ...base, failedCount: 1 }, true)).toMatchObject({ tone: "error", label: "1 venta sin enviar: revisar", action: "failed" });
   });
 
   it("shows pending as offline while waiting for a backoff retry", () => {
-    expect(queuePill({ ...base, pendingCount: 1, nextRetryAt: 123 }, true).label).toBe("Modo Offline • Pendiente (1)");
+    expect(queuePill({ ...base, pendingCount: 1, nextRetryAt: 123 }, true).label).toBe("Sin conexión: 1 venta por enviar");
   });
 });

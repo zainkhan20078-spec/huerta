@@ -23,7 +23,7 @@ test("a manual item priced with the markup presets reaches the open till without
   await owner.goto("/admin/unloading");
   const drafts = owner.getByRole("article", { name: PRODUCT, exact: true });
   const draftsBefore = await drafts.count();
-  await owner.getByRole("button", { name: "+ Add Manual Item" }).click();
+  await owner.getByRole("button", { name: "Añadir a mano" }).click();
   const form = owner.getByRole("dialog", { name: "Añadir producto a mano" });
   await form.getByLabel("Producto", { exact: true }).fill(PRODUCT);
   await form.getByLabel("Coste proveedor", { exact: true }).fill("2,00");
@@ -32,21 +32,21 @@ test("a manual item priced with the markup presets reaches the open till without
   await form.getByRole("group", { name: "Cajas para Tienda 3" }).getByRole("button", { name: "Sumar 1" }).click();
 
   // Both directions of the pair: a preset rewrites the price, a typed price rewrites the markup.
-  const markup = form.getByLabel("Markup %", { exact: true });
-  const retailPrice = form.getByLabel("Final Retail Price (€/kg)", { exact: true });
-  await form.getByRole("button", { name: "50% Premium" }).click();
+  const markup = form.getByLabel("Margen sobre coste (%)", { exact: true });
+  const retailPrice = form.getByLabel("Precio de venta (€/kg)", { exact: true });
+  await form.getByRole("button", { name: "50 % premium" }).click();
   // 2,00 as printed -> 2,09 with IVA + recargo -> × 1,5.
   await expect(retailPrice).toHaveValue("3,14");
   await retailPrice.fill(price.typed);
   await expect(markup).toHaveValue(price.markup);
-  await expect(form.getByRole("button", { name: "50% Premium" })).toHaveAttribute("aria-pressed", "false");
+  await expect(form.getByRole("button", { name: "50 % premium" })).toHaveAttribute("aria-pressed", "false");
 
   await form.getByRole("button", { name: "Añadir", exact: true }).click();
   await expect(form).toBeHidden();
   await expect(owner.getByRole("button", { name: `${PRODUCT} añadido` })).toBeVisible();
   await expect(drafts).toHaveCount(draftsBefore + 1);
 
-  await owner.getByRole("button", { name: /^Approve & Push to All 3 Cajas/ }).click();
+  await owner.getByRole("button", { name: /^Publicar en las 3 tiendas/ }).click();
   const publish = owner.getByRole("dialog", { name: "Publicar en las 3 tiendas" });
   await expect(publish).not.toHaveCSS("max-width", "none");
   await publish.getByRole("button", { name: "Publicar", exact: true }).click();

@@ -21,7 +21,7 @@ export function OpenPublishedList({ lines, shops }: { lines: readonly DraftLineD
           {formatCount(pending, CRATE_WORDS)}
         </Badge>
       </h2>
-      <p className="text-ink-muted">Ya tienen precio en las tiendas. Descárgalas con «Scan Crates»: entran al momento en el inventario de la tienda.</p>
+      <p className="text-ink-muted">Ya tienen precio en las tiendas. Descárgalas con «Escanear cajas»: entran al momento en el inventario de la tienda.</p>
       <Card className="flex flex-col divide-y divide-line">
         {lines.map((l) => (
           <article key={l.invoice_line_id} aria-labelledby={`${l.invoice_line_id}-open`} className="flex flex-col gap-2 p-4">

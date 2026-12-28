@@ -18,7 +18,7 @@ export function PublishBar({ count, blocked, onOpen }: { count: number; blocked:
           </p>
         )}
         <Button variant="primary" size="xl" fullWidth disabled={count === 0} onClick={onOpen} icon={<CheckCheck className="size-7 shrink-0" aria-hidden />}>
-          <span className="text-lg leading-tight sm:text-xl">Approve &amp; Push to All 3 Cajas</span>
+          <span className="text-lg leading-tight sm:text-xl">Publicar en las 3 tiendas</span>
           <Badge tone="neutral" size="md" shape="pill">
             {formatInt(count)}
             <span className="sr-only"> productos</span>

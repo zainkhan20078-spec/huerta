@@ -18,12 +18,12 @@ test("a sale charged offline waits on the device and reaches the server once the
   const confirmation = ticket(till).getByText(/^Cobrado /);
   await expect(confirmation).toBeVisible();
   expect(centsIn(await confirmation.innerText())).toBe(expectedCents);
-  await expect(till.getByText("Modo Offline • Pendiente (1)", { exact: true })).toBeVisible();
+  await expect(till.getByText("Sin conexión: 1 venta por enviar", { exact: true })).toBeVisible();
   expect(await queuedSaleCount(till)).toBe(1);
 
   // The "online" event sends the queue at once (src/hooks/useSaleQueue.ts).
   await till.context().setOffline(false);
-  await expect(till.getByText("Online • Sincronizado", { exact: true })).toBeVisible();
+  await expect(till.getByText("En línea y al día", { exact: true })).toBeVisible();
   expect(await queuedSaleCount(till)).toBe(0);
   await expect.poll(() => serverStock(till, 1, product)).toBe(before - 500);
 });

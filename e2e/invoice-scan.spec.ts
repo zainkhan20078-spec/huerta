@@ -22,7 +22,7 @@ test("a scanned factura adds its lines to the price review", async ({ owner }) =
   const cardsBefore = await cards.count();
 
   const picker = owner.waitForEvent("filechooser");
-  await owner.getByRole("button", { name: "Scan Facturas" }).click();
+  await owner.getByRole("button", { name: "Escanear facturas" }).click();
   const parsed = nextPost(owner, "/api/ai/parse-invoices");
   await (await picker).setFiles(INVOICE_PHOTO);
   const response = await parsed;

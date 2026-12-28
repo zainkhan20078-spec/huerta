@@ -31,12 +31,12 @@ export function queuePill(s: SaleQueueSnapshot, browserOnline: boolean): QueuePi
   const offline = !browserOnline || s.offline;
   if (s.pendingCount > 0) {
     if (offline || (s.nextRetryAt !== null && !s.syncing)) {
-      return { tone: "warn", label: `Modo Offline • Pendiente (${s.pendingCount})`, count: s.pendingCount, action: "none", syncing: false };
+      return { tone: "warn", label: `Sin conexión: ${formatCount(s.pendingCount, SALE_WORDS)} por enviar`, count: s.pendingCount, action: "none", syncing: false };
     }
-    return { tone: "ok", label: `Online • Sincronizando (${s.pendingCount})`, count: s.pendingCount, action: "none", syncing: true };
+    return { tone: "ok", label: "Enviando ventas", count: s.pendingCount, action: "none", syncing: true };
   }
-  if (offline) return { tone: "warn", label: "Modo Offline • Sincronizado", count: null, action: "none", syncing: false };
-  return { tone: "ok", label: "Online • Sincronizado", count: null, action: "none", syncing: false };
+  if (offline) return { tone: "warn", label: "Sin conexión, nada pendiente", count: null, action: "none", syncing: false };
+  return { tone: "ok", label: "En línea y al día", count: null, action: "none", syncing: false };
 }
 
 /** What a "Reintentar" in the failed-sales dialog achieved (that retry also sends any other pending sale). */

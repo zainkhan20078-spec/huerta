@@ -9,7 +9,7 @@ const FROM_SHOP_3 = /^Pedir traspaso de (.+) desde Tienda 3: /;
 
 test("Tienda 1 asks Tienda 3 for a crate, the owner approves it and the crate's grams move between the shops", async ({ till, owner }) => {
   await openTill(till);
-  await till.getByRole("radio", { name: "Stock Otras Tiendas" }).click();
+  await till.getByRole("radio", { name: "Otras tiendas" }).click();
 
   // Whatever Tienda 3 has in stock right now: earlier runs may have emptied some products.
   const offer = till.getByRole("button", { name: FROM_SHOP_3 }).first();
@@ -29,9 +29,9 @@ test("Tienda 1 asks Tienda 3 for a crate, the owner approves it and the crate's 
   await offer.scrollIntoViewIfNeeded();
   await expect(offer, `the ${product} cell of Tienda 3`).toBeInViewport({ ratio: 1 });
   await offer.click();
-  const dialog = till.getByRole("dialog", { name: "Pedir Traspaso" });
+  const dialog = till.getByRole("dialog", { name: "Pedir traspaso" });
   const requestResponse = nextPost(till, "/api/pos/transfers");
-  await dialog.getByRole("button", { name: "Pedir Traspaso" }).click();
+  await dialog.getByRole("button", { name: "Pedir traspaso" }).click();
   const { transfer } = TransferRequestResponseSchema.parse(await (await requestResponse).json());
   expect(transfer).toMatchObject({ from_shop_id: 3, to_shop_id: 1, crates_requested: 1, status: "pending" });
 

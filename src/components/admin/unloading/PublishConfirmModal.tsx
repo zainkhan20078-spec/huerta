@@ -111,7 +111,7 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
 
         {summary.unassigned.length > 0 && (
           <Notice tone="warn" title="Cajas sin asignar a ninguna tienda">
-            Siguen en la furgoneta y no entran ahora en ningún inventario. Después de publicar podrás descargarlas con «Scan Crates» durante{" "}
+            Siguen en la furgoneta y no entran ahora en ningún inventario. Después de publicar podrás descargarlas con «Escanear cajas» durante{" "}
             <span className="num">{formatInt(OPEN_PUBLISHED_WINDOW_DAYS)}</span> días: entrarán al momento en el inventario de esa tienda.
             <ul className="mt-1 list-disc pl-5">
               {summary.unassigned.map((u) => (

@@ -80,14 +80,14 @@ export function ScanPanel({ lines, shops, primary, onAddManual, onDone }: ScanPa
             disabled={scanBusy}
             onClick={() => invoiceInputRef.current?.click()}
           >
-            Scan Facturas
+            Escanear facturas
           </Button>
           <Button variant={variant} size="xl" icon={<Camera className={iconClass} aria-hidden />} loading={crateScan.busy} disabled={scanBusy} onClick={openCamera}>
-            Scan Crates (Descarga)
+            Escanear cajas
           </Button>
         </div>
         <Button variant="secondary" size="lg" fullWidth icon={<ClipboardPlus className="size-6" aria-hidden />} onClick={onAddManual}>
-          + Add Manual Item
+          Añadir a mano
         </Button>
       </section>
 

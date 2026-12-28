@@ -15,7 +15,7 @@ export type PosTab = "venta" | "stock";
 // Phones drop the icons so the three keys of the second row fit.
 const TABS = [
   { value: "venta" as const, label: "Venta", icon: <ShoppingCart className="size-6 max-sm:hidden" aria-hidden /> },
-  { value: "stock" as const, label: "Stock Otras Tiendas", icon: <Store className="size-6 max-sm:hidden" aria-hidden /> },
+  { value: "stock" as const, label: "Otras tiendas", icon: <Store className="size-6 max-sm:hidden" aria-hidden /> },
 ];
 
 /**

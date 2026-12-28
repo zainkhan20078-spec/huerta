@@ -158,7 +158,7 @@ function duplicateLinesMessage(invoiceNumber: string | null, notSaved: readonly 
   if (n > MAX_NAMES_IN_DUPLICATE_MESSAGE) names += ` y ${n - MAX_NAMES_IN_DUPLICATE_MESSAGE} más`;
   const invoiceLabel = invoiceNumber ? `La factura nº ${invoiceNumber}` : "Esta factura";
   const lost = n === 1 ? "1 línea leída no se ha guardado" : `${n} líneas leídas no se han guardado`;
-  return `${invoiceLabel} ya estaba registrada y ${lost}: ${names}. ${n === 1 ? "Añádela" : "Añádelas"} con «+ Add Manual Item».`;
+  return `${invoiceLabel} ya estaba registrada y ${lost}: ${names}. ${n === 1 ? "Añádela" : "Añádelas"} con «Añadir a mano».`;
 }
 
 /**
@@ -225,7 +225,7 @@ export async function parseInvoiceFiles(files: readonly File[], options: { deadl
         errors.push({
           file: label,
           code: "INVALID_LINE",
-          message: `Línea «${shortName(outcome.productName)}» descartada: ${outcome.reason}. Añádela con «+ Add Manual Item».`,
+          message: `Línea «${shortName(outcome.productName)}» descartada: ${outcome.reason}. Añádela con «Añadir a mano».`,
           order,
         });
       }
