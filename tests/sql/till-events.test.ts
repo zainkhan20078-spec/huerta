@@ -100,12 +100,14 @@ describe("which day, judged by when it was made and never by when it arrives", (
 });
 
 describe("the tablet's clock", () => {
+  // The day of the oldest entry below: just after midnight that is yesterday.
+  const thatDay = madridToday(new Date(Date.now() - 12 * 60_000));
   const minutesAgo = (minutes: number, slow = 0) => new Date(Date.now() - minutes * 60_000 - slow).toISOString();
   const at = async (id: string) => Math.round((Date.now() - Date.parse((await one<{ at: string }>(db, "select to_json(occurred_at) #>> '{}' as at from public.till_events where event_id = $1", [id])).at)) / 60_000);
 
   it("is put right when it is off by more than 2 minutes, in either direction, and left alone below", async () => {
     for (const [slow, expected] of [[3 * 3_600_000, 10], [-26 * 3_600_000, 10], [60_000, 11]] as const) {
-      const event = body({ occurred_at: minutesAgo(10, slow), sent_at: minutesAgo(0, slow) });
+      const event = body({ day: thatDay, occurred_at: minutesAgo(10, slow), sent_at: minutesAgo(0, slow) });
       await submit(event);
       expect(await at(event.event_id), `clock ${slow} ms behind`).toBe(expected);
     }
