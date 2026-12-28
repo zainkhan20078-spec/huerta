@@ -107,7 +107,7 @@ scripts/                      gen-db-types.mjs, demo-reset.mjs, lib/schema.mjs (
                               build-public-demo.mjs, serve-public-demo.mjs, check-build.mjs (§10), check-calendar.mjs
 design/demo-artwork/          the source of the product pictures of the demos (its STYLE.md says how to draw one)
 tests/                        Vitest: api/, app/, auth/, lib/, pos/, admin/, ai/, automation/, features/, ui/, ops/,
-                              sql/, demo/, public-demo/; support/ holds the shared helpers
+                              sql/, demo/, public-demo/; support/ holds the shared helpers, load/ the simulations (§9)
 e2e/                          Playwright suite against the demo backend (§9; support/ holds the fixtures);
                               public-demo/ is the hosted demo's own (§10)
 .github/workflows/            CI (ci.yml), e2e (e2e.yml) and the weekly holiday-calendar check (calendar.yml)
@@ -489,6 +489,11 @@ Every screen allows pinch-zoom; `touch-action: manipulation` stops double-tap zo
 - Pure logic (scale parsing, pricing, forecast, report formatting, bot parsing, signatures, offline
   queue classification) has unit tests. `tests/ops/` covers the health route, instrumentation and the
   platform config.
+- `tests/load/` simulates whole days and many people at once, and compares every figure with a book of its own.
+  Started by hand, against this machine only; neither `npm run check` nor CI nor a build looks at it (`tsconfig.json`,
+  `eslint.config.mjs`). `node tests/load/day/day.mjs` is a day of the three shops and `node tests/load/run.mjs` their
+  rush hours, both on a demo backend they start themselves; after `PUBLIC_DEMO=1 npm run build`,
+  `node tests/load/demo/crowd.mjs` sends visitors to the public demo. The head of each file lists its settings.
 
 ---
 

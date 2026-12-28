@@ -24,6 +24,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Simulations started by hand (ARCHITECTURE.md §9), no part of `npm run check`:
+    "tests/load/**",
     // Playwright output (npm run test:e2e).
     "playwright-report/**",
     "test-results/**",
