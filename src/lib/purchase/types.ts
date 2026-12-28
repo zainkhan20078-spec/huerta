@@ -4,7 +4,8 @@ import type { Unit } from "@/lib/quantity";
 /**
  * The view model of /admin/compra. Plain serialisable data: built on the server
  * (./build.ts) and read by the screen, the filters (./view.ts) and the CSV (./csv.ts).
- * Every recommendation figure is computeForecast's own; the rest is context for the owner.
+ * Every recommendation figure is computeForecast's own, fed before closing with the stock
+ * expected at closing; the rest is context for the owner.
  */
 
 /** Closing time: the nightly report goes out at 21:30, so before it the day is still selling. */
@@ -36,8 +37,10 @@ export interface PurchaseRow {
   usualCrates: number | null;
   usualSource: "configured" | "historical" | null;
   deltaCrates: number | null;
-  /** The stock computeForecast subtracted: the recorded ledger, negative shops counted as 0. */
+  /** The stock now, as computeForecast reads it: the recorded ledger, negative shops counted as 0. */
   stock: number;
+  /** Of that stock, what is still expected to sell before closing, so it is not subtracted; 0 once closed. */
+  stillToSell: number;
   /**
    * Current stock per shop (may be negative), in the order of PurchaseView.shops; null where it
    * is not known (a shop with days without sales since the delivery, src/lib/stock-currency.ts).

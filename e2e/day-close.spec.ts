@@ -130,8 +130,8 @@ test("after closing, the buying screen for tomorrow matches the 04:30 advice", a
     return;
   }
 
-  const crates = forecast.products.reduce((acc, p) => acc + p.recommended_crates, 0);
-  await expect(owner.getByRole("term").filter({ hasText: "Comprar para un día" }).locator("..").getByRole("definition")).toHaveText(new RegExp(`${crates.toLocaleString("es-ES")}\\s*cajas?$`));
+  // Until closing the screen counts on what is still to sell today, so it may ask for more than the message would now.
+  const open = await owner.getByText(/^Cuenta con lo que falta por vender hoy\./).isVisible();
 
   await owner.getByRole("radio", { name: /^Todos / }).click();
   const table = owner.getByRole("table", { name: "Cajas que comprar de cada producto" });
@@ -139,7 +139,13 @@ test("after closing, the buying screen for tomorrow matches the 04:30 advice", a
   const shown = await table
     .locator("tbody tr:has(td)")
     .evaluateAll((trs) => trs.map((tr) => [tr.querySelector("th button")?.textContent ?? "", tr.querySelector("td")?.textContent ?? ""]));
-  expect(Object.fromEntries(shown)).toEqual(Object.fromEntries(forecast.products.map((p) => [p.product_name, String(p.recommended_crates)])));
+  const crates = new Map(shown.map(([name, text]) => [name, Number(text)]));
+  for (const p of forecast.products) {
+    if (open) expect(crates.get(p.product_name), p.product_name).toBeGreaterThanOrEqual(p.recommended_crates);
+    else expect(crates.get(p.product_name), p.product_name).toBe(p.recommended_crates);
+  }
+  const total = [...crates.values()].reduce((acc, n) => acc + n, 0);
+  await expect(owner.getByRole("term").filter({ hasText: "Comprar para un día" }).locator("..").getByRole("definition")).toHaveText(new RegExp(`${total.toLocaleString("es-ES")}\\s*cajas?$`));
 
   const downloading = owner.waitForEvent("download");
   await owner.getByRole("button", { name: "Descargar la lista en CSV" }).click();
@@ -149,9 +155,9 @@ test("after closing, the buying screen for tomorrow matches the 04:30 advice", a
   // On a phone the same address is the list for the market, and what is ticked off is still there after a reload.
   await owner.setViewportSize({ width: 390, height: 844 });
   const boxes = owner.getByRole("checkbox");
-  await expect(boxes).toHaveCount(forecast.products.filter((p) => p.recommended_crates > 0).length);
+  await expect(boxes).toHaveCount([...crates.values()].filter((n) => n > 0).length);
   // With the shelves full there is nothing to tick off.
-  if (crates === 0) return;
+  if (total === 0) return;
   await boxes.first().click();
   await owner.reload();
   await expect(boxes.first()).toBeChecked();

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { addDays, madridParts } from "@/lib/time";
-import { EXTRA_DAYS } from "./types";
+import { addDays, formatTimeMadrid, madridParts } from "@/lib/time";
+import { EXTRA_DAYS, REPORT_TIME } from "./types";
 
 /** ?dia= of /admin/compra: the day to buy for, from today to the end of the forecast's window. */
 
@@ -20,13 +20,18 @@ export function purchaseDays(today: string): string[] {
   return Array.from({ length: EXTRA_DAYS + 2 }, (_, i) => addDays(today, i));
 }
 
-/** Before this Madrid hour the owner is at the market or on his way: the list is today's. */
-export const TODAY_UNTIL_HOUR = 12;
+/** The shops open at this Madrid hour. Before it the owner is at the market with today's list; after it, today's delivery is on the shelves and the next purchase is tomorrow's. */
+export const TODAY_UNTIL_HOUR = 9;
 
-/** The day bought for without a ?dia=: today in the morning, then tomorrow. */
+/** The day bought for without a ?dia=: today until the shops open, then tomorrow. */
 export function defaultPurchaseDay(now: Date): string {
   const { date, hour } = madridParts(now);
   return hour < TODAY_UNTIL_HOUR ? date : addDays(date, 1);
+}
+
+/** Before the closing report goes out, today's sales are still coming in. */
+export function stillSelling(now: Date): boolean {
+  return formatTimeMadrid(now) < REPORT_TIME;
 }
 
 /** The address of a day's list: the plain one for the default day. */

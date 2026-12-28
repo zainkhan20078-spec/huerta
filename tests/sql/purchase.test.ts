@@ -179,6 +179,42 @@ describe("the buying screen and the 04:30 message", () => {
   });
 });
 
+describe("the list for tomorrow, read today", () => {
+  /** Friday 5 November is the last day with sales; Saturday's list is read during it. */
+  const TODAY = "2027-11-05";
+  const TOMORROW = "2027-11-06";
+  const at = (time: string) => new Date(`${TODAY}T${time}:00${offset(TODAY)}`);
+
+  it("is the 04:30 message's from closing time on", async () => {
+    const client = supabaseOver(db());
+    const forecast = (await createMorningForecastJob(() => client).compute(TOMORROW)).payload.forecast as ForecastResult;
+    const screen = await loadPurchase(client, TOMORROW, at("21:30"));
+    expect(screen.rows.map((r) => [r.id, r.crates, r.needed, r.stock, r.stillToSell]).sort()).toEqual(
+      forecast.products.map((p) => [p.product_id, p.recommended_crates, p.recommended_grams, p.current_stock_grams, 0]).sort(),
+    );
+  });
+
+  it("subtracts before that only what will be left at closing", async () => {
+    // 20 kg a day on the six days open that week (Todos los Santos is not), and all of it sold. On Friday 40 kg come in and 13 are sold by eleven.
+    const id = await createProduct(db(), { name: "Pepino", category: "Hortaliza", crateWeightGrams: 5_000, pricePerKg: 2 });
+    for (let day = addDays(TODAY, -7); day < TODAY; day = addDays(day, 1)) {
+      if (day === "2027-11-01") continue;
+      await insertMovement(db(), { shop: 1, product: id, grams: 20_000, type: "unloading", at: `${day}T08:00:00${offset(day)}` });
+      await insertSale(db(), { shop: 1, at: `${day}T12:30:00${offset(day)}`, items: [{ product: id, grams: 20_000 }] });
+    }
+    await insertMovement(db(), { shop: 1, product: id, grams: 40_000, type: "unloading", at: `${TODAY}T08:00:00${offset(TODAY)}` });
+    await insertSale(db(), { shop: 1, at: `${TODAY}T10:00:00${offset(TODAY)}`, items: [{ product: id, grams: 13_000 }] });
+
+    const client = supabaseOver(db());
+    const row = async (time: string) => (await loadPurchase(client, TOMORROW, at(time))).rows.find((r) => r.id === id);
+    // 26 kg are expected on a Friday: 13 still to sell of the 27 there are, 14 left at closing. Saturday
+    // is to have 113 / 6 × 1.30 × 1.10 = 26.932 kg.
+    expect(await row("11:20")).toMatchObject({ stock: 27_000, stillToSell: 13_000, needed: 12_932, crates: 3 });
+    // Closed without having sold them, there is enough.
+    expect(await row("21:30")).toMatchObject({ stock: 27_000, stillToSell: 0, needed: 0, crates: 0 });
+  });
+});
+
 describe("stock_history", () => {
   it("answers only the service role and rejects a bad range", async () => {
     await expect(asRole(db(), "authenticated", { app_role: "owner" }, (tx) => tx.query("select public.stock_history('2027-01-01', '2027-01-07')"))).rejects.toThrow(

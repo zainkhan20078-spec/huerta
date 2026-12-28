@@ -62,6 +62,7 @@ export function inputs(over: Partial<PurchaseInputs> = {}): PurchaseInputs {
     now: EVENING,
     shops: SHOPS,
     forecast: { rows: [forecastRow()], events: calendar },
+    openToday: null,
     history: { current: [], opening: OPENING, days: historyDays(day), unpublished: [] },
     currency: { shops: [], since: [] },
     calendar,

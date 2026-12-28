@@ -3,7 +3,7 @@
 import { ArrowLeft, Check } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
-import { int, NOTHING, UNKNOWN } from "@/lib/admin/figures";
+import { int, keepTogether, NOTHING, UNKNOWN } from "@/lib/admin/figures";
 import { cn } from "@/lib/cn";
 import { categoryLabel } from "@/lib/day-close/ledger";
 import { CRATE_WORDS, formatCount, formatInt, pluralWord } from "@/lib/money";
@@ -15,7 +15,6 @@ import { KeyLink } from "../KeyLink";
 import { SearchField } from "../SearchField";
 import { Change } from "./Change";
 import { CountedDays } from "./CountedDays";
-import { Doubt } from "./Doubt";
 import { useTicks } from "./useTicks";
 
 /** On a phone this screen is the list taken to the market: its own header replaces the owner's. */
@@ -35,7 +34,7 @@ function Row({ row, ticked, onTick, onOpen }: { row: PurchaseRow; ticked: boolea
       <button type="button" onClick={onOpen} className="flex min-h-16 min-w-0 flex-col justify-center rounded-tag py-1 text-left focus-visible:-outline-offset-4">
         <span className={cn("leading-5 font-semibold wrap-break-word", done)}>{row.name}</span>
         {row.reason !== NOTHING && row.reason !== "" && <span className="text-sm text-ink-muted">{row.reason}</span>}
-        <Doubt row={row} />
+        {row.doubt !== null && <span className="text-sm text-ink-muted">{keepTogether(row.doubt)}</span>}
       </button>
       <Change row={row} />
     </li>

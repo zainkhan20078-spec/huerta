@@ -35,7 +35,7 @@ export function statusSentence(view: PurchaseView): string | null {
   if (ahead === 0) return "Es el cálculo del mensaje de las 04:30, con las ventas y el stock de ahora.";
   if (ahead > 1) return null;
   if (view.calendar.some((c) => c.date === view.today && c.closed)) return "Hoy está cerrado: la cifra es definitiva.";
-  return view.stillSelling ? `Hoy todavía se está vendiendo: la cifra definitiva, a partir de las ${REPORT_TIME}.` : "Hoy ya ha terminado: la cifra es definitiva.";
+  return view.stillSelling ? `Cuenta con lo que falta por vender hoy. La cifra definitiva, a partir de las ${REPORT_TIME}.` : "Hoy ya ha terminado: la cifra es definitiva.";
 }
 
 export interface PurchaseWarning {
@@ -125,7 +125,7 @@ export function asUsual(rows: readonly PurchaseRow[]): PurchaseRow[] {
 }
 
 export interface ProductTerm {
-  sign: "" | "÷" | "×" | "−" | "=";
+  sign: "" | "÷" | "×" | "+" | "−" | "=";
   label: string;
   note?: string;
   value: string;
@@ -158,6 +158,16 @@ export function productTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[
     { sign: "=", label: "Se espera vender", value: roughly(row.expected), result: true },
     { sign: "×", label: `Un ${Math.round((row.safetyBuffer - 1) * 100)} % más`, note: "para que no falte", value: roughly(row.buffered) },
     { sign: "−", label: stockLabel, note: row.stockShown === "full" ? undefined : "puede no ser el real", value: `${kg(row.stock)} kg` },
+    ...(row.stillToSell === 0
+      ? []
+      : [
+          {
+            sign: "+",
+            label: "Se venderá hoy todavía",
+            note: view.stockUnknownIn.length === 0 ? "lo que se espera menos lo ya vendido" : `sin contar ${shopsObject(view.stockUnknownIn)}: no se sabe lo que vende`,
+            value: roughly(row.stillToSell),
+          } as const,
+        ]),
     { sign: "=", label: "Falta", value: row.needed === 0 ? "nada" : roughly(row.needed), result: true },
     { sign: "÷", label: `${(row.crateSize / 1000).toLocaleString("es-ES", { maximumFractionDigits: 3 })} kg por caja`, note: "se redondea hacia arriba", value: formatCount(row.crates, CRATE_WORDS) },
   ];

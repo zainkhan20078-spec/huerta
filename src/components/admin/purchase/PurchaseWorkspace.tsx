@@ -122,7 +122,7 @@ export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView;
             </aside>
           </div>
         )}
-        <p className="num mt-3 max-w-[62rem] text-sm text-ink-muted">{keepTogether(coverSentences(view).join(" "))}</p>
+        <p className="num mt-3 max-w-[40rem] text-sm text-ink-muted">{keepTogether(coverSentences(view).join(" "))}</p>
       </div>
 
       <MarketList

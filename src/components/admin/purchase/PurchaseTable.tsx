@@ -1,6 +1,6 @@
 "use client";
 
-import { int, NOTHING, signed } from "@/lib/admin/figures";
+import { int, keepTogether, NOTHING, signed } from "@/lib/admin/figures";
 import { cn } from "@/lib/cn";
 import { categoryLabel } from "@/lib/day-close/ledger";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
@@ -9,7 +9,6 @@ import type { PurchaseGroup } from "@/lib/purchase/view";
 import { stockHead, stockText } from "@/lib/purchase/words";
 import { onDay } from "@/lib/purchase/reasons";
 import { Change } from "./Change";
-import { Doubt } from "./Doubt";
 
 /** "47 cajas. Nochevieja el jueves: +30 %": what a category adds up to, and the reason all of it shares. */
 export function categoryNote(group: PurchaseGroup, view: PurchaseView): string {
@@ -85,7 +84,7 @@ export function PurchaseTable({ view, groups, selected, onSelect }: { view: Purc
                 </th>
                 <td className={cn(CELL, "text-sm text-ink-muted")}>
                   {(row.reason !== NOTHING || row.doubt === null) && <span className="block">{row.reason}</span>}
-                  <Doubt row={row} />
+                  {row.doubt !== null && <span className="block">{keepTogether(row.doubt)}</span>}
                 </td>
                 <td className={cn(CELL, "text-right")}>
                   <Change row={row} />

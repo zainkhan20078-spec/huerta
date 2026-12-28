@@ -12,8 +12,8 @@ export const metadata: Metadata = { title: "Compra" };
 
 /**
  * How much of each product to buy for a day: the 04:30 message's calculation
- * (computeForecast), shown product by product. ?dia= (default today until noon, then
- * tomorrow). It never places an order. A failed read throws to src/app/admin/error.tsx.
+ * (computeForecast), shown product by product. ?dia= (default today until the shops open,
+ * then tomorrow). It never places an order. A failed read throws to src/app/admin/error.tsx.
  */
 export default async function PurchasePage({ searchParams }: { searchParams: Promise<{ dia?: string | string[] }> }) {
   const { dia } = await searchParams;

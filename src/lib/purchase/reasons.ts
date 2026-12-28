@@ -49,10 +49,11 @@ export function rowReason(p: ProductForecast, about: { day: string; today: strin
   return change < 0 ? "Se está vendiendo menos" : "–";
 }
 
-/** `day` is the day being bought for; `today` is when the screen is read. */
-export function reasonText(reason: ForecastReason, day: string, today: string): string {
+/** `day` is the day being bought for; `today` is when the screen is read. `atClosing`: the stock is the one expected at closing. */
+export function reasonText(reason: ForecastReason, day: string, today: string, { atClosing = false }: { atClosing?: boolean } = {}): string {
   switch (reason.kind) {
     case "stock":
+      if (atClosing) return `Al cerrar ${reason.crates === 1 ? "quedará" : "quedarán"} ${formatCount(reason.crates, CRATE_WORDS)}`;
       return `${reason.crates === 1 ? "Queda" : "Quedan"} ${formatCount(reason.crates, CRATE_WORDS)} en stock`;
     case "no_sales":
       return "Sin ventas en 7 días";

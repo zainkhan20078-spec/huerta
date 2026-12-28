@@ -19,6 +19,7 @@ const row = (over: Partial<PurchaseRow>): PurchaseRow => ({
   usualSource: "configured",
   deltaCrates: -1,
   stock: 2_500,
+  stillToSell: 0,
   stockByShop: [2_500, 0, 0],
   knownStock: over.stock ?? 2_500,
   stockShown: "full",
@@ -128,6 +129,6 @@ describe("buying list", () => {
     const csv = purchaseCsv([row({ name: "=2+2", warnings: ["@x"] })]);
     expect(csv.startsWith('\uFEFF"Producto";')).toBe(true);
     const line = csv.split("\r\n")[1];
-    expect(line.startsWith(`"'=2+2";"Fruta";"kg";3;12,000;5,000;4;-1;2,500;70,000;7;10,000;1,00;1,00;"";10,000;"Ventas de los últimos 7 días";"";"'@x"`)).toBe(true);
+    expect(line.startsWith(`"'=2+2";"Fruta";"kg";3;12,000;5,000;4;-1;2,500;0,000;70,000;7;10,000;1,00;1,00;"";10,000;"Ventas de los últimos 7 días";"";"'@x"`)).toBe(true);
   });
 });

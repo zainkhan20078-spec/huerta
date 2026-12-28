@@ -38,9 +38,10 @@ describe("names of the calendar", () => {
 });
 
 describe("the day bought for", () => {
-  it("is today until noon and tomorrow after it", () => {
+  it("is today until the shops open and tomorrow from then on", () => {
     expect(defaultPurchaseDay(new Date("2026-12-28T05:10:00+01:00"))).toBe("2026-12-28");
-    expect(defaultPurchaseDay(new Date("2026-12-28T12:00:00+01:00"))).toBe("2026-12-29");
+    expect(defaultPurchaseDay(new Date("2026-12-28T08:59:00+01:00"))).toBe("2026-12-28");
+    expect(defaultPurchaseDay(new Date("2026-12-28T09:00:00+01:00"))).toBe("2026-12-29");
     expect(parsePurchaseDay("2026-12-01", "2026-12-28", "2026-12-28")).toEqual({ day: "2026-12-28", problem: "Solo se puede calcular de hoy a unos días vista: se muestra hoy." });
   });
 
@@ -59,7 +60,7 @@ describe("the day bought for", () => {
   });
 
   it("tells whether the figure can still move", () => {
-    expect(statusSentence(purchaseView())).toBe("Hoy todavía se está vendiendo: la cifra definitiva, a partir de las 21:30.");
+    expect(statusSentence(purchaseView())).toBe("Cuenta con lo que falta por vender hoy. La cifra definitiva, a partir de las 21:30.");
     expect(statusSentence(purchaseView({ now: new Date("2026-12-28T21:40:00+01:00") }))).toBe("Hoy ya ha terminado: la cifra es definitiva.");
     expect(statusSentence(purchaseView({ day: "2027-01-02", now: new Date("2027-01-01T18:00:00+01:00") }))).toBe("Hoy está cerrado: la cifra es definitiva.");
     expect(statusSentence(purchaseView({ day: "2026-12-29", now: new Date("2026-12-29T05:10:00+01:00") }))).toContain("mensaje de las 04:30");
@@ -207,6 +208,38 @@ describe("one product's sum", () => {
       "= Falta: unos 30 kg",
       "÷ 5 kg por caja (se redondea hacia arriba): 7 cajas",
     ]);
+  });
+
+  describe("while today is still selling", () => {
+    // Monday: 60 kg in 6 days × 0.85 × 3.5 (grapes, three days before New Year's Eve) = 29.75 kg expected.
+    const stock = { current_stock_grams: 40_000 };
+    const openToday = { rows: [forecastRow(stock)], events: CHRISTMAS };
+    const sold = (grams: number) => ({ current: [], opening: OPENING, days: [...historyDays("2026-12-28"), { shop_id: 1, product_id: GRAPE, day: "2026-12-28", net_grams: -grams, sold_grams: grams }], unpublished: [] });
+    const read = (grams: number, over: Partial<PurchaseInputs> = {}) => withRows([forecastRow(stock)], { openToday, history: sold(grams), ...over });
+
+    it("does not subtract what will be gone tonight, and says how much that is", () => {
+      const view = read(9_750);
+      expect(view.rows[0]).toMatchObject({ stock: 40_000, stillToSell: 20_000, needed: 12_725, crates: 3 });
+      expect(productTerms(view.rows[0], view).slice(-5).map((t) => `${t.sign} ${t.label}${t.note ? ` (${t.note})` : ""}: ${t.value}`)).toEqual([
+        "× Un 10 % más (para que no falte): unos 33 kg",
+        "− Queda en las 3 tiendas: 40,000 kg",
+        "+ Se venderá hoy todavía (lo que se espera menos lo ya vendido): unos 20 kg",
+        "= Falta: unos 13 kg",
+        "÷ 5 kg por caja (se redondea hacia arriba): 3 cajas",
+      ]);
+    });
+
+    it("is the 04:30 figure once the shops are closed, or once more was sold than expected", () => {
+      for (const view of [read(9_750, { openToday: null, now: new Date("2026-12-28T21:30:00+01:00") }), read(31_000)]) {
+        expect(view.rows[0]).toMatchObject({ stock: 40_000, stillToSell: 0, crates: 0 });
+        expect(productTerms(view.rows[0], view).some((t) => t.label.startsWith("Se venderá hoy"))).toBe(false);
+      }
+    });
+
+    it("says whose sales it does not know", () => {
+      const view = read(9_750, { currency: { shops: [{ shop_id: 3, gap_before: "2026-12-27", gap_on_day: true }], since: [{ shop_id: 3, product_id: GRAPE, day: "2026-12-01" }] } });
+      expect(productTerms(view.rows[0], view).find((t) => t.sign === "+")?.note).toBe("sin contar la Tienda 3: no se sabe lo que vende");
+    });
   });
 
   it("says an estimate as one", () => {
