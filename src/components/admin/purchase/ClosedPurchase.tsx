@@ -1,6 +1,7 @@
 import { Boxes } from "lucide-react";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { closureReason } from "@/lib/calendar-names";
+import { NOT_OPENED_NAME } from "@/lib/closing-days";
 import { purchaseDays, purchaseHref } from "@/lib/purchase/day";
 import type { PurchaseView } from "@/lib/purchase/types";
 import { dateLine, purchaseTitle, shortDate } from "@/lib/purchase/words";
@@ -25,7 +26,7 @@ export function ClosedPurchase({ view, problem }: { view: PurchaseView; problem:
       <div className="mt-5 flex flex-col items-start gap-4">
         <div>
           <p className="text-lg">
-            {when}: las tiendas cierran por {closureReason(view.closed ?? "")}.
+            {when}: {view.closed === NOT_OPENED_NAME ? "no abre ninguna tienda" : `las tiendas cierran por ${closureReason(view.closed ?? "")}`}.
           </p>
           {next !== null && <p className="num mt-1 text-ink-muted">La próxima es la del {formatLongDayEs(next)}.</p>}
         </div>

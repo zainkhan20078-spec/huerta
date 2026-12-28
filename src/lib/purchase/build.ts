@@ -185,7 +185,7 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
     stockFixable: counted.some((s) => !s.stockKnown && s.tillOn),
     missingSales: counted.flatMap((s) => (s.soldDays < s.openDays ? [{ shop: s.name, days: s.openDays - s.soldDays, of: s.openDays }] : [])),
     closingDays: [...closingDays],
-    closedThatDay: result.closed ? [] : shops.filter((s) => closedShop(s.id, day)).map((s) => s.name),
+    closedThatDay: result.closed ? [] : named(advice.shops.filter((s) => !s.opensThen)),
     adjusted: counted.some((s) => s.soldDays !== counted[0].soldDays),
     rows,
     skipped: result.skipped,

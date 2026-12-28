@@ -330,6 +330,23 @@ it("does not miss the sales of a day the owner said a shop did not open", () => 
   expect(marked.advice.shops[0]).toMatchObject({ openDays: 3, soldDays: 3 });
 });
 
+it("buys nothing for a shop that does not open that very day, and for none when nobody does", () => {
+  const sells: ShopStory = { perDay: 10_000, stock: 0 };
+  const today = { time: "05:30", day: TODAY };
+  // 20 kg and a tenth more for two shops; 11 kg for the one that opens.
+  expect(ask([sells, sells], today)).toMatchObject({ grams: 22_000, crates: 5 });
+  const one = ask([sells, { ...sells, stock: 90_000, shut: [TODAY] }], today);
+  expect(one).toMatchObject({ grams: 11_000, crates: 3 });
+  expect(one.advice.counted.map((s) => s.name)).toEqual(["Tienda 1"]);
+  // The mark is for its day: tomorrow it counts again.
+  expect(ask([sells, { ...sells, shut: [TODAY] }], { time: "05:30" }).advice.counted).toHaveLength(2);
+  // One rests on Wednesdays and the other does not open.
+  const nobody: ShopStory[] = [{ ...sells, weekdays: [3] }, { ...sells, shut: [TODAY] }];
+  expect(ask(nobody, today).advice.result).toMatchObject({ closed: { event_name: "No abrió" }, products: [] });
+  expect(message(nobody, today)).toBe("Hoy cerrado (no abre ninguna tienda). No hay recomendaciones de compra.");
+  expect(message(nobody, today, "en")).toBe("Closed today (no shop opens). No buying recommendations.");
+});
+
 describe("the advice against the tickets themselves", () => {
   /** Rounds up over whole numbers, as the formula does. */
   const ceil = (n: bigint, d: bigint) => (n <= BigInt(0) ? BigInt(0) : (n + d - BigInt(1)) / d);

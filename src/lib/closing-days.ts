@@ -29,6 +29,11 @@ export function closesWeekly(settings: readonly ShopClosingDays[], shopId: numbe
   return settings.find((s) => s.id === shopId)?.weekdays?.includes(weekdayOf(day)) ?? false;
 }
 
+const closure = (event_date: string, event_name: string): CalendarEventRow => ({ event_date, event_name, demand_multiplier: 1, affected_categories: [], affected_product_ids: [WEEKLY_CLOSURE_ID], shops_closed: true });
+
+/** A day no shop opens, though not all of them rest on that weekday: the owner said so. */
+export const noShopOpens = (day: string): CalendarEventRow => closure(day, NOT_OPENED_NAME);
+
 /**
  * The days from `from` to `to` that no shop opens because all rest on that weekday, as events of
  * the calendar. A usual day off says nothing of the demand, and asks nobody to buy ahead.
@@ -37,7 +42,7 @@ export function weeklyClosures(settings: readonly ShopClosingDays[], from: strin
   const out: CalendarEventRow[] = [];
   for (let day = from; day <= to; day = addDays(day, 1)) {
     if (settings.length === 0 || !settings.every((s) => closesWeekly(settings, s.id, day))) continue;
-    out.push({ event_date: day, event_name: WEEKLY_CLOSURE_NAME, demand_multiplier: 1, affected_categories: [], affected_product_ids: [WEEKLY_CLOSURE_ID], shops_closed: true });
+    out.push(closure(day, WEEKLY_CLOSURE_NAME));
   }
   return out;
 }

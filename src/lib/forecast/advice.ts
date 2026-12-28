@@ -1,5 +1,5 @@
 import { eventParts } from "@/lib/calendar-names";
-import { isWeeklyClosure, type ShopClosingDays } from "@/lib/closing-days";
+import { isWeeklyClosure, noShopOpens, type ShopClosingDays } from "@/lib/closing-days";
 import type { StockCurrency } from "@/lib/day-close/build";
 import type { StockHistory } from "@/lib/purchase/stock-outs";
 import type { Shop } from "@/lib/shops";
@@ -114,6 +114,7 @@ export function adviceFor(inputs: AdviceInputs): Advice {
   const last = lastWholeDay(day, now);
   // A shop's usual day off closes the day itself, but asks nobody to buy ahead for it.
   const events = calendar.filter((e) => e.event_date === day || !isWeeklyClosure(e.affected_product_ids));
+  if (open.length === 0 && !events.some((e) => e.event_date === day && e.shops_closed)) events.push(noShopOpens(day));
   const fiestas = new Map<string, number>();
   for (const e of events) {
     const ahead = daysBetween(day, e.event_date);
