@@ -6,7 +6,7 @@ import { BrandMark } from "@/components/ui/BrandMark";
 import { sanitizeNextPath, shopIdFromPosPath } from "@/lib/auth/session-token";
 import { cn } from "@/lib/cn";
 import type { ShopId } from "@/lib/contracts";
-import { DEMO_PINS, isPublicDemo } from "@/lib/public-demo/config";
+import { DEMO_PINS } from "@/lib/public-demo/config";
 import { crateLabel } from "@/lib/public-demo/entrance";
 import { loadShopsOrLabels } from "@/lib/supabase/shops";
 import { getServiceClient } from "@/lib/supabase/server";
@@ -35,9 +35,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const shopId = next ? shopIdFromPosPath(next) : null;
   const { detail, shop } = await door(shopId);
 
-  const crate = shop && isPublicDemo() ? crateLabel(Math.max(0, shop.position), madridToday()) : null;
-  // Written out, so that a real shop's build leaves the published PINs out (src/lib/public-demo/config.ts).
-  const demoPin = process.env.PUBLIC_DEMO === "1" ? (shopId === null ? DEMO_PINS.ownerPin : DEMO_PINS.staffPin) : null;
+  const demo = process.env.PUBLIC_DEMO === "1"; // written out: a real shop's build leaves the PINs and pictures out
+  const crate = demo && shop ? crateLabel(Math.max(0, shop.position), madridToday()) : null;
+  const demoPin = demo ? (shopId === null ? DEMO_PINS.ownerPin : DEMO_PINS.staffPin) : null;
 
   return (
     <main className={cn(ENTRANCE_PAGE, "grid-rows-[auto_1fr] gap-y-3 pb-3 lg:pb-7")}>

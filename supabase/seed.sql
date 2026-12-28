@@ -63,7 +63,7 @@ values
   ('b1000000-0000-4000-8000-000000000024', 'Caqui Persimon',           'Fruta',         5000,  2.03, false)
 on conflict do nothing;
 
--- Pictures: public/demo/products/<name>.webp, named by the rule of supabase/demo/setup.sql
+-- Pictures: public/demo/products/<name>.webp, named by the rule of scripts/build-public-demo.mjs
 -- ("Plátano de Canarias" -> platano-de-canarias). Every product above has its file
 -- (tests/sql/migration.test.ts).
 update public.products p

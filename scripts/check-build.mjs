@@ -35,8 +35,8 @@ const functions = files("server/app", ".nft.json").map((trace) => ({
 const problems = [];
 if (functions.length < 15) problems.push(`only ${functions.length} functions found: did the build output move?`);
 
-/** Written by the demo's own modules, one each: client.ts, visitor.ts, engine.ts, DemoShell.tsx. */
-const DEMO_MARKS = ["demo.invalid", "demo_changes_1", "huerta.public-demo.shop", "Opening the demo shop"];
+/** One text of each demo module: client.ts, visitor.ts, engine.ts, lockdown.ts, entrance.ts, DemoShell.tsx, and the invented invoices of src/lib/demo. */
+const DEMO_MARKS = ["demo.invalid", "demo_changes_1", "huerta.public-demo.shop", "public_demo.started", "/demo/entrance/", "Opening the demo shop", "GRANADA MOLLAR"];
 /** In config.ts beside the published PINs, and wherever the code would ask for the flag when it runs. */
 const FLAG = "PUBLIC_DEMO";
 /** Sent by the only client for a real database (src/lib/supabase/server.ts). */

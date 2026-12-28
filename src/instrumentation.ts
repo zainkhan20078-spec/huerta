@@ -1,6 +1,5 @@
 import type { Instrumentation } from "next";
 import { log } from "./lib/log";
-import { isPublicDemo } from "./lib/public-demo/config";
 
 /**
  * Next.js instrumentation hook (node_modules/next/dist/docs/app/api-reference/file-conventions/instrumentation.md).
@@ -20,7 +19,7 @@ export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   if (process.env.NODE_ENV !== "production") return;
   if (process.env.NEXT_PHASE === "phase-production-build") return;
-  if (isPublicDemo()) {
+  if (process.env.PUBLIC_DEMO === "1") {
     const { lockDown } = await import("./lib/public-demo/lockdown");
     return lockDown();
   }

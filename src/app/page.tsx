@@ -9,7 +9,6 @@ import { cn } from "@/lib/cn";
 import type { FeatureKey } from "@/lib/features/registry";
 import { isOn } from "@/lib/features/resolve";
 import { loadFeatureOverrides } from "@/lib/features/server";
-import { isPublicDemo } from "@/lib/public-demo/config";
 import { crateLabel } from "@/lib/public-demo/entrance";
 import { loadShopsOrLabels } from "@/lib/supabase/shops";
 import { getServiceClient } from "@/lib/supabase/server";
@@ -33,7 +32,7 @@ const DESK: ReadonlyArray<{ href: string; title: string; caption: string; en: st
 export default async function Home() {
   await connection();
   const [shops, overrides] = await Promise.all([loadShopsOrLabels(getServiceClient(), "launcher"), loadFeatureOverrides()]);
-  const demo = isPublicDemo();
+  const demo = process.env.PUBLIC_DEMO === "1"; // written out: a real shop's build leaves the rest of it out
   const day = madridToday();
 
   return (

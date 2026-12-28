@@ -489,7 +489,8 @@ key or outside service.
 runs the migrations and `supabase/demo/catalogue.sql` into a data folder, `next.config.ts` packs it into every
 function and writes the flag into the code. So:
 
-- a shop's build has no demo code, data or PINs in it, and starting it with the flag does nothing;
+- a shop's build has none of the demo's code, invented data or PINs in it (a few texts of shared screens stay,
+  never shown), and starting it with the flag does nothing;
 - the demo's build has no client for a real database, and is not made at all beside any other variable of
   `.env.example` (`src/lib/public-demo/shop-variables.mjs`). A server that finds one forgets it (`lockdown.ts`).
 

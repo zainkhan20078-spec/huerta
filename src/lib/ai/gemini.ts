@@ -1,10 +1,9 @@
 import "server-only";
 import { GoogleGenAI, type GenerateContentParameters, type Part } from "@google/genai";
 import type { z } from "zod";
-import { demoStructuredOutput } from "../demo/ai-responder";
+import type { DemoAiRequest } from "../demo/ai-responder";
 import { isDemoAi } from "../demo/config";
 import { isPublicDemo } from "../public-demo/config";
-import { publicDemoStructuredOutput } from "../public-demo/scan";
 import { ConfigError, getGeminiEnv } from "../env";
 import { log, zodSummary } from "../log";
 import { AiError } from "./errors";
@@ -232,13 +231,20 @@ async function callOnce<S extends z.ZodType>(
   }
 }
 
+/** What a demo answers in Gemini's place. The conditions are written out so that a real shop's build leaves the invented answers out. */
+async function demoAnswer(request: DemoAiRequest): Promise<{ output: unknown } | null> {
+  if (process.env.PUBLIC_DEMO === "1") return { output: await (await import("../public-demo/scan")).publicDemoStructuredOutput(request) };
+  if (process.env.NODE_ENV !== "production" && isDemoAi()) return { output: (await import("../demo/ai-responder")).demoStructuredOutput(request) };
+  return null;
+}
+
 /**
  * Calls Gemini with a strict response JSON schema and returns the Zod-validated object.
  * Throws AiError on every failure.
  */
 export async function generateStructured<S extends z.ZodType>(opts: GenerateStructuredOptions<S>, deps: GenerateStructuredDeps = {}): Promise<z.infer<S>> {
-  if (deps.client === undefined && isPublicDemo()) return validateOutput(await publicDemoStructuredOutput(opts), opts.zodSchema, opts.label);
-  if (deps.client === undefined && isDemoAi()) return validateOutput(demoStructuredOutput(opts), opts.zodSchema, opts.label);
+  const demo = deps.client === undefined ? await demoAnswer(opts) : null;
+  if (demo) return validateOutput(demo.output, opts.zodSchema, opts.label);
   const client = deps.client ?? getGenAI();
   const model = deps.model ?? readGeminiEnv().model;
   const sleep = deps.sleep ?? defaultSleep;
