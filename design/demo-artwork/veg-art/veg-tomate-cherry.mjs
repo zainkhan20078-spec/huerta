@@ -6,7 +6,7 @@ import { brush, dots, glint, oval, smooth } from "../lib/shapes.mjs";
 import { calyx, pip, plated } from "../veg-lib.mjs";
 
 const art = {
-  ground: INK.indigo,
+  ground: INK.cielo,
   draw(r) {
     // [x, y, radius, ripeness, calyx turn], back of the heap first
     const heap = [
@@ -20,6 +20,8 @@ const art = {
       // the back of the cone, seen into
       ink(smooth([[462, 320, 1], [512, 250], [650, 220], [790, 236], [848, 298, 1], [700, 340]]), INK.cuero),
       ...heap.map(([x, y, R, ripe, turn], i) => cherry(r, i, x, y, R, ripe, turn)),
+      // the turned edge of the paper, so the cone holds its shape on the pale ground
+      ink(brush([[464, 322], [556, 448], [640, 560], [690, 628]], [30, 16], 30), INK.cuero),
       ink(cone, INK.canela),
       inside(
         "cone",
