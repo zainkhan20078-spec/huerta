@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, lerp, poly, smooth, spine } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.ciruela,
+  ground: INK.ladrillo,
   draw(r) {
     const fingers = [
       [[692, 56], [546, 16], [380, 70], [300, 236]],

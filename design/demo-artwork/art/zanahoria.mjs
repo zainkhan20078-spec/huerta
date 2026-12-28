@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, spine } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.lavanda,
+  ground: INK.granate,
   draw(r) {
     return [
       fronds(r, [468, 168], [[[382, 120], [292, 98], [206, 116]], [[404, 92], [350, 36], [270, 6]], [[456, 90], [446, 30], [400, -24]]]),

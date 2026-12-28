@@ -63,13 +63,13 @@ export function chickpea(r, id, at, rot, scale) {
  * A lentil: a thin flat disc with a sharp edge. The shading stays level across
  * the face, because anything rounded turns it into a pea or a peppercorn.
  */
-export function lentil(r, id, at, rot, scale, [rim, face, edge]) {
+export function lentil(r, id, at, rot, scale, [rim, face, edge], flat = 0.82) {
   const [x, y] = at;
   const R = 36 * scale;
-  const disc = (dx, dy, f, g = f) => smooth(oval(x + dx, y + dy, R * f, R * 0.82 * g, { count: 10, rot, jitter: 0.015, r }));
+  const disc = (dx, dy, f, g = f) => smooth(oval(x + dx, y + dy, R * f, R * flat * g, { count: 10, rot, jitter: 0.015, r }));
   const c = Math.cos((rot * Math.PI) / 180);
   const s = Math.sin((rot * Math.PI) / 180);
-  const on = (u, v) => [x + u * R * c - v * R * 0.82 * s, y + u * R * s + v * R * 0.82 * c];
+  const on = (u, v) => [x + u * R * c - v * R * flat * s, y + u * R * s + v * R * flat * c];
   return [
     shadow(disc(5, 8, 1)),
     ink(disc(0, 4, 1), rim),

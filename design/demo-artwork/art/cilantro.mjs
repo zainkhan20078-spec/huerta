@@ -5,7 +5,7 @@ import { ink } from "../lib/print.mjs";
 import { brush, oval, place, smooth } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.lavanda,
+  ground: INK.indigo,
   draw(r) {
     const root = [664, 512];
     const stems = [

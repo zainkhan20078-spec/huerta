@@ -8,7 +8,7 @@ import { brush, dots, place, smooth } from "../lib/shapes.mjs";
 const NUT = [[0, -104, 1], [20, -76], [40, -34], [46, 16], [38, 62], [18, 90], [-6, 96], [-30, 80], [-44, 40], [-42, -8], [-28, -56]];
 
 const art = {
-  ground: INK.cobalto,
+  ground: INK.lila,
   draw(r) {
     const cone = paperCone(r, "cone", 628, 268, 164, 64, [742, 650], INK.coral);
     const inCone = [[520, 236, -40], [590, 196, 6], [668, 190, 38], [742, 232, 70], [556, 268, -76], [640, 252, -18], [716, 272, 24], [604, 290, 84]];

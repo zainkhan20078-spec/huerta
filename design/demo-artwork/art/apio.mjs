@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, oval, place, smooth } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.indigo,
+  ground: INK.granate,
   draw(r) {
     const stalks = [
       { line: [[640, 590], [556, 430], [492, 268], [412, 164]], w: 50, fill: INK.oliva },

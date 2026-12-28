@@ -7,7 +7,7 @@ import { brush, place, smooth } from "../lib/shapes.mjs";
 const POD = [[-112, -6], [-102, -42], [-70, -54], [-36, -44], [-4, -30], [28, -42], [64, -56], [100, -44], [118, -10], [106, 30], [72, 50], [32, 42], [0, 28], [-30, 40], [-68, 50], [-100, 32]];
 
 const art = {
-  ground: INK.turquesa,
+  ground: INK.olivo,
   draw(r) {
     return [
       nut(r, "a", [466, 128], -26, 1.06),

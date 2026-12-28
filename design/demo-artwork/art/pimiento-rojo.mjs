@@ -11,7 +11,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.cielo,
+  ground: INK.turquesa,
   draw(r) {
     const at = [496, 224];
     const P = (pts) => place(pts, at, -7);

@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, place, smooth } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.rosa,
+  ground: INK.lila,
   draw(r) {
     const flat = { fill: INK.hoja, lit: INK.lima, shade: INK.verde, seam: INK.brote, bumps: 6, depth: 0.07, tipStart: 0.1, tipEnd: 0.14 };
     const pods = [
