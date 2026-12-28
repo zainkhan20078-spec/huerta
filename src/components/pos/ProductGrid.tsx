@@ -15,6 +15,15 @@ const ADDED_MARKER = (
   </span>
 );
 
+/**
+ * The name under a photo is read whole, never cut: the longer it is the smaller it is set, so that
+ * two lines of a long name take the same 32 px as one line of a short one.
+ */
+function nameUnderPhoto(name: string): string {
+  if (name.length > 40) return "text-sm leading-4";
+  return name.length > 17 ? "text-base leading-4" : "text-xl leading-5";
+}
+
 /** One product button. Memoised: a realtime stock change re-renders only the cards whose stock changed. */
 const ProductCard = memo(function ProductCard({
   product,
@@ -53,7 +62,12 @@ const ProductCard = memo(function ProductCard({
       />
       {/* A tile without a photo already carries the name. Out-of-stock products stay sellable (the ledger may go negative). */}
       <span className="flex flex-col px-2 py-1.5 leading-snug">
-        {NAME_BELOW_PHOTO && isSafeImageSrc(product.image_url) && <span className={cn("truncate text-lg font-semibold", out && "text-ink-muted")}>{product.name}</span>}
+        {NAME_BELOW_PHOTO && isSafeImageSrc(product.image_url) && (
+          <span className="flex min-h-8 items-center">
+            {/* The padding keeps the tails of g and p inside the clamped box. */}
+            <span className={cn("cartel -my-px line-clamp-2 py-px hyphens-auto wrap-break-word", nameUnderPhoto(product.name), out && "text-ink-muted")}>{product.name}</span>
+          </span>
+        )}
         {/* One line height for both states, so a product running out never moves the rows below it. */}
         <span className={cn("num leading-5", out ? "text-base font-bold text-alert-ink" : "text-sm text-ink-muted")}>{stockText}</span>
       </span>
@@ -79,7 +93,8 @@ export const ProductGrid = memo(function ProductGrid({
   onSelect: (product: Product) => void;
 }) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 pb-3 max-sm:grid-cols-2 max-sm:gap-2">
+    // auto-rows-fr: one height for every row, whatever each card holds.
+    <div className="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 pb-3 max-sm:grid-cols-2 max-sm:gap-2">
       {products.map((p) => (
         <ProductCard key={p.id} product={p} stock={stockGrams(inventory, shopId, p.id)} flashing={flashProductId === p.id} onSelect={onSelect} />
       ))}
