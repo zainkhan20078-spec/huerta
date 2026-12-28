@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveDraft, toDraftEdit, type ResolvedDraft } from "@/lib/admin/drafts";
 import { initPricing, setPrice } from "@/lib/admin/pricing";
-import { computePublishSummary, publishedMessage, winningDraftsByProduct } from "@/lib/admin/publish-summary";
+import { computePublishSummary, publishedMessage, publishSentence, winningDraftsByProduct } from "@/lib/admin/publish-summary";
 import type { DraftLineDto } from "@/lib/admin/types";
 import { makeDraft, makeEvent, uuid } from "./fixtures";
 
@@ -77,6 +77,19 @@ describe("computePublishSummary", () => {
 
   it("cannot publish an empty list", () => {
     expect(computePublishSummary([]).canPublish).toBe(false);
+  });
+});
+
+describe("publishSentence", () => {
+  const says = (priceChanges: number, newProducts: number, promoCount: number, offers = true) => publishSentence({ priceChanges, newProducts, promoCount }, offers);
+
+  it("says what changes for the customer, in the singular for one and nothing for none", () => {
+    expect(says(8, 1, 2)).toBe("Cambian 8 precios. Hay 1 producto nuevo y 2 en oferta.");
+    expect(says(1, 0, 1)).toBe("Cambia 1 precio. Hay 1 producto en oferta.");
+    expect(says(0, 3, 0)).toBe("No cambia ningún precio. Hay 3 productos nuevos.");
+    expect(says(2, 0, 0)).toBe("Cambian 2 precios.");
+    // OFERTA switched off in "Funciones": not a word about it.
+    expect(says(2, 0, 4, false)).toBe("Cambian 2 precios.");
   });
 });
 

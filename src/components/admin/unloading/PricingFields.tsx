@@ -1,6 +1,5 @@
 "use client";
 
-import { AlertTriangle } from "lucide-react";
 import { segmentClass, segmentGroupClass } from "@/components/ui/SegmentedControl";
 import { TextField } from "@/components/ui/TextField";
 import { Toggle } from "@/components/ui/Toggle";
@@ -70,8 +69,7 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
           value={state.markupInput}
           onValueChange={(raw) => onChange(setMarkup(state, raw))}
           onBlur={() => onChange(normalizeMarkupInput(state))}
-          leading={low ? <AlertTriangle className="size-6 text-alert" aria-hidden /> : undefined}
-          error={issueText(issues, "MARKUP") ?? (low ? LOW_MARKUP_MESSAGE : undefined)}
+          error={issueText(issues, "MARKUP")}
         />
         <TextField
           id={`${idPrefix}-price`}
@@ -108,13 +106,10 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1 basis-64 text-sm text-ink-muted">
+        <div className="num min-w-0 flex-1 basis-64 text-sm text-ink-muted">
+          {low && <p className="font-semibold text-warn-ink">{LOW_MARKUP_MESSAGE}.</p>}
           <p>
-            Margen bruto sobre venta: <span className="num font-bold text-ink">{margin === null ? "—" : formatPercentWhole(margin)}</span>
-          </p>
-          <p>
-            Los dos márgenes incluyen IVA + recargo de equivalencia (<span className="num">{formatPercent(COST_SURCHARGE_PERCENT)}</span>) sobre el coste del
-            proveedor.
+            {margin !== null && `Es el ${formatPercentWhole(margin)} de la venta. `}El margen es sobre el coste con IVA y recargo de equivalencia ({formatPercent(COST_SURCHARGE_PERCENT)}).
           </p>
         </div>
         {offers && <Toggle label="OFERTA" checked={isPromo} disabled={disabled} onChange={onPromoChange} />}

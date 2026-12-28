@@ -3,17 +3,17 @@ import { cn } from "@/lib/cn";
 
 /**
  * The top of an owner screen: the h1, the sentence under it and its keys. From lg they share a
- * row. On phones the square keys stay beside the title, `refresh` goes under the sentence (or
- * where the screen puts it: `refreshClassName`) and `next`, the one green key, is kept at the
- * bottom of the screen.
+ * row. On phones the square keys (`keys`) stay beside the title, those with words (`wideKeys`) go
+ * under the sentence, or where the screen puts them (`wideKeysClassName`), and `next`, the one
+ * green key, is kept at the bottom of the screen.
  */
 export function ScreenHead({
   title,
   titleId,
   lead,
   keys,
-  refresh,
-  refreshClassName,
+  wideKeys,
+  wideKeysClassName,
   next,
   className,
 }: {
@@ -21,8 +21,8 @@ export function ScreenHead({
   titleId?: string;
   lead?: ReactNode;
   keys?: ReactNode;
-  refresh?: ReactNode;
-  refreshClassName?: string;
+  wideKeys?: ReactNode;
+  wideKeysClassName?: string;
   next?: ReactNode;
   className?: string;
 }) {
@@ -35,7 +35,7 @@ export function ScreenHead({
         {lead && <div className="col-span-full lg:mt-1">{lead}</div>}
       </div>
       {keys && <div className="col-start-2 row-start-1 flex gap-2 print:hidden">{keys}</div>}
-      {refresh && <div className={cn("col-span-full print:hidden", refreshClassName)}>{refresh}</div>}
+      {wideKeys && <div className={cn("col-span-full print:hidden", wideKeysClassName)}>{wideKeys}</div>}
       {next && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:static lg:border-0 lg:bg-transparent lg:p-0 print:hidden">
           {next}

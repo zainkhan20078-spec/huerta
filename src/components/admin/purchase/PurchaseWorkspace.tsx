@@ -156,9 +156,11 @@ export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView;
           onClose={() => setOpened(null)}
           title={inDialog.name}
           footer={
-            <Button size="lg" fullWidth onClick={() => setOpened(null)}>
-              Cerrar
-            </Button>
+            <div className="sm:flex sm:justify-end">
+              <Button size="lg" onClick={() => setOpened(null)} className="max-sm:w-full">
+                Cerrar
+              </Button>
+            </div>
           }
         >
           <div className="-mx-5 -my-4">

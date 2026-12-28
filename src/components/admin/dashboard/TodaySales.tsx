@@ -36,7 +36,7 @@ export function TodaySales({ sales, next }: { sales: DashboardSales; next: NextS
         title={`Hoy, ${formatLongDayEs(sales.today)}`}
         titleId="today-heading"
         lead={<p className="num text-ink-muted">{keepTogether(todaySentence(sales))}</p>}
-        refresh={<RefreshButton />}
+        wideKeys={<RefreshButton />}
       />
       {day !== null && (
         <div className="mt-4">

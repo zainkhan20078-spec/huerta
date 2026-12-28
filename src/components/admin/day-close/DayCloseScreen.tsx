@@ -57,8 +57,8 @@ export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, 
           </>
         }
         keys={<DayKeys day={day} today={today} defaultDay={defaultDay} />}
-        refresh={view.openDay && <RefreshButton />}
-        refreshClassName="max-[71.99rem]:hidden"
+        wideKeys={view.openDay && <RefreshButton />}
+        wideKeysClassName="max-[71.99rem]:hidden"
         next={
           buying && (
             <ButtonLink href={buying.href} variant="primary" size="lg" icon={<Boxes className="size-6" aria-hidden />} className="max-lg:w-full">
