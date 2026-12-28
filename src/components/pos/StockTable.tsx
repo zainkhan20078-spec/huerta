@@ -42,12 +42,15 @@ export function StockTable({
   shopId,
   shops,
   onRequestTransfer,
+  empty,
 }: {
   products: readonly Product[];
   inventory: InventoryGrams;
   shopId: ShopId;
   shops: readonly Shop[];
   onRequestTransfer: (product: Product, fromShopId: ShopId) => void;
+  /** What to say when there is nothing to list. */
+  empty: string;
 }) {
   const transfers = useFeature("transfers");
   const rows = products.map((p) => {
@@ -129,7 +132,7 @@ export function StockTable({
           {products.length === 0 && (
             <tr>
               <td colSpan={4} className="px-3 py-4 text-ink-muted">
-                No hay productos en esta categoría.
+                {empty}
               </td>
             </tr>
           )}

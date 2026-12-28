@@ -16,6 +16,8 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
   numeric?: boolean;
   /** lg: the big price/markup inputs of the review screen. */
   size?: "md" | "lg";
+  /** Classes for the input itself (`className` is the whole field). */
+  inputClassName?: string;
 }
 
 const SIZES = {
@@ -24,7 +26,7 @@ const SIZES = {
 } as const;
 
 /** 64 px text input with label, optional leading slot, unit suffix and inline error or hint. */
-export function TextField({ id, label, value, onValueChange, suffix, leading, error, hint, numeric, size = "md", className, ...rest }: TextFieldProps) {
+export function TextField({ id, label, value, onValueChange, suffix, leading, error, hint, numeric, size = "md", className, inputClassName, ...rest }: TextFieldProps) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   const type = SIZES[size];
   return (
@@ -46,7 +48,8 @@ export function TextField({ id, label, value, onValueChange, suffix, leading, er
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           autoComplete="off"
-          className={cn("w-full min-w-0 bg-transparent text-ink outline-none", type.value, numeric && "num")}
+          // As tall as the box, so a tap anywhere in it types.
+          className={cn("-my-px w-full min-w-0 self-stretch bg-transparent text-ink outline-none focus-visible:outline-none!", type.value, numeric && "num", inputClassName)}
           {...rest}
         />
         {suffix && <span className={cn("shrink-0 text-ink-muted", type.suffix)}>{suffix}</span>}

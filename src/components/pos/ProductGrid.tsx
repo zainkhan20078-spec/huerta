@@ -65,6 +65,8 @@ const ProductCard = memo(function ProductCard({
         promo={product.is_promo}
         marker={flashing ? ADDED_MARKER : undefined}
         soldOut={out}
+        // Narrow phones: a little less picture, so two rows still fit.
+        className="max-[24rem]:aspect-[3/2]"
       />
       {/* One 32 px line under the picture: the name of a photo tile, and the stock when short. */}
       <span className="flex h-8 w-full items-center gap-2 px-2">

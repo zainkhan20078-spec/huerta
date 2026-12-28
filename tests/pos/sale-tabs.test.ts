@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialOf, productsFor, rankPopular, TOP_COUNT, TOP_SCREEN } from "@/components/pos/sale-tabs";
+import { initialOf, productsFor, rankPopular, searchProducts, TOP_COUNT, TOP_SCREEN } from "@/components/pos/sale-tabs";
 import type { CategoryBracket, Product } from "@/lib/contracts";
 import { inventoryKey } from "@/lib/pos/catalog";
 
@@ -58,5 +58,15 @@ describe("initialOf", () => {
     expect(initialOf("Árandano")).toBe("A");
     expect(initialOf("ñora")).toBe("Ñ");
     expect(initialOf(" champiñón")).toBe("C");
+  });
+});
+
+describe("searchProducts", () => {
+  it("finds every word typed, without accents or capitals, in the list's order", () => {
+    const list = [product("a", "Limón"), product("b", "Manzana Golden"), product("c", "Ñora")];
+    expect(searchProducts(list, "limon").map((p) => p.id)).toEqual(["a"]);
+    expect(searchProducts(list, " golden  manz ").map((p) => p.id)).toEqual(["b"]);
+    expect(searchProducts(list, "nora").map((p) => p.id)).toEqual(["c"]);
+    expect(searchProducts(list, "pera")).toEqual([]);
   });
 });

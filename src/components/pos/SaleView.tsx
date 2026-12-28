@@ -65,7 +65,7 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
   }, []);
   return (
     // min-w-0: the grid and the tabs may never push the ticket column off-screen (1024 px tablets).
-    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-1 max-sm:p-1">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-1 max-sm:px-1 max-sm:py-0.5">
       {/* A tap notice is drawn over the tabs, never above the grid: no product moves under a finger. */}
       <div className="relative">
         <SaleTabBar value={category} onChange={selectCategory} letters={letters} onJump={jumpTo} />

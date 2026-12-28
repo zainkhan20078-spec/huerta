@@ -20,26 +20,30 @@ const QUICK_ICON = "size-5 max-sm:hidden";
 
 /**
  * Slider fallback when there is no scale (testing / unsupported browsers). 0–15 kg in 5 g steps.
- * Renders nothing unless the simulator is on (Ajustes de la balanza → Usar simulador). Amber in a
- * real shop, where a simulated weight needs a look; plain in the public demo (a demo note is
- * never amber). Phones keep the quick weights only: nothing scrolls sideways.
+ * Renders nothing unless the simulator is on (Ajustes de la balanza → Usar simulador). In a real
+ * shop it is amber and headed by a warning that stays on every screen; in the public demo the
+ * demo tag already says the weights are invented, so only the controls show. `controls` is false
+ * where nothing is weighed ("Otras tiendas"). Phones keep the quick weights only.
  */
-export function ScaleSimulatorPanel({ controller, demo = false }: { controller: ScaleController; demo?: boolean }) {
+export function ScaleSimulatorPanel({ controller, demo = false, controls = true }: { controller: ScaleController; demo?: boolean; controls?: boolean }) {
   const scale = useScaleSnapshot(controller);
   const chosen = useSimulatorGrams(controller);
-  if (scale.status !== "simulated") return null;
+  if (scale.status !== "simulated" || (demo && !controls)) return null;
   return (
     <section aria-label="Simulador de balanza" className={cn("border-b", demo ? "border-line bg-surface" : "border-warn/40 bg-warn-soft")}>
-      {/* Permanent while simulating: nobody may take these weights for real ones. One thin line
-          (two on phones), so the products keep their room. */}
-      <p role="alert" className="flex items-center gap-2 border-b border-alert/40 bg-alert-soft px-4 py-1 text-sm font-semibold text-alert-ink max-sm:px-2">
-        <TriangleAlert className="size-5 shrink-0" aria-hidden />
-        {/* Phones drop the second sentence from sight, not from the announcement. */}
-        <span>
-          SIMULADOR: LOS PESOS SON INVENTADOS. <span className="max-sm:sr-only">No cobres ni apuntes nada real.</span>
-        </span>
-      </p>
-      <div className="flex flex-wrap items-center gap-3 px-4 py-1 max-sm:flex-nowrap max-sm:gap-2 max-sm:px-2">
+      {/* A real shop, permanently while simulating: nobody may take these weights for real ones.
+          One thin line (two on phones), so the products keep their room. */}
+      {!demo && (
+        <p role="alert" className="flex items-center gap-2 border-b border-alert/40 bg-alert-soft px-4 py-1 text-sm font-semibold text-alert-ink max-sm:px-2">
+          <TriangleAlert className="size-5 shrink-0" aria-hidden />
+          {/* Phones drop the second sentence from sight, not from the announcement. */}
+          <span>
+            SIMULADOR: LOS PESOS SON INVENTADOS. <span className="max-sm:sr-only">No cobres ni apuntes nada real.</span>
+          </span>
+        </p>
+      )}
+      {controls && (
+      <div className="flex flex-wrap items-center gap-3 px-4 py-1 max-sm:flex-nowrap max-sm:gap-2 max-sm:px-2 max-sm:py-0.5">
         <span className={cn("inline-flex items-center gap-2 font-semibold max-sm:sr-only", demo ? "text-ink-muted" : "text-warn-ink")}>
           <SlidersHorizontal className="size-5" aria-hidden />
           Simulador
@@ -66,6 +70,7 @@ export function ScaleSimulatorPanel({ controller, demo = false }: { controller: 
           </Button>
         </div>
       </div>
+      )}
     </section>
   );
 }
