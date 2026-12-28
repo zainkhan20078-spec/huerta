@@ -158,6 +158,18 @@ stops, and the version that is live stays live. Vercel sets `VERCEL_GIT_COMMIT_S
     another shop ("Otras tiendas" → "Pedir traspaso"): the owner gets the message with
     Aprobar / Rechazar; approve it and check both shops' stock.
 
+## Updating a live shop
+
+In this order. The new version needs the new tables; the one that is live goes on working while they
+are added.
+
+1. **Back up the database** when the update brings migrations (below).
+2. **Apply the migrations before the new version goes live:** `supabase db push`. Vercel publishes every
+   push to `main` by itself, so do this before merging there.
+3. **Let the new version go live.** Check `/api/health` and one sale on each till.
+4. **For the next update,** add the migrations you have just published to `PUBLISHED` in
+   `tests/sql/upgrade.test.ts`. It proves that a shop with sales keeps every row and figure.
+
 ## Rollback
 
 - **App**: Vercel → Deployments → the last good deployment → **Promote to Production** (instant).
