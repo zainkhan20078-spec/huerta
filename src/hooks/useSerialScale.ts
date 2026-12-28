@@ -50,6 +50,15 @@ export function useSerialScale(simulate = false): ScaleController {
   return controller;
 }
 
+function getServerSimulatorGrams(): number {
+  return 0;
+}
+
+/** The weight chosen on the simulator: what its slider shows, not the reading still moving around it. */
+export function useSimulatorGrams(controller: ScaleController): number {
+  return useSyncExternalStore(controller.subscribe, controller.getSimulatorGrams, getServerSimulatorGrams);
+}
+
 /** The live reading. Re-renders on every reading: use it only where the weight or the scale status is shown. */
 export function useScaleSnapshot(controller: ScaleController): ScaleSnapshot {
   return useSyncExternalStore(controller.subscribe, controller.getSnapshot, getServerScaleSnapshot);

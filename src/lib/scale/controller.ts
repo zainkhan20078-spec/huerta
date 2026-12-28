@@ -174,6 +174,10 @@ export class ScaleController {
     const changed = (Object.keys(patch) as Array<keyof ScaleSnapshot>).some((k) => next[k] !== this.snap[k]);
     if (!changed) return;
     this.snap = next;
+    this.notify();
+  }
+
+  private notify(): void {
     for (const l of this.listeners) l();
   }
 
@@ -288,6 +292,7 @@ export class ScaleController {
   /** Puts `grams` on the simulated pan (0 takes everything off). */
   readonly setSimulatedGrams = (grams: number): void => {
     const g = toDivision(Math.min(SIMULATOR_MAX_GRAMS, Math.max(0, Number.isFinite(grams) ? grams : 0)));
+    const chosen = g !== this.simulatedGrams;
     this.simulatedGrams = g;
     let settled = g;
     if (g > 0 && this.varyWeights) {
@@ -296,8 +301,10 @@ export class ScaleController {
     }
     const moved = settled !== this.settledGrams;
     this.settledGrams = settled;
-    if (!this.simulated || !moved) return;
-    this.settle();
+    if (!this.simulated) return;
+    if (moved) this.settle();
+    // The slider shows the choice even when the reading stays the same (see useSimulatorGrams).
+    if (chosen) this.notify();
   };
 
   /** Public demo: the pan reads a little more or less than the chosen amount, as real produce does. */
@@ -305,9 +312,8 @@ export class ScaleController {
     this.varyWeights = true;
   };
 
-  get simulatorGrams(): number {
-    return this.simulatedGrams;
-  }
+  /** The amount chosen on the simulator, still while the reading swings around it. */
+  readonly getSimulatorGrams = (): number => this.simulatedGrams;
 
   /** Baud rate changes reopen the port; poll changes only restart the poll timer. */
   readonly updateSettings = (next: ScaleSettings): void => {

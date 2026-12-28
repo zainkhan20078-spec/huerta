@@ -119,7 +119,7 @@ Run nothing else: not `supabase/seed.sql` and not `supabase/local-stubs.sql`.
 8. In the project, open **Settings → Domains** and copy the short address that ends `.vercel.app`.
    Use that one in your portfolio: the long ones ask visitors to log in to Vercel.
 9. Open the short address in a private window. **You should see** "¿Dónde trabajas hoy?" under a
-   yellow banner.
+   thin white strip that starts with "Demo".
 10. Press a shop under **Cajas (TPV)**. **You should see** the demo PINs: **1234** (manager) and
     **5678** (shop). Enter `5678`.
 11. The first visit loads the data. Wait a few seconds and reload. **You should see** products with

@@ -2,7 +2,7 @@
 
 import { RotateCcw, SlidersHorizontal, Weight } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { useScaleSnapshot } from "@/hooks/useSerialScale";
+import { useScaleSnapshot, useSimulatorGrams } from "@/hooks/useSerialScale";
 import { formatKg } from "@/lib/money";
 import { SIMULATOR_MAX_GRAMS, type ScaleController } from "@/lib/scale/controller";
 
@@ -23,6 +23,7 @@ const QUICK_ICON = "size-5 max-sm:hidden";
  */
 export function ScaleSimulatorPanel({ controller }: { controller: ScaleController }) {
   const scale = useScaleSnapshot(controller);
+  const chosen = useSimulatorGrams(controller);
   if (scale.status !== "simulated") return null;
   return (
     <section
@@ -38,10 +39,10 @@ export function ScaleSimulatorPanel({ controller }: { controller: ScaleControlle
         min={0}
         max={SIMULATOR_MAX_GRAMS}
         step={5}
-        value={scale.grams}
+        value={chosen}
         onChange={(e) => controller.setSimulatedGrams(Number(e.target.value))}
         aria-label="Peso simulado"
-        aria-valuetext={formatKg(scale.grams)}
+        aria-valuetext={formatKg(chosen)}
         className="h-16 min-w-48 flex-1 cursor-pointer accent-primary max-sm:order-last max-sm:min-w-40 max-sm:shrink-0"
       />
       <div className="flex flex-wrap gap-2 max-sm:shrink-0 max-sm:flex-nowrap max-sm:gap-1.5">

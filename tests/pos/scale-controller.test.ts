@@ -389,6 +389,30 @@ describe("the simulated scale", () => {
     expect(amounts()).toEqual([510, 995, 525, 2_000]);
   });
 
+  it("keeps the chosen amount for the slider while the reading swings around it", () => {
+    const ctl = simulated();
+    ctl.setSimulatedGrams(1_000);
+    const readings: number[] = [];
+    for (let ms = 0; ms <= SIMULATOR_SETTLE_MS; ms += 100) {
+      expect(ctl.getSimulatorGrams()).toBe(1_000);
+      readings.push(reading(ctl).grams);
+      vi.advanceTimersByTime(100);
+    }
+    expect(new Set(readings).size).toBeGreaterThan(2);
+  });
+
+  it("tells the slider about a new choice even when the reading stays the same", () => {
+    const ctl = simulated({ reducedMotion: () => true });
+    ctl.varySimulatedWeights();
+    ctl.setSimulatedGrams(500); // reads 510
+    const told = vi.fn();
+    ctl.subscribe(told);
+    ctl.setSimulatedGrams(515); // reads 510 again
+    expect(reading(ctl).grams).toBe(510);
+    expect(ctl.getSimulatorGrams()).toBe(515);
+    expect(told).toHaveBeenCalled();
+  });
+
   it("stops moving when switched off", () => {
     const ctl = simulated();
     ctl.setSimulatedGrams(500);
