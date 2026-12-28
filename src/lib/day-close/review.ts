@@ -146,8 +146,15 @@ export function reviewItems(view: Input): ReviewItem[] {
   const waste = hits(view, (p) => p.highWaste)
     .sort((a, b) => b.f.waste - a.f.waste)
     .map((h) => {
-      const share = Math.round((h.f.waste * 100) / (h.f.opening + h.f.received + h.f.transferIn));
-      return item("high_waste", "warn", h, `Merma: el ${formatPercent(share)} de lo que había.`, quantity(h, h.f.waste));
+      // A share only of something there, and never more than all of it.
+      const had = h.f.opening + h.f.received + h.f.transferIn;
+      const reason =
+        had <= 0
+          ? "Merma sin stock registrado."
+          : h.f.waste > had
+            ? "Merma mayor que el stock registrado."
+            : `Merma: el ${formatPercent(Math.round((h.f.waste * 100) / had))} de lo que había.`;
+      return item("high_waste", "warn", h, reason, quantity(h, h.f.waste));
     });
 
   const offList: ReviewItem[] = [...view.offList]

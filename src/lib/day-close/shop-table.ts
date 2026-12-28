@@ -1,6 +1,7 @@
 import { eur, figure, int, kg, NOTHING, signed, UNKNOWN } from "@/lib/admin/figures";
 import { totalOf } from "@/lib/admin/shop-words";
 import type { SumSign } from "@/lib/admin/sum";
+import { roundHalfUp } from "@/lib/money";
 import type { DayCloseProduct, DayCloseView, Figures, KiloSum } from "./types";
 import { sumFigures } from "./view";
 
@@ -125,7 +126,7 @@ export function dayShopTable(view: DayCloseView): ShopTableGroup[] {
           : []),
         money("Ventas", "=", (s) => s.revenueCents, true),
         known((s) => figure(margin(s), eur), "Margen"),
-        known((s) => (margin(s) === null ? UNKNOWN : s.marginPercent === null ? NOTHING : int(Math.round(s.marginPercent))), "Margen,\u00a0%"),
+        known((s) => (margin(s) === null ? UNKNOWN : s.marginPercent === null ? NOTHING : int(roundHalfUp(s.marginPercent, 0))), "Margen,\u00a0%"),
         known((s) => figure(s.tickets, int), "Tickets"),
       ],
     },

@@ -10,8 +10,8 @@ import { PriceMismatchRowsSchema, type PriceMismatchRow } from "./price-mismatch
 
 /**
  * Loads the nightly report inputs for one Madrid day: report_sales_by_product_shop,
- * daily_shop_sales, daily_spoilage, daily_price_mismatches, the 3 shops and the stock of
- * the products sold.
+ * daily_shop_sales, daily_costed_sales, daily_spoilage, daily_price_mismatches, the 3 shops and
+ * the stock of the products sold.
  * Every row set is Zod-parsed; a failed read or an unexpected shape throws DbError (an
  * RPC error code throws AppError), and the cron runner records it in cron_runs.
  *
@@ -69,11 +69,15 @@ const DailyRowsSchema = z.array(
   }),
 );
 
+/** daily_costed_sales(): the takings and unrounded margin of the lines with a known cost. */
+export const CostedRowsSchema = z.array(z.object({ shop_id: DbInt, cost_known_revenue: DbNum, margin: DbNum, lines_without_cost: DbInt }));
+
 /** daily_spoilage(day): merma written off per shop × product, grams > 0. */
 const SpoilageRowsSchema = z.array(z.object({ shop_id: DbInt, product_id: DbId, product_name: z.string(), grams: DbInt }));
 
 export type NightlySalesRow = z.output<typeof SalesRowsSchema>[number];
 export type NightlyDailyRow = z.output<typeof DailyRowsSchema>[number];
+export type CostedRow = z.output<typeof CostedRowsSchema>[number];
 export type NightlySpoilageRow = z.output<typeof SpoilageRowsSchema>[number];
 
 export interface NightlyInventoryRow {
@@ -89,6 +93,8 @@ export interface NightlyInputs {
   sales: readonly NightlySalesRow[];
   inventory: readonly NightlyInventoryRow[];
   daily: readonly NightlyDailyRow[];
+  /** The base of margin %. A shop missing here (hand-built inputs) takes it from the rounded rows. */
+  costed?: readonly CostedRow[];
   spoilage: readonly NightlySpoilageRow[];
   priceMismatches: readonly PriceMismatchRow[];
 }
@@ -125,9 +131,10 @@ async function loadSoldInventory(client: ServiceClient, productIds: readonly str
 
 /** `priceMismatches: false` (the switch "Aviso de precios distintos" is off) leaves that section out. */
 export async function loadNightlyInputs(client: ServiceClient, date: string, options: { priceMismatches?: boolean } = {}): Promise<NightlyInputs> {
-  const [sales, daily, spoilage, priceMismatches, shops] = await Promise.all([
+  const [sales, daily, costed, spoilage, priceMismatches, shops] = await Promise.all([
     callRpcAllRows(client, "report_sales_by_product_shop", { p_day: date }, SalesRowsSchema, (r) => `${r.product_id}:${r.shop_id}`),
     callRpc(client, "daily_shop_sales", { p_from: date, p_to: date }, DailyRowsSchema),
+    callRpc(client, "daily_costed_sales", { p_from: date, p_to: date }, CostedRowsSchema),
     callRpcAllRows(client, "daily_spoilage", { p_day: date }, SpoilageRowsSchema, (r) => `${r.shop_id}:${r.product_id}`),
     options.priceMismatches === false
       ? Promise.resolve([])
@@ -141,5 +148,5 @@ export async function loadNightlyInputs(client: ServiceClient, date: string, opt
   const soldIds = [...new Set(sales.map((r) => r.product_id))].sort();
   const inventory = soldIds.length === 0 ? [] : await loadSoldInventory(client, soldIds);
 
-  return { date, shops, sales, inventory, daily, spoilage: spoilage.filter((r) => r.grams > 0), priceMismatches };
+  return { date, shops, sales, inventory, daily, costed, spoilage: spoilage.filter((r) => r.grams > 0), priceMismatches };
 }

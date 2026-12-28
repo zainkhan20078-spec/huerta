@@ -889,6 +889,16 @@ export type Database = {
           lines: number;
         }[];
       };
+      daily_costed_sales: {
+        Args: { p_from: string; p_to: string };
+        Returns: {
+          day: string;
+          shop_id: number;
+          cost_known_revenue: number;
+          margin: number;
+          lines_without_cost: number;
+        }[];
+      };
       day_close: {
         Args: { p_day: string; p_report_time?: string };
         Returns: Json;

@@ -290,6 +290,7 @@ function okHandlers(overrides: { sales?: unknown[]; spoilage?: unknown[] } = {})
   return {
     report_sales_by_product_shop: () => ({ data: overrides.sales ?? [fixture.sales[0]], error: null }),
     daily_shop_sales: () => ({ data: [], error: null }),
+    daily_costed_sales: () => ({ data: [], error: null }),
     daily_spoilage: () => ({ data: overrides.spoilage ?? [], error: null }),
     daily_price_mismatches: () => ({ data: [], error: null }),
   };
@@ -306,6 +307,7 @@ describe("loadNightlyInputs", () => {
           error: null,
         }),
         daily_shop_sales: () => ({ data: [{ ...fixture.daily[0], day: "2026-12-16" }], error: null }),
+        daily_costed_sales: () => ({ data: [{ day: "2026-12-16", shop_id: 1, cost_known_revenue: "47.17", margin: "16.1712345", lines_without_cost: 0 }], error: null }),
         daily_spoilage: () => ({
           data: [
             { shop_id: 1, product_id: LECHUGA, product_name: "Lechuga", grams: "1250" },
@@ -340,6 +342,7 @@ describe("loadNightlyInputs", () => {
     expect(fake.rpcCalls).toEqual([
       { name: "report_sales_by_product_shop", args: { p_day: "2026-12-16" } },
       { name: "daily_shop_sales", args: { p_from: "2026-12-16", p_to: "2026-12-16" } },
+      { name: "daily_costed_sales", args: { p_from: "2026-12-16", p_to: "2026-12-16" } },
       { name: "daily_spoilage", args: { p_day: "2026-12-16" } },
       { name: "daily_price_mismatches", args: { p_day: "2026-12-16" } },
     ]);

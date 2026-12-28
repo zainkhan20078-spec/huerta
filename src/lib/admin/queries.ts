@@ -8,6 +8,7 @@ import { callRpc } from "@/lib/supabase/rpc-errors";
 import { getServiceClient } from "@/lib/supabase/server";
 import { loadShops } from "@/lib/supabase/shops";
 import { PriceMismatchRowsSchema } from "@/lib/reports/price-mismatch";
+import { CostedRowsSchema } from "@/lib/reports/nightly-data";
 import { DbInt } from "@/lib/supabase/values";
 import { addDays, madridToday } from "@/lib/time";
 import { buildDashboardDays, DASHBOARD_DAYS } from "./dashboard";
@@ -41,6 +42,7 @@ const MAX_PENDING_TRANSFERS = 100;
 
 const DraftRowsSchema = z.array(DraftRowSchema);
 const DailySalesRowsSchema = z.array(DailySalesRowSchema);
+const CostedSalesRowsSchema = z.array(CostedRowsSchema.element.extend({ day: z.iso.date() }));
 const PendingTransferRowsSchema = z.array(PendingTransferRowSchema);
 const ClosureRowsSchema = z.array(z.object({ event_date: z.iso.date(), event_name: z.string() }));
 
@@ -78,11 +80,12 @@ export async function loadDashboard(now: Date = new Date(), show: { transfers?: 
   const today = madridToday(now);
   const from = addDays(today, -(DASHBOARD_DAYS - 1));
 
-  const [shops, closingDays, closures, sales, mismatches, transfers, drafts] = await Promise.all([
+  const [shops, closingDays, closures, sales, costed, mismatches, transfers, drafts] = await Promise.all([
     loadShops(db),
     loadClosingDays(db),
     db.from("v_calendar_events").select("event_date, event_name").eq("shops_closed", true).gte("event_date", from).lte("event_date", today).order("event_name"),
     callRpc(db, "daily_shop_sales", { p_from: from, p_to: today }, DailySalesRowsSchema),
+    callRpc(db, "daily_costed_sales", { p_from: from, p_to: today }, CostedSalesRowsSchema),
     show.priceMismatches === false ? Promise.resolve([]) : callRpc(db, "daily_price_mismatches", { p_day: today }, PriceMismatchRowsSchema),
     show.transfers === false
       ? Promise.resolve({ data: [], error: null })
@@ -99,7 +102,7 @@ export async function loadDashboard(now: Date = new Date(), show: { transfers?: 
     today,
     asOf: now.toISOString(),
     shops,
-    days: buildDashboardDays({ today, shops, sales: mapDailySalesRows(sales), closures: closed, closingDays }),
+    days: buildDashboardDays({ today, shops, sales: mapDailySalesRows(sales), costed, closures: closed, closingDays }),
     priceMismatches: mismatches,
     pendingTransfers: mapPendingTransferRows(readRows("stock_transfers.pending", PendingTransferRowsSchema, transfers)),
     // A head request answers with `count` instead of rows.

@@ -1,9 +1,10 @@
 import { closesWeekly, closingDaysUnset, WEEKLY_CLOSURE_NAME, type ShopClosingDays } from "@/lib/closing-days";
+import { addMarginBases, marginPercent, type MarginBase } from "@/lib/margin";
 import { toCents } from "@/lib/money";
 import type { Unit } from "@/lib/quantity";
 import type { PaymentMethod } from "@/lib/contracts";
-import type { NightlyDailyRow, NightlySalesRow, NightlySpoilageRow } from "@/lib/reports/nightly-data";
-import { buildNightlyReport, type MarginFigures } from "@/lib/reports/nightly-report";
+import type { CostedRow, NightlyDailyRow, NightlySalesRow, NightlySpoilageRow } from "@/lib/reports/nightly-data";
+import { buildNightlyReport, shopMarginBase, type MarginFigures } from "@/lib/reports/nightly-report";
 import type { PriceMismatchRow } from "@/lib/reports/price-mismatch";
 import { salesKnown, shopDayState } from "@/lib/shop-day";
 import { stockKnownAtEnd, stockKnownAtStart, type ShopGaps } from "@/lib/stock-currency";
@@ -50,6 +51,7 @@ export interface LedgerStockRow {
 export interface DayCloseRaw {
   sales: NightlySalesRow[];
   daily: NightlyDailyRow[];
+  costed: CostedRow[];
   spoilage: NightlySpoilageRow[];
   price_mismatches: PriceMismatchRow[];
   price_differences: Array<{ shop_id: number; product_id: string; sold_price_per_kg: number; list_price_per_kg: number; difference: number }>;
@@ -102,7 +104,7 @@ function marginCents(sale: NightlySalesRow | undefined): number | null {
   return toCents(sale.gross_margin_eur);
 }
 
-function summary(name: string, figures: MarginFigures | undefined, payments: DayCloseRaw["payments"]): ShopSummary {
+function summary(name: string, figures: MarginFigures | undefined, base: MarginBase, payments: DayCloseRaw["payments"]): ShopSummary {
   const paid = (method: PaymentMethod) => payments.filter((p) => p.payment_method === method).reduce((acc, p) => acc + toCents(p.total), 0);
   const cash = paid("cash");
   const card = paid("card");
@@ -112,7 +114,8 @@ function summary(name: string, figures: MarginFigures | undefined, payments: Day
     revenueCents: toCents(figures?.revenue ?? 0),
     tickets: figures?.tickets ?? 0,
     marginCents: toCents(figures?.gross_margin_eur ?? 0),
-    marginPercent: figures?.margin_percent ?? null,
+    // Unrounded: the screen rounds it once (src/lib/margin.ts).
+    marginPercent: marginPercent(base),
     linesWithoutCost: figures?.lines_without_cost ?? 0,
     cashCents: cash,
     cardCents: card,
@@ -122,17 +125,26 @@ function summary(name: string, figures: MarginFigures | undefined, payments: Day
   };
 }
 
-/** `openDay`: the day is today, so what is in stock is still known for a shop that has not sold yet. */
-export function buildDayClose(day: string, configured: readonly Shop[], raw: DayCloseRaw, { openDay = false }: { openDay?: boolean } = {}): DayCloseView {
-  const report = buildNightlyReport({
+export interface DayCloseOptions {
+  /** The day is today, so what is in stock is still known for a shop that has not sold yet. */
+  openDay?: boolean;
+  /** False: "Aviso de precios distintos" is off, so off-list sales are not shown. */
+  priceMismatches?: boolean;
+}
+
+export function buildDayClose(day: string, configured: readonly Shop[], rows: DayCloseRaw, { openDay = false, priceMismatches = true }: DayCloseOptions = {}): DayCloseView {
+  const raw = priceMismatches ? rows : { ...rows, price_mismatches: [], price_differences: [] };
+  const inputs = {
     date: day,
     shops: configured,
     sales: raw.sales,
     inventory: raw.stock.map((r) => ({ shop_id: r.shop_id, product_id: r.product_id, remaining_grams: r.closing_grams, default_crate_weight_grams: null })),
     daily: raw.daily,
+    costed: raw.costed,
     spoilage: raw.spoilage,
     priceMismatches: raw.price_mismatches,
-  });
+  };
+  const report = buildNightlyReport(inputs);
 
   // The configured shops, plus any other id the day's rows mention: nothing is left out.
   const ids = new Set(report.shops.map((s) => s.id));
@@ -263,10 +275,12 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
   });
   products.sort((a, b) => b.total.revenueCents - a.total.revenueCents || a.name.localeCompare(b.name, "es"));
 
-  const ticketSummaries = shops.map((s) =>
+  const bases = shops.map((s) => shopMarginBase(inputs, s.id));
+  const ticketSummaries = shops.map((s, i) =>
     summary(
       s.name,
       report.shop_totals.find((t) => t.shop_id === s.id),
+      bases[i],
       raw.payments.filter((p) => p.shop_id === s.id),
     ),
   );
@@ -290,7 +304,7 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
     const [cashCents, cardCents, bizumCents] = [toCents(t.cash), toCents(t.card), toCents(t.bizum)];
     return { ...s, revenueCents: cashCents + cardCents + bizumCents, cashCents, cardCents, bizumCents };
   });
-  const total = summary("Total", report.combined, raw.payments);
+  const total = summary("Total", report.combined, addMarginBases(bases), raw.payments);
   shopSummaries.forEach((s, i) => {
     if (!typed[i]) return;
     total.revenueCents += s.revenueCents;

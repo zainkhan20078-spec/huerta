@@ -35,10 +35,13 @@ const WEEK = ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-2
 
 function sales(over: Partial<DashboardInputs> = {}): DashboardSales {
   const shops = over.shops ?? SHOPS;
+  const rows = over.sales ?? [...three(TODAY), ...WEEK];
   const inputs: DashboardInputs = {
     today: TODAY,
     shops,
-    sales: [...three(TODAY), ...WEEK],
+    sales: rows,
+    // Unless a test says otherwise, every line has a cost.
+    costed: rows.map((r) => ({ day: r.day, shop_id: r.shop_id, cost_known_revenue: r.gross_margin_eur === null ? 0 : r.revenue, margin: r.gross_margin_eur ?? 0, lines_without_cost: 0 })),
     closures: new Map([["2026-12-25", "Navidad"]]),
     closingDays: SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: [] })),
     ...over,
@@ -46,6 +49,27 @@ function sales(over: Partial<DashboardInputs> = {}): DashboardSales {
   return { today: inputs.today, asOf: "2026-12-28T12:42:00.000Z", shops, days: buildDashboardDays(inputs) };
 }
 const spoken = (m: { label: string; cells: string[]; total: string }) => [m.label, ...m.cells, m.total].join(" | ");
+
+describe("margin %", () => {
+  // 5 kg at 2 €/kg costing 1 €/kg (4.78 € with IVA and recargo) and 5 kg of a product without a cost.
+  const view = () => sales({ sales: [row(TODAY, 1, 2, 20, 4.78)], costed: [{ day: TODAY, shop_id: 1, cost_known_revenue: 10, margin: 4.775, lines_without_cost: 1 }] });
+
+  it("is over the sales with a known cost, as in the day close and the message", () => {
+    expect(marginPercentOf(view().days[0].shops)).toBe(48);
+    expect(weekTable(view(), "margin").rows[0].beside).toBe("48");
+  });
+
+  it("says how many lines it leaves out", () => {
+    expect(todayNotes(view(), dayMeasures(view(), view().days[0]))).toContain("El margen no cuenta 1 línea sin coste.");
+    expect(weekTable(view(), "margin").notes).toContain("El margen no cuenta 1 línea sin coste.");
+    expect(weekTable(view(), "tickets").notes).not.toContain("El margen no cuenta 1 línea sin coste.");
+  });
+
+  it("is unknown, not 0 %, when nothing sold has a cost", () => {
+    const none = sales({ sales: [row(TODAY, 1, 1, 10, null)], costed: [{ day: TODAY, shop_id: 1, cost_known_revenue: 0, margin: 0, lines_without_cost: 1 }] });
+    expect(marginPercentOf(none.days[0].shops)).toBeNull();
+  });
+});
 
 describe("the days", () => {
   it("are today and the seven before it, newest first, each with every shop", () => {
@@ -64,7 +88,8 @@ describe("the days", () => {
 
   it("have no margin without a single cost, which is not a margin of 0 €", () => {
     const { days } = sales({ sales: [row(TODAY, 1, 2, 20, null)] });
-    expect(days[0].shops[0]).toEqual({ revenueCents: 2_000, tickets: 2, marginCents: null });
+    expect(days[0].shops[0]).toMatchObject({ revenueCents: 2_000, tickets: 2, marginCents: null });
+    expect(marginPercentOf([days[0].shops[0]])).toBeNull();
   });
 });
 
@@ -73,7 +98,7 @@ describe("the shops together", () => {
     const [today] = sales().days;
     // 190.05 € in 19 tickets; 60.03 € of margin.
     expect([averageOf(today.shops), marginPercentOf(today.shops)]).toEqual([1_000, 32]);
-    expect([averageOf([]), marginPercentOf([{ revenueCents: 0, tickets: 0, marginCents: 0 }])]).toEqual([null, 0]);
+    expect([averageOf([]), marginPercentOf([{ revenueCents: 0, tickets: 0, marginCents: 0, costedCents: 0, costedMargin: 0, linesWithoutCost: 0 }])]).toEqual([null, 0]);
   });
 
   it("leave out of an average the shop that gives only its total", () => {

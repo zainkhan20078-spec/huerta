@@ -2,14 +2,14 @@ import "server-only";
 import { z } from "zod";
 import { loadClosingDays } from "@/lib/closing-days-data";
 import { PaymentMethodSchema } from "@/lib/contracts";
-import type { NightlyDailyRow, NightlySalesRow, NightlySpoilageRow } from "@/lib/reports/nightly-data";
+import { CostedRowsSchema, type NightlyDailyRow, type NightlySalesRow, type NightlySpoilageRow } from "@/lib/reports/nightly-data";
 import { PriceMismatchRowsSchema } from "@/lib/reports/price-mismatch";
 import type { Shop } from "@/lib/shops";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { loadShops } from "@/lib/supabase/shops";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
-import { buildDayClose, type DayCloseRaw } from "./build";
+import { buildDayClose, type DayCloseOptions, type DayCloseRaw } from "./build";
 import { REPORT_TIME, type DayCloseView } from "./types";
 
 /**
@@ -52,6 +52,7 @@ const CurrencySchema: z.ZodType<DayCloseRaw["currency"]> = z.object({
 const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays">> = z.object({
   sales: z.array(SalesRow),
   daily: z.array(DailyRow),
+  costed: CostedRowsSchema,
   spoilage: z.array(SpoilageRow),
   price_mismatches: PriceMismatchRowsSchema,
   price_differences: z.array(
@@ -91,7 +92,7 @@ export async function readDayClose(client: ServiceClient, day: string): Promise<
   return { shops, raw: { ...raw, currency, closingDays, spoilage: raw.spoilage.filter((r) => r.grams > 0) } };
 }
 
-export async function loadDayClose(client: ServiceClient, day: string, options: { openDay?: boolean } = {}): Promise<DayCloseView> {
+export async function loadDayClose(client: ServiceClient, day: string, options: DayCloseOptions = {}): Promise<DayCloseView> {
   const { shops, raw } = await readDayClose(client, day);
   return buildDayClose(day, shops, raw, options);
 }

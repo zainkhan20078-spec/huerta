@@ -3,7 +3,7 @@ import { loadDayClose } from "@/lib/day-close/data";
 import type { DayCloseProduct, DayCloseView } from "@/lib/day-close/types";
 import { loadNightlyInputs } from "@/lib/reports/nightly-data";
 import { buildNightlyReport } from "@/lib/reports/nightly-report";
-import { toCents } from "@/lib/money";
+import { roundHalfUp, toCents } from "@/lib/money";
 import { addDays, madridToday } from "@/lib/time";
 import { insertMovement, insertSale } from "../support/day-close-fixtures";
 import { supabaseOver } from "../support/pglite-supabase";
@@ -36,6 +36,12 @@ function product(v: DayCloseView, name: string): DayCloseProduct {
 
 /** Shop 1 is index 0. */
 const shop = (v: DayCloseView, name: string, n = 1) => product(v, name).shops[n - 1];
+
+/** The view holds margin % unrounded; the message prints it rounded once, to one decimal. */
+const expectPercent = (shown: number | null, printed: number | null) => {
+  if (printed === null) expect(shown).toBeNull();
+  else expect(roundHalfUp(shown ?? Number.NaN, 1)).toBe(printed);
+};
 
 describe("day_close", () => {
   it("counts a sale synced later on the day it was made, and says the day changed", async () => {
@@ -370,16 +376,16 @@ describe("agreement with the nightly report", () => {
             revenueCents: toCents(total.revenue),
             tickets: total.tickets,
             marginCents: toCents(total.gross_margin_eur),
-            marginPercent: total.margin_percent,
             linesWithoutCost: total.lines_without_cost,
           });
+          expectPercent(v.summary.shops[i].marginPercent, total.margin_percent);
         }
         expect(v.summary.total).toMatchObject({
           revenueCents: toCents(report.combined.revenue),
           tickets: report.combined.tickets,
           marginCents: toCents(report.combined.gross_margin_eur),
-          marginPercent: report.combined.margin_percent,
         });
+        expectPercent(v.summary.total.marginPercent, report.combined.margin_percent);
         expect(report.products.length, day).toBeGreaterThan(0);
         for (const line of report.products) {
           const p = v.products.find((x) => x.id === line.product_id);

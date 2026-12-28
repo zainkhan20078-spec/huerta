@@ -1,3 +1,4 @@
+import { addMarginBases, marginPercent, type MarginBase } from "@/lib/margin";
 import { gramsToCrates, roundHalfUp, sumEur, toCents } from "@/lib/money";
 import { shopLabel } from "@/lib/shops";
 import type { NightlyInputs, NightlySalesRow, NightlySpoilageRow } from "./nightly-data";
@@ -80,10 +81,22 @@ export interface NightlyReport {
   price_mismatches: MismatchShopLine[];
 }
 
-function marginPercent(margin: number, knownRevenue: number): number | null {
-  const knownCents = toCents(knownRevenue);
-  if (knownCents <= 0) return null;
-  return roundHalfUp((toCents(margin) / knownCents) * 100, 1);
+/** One decimal, rounded once from the unrounded base, as the message prints it. */
+function printedPercent(base: MarginBase): number | null {
+  const percent = marginPercent(base);
+  return percent === null ? null : roundHalfUp(percent, 1);
+}
+
+/** The unrounded base of a shop's margin %: from daily_costed_sales, else from the rounded figures. */
+export function shopMarginBase(inputs: Pick<NightlyInputs, "costed" | "daily" | "sales">, shopId: number): MarginBase {
+  const costed = inputs.costed?.find((c) => c.shop_id === shopId);
+  if (costed) return { margin: costed.margin, takingsCents: toCents(costed.cost_known_revenue) };
+  const rows = inputs.sales.filter((r) => r.shop_id === shopId);
+  const daily = inputs.daily.find((d) => d.shop_id === shopId);
+  return {
+    margin: daily ? daily.gross_margin_eur : sumEur(rows.map((r) => r.gross_margin_eur)),
+    takingsCents: toCents(sumEur(rows.map((r) => r.cost_known_revenue))),
+  };
 }
 
 function avgBasket(revenue: number, tickets: number): number {
@@ -92,7 +105,7 @@ function avgBasket(revenue: number, tickets: number): number {
 }
 
 /** `margin` comes from the caller: the §S7 per-shop figure, or the sum of those for the combined total. */
-function figures(rows: readonly NightlySalesRow[], tickets: number, lineItems: number, margin: number): MarginFigures {
+function figures(rows: readonly NightlySalesRow[], tickets: number, lineItems: number, margin: number, base: MarginBase): MarginFigures {
   const revenue = sumEur(rows.map((r) => r.revenue));
   const known = sumEur(rows.map((r) => r.cost_known_revenue));
   return {
@@ -100,7 +113,7 @@ function figures(rows: readonly NightlySalesRow[], tickets: number, lineItems: n
     revenue,
     cost_known_revenue: known,
     gross_margin_eur: margin,
-    margin_percent: marginPercent(margin, known),
+    margin_percent: printedPercent(base),
     lines_without_cost: rows.reduce((acc, r) => acc + r.lines_without_cost, 0),
     tickets,
     line_items: lineItems,
@@ -156,7 +169,7 @@ export function buildNightlyReport(inputs: NightlyInputs): NightlyReport {
     // §S7: margin rounded once per (day, shop). The product-row sum is only a fallback for a
     // shop with sales rows but no daily_shop_sales row (the two reads raced a late sale).
     const margin = d ? d.gross_margin_eur : sumEur(rows.map((r) => r.gross_margin_eur));
-    return { shop_id: s.id, shop_name: s.name, ...figures(rows, d?.tickets ?? 0, d?.line_items ?? 0, margin) };
+    return { shop_id: s.id, shop_name: s.name, ...figures(rows, d?.tickets ?? 0, d?.line_items ?? 0, margin, shopMarginBase(inputs, s.id)) };
   });
 
   const tickets = shop_totals.reduce((acc, s) => acc + s.tickets, 0);
@@ -167,7 +180,7 @@ export function buildNightlyReport(inputs: NightlyInputs): NightlyReport {
     shops,
     products,
     shop_totals,
-    combined: figures(inputs.sales, tickets, lineItems, combinedMargin),
+    combined: figures(inputs.sales, tickets, lineItems, combinedMargin, addMarginBases(shops.map((s) => shopMarginBase(inputs, s.id)))),
     spoilage: buildSpoilage(inputs.spoilage, shopMap),
     price_mismatches: buildMismatches(inputs.priceMismatches, shopMap),
   };
