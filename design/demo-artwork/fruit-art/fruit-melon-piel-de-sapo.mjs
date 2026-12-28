@@ -11,7 +11,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.naranja,
+  ground: INK.coral,
   draw(r) {
     return [melon(r, [586, 196], 24), slice(r, [586, 446], 12, 1.0), slice(r, [700, 512], -6, 0.86)].join("");
   },

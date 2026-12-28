@@ -6,7 +6,7 @@ import { dots, oval, poly, smooth, spine } from "../lib/shapes.mjs";
 import { disc, stroke, swell } from "../fruit-kit.mjs";
 
 const art = {
-  ground: INK.arcilla,
+  ground: INK.lavanda,
   draw(r) {
     return [
       plantain(r, "back", [[414, 40], [554, 62], [690, 132], [786, 244], [826, 356]], 138),

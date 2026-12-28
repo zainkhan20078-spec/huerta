@@ -34,8 +34,8 @@ function picota(r, id, x, y, rot, scale) {
     ink(disc(r, x - 24 * scale, y - 16 * scale, 24 * scale, 30 * scale, { rot: 34, jitter: 0.18 }), INK.carmin, 'opacity="0.8"'),
     ink(glint(r, x, y, 80 * scale, 72 * scale, { from: 180, to: 252, at: 0.68, count: 20, size: 4.6 }), INK.rosa),
     // the pit: a shallow hollow with the pale scar of the stalk, lit on its far wall
-    ink(disc(r, pit[0], pit[1], 15 * scale, 10 * scale, { rot }), INK.key),
-    ink(disc(r, pit[0] + 3, pit[1] + 3, 5 * scale, 3.5 * scale, { rot }), INK.cuero),
+    ink(disc(r, pit[0] + 2, pit[1] + 3, 17 * scale, 12 * scale, { rot }), INK.carmin),
+    ink(disc(r, pit[0] - 1, pit[1] - 1, 15 * scale, 10 * scale, { rot }), INK.key),
   ].join(""));
 }
 

@@ -37,13 +37,13 @@ function whole(r, at, rot) {
       const y = row * 50 - 12 + Math.abs(col) * 4 + (r() - 0.5) * 8;
       if ((x / 180) ** 2 + (y / 196) ** 2 > 1.08) continue;
       const w = 33 * (1 - (x / 340) ** 2);
-      edges += swell(P([[x - w, y - 18], [x - w * 0.82, y + 12], [x, y + 30], [x + w * 0.82, y + 12], [x + w, y - 18]]), 8);
+      edges += swell(P([[x - w * 0.9, y + 2], [x - w * 0.56, y + 22], [x, y + 30], [x + w * 0.56, y + 22], [x + w * 0.9, y + 2]]), 7);
       lights += swell(P([[x - w * 0.64, y - 4], [x - w * 0.4, y + 14], [x, y + 20], [x + w * 0.3, y + 15]]), 5);
     }
   }
   return mould("chirimoya", BODY, { at, rot, scale: 1.04, shade: INK.aceite, lit: INK.lima, f: 0.93 }, [
     ink(lights, INK.brote),
-    ink(edges, INK.olivo),
+    ink(edges, INK.olivo, 'opacity="0.8"'),
     ink(dots(r, 80, [at[0] - 180, at[1] - 190, at[0] + 180, at[1] + 190], [1.6, 3]), INK.aceite),
   ].join(""));
 }

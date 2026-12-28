@@ -12,7 +12,7 @@ const HEAP = [
 ];
 
 const art = {
-  ground: INK.paja,
+  ground: INK.cielo,
   draw(r) {
     return [
       `<g transform="translate(-30 0)">`,

@@ -13,7 +13,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.cream,
+  ground: INK.lavanda,
   draw(r) {
     const stalks = [
       [[636, 42], [556, 100], [520, 172]],

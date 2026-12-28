@@ -36,12 +36,13 @@ function disc3q(r, cx, cy) {
       // the seam running from the eye over the edge
       ink(swell([[cx - 8, cy - 4], [cx - 36, cy + 62], [cx - 34, cy + 156]], 14), INK.cuero),
       ink(swell([[cx + 8, cy + 4], [cx - 18, cy + 64], [cx - 18, cy + 150]], 6), INK.cream),
-      // the sunken eye: shaded near wall, lit far wall
-      ink(smooth(oval(cx - 4, cy - 26, 78, 46, { count: 13, jitter: 0.06, r })), INK.cuero),
-      ink(smooth(oval(cx + 4, cy - 18, 62, 34, { count: 12, jitter: 0.06, r })), INK.arcilla),
-      ink(smooth(star(cx - 4, cy - 28, 7, 34, 17, 6, r)), INK.siena),
+      // the dimple: a fold of shadow along its near lip, light on the far one, creases running in
+      ink(swell([[cx - 84, cy - 12], [cx - 52, cy - 50], [cx - 4, cy - 62], [cx + 46, cy - 50], [cx + 76, cy - 18]], 22), INK.cuero),
+      ink(swell([[cx - 66, cy - 4], [cx - 30, cy + 20], [cx + 6, cy + 24], [cx + 44, cy + 12], [cx + 62, cy - 4]], 10), INK.cream),
+      ink([[[-28, -30], [-46, -20], [-58, -2]], [[-10, -8], [-18, 6], [-32, 14]], [[14, -8], [28, 4], [46, 6]], [[24, -32], [44, -34], [58, -26]]].map((fold) => swell(fold.map(([x, y]) => [cx + x, cy + y]), 7)).join(""), INK.cuero),
     ].join("")),
-    stroke([[cx - 4, cy - 28], [cx + 6, cy - 62], [cx + 28, cy - 82]], [19, 14], INK.nogal),
+    ink(smooth(star(cx - 2, cy - 26, 5, 24, 11, 6, r)), INK.olivo),
+    stroke([[cx - 2, cy - 28], [cx + 8, cy - 60], [cx + 30, cy - 80]], [19, 14], INK.nogal),
   ].join("");
 }
 

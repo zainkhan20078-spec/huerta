@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, poly, smooth } from "../lib/shapes.mjs";
-import { disc, mould, polar, stroke } from "../fruit-kit.mjs";
+import { disc, mould, polar } from "../fruit-kit.mjs";
 
 const art = {
   ground: INK.vino,
@@ -91,7 +91,7 @@ function ring(r, cx, cy, R) {
     ink(circle(0.9), INK.paja),
     ink(fibres, INK.oro),
     ink(circle(0.34, 0, 0, 11), INK.cream),
-    stroke([at(200, 0.2), at(270, 0.22), at(340, 0.2)], [9, 9], INK.oro),
-    ink(disc(r, cx, cy, R * 0.17, R * 0.15), INK.vino),
+    ink([0, 1, 2, 3, 4, 5, 6].map((i) => disc(r, ...at(i * 51 + 8, 0.17), 5.5)).join(""), INK.arcilla),
+    ink(disc(r, cx, cy, R * 0.07), INK.oro),
   ].join("");
 }

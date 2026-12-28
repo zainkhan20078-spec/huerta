@@ -15,7 +15,7 @@ const BODY = [
 const WEDGE = [[-132, 6, 1], [-106, -46], [-52, -84], [0, -94], [52, -84], [106, -46], [132, 6, 1], [66, 20], [0, 24], [-66, 20]];
 
 const art = {
-  ground: INK.cielo,
+  ground: INK.indigo,
   draw(r) {
     return [
       apple(r, "back", [690, 156], 13, 0.84),

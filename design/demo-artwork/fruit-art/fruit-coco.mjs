@@ -74,8 +74,8 @@ function whole(r, cx, cy, rx, ry) {
       fibres(r, cx, cy, rx, ry, 190),
     ].join("")),
     // the three pores
-    ink(disc(r, cx - 40, cy - 112, 17, 21, { rot: -24 }) + disc(r, cx + 18, cy - 122, 17, 20, { rot: 12 }) + disc(r, cx - 6, cy - 72, 19, 17), INK.key),
-    ink(disc(r, cx - 37, cy - 108, 7, 9, { rot: -24 }) + disc(r, cx + 21, cy - 118, 7, 8) + disc(r, cx - 2, cy - 69, 8, 7), INK.arcilla),
+    ink(disc(r, cx - 36, cy - 108, 17, 21, { rot: -24 }) + disc(r, cx + 22, cy - 118, 17, 20, { rot: 12 }) + disc(r, cx - 2, cy - 68, 19, 17), INK.arcilla),
+    ink(disc(r, cx - 41, cy - 113, 16, 19, { rot: -24 }) + disc(r, cx + 17, cy - 123, 16, 18, { rot: 12 }) + disc(r, cx - 7, cy - 73, 17, 15), INK.key),
   ].join("");
 }
 

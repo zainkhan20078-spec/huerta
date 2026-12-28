@@ -8,8 +8,7 @@ import { brush, oval, place, smooth, spine } from "./lib/shapes.mjs";
 export function frame(at, rot = 0, scale = 1) {
   const move = (pts) => place(pts, at, rot, scale);
   move.d = (pts) => smooth(move(pts));
-  // two values only: place() also carries the corner mark, which would shift the arguments of a spread call
-  move.point = (x, y) => place([[x, y]], at, rot, scale)[0].slice(0, 2);
+  move.point = (x, y) => place([[x, y]], at, rot, scale)[0];
   return move;
 }
 
