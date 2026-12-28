@@ -16,8 +16,11 @@ const REPLACED_LATER: Readonly<Record<string, readonly string[]>> = {
     "private.spoilage_replay", "public.record_spoilage",
   ],
   "20261227000000_cost_surcharge_price_check.sql": ["private.sale_items_snapshot"],
-  "20261228100200_closing_days_and_current_stock.sql": ["public.restart_shop_stock", "public.stock_currency"],
+  "20261228100200_closing_days_and_current_stock.sql": ["private.shop_closed_on", "public.restart_shop_stock", "public.stock_currency"],
   "20261228220000_till_fixes.sql": ["private.stock_transfers_stock_check"],
+  "20261229000100_ledger_counts.sql": ["private.inventory_ledger_posted"],
+  "20261229000200_units_tax_prices.sql": ["private.stock_transfers_stock_check"],
+  "20261229000300_shop_days.sql": ["private.opening_on", "private.sells_unrecorded", "private.stock_basis", "public.inventory_snapshot", "public.product_stock", "public.stock_currency"],
 };
 
 const DEFINITIONS = `

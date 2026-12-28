@@ -79,7 +79,7 @@ it("a sale: kilos and units in one ticket, the offer with it, the same total on 
 
 it("stock on a screen: shownStockOf, never the recorded grams", async () => {
   const till = await poll();
-  expect(stockLabel(shownStockOf(till, 1, tomato), CRATE)).toBe("8,500 kg · 0,9 cajas");
+  expect(stockLabel(shownStockOf(till, 1, tomato), CRATE)).toBe("0,9 cajas (8,500 kg)");
   // Shop 3 sells on a scale and nobody has counted: what a delivery put there is not its stock.
   await db.query("insert into public.inventory_ledger (shop_id, product_id, grams_delta, movement_type, created_at) values (3, $1, 20000, 'unloading', now() - interval '2 days')", [tomato]);
   expect(stockLabel(shownStockOf(await poll(), 3, tomato), CRATE)).toBe("sin datos");

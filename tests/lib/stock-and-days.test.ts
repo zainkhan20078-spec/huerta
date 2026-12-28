@@ -3,7 +3,7 @@ import { applyMarkup, grossMarginPercent, markupFromPrice, offerTotal, scaleOffe
 import { saleItemTotal } from "@/lib/pos/sale-items";
 import { formatQuantity, formatQuantityNumber, UNIT_OF, unitLabel } from "@/lib/quantity";
 import { shopDayNote, totalShopDays, type ShopDay } from "@/lib/shop-day";
-import { casesText, countedWhen, shownStock, soldOut, stockLabel, type StockRow } from "@/lib/stock";
+import { casesText, countedWhen, shownStock, quartersText, soldOut, stockLabel, type StockRow } from "@/lib/stock";
 import { OFFER_CASES, RETAIL_CASES, SCALE_OFFER_CASES, TRUE_COST_CASES } from "../fixtures/money-cases";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -15,12 +15,17 @@ describe("what a person sees as stock", () => {
   const counted = { basis: "count" as const, counted_at: "2026-12-27T20:30:00Z" };
 
   it("shows the stock only when it is current, else the last count and its date, else that nothing is known", () => {
-    expect(stockLabel(weighed(), 15_000, TODAY)).toBe("270,000 kg · 18,0 cajas");
-    expect(stockLabel(units(), 12, TODAY)).toBe("36 uds · 3,0 cajas");
-    expect(stockLabel(weighed({ ...counted, counted_grams: 7_500 }), 15_000, TODAY)).toBe("contado ayer: 0,5 cajas");
-    expect(stockLabel(weighed({ ...counted, counted_grams: 0 }), 15_000, TODAY)).toBe("contado ayer: nada");
-    expect(stockLabel(units({ ...counted, counted_units: 29, arrived_since: true }), 12, TODAY)).toBe("contado ayer: 29 uds, y ha llegado más");
+    expect(stockLabel(weighed(), 15_000, TODAY)).toBe("18 cajas (270,000 kg)");
+    expect(stockLabel(units(), 12, TODAY)).toBe("3 cajas (36 uds)");
+    expect(stockLabel(weighed({ ...counted, counted_grams: 7_500 }), 15_000, TODAY)).toBe("0,5 cajas, contado ayer");
+    expect(stockLabel(weighed({ ...counted, counted_grams: 0 }), 15_000, TODAY)).toBe("nada, contado ayer");
+    expect(stockLabel(units({ ...counted, counted_units: 29, arrived_since: true }), 12, TODAY)).toBe("29 uds, contado ayer, y ha llegado más");
     expect(stockLabel(weighed({ basis: "none" }), 15_000, TODAY)).toBe("sin datos");
+  });
+
+  it("writes a count in quarters as it was tapped, whatever a crate weighs by now", () => {
+    expect(stockLabel(weighed({ ...counted, counted_grams: 2_500, counted_quarters: 1 }), 12_000, TODAY)).toBe("¼ caja, contado ayer");
+    expect([2, 3, 4, 5, 8, 11].map(quartersText)).toEqual(["½ caja", "¾ caja", "1 caja", "1 ¼ cajas", "2 cajas", "2 ¾ cajas"]);
   });
 
   it("never passes the most there can be for stock", () => {
@@ -28,7 +33,8 @@ describe("what a person sees as stock", () => {
   });
 
   it("says Agotado for current stock, or for a count of nothing with no arrival since; never for what is not known", () => {
-    expect(soldOut(weighed({ remaining_grams: 0 }))).toBe(true);
+    expect([-500, 0, 99, 100].map((remaining_grams) => soldOut(weighed({ remaining_grams })))).toEqual([true, true, true, false]);
+    expect([0, 1].map((remaining_units) => soldOut(units({ remaining_units })))).toEqual([true, false]);
     expect(soldOut(weighed({ ...counted, counted_grams: 0 }))).toBe(true);
     expect(soldOut(weighed({ ...counted, counted_grams: 0, arrived_since: true }))).toBe(false);
     expect(soldOut(weighed({ basis: "none", remaining_grams: 0 }))).toBe(false);

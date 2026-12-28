@@ -286,6 +286,8 @@ const StockBasisFields = {
   counted_at: z.string().optional(),
   counted_grams: DbInt.optional(),
   counted_units: DbInt.optional(),
+  /** Quarters of a crate, as they were tapped; absent = counted in kilos or units. */
+  counted_quarters: DbInt.optional(),
   /** Something was delivered or transferred in after that count. */
   arrived_since: z.boolean().optional(),
 };

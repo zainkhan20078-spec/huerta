@@ -151,6 +151,8 @@ export async function setTills(db: Db, shops: readonly number[], enabled = true)
 /** The Madrid weekdays a shop opens (0 = Sunday), known since `since`. */
 export async function setOpeningDays(db: Db, shop: number, weekdays: readonly number[], since: string): Promise<void> {
   const closed = [0, 1, 2, 3, 4, 5, 6].filter((w) => !weekdays.includes(w));
+  // As if it had never been anything else: a change would hold from today on.
+  await db.query("update public.shops set closed_weekdays = null, closed_weekdays_since = null where id = $1", [shop]);
   await db.query("update public.shops set closed_weekdays = $2, closed_weekdays_since = $3 where id = $1", [shop, closed, since]);
 }
 export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6] as const;

@@ -9,7 +9,7 @@ import { createProduct, createTestDb, ingest, invoicePayload, publish, readSql, 
  * HAPPENED in the order it happened, where a count sets the stock, a restart ("Empezar de cero") sets it to
  * nothing and anything else moves it. The model below knows nothing of ledgers, balancing rows or locks.
  *
- * The second half of this file breaks the trigger in nine ways and expects the property to notice each.
+ * The second half of this file breaks the trigger in ten ways and expects the property to notice each.
  */
 
 function prng(seed: number) {
@@ -37,7 +37,8 @@ function replay(facts: Iterable<Fact>): number {
 const iso = (t: number) => new Date(t).toISOString();
 const OPS = 70;
 const HISTORIES = 30;
-const LEDGER = "supabase/migrations/20261229000100_ledger_counts.sql";
+/** Counting, and the ledger's trigger as it is now. The second replaces a function of the first. */
+const LEDGER = ["supabase/migrations/20261229000100_ledger_counts.sql", "supabase/migrations/20261230000000_stock_rule.sql"];
 
 interface Product {
   id: string;
@@ -62,8 +63,7 @@ async function run(db: PGlite, seed: number): Promise<{ late: number; voids: num
   let now = Date.parse("2026-11-10T08:00:00Z") + seed * 30 * 86_400_000;
   const restarted: Record<number, number> = { 1: 0, 2: 0 };
   const ago = () => now - r.int(0, 40) * HOUR;
-  // A late sale, waste entry or delivery from before a restart still moves the stock after it (as-released.test.ts),
-  // so here they happen after it; counts and what takes an entry back may be from any time.
+  // Crates priced after a restart are new stock whenever they were left there, so here they are left after it.
   const since = (shop: number) => {
     const t = ago();
     return t > restarted[shop] ? t : Math.ceil(restarted[shop] / HOUR) * HOUR;
@@ -89,7 +89,7 @@ async function run(db: PGlite, seed: number): Promise<{ late: number; voids: num
     const shop = r.pick(shops);
     const product = r.pick(products);
     const amount = product.unit ? r.int(1, 9) : r.int(1, 4000);
-    const t = since(shop);
+    const t = ago();
     const op = r.int(0, 103);
     if (op < 28) {
       const id = randomUUID();
@@ -232,19 +232,21 @@ const BREAKS: Readonly<Record<string, readonly [string | RegExp, string]>> = {
   "an undone count still balances": ["and x.voided_at is null\n             and x.counted_at >=", "and x.counted_at >="],
   "a count that arrives late ignores the counts after it": ["and (own.id is null or (x.counted_at, x.seq) > (own.counted_at, own.seq))", "and own.id is null"],
   "a count reads when rows were posted, not when they happened": ["and coalesce(l.happened_at, l.created_at) <= v_at", "and l.created_at <= v_at"],
-  "a restart takes nothing back": ["(own.id is not null or n.corrects_id is not null) and r.shop_id", "false and r.shop_id"],
-  "a restart takes back the counts and not the corrections": ["(own.id is not null or n.corrects_id is not null) and r.shop_id", "own.id is not null and r.shop_id"],
+  "a restart takes nothing back": ["(n.movement_type in ('sale', 'spoilage') or own.id is not null or n.corrects_id is not null) and r.shop_id", "false and r.shop_id"],
+  "a restart does not take back a late sale": ["(n.movement_type in ('sale', 'spoilage') or own.id is not null or n.corrects_id is not null) and r.shop_id", "(own.id is not null or n.corrects_id is not null) and r.shop_id"],
+  "a restart takes back the counts and not the corrections": ["(n.movement_type in ('sale', 'spoilage') or own.id is not null or n.corrects_id is not null) and r.shop_id", "(n.corrects_id is null and (n.movement_type in ('sale', 'spoilage') or own.id is not null)) and r.shop_id"],
   "a restart balances although a count came first": ["order by f.at, f.id nulls last", "order by f.id nulls first, f.at"],
 };
 
 describe("the property notices a broken trigger", () => {
   it.each(Object.entries(BREAKS))("%s", { timeout: 120_000 }, async (_, [from, to]) => {
-    const good = readSql(LEDGER).replaceAll("\r\n", "\n");
-    const bad = good.replace(from, () => to);
-    expect(bad, "the migration has changed: update what this looks for").not.toBe(good);
+    // Broken where it was written last.
+    const files = LEDGER.map((file) => readSql(file).replaceAll("\r\n", "\n"));
+    const last = files.findLastIndex((sql) => sql.replace(from, () => to) !== sql);
+    expect(last, "the migrations have changed: update what this looks for").toBeGreaterThanOrEqual(0);
     const db = await createTestDb({ clock: true });
     try {
-      await db.exec(bad);
+      for (const [i, sql] of files.entries()) if (i >= last) await db.exec(i === last ? sql.replace(from, () => to) : sql);
       let noticed: unknown = null;
       for (let seed = 1; seed <= HISTORIES && noticed === null; seed += 1) noticed = await run(db, seed).then(() => null, (err: unknown) => err);
       // An assertion of run(), not a database error: the stock was wrong and nobody was told.

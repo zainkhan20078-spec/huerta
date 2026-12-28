@@ -216,8 +216,11 @@ describe("what was sold, product by product", () => {
 describe("is this stock current", () => {
   const basis = async (shop: number, product: string, d: string, time: string) =>
     (await db.query<{ basis: string; q: number; counted: number | null }>("select basis, grams::int as q, counted_grams::int as counted from private.stock_basis($3) where shop_id = $1 and product_id = $2", [shop, product, await madridInstant(db, d, time)])).rows[0];
-  const count = async (shop: number, product: string, d: string, grams: number) =>
-    db.query("select private.post_count(gen_random_uuid(), gen_random_uuid(), $1::smallint, $2, $3, $4, $5, null, null, false)", [shop, product, await madridInstant(db, d, "21:30"), d, grams]);
+  /** The count of a closing that ended with "Terminar" ten minutes later. */
+  const count = async (shop: number, product: string, d: string, grams: number) => {
+    await db.query("select private.post_count(gen_random_uuid(), gen_random_uuid(), $1::smallint, $2, $3, $4, $5, null, null, false)", [shop, product, await madridInstant(db, d, "21:30"), d, grams]);
+    await db.query("insert into public.shop_closings (shop_id, day, finished_at) values ($1, $2, $3) on conflict do nothing", [shop, d, await madridInstant(db, d, "21:40")]);
+  };
 
   /** Four crates of 10 kg left in the shop on an earlier day, already priced then. */
   async function delivered(shop: number, d: string): Promise<string> {
@@ -277,11 +280,11 @@ describe("is this stock current", () => {
     };
     expect((await seen()).map((s) => stockLabel(s, 10_000))).toEqual(["sin datos", "sin datos"]);
     await count(3, p, day(-2), 25_000);
-    expect((await seen()).map((s) => stockLabel(s, 10_000, day(-1)))).toEqual(["contado ayer: 2,5 cajas", "contado ayer: 2,5 cajas"]);
-    // A shop where it never arrived has none, whatever its till does.
+    expect((await seen()).map((s) => stockLabel(s, 10_000, day(-1)))).toEqual(["2,5 cajas, contado ayer", "2,5 cajas, contado ayer"]);
+    // Where it never arrived there is none, if the till is on; nobody knows, if a scale sells.
     for (const on of [false, true]) {
       await setTills(db, [2], on);
-      expect(await value(db, "public.product_stock(2::smallint, $1)", [p])).toEqual({ basis: "current", grams: 0 });
+      expect(await value(db, "public.product_stock(2::smallint, $1)", [p])).toEqual({ basis: on ? "current" : "none", grams: 0 });
     }
   });
 });

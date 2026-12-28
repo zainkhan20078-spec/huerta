@@ -1330,6 +1330,32 @@ export type Database = {
           },
         ];
       };
+      shop_weekly_closings: {
+        Row: {
+          shop_id: number;
+          from_day: string;
+          weekdays: number[];
+        };
+        Insert: {
+          shop_id: number;
+          from_day: string;
+          weekdays: number[];
+        };
+        Update: {
+          shop_id?: number;
+          from_day?: string;
+          weekdays?: number[];
+        };
+        Relationships: [
+          {
+            foreignKeyName: "shop_weekly_closings_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       v_shop_live_inventory: {

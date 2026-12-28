@@ -71,6 +71,16 @@ function withoutGained(x: unknown): unknown {
   }));
 }
 
+/**
+ * Three faults of the release are cured (stock-rule.test.ts shows each on both). Two are kept out of these weeks: a
+ * shop's day off never changes, and a sale from before a restart does not arrive after it. The third shows here: a
+ * restart's own day can now be one without sales. Kept out as well: approving a transfer from a till whose
+ * stock is not known, which the release refused.
+ */
+function withoutRestartDay(answer: { shops: Array<{ gap_before: string | null; gap_on_day: boolean; restart_day: string | null; restarted: boolean }> }) {
+  return { ...answer, shops: answer.shops.map((s) => ({ ...s, gap_before: s.gap_before === s.restart_day ? null : s.gap_before, gap_on_day: s.gap_on_day && !s.restarted })) };
+}
+
 const MINUTE = 60_000;
 const PRICES = ["1.50", "2.25", "3.90"];
 
@@ -81,8 +91,10 @@ class Weeks {
   private revision = 0;
   private readonly products: string[] = [];
   private readonly drafts: Array<{ line: string; left: number; events: string[] }> = [];
-  private readonly pending: string[] = [];
+  private readonly pending: Array<{ id: string; from: ShopId; product: string }> = [];
   private readonly tills: Array<{ shop: ShopId; at: number; on: boolean }> = [];
+  private readonly restarted = new Map<ShopId, number>();
+  private readonly daysOff = new Map<ShopId, readonly number[]>();
   private readonly r;
 
   constructor(
@@ -103,7 +115,7 @@ class Weeks {
   }
 
   /** The same question or order to both, at the same moment. */
-  private async both<T>(expression: string, params: unknown[] = []): Promise<T | null> {
+  private async both<T>(expression: string, params: unknown[] = [], cured: (answer: T) => unknown = (answer) => answer): Promise<T | null> {
     this.calls += 1;
     const answers = [];
     for (const db of [this.released, this.next]) {
@@ -112,7 +124,7 @@ class Weeks {
     }
     const [before, after] = answers;
     const where = `seed ${this.history.seed}, ${new Date(this.now).toISOString()}: ${expression} ${JSON.stringify(params)}`;
-    expect(canonical(withoutGained(after)), where).toEqual(canonical(before));
+    expect(canonical(withoutGained("ok" in after ? { ok: cured(after.ok) } : after)), where).toEqual(canonical(before));
     this.seen.calls += 1;
     if ("refused" in before) this.seen.refused += 1;
     return "ok" in before ? before.ok : null;
@@ -182,7 +194,7 @@ class Weeks {
     const shop = r.pick(SHOP_IDS);
     // Some arrive days later, from a tablet that had no Wi-Fi.
     const soldAt = this.now - (r.chance(0.12) ? r.int(1, 3 * 24 * 60) : r.int(0, 3)) * MINUTE;
-    if (!this.tillOn(shop, soldAt) || madridParts(new Date(soldAt)).hour < 8) return;
+    if (!this.tillOn(shop, soldAt) || madridParts(new Date(soldAt)).hour < 8 || soldAt <= (this.restarted.get(shop) ?? 0)) return;
     const items = Array.from({ length: r.int(1, 4) }, () => ({ product_id: r.pick(this.products), grams_sold: r.int(20, 4000), price_per_kg: Number(r.pick(PRICES)) }));
     const id = await this.both<string>("gen_random_uuid()::text");
     const sale = [shop, r.pick(["cash", "card", "bizum"]), JSON.stringify(items), id, new Date(soldAt).toISOString()];
@@ -202,12 +214,14 @@ class Weeks {
     }
     if (what < 68) {
       const asked = await this.both<{ transfer: { id: string } }>("public.request_stock_transfer($1::smallint, $2::smallint, $3::uuid, $4, 'Caja')", [shop, (shop % 3) + 1, product, r.int(1, 3)]);
-      if (asked) this.pending.push(asked.transfer.id);
+      if (asked) this.pending.push({ id: asked.transfer.id, from: shop, product });
       return;
     }
     if (what < 74 && this.pending.length > 0) {
-      const [id] = this.pending.splice(r.int(0, this.pending.length - 1), 1);
-      await this.both(r.chance(0.8) ? "public.approve_stock_transfer($1::uuid)" : "public.reject_stock_transfer($1::uuid)", [id]);
+      const [{ id, from, product }] = this.pending.splice(r.int(0, this.pending.length - 1), 1);
+      await setNow(this.next, new Date(this.now).toISOString());
+      const known = (await value(this.next, "public.product_stock($1::smallint, $2) ->> 'basis'", [from, product])) === "current";
+      await this.both(r.chance(0.8) && (known || !this.tillOn(from, this.now)) ? "public.approve_stock_transfer($1::uuid)" : "public.reject_stock_transfer($1::uuid)", [id]);
       return;
     }
     if (what < 79) return this.deliver();
@@ -221,14 +235,19 @@ class Weeks {
     }
     if (what < 94) return this.switchTill(shop, r.pick([true, true, false, null]));
     if (what < 96) {
-      await this.both("public.set_shop_closed_weekdays($1::smallint, $2::smallint[])", [shop, r.pick([[0], [0], [], [0, 1]])]);
+      const daysOff = this.daysOff.get(shop) ?? r.pick([[0], [0], [], [0, 1]]);
+      this.daysOff.set(shop, daysOff);
+      await this.both("public.set_shop_closed_weekdays($1::smallint, $2::smallint[])", [shop, daysOff]);
       return;
     }
     if (what < 98) {
       await this.both("public.mark_shop_not_opened($1::smallint, $2::date, $3)", [shop, addDays(madridToday(new Date(this.now)), -r.int(0, 4)), r.chance(0.8)]);
       return;
     }
-    if (what < 99) await this.both("public.restart_shop_stock($1::smallint)", [shop]);
+    if (what < 99) {
+      await this.both("public.restart_shop_stock($1::smallint)", [shop]);
+      this.restarted.set(shop, this.now);
+    }
   }
 
   /** Every figure the app asks the database for. */
@@ -237,7 +256,7 @@ class Weeks {
     const list = (sql: string) => `(select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from ${sql} x)`;
     for (const day of new Set([today, addDays(today, -1), addDays(today, -this.r.int(2, 9))])) {
       await this.both("public.day_close($1::date)", [day]);
-      await this.both("public.stock_currency($1::date)", [day]);
+      await this.both("public.stock_currency($1::date)", [day], withoutRestartDay);
       for (const report of ["report_sales_by_product_shop", "daily_spoilage", "daily_price_mismatches", "forecast_inputs"]) await this.both(list(`public.${report}($1::date)`), [day]);
     }
     await this.both("public.stock_history($1::date, $2::date)", [addDays(today, -14), today]);
@@ -256,19 +275,15 @@ class Weeks {
     const switches = await loadFeatureOverrides(client);
     const tillOff = (shop: number) => !isOn(switches, "till", shop as ShopId);
     interface Currency {
-      shops: Array<{ shop_id: number; restarted: boolean }>;
       unknown: Array<{ shop_id: number; product_id: string; opening: boolean; closing: boolean }>;
     }
 
     for (const day of new Set([today, addDays(today, -1), addDays(today, -this.r.int(2, 12))])) {
-      const { unknown, shops } = await value<Currency>(this.next, "public.stock_currency($1::date)", [day]);
+      const { unknown } = await value<Currency>(this.next, "public.stock_currency($1::date)", [day]);
       const view = await loadDayClose(client, day, { now, openDay: day === today });
       for (const product of view.products) {
         product.stock.forEach((known, i) => {
           const shop = i + 1;
-          // The one difference: on the day of a restart the day close trusts a shop whose till is off again.
-          // Its scale is selling, so here (and in the buying advice) the stock is not known.
-          if (day === today && tillOff(shop) && shops.some((s) => s.shop_id === shop && s.restarted)) return;
           const said = unknown.find((u) => u.shop_id === shop && u.product_id === product.id);
           const where = `seed ${this.history.seed}, ${now.toISOString()}: ${product.name} in ${shop} on ${day}`;
           expect({ opening: !(said?.opening ?? false), closing: !(said?.closing ?? false) }, where).toEqual(known);

@@ -9,7 +9,7 @@ const OWNER = { role: "authenticated", app_role: "owner", shop_id: null };
 const PUBLIC_TABLES = [
   "shops", "suppliers", "products", "invoices", "invoice_lines", "unloading_events", "inventory_ledger", "sales",
   "sale_items", "stock_transfers", "calendar_events", "purchase_baselines", "webhook_events", "cron_runs", "auth_pin_attempts",
-  "feature_settings", "feature_setting_changes", "shop_closed_days", "shop_stock_restarts", "manual_item_requests",
+  "feature_settings", "feature_setting_changes", "shop_closed_days", "shop_weekly_closings", "shop_stock_restarts", "manual_item_requests",
   "stock_counts", "stock_levels", "product_prices", "shop_closings", "till_events", "scale_bookings", "scale_reports", "scale_report_rows",
   "scale_codes",
 ];
