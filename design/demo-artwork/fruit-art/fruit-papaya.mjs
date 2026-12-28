@@ -12,7 +12,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.cielo,
+  ground: INK.lavanda,
   draw(r) {
     return [whole(r, [640, 170], -62), split(r, [592, 388], -66)].join("");
   },
