@@ -7,16 +7,23 @@ import { loadDashboard, loadTransfers } from "@/lib/admin/queries";
 import type { DashboardDto } from "@/lib/admin/types";
 import { requireOwnerPage } from "@/lib/auth/page-auth";
 import { DAY_CLOSE_PATH } from "@/lib/day-close/day";
-import { isOn } from "@/lib/features/resolve";
+import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { pageFeatureOverrides } from "@/lib/features/server";
 import { purchaseHref } from "@/lib/purchase/day";
-import { tillOffShops } from "@/lib/shop-facts";
+import { loadPartDays, tillOffShops } from "@/lib/shop-facts";
+import { getServiceClient } from "@/lib/supabase/server";
 import { addDays, madridToday } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Resumen" };
 
 async function Day({ sales, ...screen }: { sales: Promise<DashboardDto> } & Omit<ComponentProps<typeof DashboardScreen>, "data">) {
   return <DashboardScreen data={await sales} {...screen} />;
+}
+
+/** Today without a ticket is unknown where the till is off, or was for part of the day. */
+async function loadDay(now: Date, overrides: readonly FeatureOverride[], priceMismatches: boolean): Promise<DashboardDto> {
+  const switched = (await loadPartDays(getServiceClient(), overrides)).filter((p) => p.day === madridToday(now)).map((p) => p.shop_id);
+  return loadDashboard(now, { priceMismatches, tillOff: [...tillOffShops(overrides), ...switched] });
 }
 
 /**
@@ -34,7 +41,7 @@ export default async function AdminDashboardPage() {
   const now = new Date();
   const today = madridToday(now);
   // Read side by side. Should it fail first, it is <Day> that throws it.
-  const sales = loadDashboard(now, { priceMismatches: showMismatches, tillOff: tillOffShops(overrides) });
+  const sales = loadDay(now, overrides, showMismatches);
   sales.catch(() => undefined);
   const { shops, transfers } = showTransfers ? await loadTransfers(now) : { shops: [], transfers: [] };
   return (

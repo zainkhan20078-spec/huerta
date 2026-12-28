@@ -158,20 +158,25 @@ function gapsByShop(currency: StockCurrency, partDays: DayCloseRaw["partDays"] =
   );
 }
 
+/** Whether a part day still hides stock: not once the stock was restarted that day. */
+const hides = (partDay: boolean, gaps: ShopGaps | undefined, day: string) => partDay && !((gaps?.restartDay ?? "") >= day);
+
 /** The shops whose stock is not known now, unless their till is off: nothing would put that right for long. */
 function stockFixesOf(shops: ReadonlyArray<{ id: number }>, raw: DayCloseRaw, day: string, openDay: boolean): StockFix[] {
   const now = raw.current ?? { day, currency: raw.currency };
-  // Today never counts against a shop with its till on.
-  const running = raw.current !== undefined || openDay;
+  const todayOpen = raw.current !== undefined || openDay;
   const gaps = gapsByShop(now.currency, raw.partDays, now.day);
   return shops.flatMap((shop, shopIndex) => {
     const g = gaps.get(shop.id);
-    const fixDay = !g ? null : g.gapOnDay && !running ? now.day : g.gapBefore;
+    // Today never counts against a shop with its till on, unless it was switched on halfway.
+    const halfway = hides(raw.partDays?.some((p) => p.shop_id === shop.id && p.day === now.day) ?? false, g, now.day);
+    const fixDay = !g ? null : g.gapOnDay && (!todayOpen || halfway) ? now.day : g.gapBefore;
     if (fixDay === null || raw.tillOff?.includes(shop.id)) return [];
     if (!now.currency.since.some((r) => r.shop_id === shop.id && r.day <= fixDay)) return [];
     const recorded = now.currency.shops.find((s) => s.shop_id === shop.id);
     // stock_currency only lists days without a ticket; a day the till was switched halfway has them.
-    const canMarkClosed = recorded?.gap_before === fixDay || (recorded?.gap_on_day === true && fixDay === now.day);
+    // A shop that switched its till today has opened.
+    const canMarkClosed = !(halfway && fixDay === now.day) && (recorded?.gap_before === fixDay || (recorded?.gap_on_day === true && fixDay === now.day));
     return [{ shopIndex, day: fixDay, canMarkClosed }];
   });
 }
@@ -230,18 +235,21 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
   const tillOff = new Set(raw.tillOff);
   // With its till off a shop's scale sells without a record from 06:00.
   const scaleIdle = madridParts(now).hour < SCALE_SELLS_FROM_HOUR;
-  const running = shops.map((s) => openDay && (!tillOff.has(s.id) || scaleIdle));
+  const partDay = new Set((raw.partDays ?? []).filter((p) => p.day === day).map((p) => p.shop_id));
   const dayTotals = new Map((raw.day_totals ?? []).map((t) => [t.shop_id, t]));
   const states = shops.map((s, i) =>
     shopDayState({
       tickets: report.shop_totals.find((t) => t.shop_id === s.id)?.tickets ?? 0,
       closed: closures[i] !== null,
       totalOnly: dayTotals.has(s.id),
-      running: openDay && !tillOff.has(s.id),
+      // No ticket is nothing sold only where the till was on all day.
+      running: openDay && !tillOff.has(s.id) && !partDay.has(s.id),
     }),
   );
   const known = states.map(salesKnown);
   const gapsOf = gapsByShop(raw.currency, raw.partDays, day);
+  // Where today's recorded stock still stands: nothing left the shop without a record so far.
+  const running = shops.map((s) => openDay && (!tillOff.has(s.id) || scaleIdle) && !hides(partDay.has(s.id), gapsOf.get(s.id), day));
   const since = new Map(raw.currency.since.map((r) => [key(r.shop_id, r.product_id), r.day]));
 
   let rowsChecked = 0;
@@ -374,6 +382,7 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
       salesKnown: known[i],
       tillOff: tillOff.has(s.id),
       restarted: gapsOf.get(s.id)?.restarted ?? false,
+      partDay: partDay.has(s.id),
     })),
     summary: { shops: shopSummaries, total },
     products,

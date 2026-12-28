@@ -197,6 +197,8 @@ export function smallPrint(view: DayCloseView): string[] {
     out.push("Comprobado con tickets, descargas publicadas y traspasos aprobados.");
     out.push(view.otherKinds.length > 0 ? "La merma y los otros movimientos no tienen otro registro y no se ha contado el género." : "La merma no tiene otro registro y no se ha contado el género.");
   }
+  const partDay = view.shops.filter((s) => s.partDay && s.state === "detail");
+  if (partDay.length > 0) out.push(`La caja de ${shortShops(named(partDay))} estuvo apagada parte del día: faltan ventas.`);
   const { lateSales, summary } = view;
   if (lateSales.tickets > 0) {
     const shops = lateSales.shopIndexes.map((i) => view.shops[i]);

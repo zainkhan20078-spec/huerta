@@ -95,7 +95,7 @@ export async function loadTransfers(now: Date = new Date()): Promise<{ shops: Sh
 /**
  * §S7: today's sales per shop, the week before, today's price mismatches and the draft count.
  * `show` leaves out what is switched off in "Funciones": it is not even read. `tillOff`: the shops
- * whose till is off now.
+ * whose till is off now, or was for part of today.
  */
 export async function loadDashboard(now: Date = new Date(), show: { priceMismatches?: boolean; tillOff?: readonly number[] } = {}): Promise<DashboardDto> {
   const db = getServiceClient();

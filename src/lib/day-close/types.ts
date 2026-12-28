@@ -154,6 +154,8 @@ export interface DayCloseShop {
   tillOff: boolean;
   /** Its stock was restarted on this day ("Empezar de cero"). */
   restarted: boolean;
+  /** Its till was off for part of this day: its sales are not complete. */
+  partDay: boolean;
 }
 
 /** A shop whose stock is not known now, and what would put it right (rule R2). */

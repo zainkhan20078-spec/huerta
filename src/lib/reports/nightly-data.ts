@@ -166,6 +166,8 @@ async function loadUnknowns(
   const sold = new Set(daily.filter((d) => d.tickets > 0).map((d) => d.shop_id));
 
   const since = new Map(currency.since.map((r) => [`${r.shop_id}:${r.product_id}`, r.day]));
+  // A till switched halfway through the day: the scale sold part of it without a record.
+  const partDay = new Set(partDays.filter((p) => p.day === date).map((p) => p.shop_id));
   const gapsOf = (shopId: number) => {
     const s = currency.shops.find((x) => x.shop_id === shopId);
     const gaps = s && { gapBefore: s.gap_before, gapOnDay: s.gap_on_day, restarted: s.restarted ?? false, restartDay: s.restart_day ?? null };
@@ -173,15 +175,16 @@ async function loadUnknowns(
   };
   const unknownStock = shops.flatMap((shop) => {
     const gaps = gapsOf(shop.id);
+    // With its till on all day, the day still running never counts against a shop.
+    const running = !tillOff.has(shop.id) && !(partDay.has(shop.id) && !((gaps.restartDay ?? "") >= date));
     return productIds
-      // With its till on, the day still running never counts against a shop.
-      .filter((id) => !stockKnownAtEnd(since.get(`${shop.id}:${id}`), gaps, date, !tillOff.has(shop.id)))
+      .filter((id) => !stockKnownAtEnd(since.get(`${shop.id}:${id}`), gaps, date, running))
       .map((product_id) => ({ shop_id: shop.id, product_id }));
   });
 
   return {
-    unknownShops: shops.map((s) => s.id).filter((id) => tillOff.has(id) && !sold.has(id) && !shut(id)),
-    partDayShops: partDays.filter((p) => p.day === date).map((p) => p.shop_id),
+    unknownShops: shops.map((s) => s.id).filter((id) => (tillOff.has(id) || partDay.has(id)) && !sold.has(id) && !shut(id)),
+    partDayShops: [...partDay],
     unknownStock,
   };
 }
