@@ -28,7 +28,7 @@ export function ClosingDaysEditor({ shops }: { shops: readonly ShopClosingDays[]
   const save = () =>
     startSaving(async () => {
       const response = await saveClosingDays({ shops: shops.map((s, i) => ({ shop_id: s.id as ShopId, weekdays: closed[i] })) });
-      setResult(response.ok ? { ok: true, text: "Días de cierre guardados." } : { ok: false, text: response.error.message });
+      setResult(response.ok ? { ok: true, text: "Guardado." } : { ok: false, text: response.error.message });
       if (response.ok) router.refresh();
     });
 

@@ -47,7 +47,8 @@ export function scopeLabel(view: DayCloseView): { short: string; long: string } 
   const names = view.shops.map((s) => s.name);
   const counted = countedShops(view).map((i) => names[i]);
   const short = totalOf(counted, names.length);
-  return { short, long: short.startsWith("Las ") ? `${short} tiendas` : /^\d/.test(short) ? `Tiendas ${short}` : short };
+  const everyShop = counted.length === names.length && names.length > 1;
+  return { short, long: everyShop ? `${short} tiendas` : /^\d/.test(short) ? `Tiendas ${short}` : short };
 }
 
 interface Counted {

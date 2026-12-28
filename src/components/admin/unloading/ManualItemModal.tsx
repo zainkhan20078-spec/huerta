@@ -3,7 +3,6 @@
 import { PackagePlus } from "lucide-react";
 import { useState } from "react";
 import { createManualItem } from "@/app/admin/unloading/actions";
-import { CategoryIcon } from "@/components/product/CategoryIcon";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -28,7 +27,10 @@ export interface ManualItemModalProps {
   onDone: (message: string) => void;
 }
 
-const CATEGORY_OPTIONS = CATEGORY_BRACKETS.map((c) => ({ value: c, label: categoryLabel(c), icon: <CategoryIcon category={c} className="size-5" /> }));
+const CATEGORY_OPTIONS = CATEGORY_BRACKETS.map((c) => ({ value: c, label: categoryLabel(c) }));
+/** Five words do not fit side by side on a phone: three over two, each row filled. */
+const CATEGORY_LAYOUT =
+  "sm:*:px-2 max-sm:grid max-sm:grid-cols-6 max-sm:overflow-hidden max-sm:*:col-span-2 max-sm:*:rounded-none! max-sm:*:px-1 max-sm:*:nth-3:border-r-0 max-sm:*:nth-[n+4]:col-span-3 max-sm:*:nth-[n+4]:border-t max-sm:*:nth-[n+4]:border-line";
 
 /** "Añadir a mano": product, cost, weight, retail price and shop crate split without AI or factura. */
 export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps) {
@@ -97,7 +99,7 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
             value={form.category}
             onChange={(category) => update({ category })}
             fullWidth
-            className="flex-wrap"
+            className={CATEGORY_LAYOUT}
           />
         </fieldset>
 

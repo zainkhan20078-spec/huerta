@@ -278,6 +278,15 @@ describe("the screens", () => {
     expect(html(withRows([]))).toContain("Todavía no hay ventas ni pedidos habituales con los que calcular la compra.");
   });
 
+  it("counts what is bought on a phone, and says it once when there is nothing to buy", () => {
+    const some = html(withRows([forecastRow()]));
+    expect(some).toContain('role="progressbar"');
+    const nothing = html(withRows([forecastRow({ current_stock_grams: 900_000 })]));
+    expect(nothing).not.toContain('role="progressbar"');
+    expect(text(nothing)).toContain("Ese día no hace falta comprar nada.");
+    expect(text(nothing)).not.toContain("de 0 cajas");
+  });
+
   it("offers the next open day from a closed one, and nothing to print", () => {
     const view = purchaseView({ day: "2027-01-01", now: new Date("2026-12-31T21:00:00+01:00") });
     const page = renderToStaticMarkup(createElement(ClosedPurchase, { view, problem: null }));

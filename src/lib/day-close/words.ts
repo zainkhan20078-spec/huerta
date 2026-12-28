@@ -155,10 +155,9 @@ export function daySums(view: DayCloseView): Sum[] {
   return sums;
 }
 
-/** "las 3", "1 y 2", "Delicias". */
+/** "las 3", "1 y 2", "Delicias". A shop may be called "Las Fuentes": only the head that counts them all is lowered. */
 function shortTotal(names: readonly string[], all: number): string {
-  const text = totalOf(names, all);
-  return text.startsWith("Las ") ? `las ${text.slice(4)}` : text;
+  return names.length === all && all > 1 ? `las ${all}` : totalOf(names, all);
 }
 
 /** Phones have no column for the shops together: their tickets and margin in a sentence. */

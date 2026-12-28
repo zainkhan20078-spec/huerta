@@ -114,7 +114,9 @@ export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView;
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] min-[72rem]:grid-cols-[minmax(0,1fr)_24.5rem]">
             <PurchaseTable view={view} groups={groups} selected={selected.id} onSelect={select} />
+            {/* On a low screen the sum scrolls by itself: focusable, so that the keyboard can scroll it too. */}
             <aside
+              tabIndex={0}
               aria-labelledby="chosen-product"
               className="sticky top-[calc(var(--demo-strip,0px)+0.75rem)] max-h-[calc(100dvh-var(--demo-strip,0px)-1.5rem)] overflow-y-auto rounded-card border border-line bg-surface max-lg:hidden"
             >
@@ -163,7 +165,8 @@ export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView;
             </div>
           }
         >
-          <div className="-mx-5 -my-4">
+          {/* Focusable for the same reason as the panel: on a phone the sum is taller than the dialog. */}
+          <div role="group" aria-label={`Cálculo de ${inDialog.name}`} tabIndex={0} className="-mx-5 -my-4 focus-visible:-outline-offset-4">
             <ProductSum row={inDialog} view={view} />
           </div>
         </Modal>

@@ -73,6 +73,7 @@ export function ChangeConfirmModal({ plan, pending, onCancel, onConfirm }: { pla
         <Listed title="Sigue funcionando" items={plan.keeps} />
         <Listed title="Se encenderá también, porque hace falta" items={plan.alsoOn} />
         <Warnings texts={plan.notes} />
+        {plan.onTablets !== null && <p className="text-ink-muted">{plan.onTablets}</p>}
       </div>
     </Modal>
   );

@@ -95,7 +95,7 @@ export function MarketList({ view, rows, notices, tools, onOpen }: { view: Purch
           </div>
           <KeyLink href="/admin" label="Volver al resumen" icon={<ArrowLeft className="size-7" aria-hidden />} />
         </div>
-        <Progress bought={bought} total={total} />
+        {total > 0 && <Progress bought={bought} total={total} />}
       </header>
       <div className="flex flex-col gap-3 px-4 py-3">
         <CountedDays days={view.countedDays} bought={view.day} today={view.today} />

@@ -97,7 +97,7 @@ function SortHead({ label, active, direction, onSort, first }: { label: ReactNod
     <button
       type="button"
       onClick={onSort}
-      className={cn("relative inline-flex h-7 items-center gap-1 focus-visible:outline-white after:absolute after:top-0 after:-bottom-10", first ? "after:-inset-x-2" : "w-full justify-end after:right-0 after:-left-3")}
+      className={cn("relative inline-flex h-7 items-end gap-1 align-bottom leading-4 focus-visible:outline-white after:absolute after:top-0 after:-bottom-10", first ? "after:-inset-x-2" : "w-full justify-end after:right-0 after:-left-3")}
     >
       {active && <Arrow className="size-4 shrink-0" aria-hidden />}
       {label}
@@ -158,7 +158,7 @@ export function LedgerTable({ view, ledger, shown, all, open, onToggle, caption,
           </tr>
         )}
         <tr className="h-7">
-          <th scope="col" className="pl-4 text-left font-semibold">
+          <th scope="col" className="pl-4 text-left align-bottom leading-4 font-semibold">
             <SortHead first label="Producto" active={false} direction="asc" onSort={() => onSort("name")} />
           </th>
           {columns.map((column) => {

@@ -1,9 +1,18 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
+import { cn } from "@/lib/cn";
 import { pageFeatureOverrides } from "@/lib/features/server";
 
 export const metadata: Metadata = { title: "Encargado" };
+
+/**
+ * A control reached with Tab stops clear of what is fixed at the edges of the screen: the demo's
+ * strip and the sticky heads above (at most 9rem), the key bar below. Without it the browser stops
+ * it underneath them. Dialogs scroll by themselves and have nothing fixed over their content.
+ */
+const CLEAR_OF_EDGES =
+  "[&_:is(a,button,input)]:scroll-mt-[calc(var(--demo-strip,0px)+9rem)] [&_:is(a,button,input)]:scroll-mb-36 [&_dialog_:is(a,button,input)]:scroll-m-0";
 
 /**
  * Owner area shell. Authorization is enforced by every page and server action
@@ -15,7 +24,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   return (
     <div className="min-h-dvh bg-canvas print:min-h-0 print:bg-white">
       <AdminHeader overrides={await pageFeatureOverrides()} />
-      <main className="max-w-[90rem] px-4 pt-4 pb-28 lg:px-6 lg:pt-6 lg:pb-16 print:max-w-none print:p-0">{children}</main>
+      <main className={cn("max-w-[90rem] px-4 pt-4 pb-28 lg:px-6 lg:pt-6 lg:pb-16 print:max-w-none print:p-0", CLEAR_OF_EDGES)}>{children}</main>
     </div>
   );
 }

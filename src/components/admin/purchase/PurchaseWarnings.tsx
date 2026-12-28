@@ -15,9 +15,11 @@ export function PurchaseWarnings({ warnings, className }: { warnings: readonly P
           <li key={w.text}>
             {keepTogether(w.text)}
             {w.link && (
-              <ButtonLink href={w.link.href} size="lg" className="mt-2 flex w-fit text-ink">
-                {w.link.label}
-              </ButtonLink>
+              <div className="mt-2">
+                <ButtonLink href={w.link.href} size="lg">
+                  {w.link.label}
+                </ButtonLink>
+              </div>
             )}
           </li>
         ))}

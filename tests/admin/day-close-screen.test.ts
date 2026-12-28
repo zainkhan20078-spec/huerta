@@ -6,7 +6,7 @@ import { shopsObject, shortShops, shortTotalOf, theOthers, theShops, totalOf } f
 import type { Sum } from "@/lib/admin/sum";
 import { buildDayClose, type DayCloseRaw } from "@/lib/day-close/build";
 import { changeSentence, isCloseSeen, seenOf } from "@/lib/day-close/changed";
-import { buildLedger, productSum } from "@/lib/day-close/ledger";
+import { buildLedger, productSum, scopeLabel } from "@/lib/day-close/ledger";
 import { dayShopTable, productShopTable } from "@/lib/day-close/shop-table";
 import type { DayCloseView } from "@/lib/day-close/types";
 import { daySums, dayVerdict, isQuietClosedDay, smallPrint } from "@/lib/day-close/words";
@@ -55,6 +55,15 @@ const onlyTotal: Partial<DayCloseRaw> = {
     stock(3, B, { opening_grams: 3_000, received_grams: 4_000, transfer_out_grams: 2_000, closing_grams: 5_000 }),
   ],
 };
+
+/** No sales per product from these shops. */
+const without = (...ids: number[]): Partial<DayCloseRaw> => ({
+  sales: complete.sales?.filter((s) => !ids.includes(s.shop_id)),
+  daily: complete.daily?.filter((s) => !ids.includes(s.shop_id)),
+  payments: complete.payments?.filter((s) => !ids.includes(s.shop_id)),
+  currency: { shops: ids.map((shop_id) => ({ shop_id, gap_before: null, gap_on_day: true })), since: ids.map((shop_id) => ({ shop_id, product_id: shop_id === 3 ? B : A, day: "2027-01-01" })) },
+});
+const NAMED = normalizeShops(["Delicias", "San José", "Las Fuentes"].map((name, i) => ({ id: i + 1, name })));
 
 const amount = (text: string) => (text === "–" ? 0 : Number(text.replaceAll(".", "").replace(",", ".").replace("−", "-")));
 /** The terms with their signs, against the result printed after them. */
@@ -136,6 +145,14 @@ describe("the sums on slate", () => {
     expect(euros.terms[0].label).toBe("Efectivo en las 3");
     expect(euros.result).toEqual({ label: "Ventas", value: "9,00", unit: "€" });
     expect(daySums(build())[0].terms.map((t) => t.label)).toEqual(["Había al abrir", "Entró", "Vendido", "Merma"]);
+  });
+
+  it("call a shop by its name, also one that starts like «Las 3»", () => {
+    const onlyLasFuentes = build({ ...without(1, 2, 3), day_totals: [{ shop_id: 3, cash: 2.5, card: 3, bizum: 0.5 }] }, false, NAMED);
+    expect(daySums(onlyLasFuentes).at(-1)?.terms[0].label).toBe("Efectivo en Las Fuentes");
+    expect([build(), build(onlyTotal), build(without(1, 2), false, NAMED)].map((view) => scopeLabel(view).long)).toEqual(["Las 3 tiendas", "Tiendas 1 y 2", "Las Fuentes"]);
+    // Nobody has tickets or a margin: each shop says so, and the label names none.
+    expect(dayShopTable(onlyLasFuentes)[1].rows.map((r) => r.label.replaceAll("\u00a0", " "))).toEqual(["Efectivo", "Tarjeta", "Bizum", "Ventas", "Margen", "Margen, %", "Tickets"]);
   });
 
   it("leaves out what nobody can work out", () => {

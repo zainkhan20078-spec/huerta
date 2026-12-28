@@ -71,6 +71,11 @@ function unknownTotal(shops: readonly KiloSum[]): KiloSum {
   };
 }
 
+/** After a label, the shops its figures cover: " (1 y 2)". Nothing when they are all, or when there are none and each says so. */
+function coverage(covered: readonly string[], all: number): string {
+  return covered.length === 0 || covered.length === all ? "" : ` (${totalOf(covered, all)})`;
+}
+
 export function dayShopTable(view: DayCloseView): ShopTableGroup[] {
   const names = view.shops.map((s) => s.name);
   const total = (included: (i: number) => boolean) => totalOf(names.filter((_, i) => included(i)), names.length);
@@ -80,7 +85,8 @@ export function dayShopTable(view: DayCloseView): ShopTableGroup[] {
   const missing = (i: number) => view.shops[i].state === "missing" && !view.openDay;
   const detail = (i: number) => !missing(i) && view.shops[i].state !== "total";
   const { shops, total: all } = view.summary;
-  const suffix = (included: (i: number) => boolean) => (names.every((_, i) => included(i) || missing(i)) ? "" : ` (${total(included)})`);
+  /** A shop without data already has "s/d" everywhere: only one that gave its total and no more needs to be told apart. */
+  const suffix = (included: (i: number) => boolean) => (names.every((_, i) => included(i) || missing(i)) ? "" : coverage(names.filter((_, i) => included(i)), names.length));
   const money = (label: string, sign: SumSign, cents: (s: (typeof shops)[number]) => number, result?: boolean): ShopTableRow => ({
     label,
     sign,
@@ -147,7 +153,7 @@ export function productShopTable(view: DayCloseView, product: DayCloseProduct): 
   const shops = product.shops.map((f, i) => asKilos(f, { ...product.stock[i], sold: soldKnown(i) }));
   const selling = names.flatMap((_, i) => (soldKnown(i) ? [i] : []));
   const money = (label: string, cents: (f: Figures) => number | null): ShopTableRow => ({
-    label: selling.length === names.length ? label : `${label} (${totalOf(selling.map((i) => names[i]), names.length)})`,
+    label: `${label}${coverage(selling.map((i) => names[i]), names.length)}`,
     sign: "",
     cells: product.shops.map((f, i) => (soldKnown(i) ? figure(cents(f), eur) : UNKNOWN)),
     total: selling.length === 0 ? UNKNOWN : figure(cents(product.total), eur),
