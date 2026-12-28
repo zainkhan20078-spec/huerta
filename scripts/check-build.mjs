@@ -2,7 +2,8 @@
 /**
  * What did `npm run build` pack? Reads the finished build in .next and fails when
  *   shop  anything of the public demo is in it: PGlite, the invented shop, the demo's code or PINs,
- *         or a question about PUBLIC_DEMO. The build has decided it: setting it later does nothing
+ *         or a question about PUBLIC_DEMO. The build has decided it: setting it later does nothing.
+ *         Also when the function that opens crate photos lacks a part of the picture library
  *   demo  a server function lacks the invented shop or PGlite, the build has a client for a real
  *         database, or the secret that signs the demo's cookies is in a file the browser gets
  *
@@ -36,7 +37,7 @@ const problems = [];
 if (functions.length < 15) problems.push(`only ${functions.length} functions found: did the build output move?`);
 
 /** One text of each demo module: client.ts, visitor.ts, engine.ts, lockdown.ts, entrance.ts, DemoShell.tsx, the invented invoices of src/lib/demo, and ErrorScreen.tsx. */
-const DEMO_MARKS = ["demo.invalid", "demo_changes_1", "huerta.public-demo.shop", "public_demo.started", "/demo/entrance/", "Opening the demo shop", "GRANADA MOLLAR", "The demo is very busy"];
+const DEMO_MARKS = ["demo.invalid", "demo_changes_1", "huerta.public-demo.shop", "public_demo.started", "/demo/entrance/", "Opening the demo shop", "GRANADA MOLLAR", "The demo is very busy", "/demo/link-preview"];
 /** In config.ts beside the published PINs, and wherever the code would ask for the flag when it runs. */
 const FLAG = "PUBLIC_DEMO";
 /** Sent by the only client for a real database (src/lib/supabase/server.ts). */
@@ -49,6 +50,14 @@ if (kind === "shop") {
   }
   for (const mark of [...DEMO_MARKS, FLAG]) for (const file of containing(code, mark)) problems.push(`${file} has the demo's code ("${mark}")`);
   if (containing(code, REAL_CLIENT_MARK).length === 0) problems.push(`no client for the database ("${REAL_CLIENT_MARK}")`);
+  const photos = functions.find(({ route }) => route.startsWith("api/ai/analyze-crate-photo/"));
+  const library = readdirSync("node_modules/@img")
+    .filter((name) => name.startsWith("sharp-"))
+    .flatMap((name) => readdirSync(`node_modules/@img/${name}/lib`, { recursive: true, encoding: "utf8", withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((file) => path.join(file.parentPath, file.name).replaceAll("\\", "/"));
+  if (library.length === 0) problems.push("no picture library (node_modules/@img/sharp-…) is installed");
+  for (const part of library) if (!photos?.files.some((file) => file.endsWith(part))) problems.push(`the function for crate photos lacks ${part}`);
 } else {
   for (const { route, files: packed } of functions) {
     for (const needed of [".public-demo/shop.tar.gz", ".public-demo/first-screens.json", "pglite/dist/index.js", "pglite/dist/pglite.wasm", "pglite/dist/pglite.data"]) {

@@ -21,8 +21,9 @@
     "test:demo": "playwright test --config playwright.demo.config.ts",
     "db:types": "node scripts/gen-db-types.mjs",
     "db:types:check": "node scripts/gen-db-types.mjs --check",
+    "calendar:check": "node scripts/check-calendar.mjs",
     "demo:reset": "node scripts/demo-reset.mjs",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run db:types:check && npm run build",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run db:types:check && npm run build && npm run calendar:check",
     "check:all": "npm run check && npm run test:e2e"
   },
   "dependencies": {

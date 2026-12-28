@@ -1,5 +1,5 @@
 import "server-only";
-import sharp from "sharp";
+import type Sharp from "sharp";
 
 /**
  * Image processing for unloading photos (sharp, Node runtime only):
@@ -8,6 +8,9 @@ import sharp from "sharp";
  *  - cropProductImage(): 4:3 POS button image (800×600 WebP) around the produce box.
  * computeCropRect() is the pure geometry, unit tested without images.
  */
+
+/** Loaded with the first photo: a server that never opens one (the public demo) works without it. */
+export const imageLibrary = async (): Promise<typeof Sharp> => (await import("sharp")).default;
 
 /** [ymin, xmin, ymax, xmax] normalised to 0..1000 (Gemini box_2d convention). */
 export type Box2d = readonly [number, number, number, number];
@@ -96,6 +99,7 @@ export interface NormalizedImage {
 
 /** EXIF-oriented JPEG, longest side <= 1600 px. Throws when the image cannot be decoded. */
 export async function normalizeImageForAnalysis(input: Buffer): Promise<NormalizedImage> {
+  const sharp = await imageLibrary();
   const { data, info } = await sharp(input, { failOn: "error" })
     .rotate()
     .resize({ width: ANALYSIS_MAX_SIDE, height: ANALYSIS_MAX_SIDE, fit: "inside", withoutEnlargement: true })
@@ -106,6 +110,7 @@ export async function normalizeImageForAnalysis(input: Buffer): Promise<Normaliz
 
 /** 800×600 WebP (q82) product image cropped around the produce box (EXIF orientation applied first). */
 export async function cropProductImage(input: Buffer, box: Box2d | null): Promise<Buffer> {
+  const sharp = await imageLibrary();
   // Orient in a separate pass: extract() coordinates must refer to the upright image.
   const oriented = await sharp(input, { failOn: "error" }).rotate().toBuffer({ resolveWithObject: true });
   const rect = computeCropRect(oriented.info.width, oriented.info.height, box);

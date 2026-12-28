@@ -100,7 +100,11 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     "/*": isPublicDemo ? ["**/@electric-sql/pglite/dist/**/*.{map,cjs,cts,tar.gz}"] : ["**/node_modules/@electric-sql/**", ".public-demo/**"],
   },
-  outputFileTracingIncludes: isPublicDemo ? { "/*": [".public-demo/shop.tar.gz", ".public-demo/first-screens.json", PGLITE_FILES] } : {},
+  // A real shop opens photos of crates: that function needs every native part of the picture library.
+  // Next leaves some out (on Windows its two DLLs), and then the whole route fails.
+  outputFileTracingIncludes: isPublicDemo
+    ? { "/*": [".public-demo/shop.tar.gz", ".public-demo/first-screens.json", PGLITE_FILES] }
+    : { "/api/ai/analyze-crate-photo": ["node_modules/@img/sharp-*/**/*"] },
   experimental: {
     serverActions: {
       // Manual-item and publish payloads are small JSON; images never go through actions.

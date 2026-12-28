@@ -4,6 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import { addDays, madridToday } from "@/lib/time";
 import { expect, test } from "../support/fixtures";
 import { enterPin } from "../support/login";
+import { openUnloading } from "../support/owner";
 import { nextPost, productButton, serverStock, showAllProducts, ticket, weighAndTap } from "../support/till";
 import { DEMO_SERVERS, problemsLogged, SHOP_KEYS } from "./servers";
 
@@ -146,6 +147,27 @@ test("on a phone the demo says in English that its data is simulated, and the ti
   const ticket = await page.getByRole("radiogroup", { name: "Forma de pago" }).boundingBox();
   const products = await page.getByRole("button", { name: /€\/kg/ }).evaluateAll((keys) => keys.map((key) => key.getBoundingClientRect().bottom));
   expect(products.filter((bottom) => bottom <= ticket!.y).length).toBeGreaterThanOrEqual(4); // two columns
+});
+
+test("a photo of crates is read, on a server that has only its packed files", async ({ page }) => {
+  await openOwnersArea(page);
+  await openUnloading(page);
+  const picker = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Escanear cajas" }).click();
+  await (await picker).setFiles("public/demo/products/naranja.webp");
+  // The invented answer names a product and its crates; the visitor only has to choose the shop.
+  await expect(page.getByRole("dialog", { name: /^(Descarga|¿Qué producto es\?)$/ })).toBeVisible();
+});
+
+test("a link to the demo has a title, a text and a picture that opens", async ({ request }) => {
+  const html = await (await request.get("/")).text();
+  const said = (property: string) => new RegExp(`<meta (?:property|name)="${property}" content="([^"]+)"`).exec(html)?.[1] ?? "";
+  expect(said("og:title")).toContain("caja, stock y compra");
+  expect(said("og:description")).toContain("Interactive demo with invented data");
+  expect(said("twitter:card")).toBe("summary_large_image");
+  expect(said("robots")).toContain("noindex");
+  const picture = await request.get(new URL(said("og:image")).pathname);
+  expect([picture.status(), picture.headers()["content-type"]]).toEqual([200, "image/jpeg"]);
 });
 
 test("a real shop's keys open nothing and are used for nothing", async ({ page, request }) => {

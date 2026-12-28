@@ -1,0 +1,29 @@
+# Fails when fewer than three months of holidays are known, and says what to add. Apart from the
+# quality gate (ci.yml) on purpose: an urgent fix must not have to wait for a calendar.
+# GitHub sends the failure to whoever last changed the schedule below, and stops running it in a
+# public repository without activity for 60 days. The shop's owner also reads it in Compra.
+name: Holiday calendar
+
+on:
+  schedule:
+    - cron: "0 7 * * 1" # every Monday, 07:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  calendar:
+    name: holidays known for three months
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json # engines.node
+          cache: npm
+
+      - run: npm ci
+      - run: node scripts/check-calendar.mjs --strict

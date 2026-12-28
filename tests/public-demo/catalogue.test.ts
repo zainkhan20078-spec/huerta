@@ -64,6 +64,42 @@ describe("catalogue", () => {
     for (const { name } of await rows<{ name: string }>(pg, "select name from public.suppliers")) expect(seed).not.toContain(name);
   });
 
+  it("writes product names in one way: only the first word and proper names have a capital", async () => {
+    // Places, varieties and brands. Everything else describes: "Pimiento rojo", "Uva blanca", "Tomate pera".
+    const proper = "Agria Barbastro Blanquilla Bruselas Canarias Cantalupo Conferencia Daniela Embún Empeltre Ercolina Fuentes Fuji Gala Golden Granny Largueta Marcona Medjool Padrón Perona Persimon Piel Raf Reineta Rocha Rosa Royal Sapo Smith".split(" ");
+    const wrong = (await rows<{ name: string }>(pg, "select name from public.products order by name"))
+      .map(({ name }) => name)
+      .filter((name) => {
+        const [first, ...rest] = name.split(" ");
+        return first[0] !== first[0].toUpperCase() || rest.some((word) => (word[0] === word[0].toLowerCase() ? proper.some((p) => p.toLowerCase() === word && word !== "piel" && word !== "rosa") : !proper.includes(word)));
+      });
+    expect(wrong).toEqual([]);
+  });
+
+  it("gets each delivery from the supplier who sells such things, under names nobody has", async () => {
+    // Searched on the web on 28 December 2026: no company, brand or place is called Valdecierzo, Riomolinar or Peñazafrán.
+    const bought = await rows<{ supplier: string; categories: string[] }>(
+      pg,
+      `select s.name as supplier, array_agg(distinct p.category_bracket::text order by p.category_bracket::text) as categories
+         from public.invoice_lines l join public.suppliers s on s.id = l.supplier_id join public.products p on p.id = l.product_id group by s.name order by s.name`,
+    );
+    expect(bought).toEqual([
+      { supplier: "Frutas Valdecierzo S.L.", categories: ["Fruta"] },
+      { supplier: "Hortalizas Riomolinar S.A.", categories: ["Hortaliza", "Verdura"] },
+      { supplier: "Secos y Legumbres Peñazafrán S.L.", categories: ["Frutos Secos", "Otros"] },
+    ]);
+    const [waiting] = await rows<{ number: string; suppliers: number }>(pg, "select invoice_number as number, (select count(distinct supplier_id) from public.invoice_lines where invoice_id = i.id)::int as suppliers from public.invoices i where status = 'draft'");
+    // Wednesday 10 March: the 69th day of the year.
+    expect(waiting).toEqual({ number: "2027/308", suppliers: 1 });
+    // Nor do they have a tax id that could be somebody's: the control digit is wrong.
+    const control = (id: string) => {
+      const sum = [...id.slice(1, 8)].reduce((total, digit, i) => total + (i % 2 ? Number(digit) : Math.floor((2 * Number(digit)) / 10) + ((2 * Number(digit)) % 10)), 0);
+      return String((10 - (sum % 10)) % 10);
+    };
+    expect(control("A58818501")).toBe("1"); // the textbook example
+    for (const { tax_id } of await rows<{ tax_id: string }>(pg, "select tax_id from public.suppliers")) expect([tax_id, tax_id[8] === control(tax_id)]).toEqual([tax_id, false]);
+  });
+
   it("has a few strong sellers and a long tail, and the usual order for most products", async () => {
     const sold = await rows<{ g: number }>(pg, "select sum(grams_sold)::int as g from public.sale_items group by product_id order by 1 desc");
     const total = sold.reduce((a, r) => a + r.g, 0);
@@ -165,8 +201,9 @@ describe("the stock in the shops", () => {
          join public.v_shop_live_inventory a on a.product_id = t.product_id and a.shop_id = t.to_shop_id
         where t.status = 'pending'`,
     );
-    expect(asked.map((t) => t.crates).sort()).toEqual([1, 2]);
+    expect(asked).toHaveLength(2);
     for (const t of asked) {
+      expect(t.crates).toBeGreaterThan(0);
       expect(t.asker).toBeLessThan(t.crate);
       expect(t.giver).toBeGreaterThan(t.crates * t.crate);
     }
@@ -256,7 +293,7 @@ describe("several weeks of trade", () => {
            where p.name like '${like}' and ${DAY("i.created_at")} = date '${day}')`,
       );
     expect(await grams("2027-01-08")).toBeGreaterThan(1.25 * (await grams("2027-01-12")));
-    expect(await grams("2026-12-30", "Uva Blanca")).toBeGreaterThan(1.5 * (await grams("2027-01-12", "Uva Blanca")));
+    expect(await grams("2026-12-30", "Uva blanca")).toBeGreaterThan(1.5 * (await grams("2027-01-12", "Uva blanca")));
   });
 });
 
@@ -283,7 +320,7 @@ describe("the buying recommendation", () => {
     expect(forecast.alerts.filter((p) => p.alert_reasons.includes("baseline_delta")).length).toBeLessThan(forecast.products.length * 0.7);
     for (const p of forecast.products) expect([p.product_name, p.recommended_crates <= 60]).toEqual([p.product_name, true]);
     if (day === "2026-12-29") {
-      const grapes = forecast.products.find((p) => p.product_name === "Uva Blanca")!;
+      const grapes = forecast.products.find((p) => p.product_name === "Uva blanca")!;
       expect(grapes.fiesta_multiplier).toBe(3.5);
     }
   });

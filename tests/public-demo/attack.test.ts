@@ -188,7 +188,9 @@ describe("many visitors at once", () => {
     let clock = NOON;
     const shop = await open(() => ++clock);
     const products = await productsOf(shop);
-    const answered: string[] = [];
+    /** Who was answered, in turns: several answers in a row for the same copy of the shop count once. */
+    const turns: string[] = [];
+    const answered = (who: string) => void (turns.at(-1) === who || turns.push(who));
     const attacker = "203.0.113.66";
     const heavy: Browser[] = [];
     for (let i = 0; i < 4; i++) {
@@ -199,12 +201,12 @@ describe("many visitors at once", () => {
     const visitor = new Browser("198.51.100.7");
     await sell(visitor, shop, [products[0]]);
 
-    const flood = Array.from({ length: 120 }, (_, i) => ask(i % 2 ? new Browser(attacker) : heavy[i % 4], shop).then(() => answered.push("attacker")));
-    await Promise.all([...flood, ask(visitor, shop).then(({ error }) => answered.push(error ? error.code : "visitor")), ask(new Browser("192.0.2.9"), shop).then(({ error }) => answered.push(error ? error.code : "newcomer"))]);
-    // Behind one turn of the attacker's at most, though all of it was there first.
-    const share = (who: string) => answered.indexOf(who) / answered.length;
-    expect([share("visitor") >= 0, share("newcomer") >= 0]).toEqual([true, true]);
-    expect(Math.max(share("visitor"), share("newcomer"))).toBeLessThan(0.6);
+    const flood = Array.from({ length: 160 }, (_, i) => ask(i % 2 ? new Browser(attacker) : heavy[(i / 2) % 4], shop).then(() => answered(i % 2 ? "attacker with nothing" : `attacker's list ${(i / 2) % 4}`)));
+    await Promise.all([...flood, ask(visitor, shop).then(({ error }) => answered(error ? error.code : "visitor")), ask(new Browser("192.0.2.9"), shop).then(({ error }) => answered(error ? error.code : "newcomer"))]);
+    // Behind one turn of the attacker's at most, though all five kinds of request were there first.
+    const before = turns.slice(0, Math.max(turns.indexOf("visitor"), turns.indexOf("newcomer")));
+    expect(turns).toEqual(expect.arrayContaining(["visitor", "newcomer"]));
+    expect(before.filter((who) => who.startsWith("attacker")).length).toBeLessThanOrEqual(1);
   });
 
   it("refuses at once what is too much, and only to whoever asks for most", async () => {

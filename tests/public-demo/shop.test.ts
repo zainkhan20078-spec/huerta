@@ -67,6 +67,23 @@ describe("the invented week", () => {
   });
 });
 
+describe("the requests that wait for the manager", () => {
+  it("never ask for something that was moved between shops the same day, and come one after the other", async () => {
+    for (const day of ["2026-12-28", "2027-01-23", "2027-03-10", "2027-05-04", "2027-07-15", "2027-10-08"]) {
+      const shop = await open(Date.parse(`${day}T09:30:00Z`));
+      const requests = await sql<{ product: string; at: string; status: string }>(
+        shop,
+        `select product_id as product, to_char(requested_at at time zone 'Europe/Madrid', 'HH24:MI') as at, status::text from public.stock_transfers where requested_at >= '${day}' order by requested_at, status`,
+      );
+      const waiting = requests.filter((r) => r.status === "pending");
+      expect([day, waiting.map((r) => r.at)]).toEqual([day, ["08:42", "08:55"]]);
+      expect(waiting[0].product).not.toBe(waiting[1].product);
+      const moved = requests.filter((r) => r.status === "approved").map((r) => r.product);
+      expect([day, waiting.filter((r) => moved.includes(r.product))]).toEqual([day, []]);
+    }
+  });
+});
+
 describe("after the last day in the calendar (31 December 2027)", () => {
   // Nobody has added the holidays of 2028 yet: the demo trades on them, and everything else works.
   it.each(["2028-01-01T11:30:00Z", "2028-05-10T09:00:00Z", "2029-08-16T17:00:00Z"])("the demo still works on %s", async (moment) => {

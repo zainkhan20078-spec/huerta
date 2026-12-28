@@ -80,6 +80,9 @@ Two workflows run on every push to `main` and on every pull request:
 - [`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml): the Playwright suite in Chromium,
   against a throwaway demo database.
 
+A third, [`calendar.yml`](../.github/workflows/calendar.yml), runs every Monday. It fails when fewer than three
+months of holidays are known and says what to add. It blocks nothing.
+
 To create a repository from a copy that has no git history yet:
 
 ```bash

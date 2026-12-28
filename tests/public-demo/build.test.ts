@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getGeminiEnv, getInternalApiSecret, getSupabaseJwtSecret, getSupabaseServiceEnv, getTelegramEnv, getTwilioEnv } from "@/lib/env";
 import { lockDown } from "@/lib/public-demo/lockdown";
+import { LINK_PREVIEW } from "@/lib/public-demo/preview";
 import { SHOP_VARIABLES } from "@/lib/public-demo/shop-variables.mjs";
 import { decideBuild } from "../../scripts/build-public-demo.mjs";
 
@@ -68,6 +69,24 @@ describe("npm run build", () => {
     const decision = decideBuild({ PUBLIC_DEMO: "1", [name]: "real-value" });
     expect(decision).toMatchObject({ kind: "refused", message: expect.stringContaining(name) });
     expect(JSON.stringify(decision)).not.toContain("real-value");
+  });
+});
+
+describe("a link to the demo", () => {
+  it("shows a picture and says in English and Spanish what it is, without naming a site", () => {
+    const { openGraph, twitter, description } = LINK_PREVIEW;
+    expect(openGraph).toMatchObject({ title: expect.stringMatching(/till.*caja/i), description: expect.stringMatching(/invented data.*datos inventados/i) });
+    expect(twitter).toMatchObject({ card: "summary_large_image" });
+    expect(description).toMatch(/fruterías.*fruit shops/);
+    // Next adds the address of the site it runs on (VERCEL_PROJECT_PRODUCTION_URL).
+    expect(JSON.stringify({ openGraph, twitter })).not.toMatch(/https?:|vercel|localhost/);
+    const [picture] = (openGraph as { images: { url: string; width: number; height: number }[] }).images;
+    const jpeg = readFileSync(path.join("public", picture.url));
+    let at = 2;
+    while (jpeg[at + 1] < 0xc0 || jpeg[at + 1] > 0xc3) at += 2 + jpeg.readUInt16BE(at + 2);
+    expect([jpeg.readUInt16BE(at + 7), jpeg.readUInt16BE(at + 5)]).toEqual([1200, 630]);
+    expect([picture.width, picture.height]).toEqual([1200, 630]);
+    expect(jpeg.length).toBeLessThan(300_000); // WhatsApp drops large ones
   });
 });
 
