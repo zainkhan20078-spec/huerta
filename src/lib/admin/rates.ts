@@ -26,11 +26,13 @@ type RateLine = Pick<DraftLineDto, "iva_percent" | "iva_printed" | "product_iva"
 
 /**
  * The rate a waiting line counts with until he answers. A scanned line with nothing printed only
- * copied the product's rate when it was read, so the product's rate of today wins: publishing it must
- * not turn a product back to an old rate. A rate typed into "Añadir a mano" is the line's own.
+ * copied a rate when it was read, so the product's own of today wins: publishing it must not turn a
+ * product back to an old rate, and a product nobody has given one has none, whatever the line holds.
+ * A rate typed into "Añadir a mano" is the line's own.
  */
 export function draftRate(line: RateLine): IvaRate | null {
-  return line.invoice_source !== "manual" && printed(line) === null ? (line.product_iva ?? line.iva_percent) : (line.iva_percent ?? line.product_iva);
+  if (line.invoice_source !== "manual" && printed(line) === null) return line.product_iva;
+  return line.iva_percent ?? line.product_iva;
 }
 
 export interface RateQuestion {

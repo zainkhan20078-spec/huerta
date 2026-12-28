@@ -122,9 +122,8 @@ export function DraftRow({ draft, shops, withDelivery, today, onIva, onOpen, onP
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 max-md:relative max-md:min-h-16 max-md:content-center">
           <h4 className="min-w-0 leading-6 font-semibold wrap-break-word">
             {/* The whole text block is the key: the stretched layer covers it. */}
-            <button type="button" onClick={() => onOpen(id)} className="text-left font-semibold after:absolute after:inset-0 after:rounded-key">
+            <button type="button" aria-label={`${line.product_name}: cómo sale su precio`} onClick={() => onOpen(id)} className="text-left font-semibold after:absolute after:inset-0 after:rounded-key">
               <span id={`${id}-name`}>{line.product_name}</span>
-              <span className="sr-only">: cómo sale su precio</span>
               <ChevronRight className="ml-0.5 inline size-5 align-text-bottom text-ink-muted" aria-hidden />
             </button>
           </h4>
@@ -177,7 +176,7 @@ export function DraftRow({ draft, shops, withDelivery, today, onIva, onOpen, onP
 
       <div role="group" aria-label="Márgenes rápidos" className={cn(segmentGroupClass({ fullWidth: true }), "max-md:order-2 max-md:col-span-full [&>button]:px-1 max-lg:[&>button]:text-sm", DRAFT_CELL.presets)}>
         {MARKUP_PRESETS.map((preset) => {
-          const active = isPresetActive(pricing, preset.value);
+          const active = pricing.iva !== null && isPresetActive(pricing, preset.value);
           return (
             <button key={preset.value} type="button" aria-pressed={active} disabled={pricing.iva === null} onClick={() => change(applyPreset(pricing, preset.value))} className={segmentClass({ selected: active, fullWidth: true })}>
               <span className="num text-center leading-5">{preset.label}</span>

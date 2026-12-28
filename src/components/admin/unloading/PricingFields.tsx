@@ -103,7 +103,7 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
         />
         {!priceOnly && <div role="group" aria-label="Márgenes rápidos" className={cn(segmentGroupClass({ fullWidth: true }), "@[26rem]:col-span-2")}>
           {MARKUP_PRESETS.map((preset) => {
-            const active = isPresetActive(state, preset.value);
+            const active = !unknown && isPresetActive(state, preset.value);
             return (
               <button
                 key={preset.value}
