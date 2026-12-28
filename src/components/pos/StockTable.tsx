@@ -4,6 +4,7 @@ import { ArrowRightLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { PromoBadge } from "@/components/ui/Badge";
 import { cn } from "@/lib/cn";
+import { crateGramsOrNull } from "@/lib/crates";
 import { SHOP_IDS, type Product, type ShopId } from "@/lib/contracts";
 import { useFeature } from "@/lib/features/client";
 import { formatCratesCount, formatKg, gramsToCrates } from "@/lib/money";
@@ -17,15 +18,15 @@ const CRATES = new Intl.NumberFormat("es-ES", { minimumFractionDigits: 1, maximu
  * the transfer arrows beside the crates. Colour is only this shop's ("Agotado" red, "Bajo"
  * amber); another shop with nothing is "–".
  */
-function Figures({ grams, level, crates, here, arrows }: { grams: number; level: StockLevel; crates: number; here: boolean; arrows?: ReactNode }) {
+function Figures({ grams, level, crates, here, arrows }: { grams: number; level: StockLevel; crates: number | null; here: boolean; arrows?: ReactNode }) {
   if (level === "out") return here ? <span className="font-semibold text-alert-ink">Agotado</span> : <span className="text-ink-muted">–</span>;
   return (
     <span className="flex flex-col items-end">
       <span className="num inline-flex items-center gap-2 text-lg font-bold">
         {arrows}
-        {CRATES.format(crates)}
+        {crates === null ? formatKg(grams) : CRATES.format(crates)}
       </span>
-      <span className="num text-sm whitespace-nowrap text-ink-muted">{formatKg(grams)}</span>
+      {crates !== null && <span className="num text-sm whitespace-nowrap text-ink-muted">{formatKg(grams)}</span>}
       {here && level === "low" && <span className="text-sm font-semibold text-warn-ink">Bajo</span>}
     </span>
   );
@@ -54,7 +55,7 @@ export function StockTable({
 }) {
   const transfers = useFeature("transfers");
   const rows = products.map((p) => {
-    const short = stockLevel(stockGrams(inventory, shopId, p.id), p.default_crate_weight_grams) !== "ok";
+    const short = stockLevel(stockGrams(inventory, shopId, p.id), crateGramsOrNull(p.default_crate_weight_grams) ?? 0) !== "ok";
     const elsewhere = SHOP_IDS.some((id) => id !== shopId && stockGrams(inventory, id, p.id) > 0);
     return { p, short, ask: transfers && short && elsewhere };
   });
@@ -98,8 +99,9 @@ export function StockTable({
               </th>
               {SHOP_IDS.map((id) => {
                 const grams = stockGrams(inventory, id, p.id);
-                const level = stockLevel(grams, p.default_crate_weight_grams);
-                const crates = gramsToCrates(grams, p.default_crate_weight_grams);
+                const crate = crateGramsOrNull(p.default_crate_weight_grams);
+                const level = stockLevel(grams, crate ?? 0);
+                const crates = crate === null ? null : gramsToCrates(grams, crate);
                 const here = id === shopId;
                 const canRequest = transfers && !here && grams > 0;
                 return (
@@ -108,7 +110,7 @@ export function StockTable({
                       <button
                         type="button"
                         onClick={() => onRequestTransfer(p, id)}
-                        aria-label={`Pedir traspaso de ${p.name} desde ${shopName(shops, id)}: ${formatCratesCount(crates)} disponibles`}
+                        aria-label={`Pedir traspaso de ${p.name} desde ${shopName(shops, id)}: ${crates === null ? formatKg(grams) : formatCratesCount(crates)} disponibles`}
                         className="flex min-h-16 w-full items-center justify-end px-1 text-right transition-transform duration-75 active:scale-[0.98] active:bg-canvas sm:px-2"
                       >
                         <Figures

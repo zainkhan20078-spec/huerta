@@ -10,7 +10,9 @@ import { NumberStepper } from "@/components/ui/NumberStepper";
 import { useMutation } from "@/hooks/useMutation";
 import { loginHref } from "@/lib/auth/login-href";
 import { MAX_CRATES_PER_TRANSFER, type Product, type ShopId } from "@/lib/contracts";
-import { CRATE_WORDS, formatCratesCount, formatStockKg, gramsToCrates } from "@/lib/money";
+import { CRATE_WEIGHT_RANGE, crateGramsOrNull } from "@/lib/crates";
+import { useFeature } from "@/lib/features/client";
+import { CRATE_WORDS, formatCratesCount, formatKg, formatStockKg, gramsToCrates } from "@/lib/money";
 import { submitTransferRequest, transferRequestedMessage } from "@/lib/pos/transfer-client";
 import { shopName, type Shop } from "@/lib/shops";
 
@@ -44,8 +46,11 @@ export function TransferRequestModal({
   const [unalerted, setUnalerted] = useState<string | null>(null);
   const send = useMutation(submitTransferRequest);
   const { product, fromShopId } = target;
-  const availableCrates = gramsToCrates(availableGrams, product.default_crate_weight_grams);
+  const crate = crateGramsOrNull(product.default_crate_weight_grams);
   const fromName = shopName(shops, fromShopId);
+  // A shop with a till cannot give more than it has: the database refuses the approval.
+  const fromHasTill = useFeature("till", fromShopId);
+  const tooMany = crate !== null && crates * crate > availableGrams;
 
   const submit = async () => {
     const outcome = await send.run({ from_shop_id: fromShopId, to_shop_id: toShopId, product_id: product.id, crates_requested: crates });
@@ -62,7 +67,7 @@ export function TransferRequestModal({
       dismissible={!send.pending}
       title="Pedir traspaso"
       footer={
-        unalerted !== null ? (
+        unalerted !== null || crate === null ? (
           <Button fullWidth size="xl" icon={<X className="size-7" aria-hidden />} onClick={onClose}>
             Cerrar
           </Button>
@@ -80,12 +85,22 @@ export function TransferRequestModal({
         <div>
           <p className="text-2xl font-bold">{product.name}</p>
           <p className="text-ink-muted">
-            Disponible en {fromName}: <span className="num font-bold text-ink">{formatCratesCount(availableCrates)}</span> (
-            <span className="num">{formatStockKg(availableGrams)}</span>)
+            Disponible en {fromName}:{" "}
+            {crate === null ? (
+              <span className="num font-bold text-ink">{formatKg(availableGrams)}</span>
+            ) : (
+              <>
+                <span className="num font-bold text-ink">{formatCratesCount(gramsToCrates(availableGrams, crate))}</span> (<span className="num">{formatKg(availableGrams)}</span>)
+              </>
+            )}
           </p>
         </div>
 
-        {unalerted !== null ? (
+        {crate === null ? (
+          <Notice tone="error" title="No se pueden pedir cajas">
+            El peso por caja de {product.name} está mal ({formatKg(product.default_crate_weight_grams)}): una caja pesa {CRATE_WEIGHT_RANGE}. Avisa al encargado para que lo corrija.
+          </Notice>
+        ) : unalerted !== null ? (
           <Notice tone="warn" title="Traspaso guardado, pero sin avisar">
             {unalerted}
           </Notice>
@@ -93,13 +108,14 @@ export function TransferRequestModal({
           <div className="flex flex-col gap-2">
             <span className="text-lg font-semibold">Cajas a pedir</span>
             <NumberStepper value={crates} onChange={setCrates} min={1} max={MAX_CRATES_PER_TRANSFER} label="Cajas a pedir" unit={CRATE_WORDS} size="lg" disabled={send.pending} />
-            <p className="num text-sm text-ink-muted">≈ {formatStockKg(crates * product.default_crate_weight_grams)}</p>
+            <p className="num text-sm text-ink-muted">unos {formatStockKg(crates * crate)}</p>
           </div>
         )}
 
-        {unalerted === null && crates > availableCrates && (
+        {unalerted === null && tooMany && (
           <Notice tone="warn">
-            Pides más cajas de las que tiene {fromName} (<span className="num">{formatCratesCount(availableCrates)}</span>). El encargado decidirá.
+            Pides más de lo que tiene {fromName} (<span className="num">{formatKg(availableGrams)}</span>).{" "}
+            {fromHasTill ? "El encargado no podrá aprobarlo." : "El encargado decidirá."}
           </Notice>
         )}
 

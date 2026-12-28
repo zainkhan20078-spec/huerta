@@ -10,6 +10,7 @@ import {
   callbackToast,
   conflictReply,
   errorReply,
+  notEnoughStockReply,
   rejectionReply,
   resultLine,
   switchedOffReply,
@@ -22,7 +23,7 @@ import {
   type TransferShops,
 } from "./messages";
 import { isMessageNotModified, TelegramUpdateSchema, type TelegramApi, type TelegramCallbackQuery, type TelegramMessage } from "./telegram";
-import type { TransferActionResult, TransferFailureCode, TransferRpcResult, TransferStore } from "./transfer-store";
+import type { TransferActionResult, TransferFailure, TransferFailureCode, TransferRpcResult, TransferStore } from "./transfer-store";
 
 /**
  * Telegram webhook logic, after the secret-token check done by the route:
@@ -106,7 +107,7 @@ async function runAction(store: TransferStore, action: TransferAction, transferI
 }
 
 /** The action's outcome; a successful one carries the shop names its texts need. */
-type Resolution = { ok: true; data: TransferRpcResult; shops: TransferShops } | { ok: false; code: TransferFailureCode };
+type Resolution = { ok: true; data: TransferRpcResult; shops: TransferShops } | TransferFailure;
 
 async function resolve(store: TransferStore, action: TransferAction, transferId: string): Promise<Resolution> {
   const result = await runAction(store, action, transferId);
@@ -148,10 +149,13 @@ function present(locale: BotLocale, action: TransferAction, result: Resolution):
       return { toast: "conflict", alert: conflictReply(locale, "rejected"), result: "rejected_earlier", reply: null };
     case "TRANSFER_ALREADY_APPROVED":
       return { toast: "conflict", alert: conflictReply(locale, "approved"), result: "approved_earlier", reply: null };
+    case "TRANSFER_EXCEEDS_STOCK":
+      // The buttons stay: stock may arrive. Telegram cuts an alert at 200 characters.
+      return { toast: "error", alert: notEnoughStockReply(locale, result.shortfall).slice(0, 200), result: null, reply: null };
     case "RPC_ERROR":
       return { toast: "error", alert: errorReply(locale), result: null, reply: null };
     default: {
-      const unreachable: never = result.code;
+      const unreachable: never = result;
       throw new Error(`unhandled transfer failure ${JSON.stringify(unreachable)}`);
     }
   }

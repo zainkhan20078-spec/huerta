@@ -303,7 +303,8 @@ describe("publishDrafts", () => {
 });
 
 describe("createManualItem", () => {
-  const input: ManualItemInput = {
+  const request_id = uuid();
+  const item_: ManualItemInput = {
     product_name: "Uva Blanca",
     category_bracket: "Fruta",
     cost_per_kg: 2.4,
@@ -315,12 +316,14 @@ describe("createManualItem", () => {
     is_promo: true,
     supplier_name: null,
   };
+  const input = { ...item_, request_id };
 
-  it("sends grams to create_manual_item", async () => {
+  it("sends grams to create_manual_item_once with the request id, so a retry adds nothing", async () => {
     const ids = { invoice_id: uuid(), invoice_line_id: uuid(), product_id: uuid() };
     mocks.rpc.mockResolvedValue({ data: ids, error: null });
     const res = await createManualItem(input);
-    expect(mocks.rpc).toHaveBeenCalledWith("create_manual_item", {
+    expect(mocks.rpc).toHaveBeenCalledWith("create_manual_item_once", {
+      p_request_id: request_id,
       p_payload: expect.objectContaining({ total_weight_grams: 50_500, crates_by_shop: { "1": 2, "2": 0, "3": 3 }, is_promo: true }),
     });
     expect(res).toEqual({ ok: true, data: { invoice_line_id: ids.invoice_line_id, product_id: ids.product_id } });
@@ -329,6 +332,11 @@ describe("createManualItem", () => {
   it("rejects an item without crates", async () => {
     const res = await createManualItem({ ...input, crates_by_shop: { "1": 0, "2": 0, "3": 0 } });
     expect(res).toMatchObject({ ok: false, error: { code: "VALIDATION_ERROR", fieldErrors: { crates_by_shop: ["Asigna al menos 1 caja a una tienda."] } } });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("refuses a request without an id", async () => {
+    expect(await createManualItem({ ...input, request_id: "" })).toMatchObject({ ok: false, error: { code: "VALIDATION_ERROR" } });
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 

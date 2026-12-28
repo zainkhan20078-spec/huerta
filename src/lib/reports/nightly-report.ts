@@ -1,3 +1,4 @@
+import { crateGramsOrNull } from "@/lib/crates";
 import { gramsToCrates, roundHalfUp, sumEur, toCents } from "@/lib/money";
 import { shopLabel } from "@/lib/shops";
 import type { NightlyInputs, NightlySalesRow, NightlySpoilageRow } from "./nightly-data";
@@ -125,7 +126,7 @@ export function buildNightlyReport(inputs: NightlyInputs): NightlyReport {
   for (const inv of inputs.inventory) {
     const cur = stockByProduct.get(inv.product_id) ?? { grams: 0, crateWeight: null };
     cur.grams += Math.max(0, inv.remaining_grams);
-    cur.crateWeight = cur.crateWeight ?? inv.default_crate_weight_grams;
+    cur.crateWeight = cur.crateWeight ?? crateGramsOrNull(inv.default_crate_weight_grams ?? 0);
     stockByProduct.set(inv.product_id, cur);
   }
 

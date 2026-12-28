@@ -1,6 +1,7 @@
 import { ManualItemInputSchema, type CategoryBracket, type ManualItemInput } from "@/lib/contracts";
 import type { Json } from "@/lib/supabase/database.types";
-import { kgToGrams, MAX_COST_PER_KG, parseDecimalInput } from "@/lib/money";
+import { CRATE_WEIGHT_RANGE, isCrateWeight } from "@/lib/crates";
+import { formatKg, kgToGrams, MAX_COST_PER_KG, parseDecimalInput } from "@/lib/money";
 import { emptyCratesByShop } from "./drafts";
 import { initPricing, PRICING_ISSUE_MESSAGES, resolvePricing, withCost, type PricingState } from "./pricing";
 import type { CratesByShop } from "./types";
@@ -12,15 +13,21 @@ import type { CratesByShop } from "./types";
  */
 
 const MAX_TOTAL_WEIGHT_KG = 100_000;
-const MAX_CRATE_WEIGHT_KG = 1_000;
+const CRATE_KG_MESSAGE = `Una caja pesa ${CRATE_WEIGHT_RANGE} (o déjalo vacío).`;
 
-/** ManualItemInputSchema + cross-field rules the RPC also enforces (≥ 1 crate, ≥ 1 g). */
+/** ManualItemInputSchema + cross-field rules the database also enforces (≥ 1 crate, a crate weight that makes sense). */
 export const ManualItemFormSchema = ManualItemInputSchema.superRefine((v, ctx) => {
   const crates = v.crates_by_shop["1"] + v.crates_by_shop["2"] + v.crates_by_shop["3"];
   if (crates < 1) ctx.addIssue({ code: "custom", path: ["crates_by_shop"], message: "Asigna al menos 1 caja a una tienda." });
   if (kgToGrams(v.total_weight_kg) < 1) ctx.addIssue({ code: "custom", path: ["total_weight_kg"], message: "El peso total debe ser de al menos 1 g." });
-  if (v.crate_weight_kg !== null && kgToGrams(v.crate_weight_kg) < 1) {
-    ctx.addIssue({ code: "custom", path: ["crate_weight_kg"], message: "El peso por caja debe ser de al menos 1 g." });
+  if (v.crate_weight_kg !== null && !isCrateWeight(kgToGrams(v.crate_weight_kg))) {
+    ctx.addIssue({ code: "custom", path: ["crate_weight_kg"], message: CRATE_KG_MESSAGE });
+  }
+  // What the delivery's crates weigh on average: stored on the invoice line.
+  const perCrate = kgToGrams(v.total_weight_kg) / crates;
+  if (crates >= 1 && !isCrateWeight(perCrate)) {
+    const message = `Salen ${formatKg(perCrate)} por caja y una caja pesa ${CRATE_WEIGHT_RANGE}: revisa el peso total o las cajas.`;
+    ctx.addIssue({ code: "custom", path: ["total_weight_kg"], message });
   }
 });
 
@@ -98,7 +105,7 @@ export function buildManualItemInput(form: ManualItemForm): { ok: true; input: M
   if (form.crateWeightInput.trim() !== "") {
     crateWeight = parseDecimalInput(form.crateWeightInput);
     if (crateWeight === null || crateWeight <= 0) errors.crate_weight_kg = "Peso por caja no válido (o déjalo vacío).";
-    else if (crateWeight > MAX_CRATE_WEIGHT_KG) errors.crate_weight_kg = "Peso por caja máximo 1.000 kg.";
+    else if (!isCrateWeight(kgToGrams(crateWeight))) errors.crate_weight_kg = CRATE_KG_MESSAGE;
   }
 
   const pricing = resolvePricing(withCost(form.pricing, cost !== null && cost > 0 ? cost : 0));

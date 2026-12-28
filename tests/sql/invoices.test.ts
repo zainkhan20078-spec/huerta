@@ -464,7 +464,8 @@ describe("publish_invoice_lines", () => {
   });
 
   it("skips ledger rows that would be 0 g (absurd lines) but still marks every event posted", async () => {
-    // Only reachable by bypassing the RPCs (they require >= 1 g per crate): 3 g over 7 crates.
+    // A line stored before 20261228220000 refused such weights: 3 g over 7 crates.
+    await db().exec("alter table public.invoice_lines disable trigger invoice_lines_weight_check");
     const product = await createProduct(db(), { name: "Absurdo" });
     const invoice = await one<{ id: string }>(db(), "insert into public.invoices (source) values ('manual') returning id");
     const { id: lineId } = await one<{ id: string }>(
@@ -473,6 +474,7 @@ describe("publish_invoice_lines", () => {
        values ($1, $2, 7, 3, 1, 1) returning id`,
       [invoice.id, product],
     );
+    await db().exec("alter table public.invoice_lines enable trigger invoice_lines_weight_check");
     for (const shop of [1, 2, 3, 1, 2, 3, 1]) await unload(db(), lineId, shop, 1);
     const out = await publish(db(), [{ invoice_line_id: lineId, final_retail_price_per_kg: 1 }]);
     expect(out.published[0]).toMatchObject({ ledger_rows: 3, grams_posted: 3 });

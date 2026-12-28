@@ -9,7 +9,7 @@ import type { ServiceClient } from "@/lib/supabase/server";
 
 export interface DbResult {
   data: unknown;
-  error: { message: string; code?: string } | null;
+  error: { message: string; code?: string; details?: string } | null;
   /** Total row count, as PostgREST returns it for select(…, { count: "exact" }). */
   count?: number | null;
 }

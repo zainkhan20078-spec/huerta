@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { memo } from "react";
 import { NAME_BELOW_PHOTO, ProductTile } from "@/components/product/ProductTile";
 import { cn } from "@/lib/cn";
+import { crateGramsOrNull } from "@/lib/crates";
 import type { Product, ShopId } from "@/lib/contracts";
 import { isSafeImageSrc } from "@/lib/images";
 import { formatCratesCount, formatPricePerKg, gramsToCrates } from "@/lib/money";
@@ -38,19 +39,21 @@ const ProductCard = memo(function ProductCard({
   onSelect: (product: Product) => void;
 }) {
   const price = product.current_retail_price_per_kg;
-  const level = stockLevel(stock, product.default_crate_weight_grams);
+  // A crate weight stored by mistake counts nothing in crates: only "Sin stock" is said.
+  const crate = crateGramsOrNull(product.default_crate_weight_grams);
+  const level = stockLevel(stock, crate ?? 0);
   const out = level === "out";
-  const crates = formatCratesCount(gramsToCrates(stock, product.default_crate_weight_grams));
+  const crates = crate === null ? null : formatCratesCount(gramsToCrates(stock, crate));
   // The tile says the stock only under one crate; grey already marks a product that ran out.
   // Under 0,05 crates the count would read "0 cajas": say there is little instead.
-  const stockText = level === "ok" ? null : out ? "Sin stock" : gramsToCrates(stock, product.default_crate_weight_grams) < 0.05 ? "Queda poco" : crates;
+  const stockText = level === "ok" ? null : out ? "Sin stock" : crate !== null && gramsToCrates(stock, crate) < 0.05 ? "Queda poco" : crates;
   const photo = NAME_BELOW_PHOTO && isSafeImageSrc(product.image_url);
   return (
     <button
       type="button"
       data-initial={initialOf(product.name)}
       onClick={() => onSelect(product)}
-      aria-label={`${product.name}, ${formatPricePerKg(price)}${product.is_promo ? ", oferta" : ""}, ${out ? "sin stock" : crates}`}
+      aria-label={`${product.name}, ${formatPricePerKg(price)}${product.is_promo ? ", oferta" : ""}${out ? ", sin stock" : crates === null ? "" : `, ${crates}`}`}
       className={cn(
         "flex min-h-16 flex-col overflow-hidden rounded-card border bg-surface text-left shadow-key transition-transform duration-75 active:scale-[0.98] active:shadow-none",
         flashing ? "border-primary ring-4 ring-primary" : "border-line",

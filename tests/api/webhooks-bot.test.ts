@@ -130,6 +130,25 @@ describe("POST /api/webhooks/bot", () => {
     expect(methods).toEqual(["answerCallbackQuery", "editMessageText", "sendMessage"]);
   });
 
+  it("says how much the giving shop has when an approval would take it below zero, and keeps the buttons", async () => {
+    const sent: Array<{ method: string; body: string }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        sent.push({ method: String(input).split("/").pop() ?? "", body: String(init?.body) });
+        return new Response(JSON.stringify({ ok: true, result: true }), { status: 200, headers: { "content-type": "application/json" } });
+      }),
+    );
+    const details = JSON.stringify({ shop: "Delicias", product: "Kiwi", available_grams: 5_000, requested_grams: 50_000, crate_grams: 5_000 });
+    rpcAnswer = (call) =>
+      call.fn === "claim_webhook_event" ? { data: true, error: null } : { data: null, error: { message: "TRANSFER_EXCEEDS_STOCK", code: "P0001", details } };
+
+    expect((await POST(telegramRequest(callbackUpdate()))).status).toBe(200);
+
+    expect(sent.map((s) => s.method)).toEqual(["answerCallbackQuery"]);
+    expect(JSON.parse(sent[0].body)).toMatchObject({ show_alert: true, text: "Delicias solo tiene 5 kg de Kiwi (1 caja) y se piden 50 kg (10 cajas). No se ha aprobado." });
+  });
+
   it("still answers 200 after authentication when handling throws (no provider retry storm), and logs it", async () => {
     vi.mocked(getServiceClient).mockImplementation(() => {
       throw new Error("db down");

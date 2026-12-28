@@ -1,4 +1,5 @@
 import { closesWeekly, closingDaysUnset, WEEKLY_CLOSURE_NAME, type ShopClosingDays } from "@/lib/closing-days";
+import { crateGramsOrNull } from "@/lib/crates";
 import { toCents } from "@/lib/money";
 import type { Unit } from "@/lib/quantity";
 import type { PaymentMethod } from "@/lib/contracts";
@@ -249,7 +250,7 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
       stock: stockOf,
       total: sumFigures(perShop.map((f, i) => maskFigures(f, { sales: known[i], ...stockOf[i] }))),
       coverage: { opening: coverage("opening"), closing: coverage("closing") },
-      crateSize: info.get(id)?.default_crate_weight_grams ?? 0,
+      crateSize: crateGramsOrNull(info.get(id)?.default_crate_weight_grams ?? 0),
       sum: sumFigures(perShop.filter((_, i) => summed(i))),
       sumLeftOut: where((f, i) => !summed(i) && hasActivity(f)),
       unpublishedCrates: shops.map((s) => unpublished.get(key(s.id, id))?.crates ?? 0),

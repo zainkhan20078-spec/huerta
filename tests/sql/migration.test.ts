@@ -46,6 +46,7 @@ describe("migration", () => {
       "supabase/migrations/20261228100200_weekly_closing_days.sql",
       "supabase/migrations/20261228200000_feature_switches.sql",
       "supabase/migrations/20261228210000_calendar_2027_official.sql",
+      "supabase/migrations/20261228220000_till_fixes.sql",
     ]);
   });
 

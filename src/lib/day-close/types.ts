@@ -77,7 +77,8 @@ export interface DayCloseProduct {
   /** Waste where the stock is unknown: listed, not judged high or not. */
   wasteUnjudged: number[];
   /** Grams per crate, to say stock in crates. */
-  crateSize: number;
+  /** null: not known, or a stored weight no crate can have. */
+  crateSize: number | null;
   /**
    * The shops whose figures of this product add up (stock and sales known), summed: opening +
    * received + transfers − sold − waste = closing. `sumLeftOut` are the others.

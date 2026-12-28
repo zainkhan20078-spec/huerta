@@ -32,6 +32,13 @@ describe("Supabase TransferStore", () => {
     expect(JSON.parse(String(vi.mocked(console.error).mock.calls[1][0]))).toMatchObject({ event: "bot.transfer_rpc_failed", rpc: "approve_stock_transfer", err: { name: "DbError" } });
   });
 
+  it("passes on how much the giving shop has when an approval would take it below zero", async () => {
+    const shortfall = { shop: "Delicias", product: "Kiwi", available_grams: 5_000, requested_grams: 50_000, crate_grams: 5_000 };
+    const error = { message: "TRANSFER_EXCEEDS_STOCK", code: "P0001", details: JSON.stringify(shortfall) };
+    const fake = createFakeSupabase({ rpc: { approve_stock_transfer: () => ({ data: null, error }) } });
+    expect(await createTransferStore(fake.client).approve(TRANSFER_ID)).toEqual({ ok: false, code: "TRANSFER_EXCEEDS_STOCK", shortfall });
+  });
+
   it("refuses jsonb results that do not match the contract", async () => {
     const fake = createFakeSupabase({ rpc: { approve_stock_transfer: () => ({ data: { transfer_id: TRANSFER_ID }, error: null }) } });
     expect(await createTransferStore(fake.client).approve(TRANSFER_ID)).toEqual({ ok: false, code: "RPC_ERROR" });

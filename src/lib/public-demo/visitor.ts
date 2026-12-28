@@ -32,6 +32,8 @@ export const VISITOR_RPCS = [
   "ingest_parsed_invoice",
   "set_feature_settings",
   "set_shop_closed_weekdays",
+  // New ones go last: a visitor's cookie names a function by its place here.
+  "create_manual_item_once",
 ] as const;
 export type VisitorRpc = (typeof VISITOR_RPCS)[number];
 

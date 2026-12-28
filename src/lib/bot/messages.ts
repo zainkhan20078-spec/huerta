@@ -1,4 +1,6 @@
 import type { BotLocale } from "@/lib/env";
+import { formatCratesCount, formatStockKg, gramsToCrates } from "@/lib/money";
+import type { TransferShortfall } from "@/lib/supabase/rpc-errors";
 import { crateWord, fmtCrates, fmtKg, styleKit, type MessageStyle } from "./format";
 
 /**
@@ -54,10 +56,12 @@ export function transferRequestHeadline(locale: BotLocale, v: Pick<TransferReque
 
 function stockContext(locale: BotLocale, v: TransferRequestView): string {
   const approx = `≈ ${fmtKg(v.grams, locale)}`;
-  if (v.sourceStockGrams === null || v.sourceStockCrates === null) {
+  if (v.sourceStockGrams === null) {
     return locale === "es" ? `${approx} · Stock en ${v.fromShopName}: desconocido` : `${approx} · ${v.fromShopName} stock: unknown`;
   }
-  const stock = `${fmtCrates(v.sourceStockCrates, locale)} ${locale === "es" ? "cajas" : "crates"} (${fmtKg(Math.max(0, v.sourceStockGrams), locale)})`;
+  const kg = fmtKg(Math.max(0, v.sourceStockGrams), locale);
+  // No crates for a product whose stored crate weight is a mistake.
+  const stock = v.sourceStockCrates === null ? kg : `${fmtCrates(v.sourceStockCrates, locale)} ${locale === "es" ? "cajas" : "crates"} (${kg})`;
   return locale === "es" ? `${approx} · Stock en ${v.fromShopName}: ${stock}` : `${approx} · ${v.fromShopName} stock: ${stock}`;
 }
 
@@ -142,6 +146,25 @@ export function conflictReply(locale: BotLocale, current: ResolvedStatus): strin
 
 export function notFoundReply(locale: BotLocale): string {
   return locale === "es" ? "No encuentro ese traspaso. Puede que se haya borrado." : "Transfer not found. It may have been deleted.";
+}
+
+const enShort = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 3 });
+
+/** An approval refused because the giving shop holds less than asked (null: how much is not known). */
+export function notEnoughStockReply(locale: BotLocale, s: TransferShortfall | null): string {
+  const refused = locale === "es" ? "No se ha aprobado." : "Not approved.";
+  if (!s) return locale === "es" ? `La tienda que da no tiene tanto stock. ${refused}` : `The giving shop does not have that much stock. ${refused}`;
+  // Short figures, as the owner screens write them ("5 kg", "1 caja").
+  const amount = (grams: number) => {
+    const crates = Math.round(gramsToCrates(grams, s.crate_grams) * 10) / 10;
+    if (locale === "es") return { kg: formatStockKg(grams), crates: formatCratesCount(crates) };
+    return { kg: `${enShort.format(grams / 1000)} kg`, crates: `${enShort.format(crates)} ${crateWord(crates, locale)}` };
+  };
+  const has = amount(s.available_grams);
+  const asked = amount(s.requested_grams);
+  return locale === "es"
+    ? `${s.shop} solo tiene ${has.kg} de ${s.product} (${has.crates}) y se piden ${asked.kg} (${asked.crates}). ${refused}`
+    : `${s.shop} only has ${has.kg} of ${s.product} (${has.crates}) and ${asked.kg} (${asked.crates}) are asked. ${refused}`;
 }
 
 export function errorReply(locale: BotLocale): string {
