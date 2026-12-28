@@ -1,11 +1,11 @@
 import type { PGlite } from "@electric-sql/pglite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { closingDaysUnset } from "@/lib/closing-days";
 import { loadDayClose } from "@/lib/day-close/data";
 import type { DayCloseView } from "@/lib/day-close/types";
 import { loadPurchase } from "@/lib/purchase/data";
 import type { ServiceClient } from "@/lib/supabase/server";
-import { addDays, madridToday } from "@/lib/time";
+import { addDays, madridParts, madridToday } from "@/lib/time";
 import { rows } from "../sql/helpers";
 import { clientFor, count, loadedDemo, scalar } from "./harness";
 
@@ -69,7 +69,27 @@ describe("the day close", () => {
   });
 });
 
-describe("the buying screen", () => {
+/** 21:45 in Madrid on a day, in winter or summer time. */
+function closingTime(day: string): Date {
+  const winter = new Date(`${day}T20:45:00Z`);
+  return madridParts(winter).hour === 21 ? winter : new Date(winter.getTime() - 3_600_000);
+}
+
+// After closing, when the advice is final and the owner uses it. Just after the morning delivery the
+// shelves are full, and what to buy for tomorrow may well be nothing. PGlite's now() follows Date.
+describe("the buying screen after closing", () => {
+  let evening: PGlite;
+  let client: ServiceClient;
+  beforeAll(async () => {
+    vi.useFakeTimers({ now: closingTime(today), toFake: ["Date"] });
+    evening = await loadedDemo();
+    client = clientFor(evening) as unknown as ServiceClient;
+  }, 600_000);
+  afterAll(async () => {
+    vi.useRealTimers();
+    await evening?.close();
+  });
+
   it("has a full week behind tomorrow's advice, with every stock known", async () => {
     let day = addDays(today, 1);
     while (closed.includes(day)) day = addDays(day, 1);
