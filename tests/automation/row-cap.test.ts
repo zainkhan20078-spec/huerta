@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
-import { loadForecastInputs } from "@/lib/forecast/data";
-import { computeForecast } from "@/lib/forecast/advisor";
+import { adviceFor } from "@/lib/forecast/advice";
+import { readAdvice } from "@/lib/forecast/data";
 import { loadNightlyInputs } from "@/lib/reports/nightly-data";
 import { formatNightlyReport } from "@/lib/reports/nightly-format";
 import { buildNightlyReport } from "@/lib/reports/nightly-report";
@@ -61,10 +61,12 @@ describe("PostgREST's 1000-row cap", () => {
 
   it("does not cut the 04:30 forecast", async () => {
     const day = madridToday();
-    const inputs = await loadForecastInputs(capped(), day);
-    expect(inputs.rows).toHaveLength(PRODUCTS);
-    expect(new Set(inputs.rows.map((r) => r.product_id)).size).toBe(PRODUCTS);
-    const forecast = computeForecast(day, inputs.rows, inputs.events);
-    expect(forecast.products.length + forecast.skipped).toBe(PRODUCTS);
+    const inputs = await readAdvice(capped(), day, new Date());
+    expect(inputs.products).toHaveLength(PRODUCTS);
+    expect(new Set(inputs.products.map((r) => r.product_id)).size).toBe(PRODUCTS);
+    // Every product and shop of today's sales, too: they come as one value, which is never cut.
+    expect(inputs.history.days).toHaveLength(SOLD * 3);
+    const { result } = adviceFor(inputs);
+    expect(result.products.length + result.skipped).toBe(PRODUCTS);
   });
 });

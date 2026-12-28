@@ -1,11 +1,24 @@
 import { fmtIsoDate, styleKit, type MessageStyle } from "@/lib/bot/format";
 import type { BotLocale } from "@/lib/env";
 import type { ForecastResult, ProductForecast } from "./advisor";
-import { closureNotices, forecastClosedNote, forecastFootnote, forecastLine, forecastMore, forecastNoChanges, forecastTitle } from "./messages";
+import {
+  closureNotices,
+  forecastClosedNote,
+  forecastFootnote,
+  forecastGapNotes,
+  forecastLine,
+  forecastMore,
+  forecastNoChanges,
+  forecastTitle,
+  forecastUsualLine,
+  NO_GAPS,
+  type ForecastGaps,
+} from "./messages";
 
 /**
  * The 04:30 buying advice as the owner's message (spec §S5.3): the title, the closures of the
- * next days, then one line per alerted product (at most MAX_ALERT_LINES) and the footnote.
+ * next days, what could not be worked out, then one line per alerted product (at most
+ * MAX_ALERT_LINES) and the footnote. When nothing could, the usual order itself.
  */
 
 export const MAX_ALERT_LINES = 25;
@@ -21,7 +34,7 @@ export function forecastLineFor(locale: BotLocale, p: ProductForecast): string {
 
 export function formatForecastMessage(
   result: ForecastResult,
-  { locale, style, maxLines = MAX_ALERT_LINES }: { locale: BotLocale; style: MessageStyle; maxLines?: number },
+  { locale, style, gaps = NO_GAPS, maxLines = MAX_ALERT_LINES }: { locale: BotLocale; style: MessageStyle; gaps?: ForecastGaps; maxLines?: number },
 ): string {
   const k = styleKit(style);
   if (result.closed) {
@@ -29,11 +42,15 @@ export function formatForecastMessage(
     return `${k.bold(note.title)} ${k.text(note.body)}`;
   }
   const title = k.bold(forecastTitle(locale, fmtIsoDate(result.date), result.weekday));
-  const head = [title, ...closureNotices(locale, result.closures).map((notice) => k.bold(notice))].join("\n\n");
-  if (result.alerts.length === 0) return `${head}\n\n${k.text(forecastNoChanges(locale))}`;
-
-  const shown = result.alerts.slice(0, maxLines).map((p) => `• ${k.text(forecastLineFor(locale, p))}`);
-  const hidden = result.alerts.length - shown.length;
-  if (hidden > 0) shown.push(k.text(forecastMore(locale, hidden)));
-  return `${head}\n\n${shown.join("\n")}\n\n${k.italic(forecastFootnote(locale))}`;
+  const usual = result.products.filter((p) => p.recommended_crates > 0).sort((a, b) => b.recommended_crates - a.recommended_crates || a.product_name.localeCompare(b.product_name, "es"));
+  const notes = forecastGapNotes(locale, gaps, usual.length > 0).map((note) => k.text(note));
+  const head = [title, ...closureNotices(locale, result.closures).map((notice) => k.bold(notice)), ...notes].join("\n\n");
+  const list = (lines: readonly string[]) => {
+    const shown = lines.slice(0, maxLines).map((line) => `• ${k.text(line)}`);
+    const hidden = lines.length - shown.length;
+    return [...shown, ...(hidden > 0 ? [k.text(forecastMore(locale, hidden))] : [])].join("\n");
+  };
+  if (gaps.nothingKnown) return usual.length === 0 ? head : `${head}\n\n${list(usual.map((p) => forecastUsualLine(locale, p.recommended_crates, p.product_name)))}`;
+  if (result.alerts.length === 0) return `${head}\n\n${k.text(forecastNoChanges(locale, gaps.onUsual.length === 0))}`;
+  return `${head}\n\n${list(result.alerts.map((p) => forecastLineFor(locale, p)))}\n\n${k.italic(forecastFootnote(locale, gaps.stockOf))}`;
 }

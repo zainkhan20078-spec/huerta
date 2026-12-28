@@ -1,4 +1,5 @@
 import type { ShopClosingDays } from "@/lib/closing-days";
+import type { ForecastGaps } from "@/lib/forecast/messages";
 import type { Unit } from "@/lib/quantity";
 
 /**
@@ -37,7 +38,9 @@ export interface PurchaseRow {
   usualCrates: number | null;
   usualSource: "configured" | "historical" | null;
   deltaCrates: number | null;
-  /** The stock now, as computeForecast reads it: the recorded ledger, negative shops counted as 0. */
+  /** Of `needed`, what comes from the usual order for the shops without sales per product. */
+  usualPart: number;
+  /** The stock now that the advice takes off: the recorded ledger of the shops it can count, negative ones as 0. */
   stock: number;
   /** Of that stock, what is still expected to sell before closing, so it is not subtracted; 0 once closed. */
   stillToSell: number;
@@ -49,7 +52,7 @@ export interface PurchaseRow {
   /** The known shops added up, negative ones as 0; "partial" or "unknown" when some are not known. */
   knownStock: number;
   stockShown: "full" | "partial" | "unknown";
-  /** Sold in the 7 days before, and the shop days they are averaged over. */
+  /** Sold in the 7 whole days before by the shops counted, and the days that is averaged over. */
   sold: number;
   openDays: number;
   average: number;
@@ -122,14 +125,19 @@ export interface PurchaseView {
   nextOpenDay: string | null;
   /** From the day before (or today) to CALENDAR_DAYS_AFTER days after, only days with an event. */
   calendar: CalendarDay[];
+  /** The 7 whole days averaged: today is one only once the shops are closed. */
+  week: { from: string; to: string };
+  /** The shops worked out from their own sales, and what the 04:30 message says of the others. */
+  counted: string[];
+  gaps: ForecastGaps;
   /** Shops whose stock is not known for most of what they carry: said once, not on every row. */
   stockUnknownIn: string[];
-  /** Past days of the 7 on which a shop has no sales recorded: the average counts them as none. */
+  /** Opening days of the 7 without every sale of a counted shop: its average is of the others. */
   missingSales: Array<{ shop: string; days: number; of: number }>;
   closingDays: ShopClosingDays[];
   /** Shops that take `day`'s weekday off (when not all do): their sales and stock are left out. */
   closedThatDay: string[];
-  /** Some shop has a weekly closing day: the 7-day sales are adjusted to the days each one opens. */
+  /** The shops counted have sales on a different number of days: their sum is brought to the same one. */
   adjusted: boolean;
   rows: PurchaseRow[];
   /** Products without sales in 7 days or a usual order, left out by computeForecast. */

@@ -1,23 +1,24 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { createClient } from "@supabase/supabase-js";
 import type { DemoDb } from "@/lib/demo/db";
 import { handleRest } from "@/lib/demo/postgrest";
 import type { Database } from "@/lib/supabase/database.types";
 import type { ServiceClient } from "@/lib/supabase/server";
+import type { Db } from "../sql/helpers";
 
 /**
  * A real supabase-js client whose requests are answered from a PGlite test database by the
- * demo backend's PostgREST emulation, so the app's loaders run unchanged.
+ * demo backend's PostgREST emulation, so the app's loaders run unchanged. Given an open
+ * transaction, everything is answered inside it: a test can change the data, read and roll back.
  *
  * `maxRows` adds what the emulation does not do and PostgREST does (db-max-rows, 1000 on
  * Supabase, supabase/config.toml): an answer that is a list of rows is cut to that many,
  * silently, while an exact count still reports them all.
  */
-export function supabaseOver(db: PGlite, options: { maxRows?: number } = {}): ServiceClient {
+export function supabaseOver(db: Db, options: { maxRows?: number } = {}): ServiceClient {
   const demo: DemoDb = {
     dataDir: "",
     query: async <T>(sql: string, params: readonly unknown[] = []) => (await db.query<T>(sql, [...params])).rows,
-    transaction: (fn) => db.transaction(fn),
+    transaction: (fn) => ("transaction" in db ? db.transaction(fn) : fn(db)),
     close: async () => undefined,
   };
 

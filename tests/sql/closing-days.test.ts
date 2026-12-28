@@ -1,8 +1,8 @@
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import { loadDayClose } from "@/lib/day-close/data";
-import { computeForecast } from "@/lib/forecast/advisor";
-import { loadForecastInputs } from "@/lib/forecast/data";
+import { adviceFor } from "@/lib/forecast/advice";
+import { readAdvice } from "@/lib/forecast/data";
 import { loadPurchase } from "@/lib/purchase/data";
 import { schemaScripts } from "../../scripts/lib/schema.mjs";
 import { insertMovement, insertSale } from "../support/day-close-fixtures";
@@ -154,11 +154,9 @@ describe("weekly closing days, set", () => {
       expect(await forecastRow(db, "2027-04-08")).toMatchObject({ grams_sold_7d: 10_200, open_days_7d: 6 });
 
       const client = supabaseOver(db);
-      const sunday = await loadForecastInputs(client, "2027-04-11");
-      expect(computeForecast("2027-04-11", sunday.rows, sunday.events).closed).toEqual({ event_name: "Cierre semanal" });
-      const saturday = await loadForecastInputs(client, "2027-04-10");
-      expect(saturday.events.filter((e) => e.shops_closed)).toEqual([]);
-      expect(computeForecast("2027-04-10", saturday.rows, saturday.events).closures).toEqual([]);
+      const advice = async (day: string) => adviceFor(await readAdvice(client, day, new Date(at(day, "04:30")))).result;
+      expect((await advice("2027-04-11")).closed).toEqual({ event_name: "Cierre semanal" });
+      expect(await advice("2027-04-10")).toMatchObject({ closed: null, closures: [] });
 
       // A holiday on a day off is listed once, as the holiday.
       const [holiday] = await rows<{ day: string }>(
@@ -205,7 +203,8 @@ describe("weekly closing days, set", () => {
       const view = await loadPurchase(client, "2027-03-14", new Date(at("2027-03-13", "22:00")));
       expect(view.closed).toBeNull();
       expect(view.closedThatDay).toEqual(["Shop 1"]);
-      expect(view.adjusted).toBe(true);
+      // Shop 3 never wrote a sale down: its part is the usual order, and shop 2's week needs no adjusting.
+      expect([view.counted, view.gaps.onUsual, view.adjusted]).toEqual([["Shop 2"], ["Shop 3"], false]);
       expect(view.missingSales.map((m) => m.shop)).not.toContain("Shop 1");
       expect(view.calendar.filter((c) => c.weekly)).toEqual([]);
     } finally {

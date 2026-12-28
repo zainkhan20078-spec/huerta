@@ -3,6 +3,7 @@ import { shopsObject, theShops } from "@/lib/admin/shop-words";
 import { signedTerm, type Sum, type SumTerm } from "@/lib/admin/sum";
 import { closureReason, eventLabel } from "@/lib/calendar-names";
 import { CLOSING_DAYS_HREF, closingDaysUnset, WEEKLY_CLOSURE_NAME } from "@/lib/closing-days";
+import { forecastGapNotes, NO_GAPS } from "@/lib/forecast/messages";
 import { CRATE_WORDS, formatCount, formatInt, pluralWord } from "@/lib/money";
 import { formatTimeMadrid, formatLongDayEs, madridToday, daysBetween, addDays, weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
 import { onDay } from "./reasons";
@@ -26,14 +27,16 @@ export const dateLine = (day: string) => capital(formatLongDayEs(day));
 
 /** When it was worked out and from what; the weekday and not "hoy", because a list is read the next morning. */
 export function basisSentence(view: PurchaseView, { withDate = false }: { withDate?: boolean } = {}): string {
+  if (view.gaps.nothingKnown) return `Es tu pedido habitual de un ${weekdayName(view.day)}.`;
   const on = madridToday(new Date(view.asOf));
-  return `Calculado el ${withDate ? shortDate(on) : weekdayName(on)} a las ${formatTimeMadrid(view.asOf)} con las ventas de los últimos 7 días.`;
+  return `Calculado el ${withDate ? shortDate(on) : weekdayName(on)} a las ${formatTimeMadrid(view.asOf)} con las ventas de 7 días, hasta el ${weekdayName(view.week.to)}.`;
 }
 
-/** Whether the figures can still move; for later days, the warnings say why they will. */
+/** Whether the figures can still move; for later days, the warnings say why they will. Without sales per product, what the 04:30 message says. */
 export function statusSentence(view: PurchaseView): string | null {
+  if (view.gaps.nothingKnown) return forecastGapNotes("es", view.gaps, view.rows.length > 0).join(" ");
   const ahead = daysBetween(view.today, view.day);
-  if (ahead === 0) return "Es el cálculo del mensaje de las 04:30, con las ventas y el stock de ahora.";
+  if (ahead === 0) return "Es el cálculo del mensaje de las 04:30, con el stock de ahora.";
   if (ahead > 1) return null;
   if (view.calendar.some((c) => c.date === view.today && c.closed)) return "Hoy está cerrado: la cifra es definitiva.";
   return view.stillSelling ? `Cuenta con lo que falta por vender hoy. La cifra definitiva, a partir de las ${REPORT_TIME}.` : "Hoy ya ha terminado: la cifra es definitiva.";
@@ -44,19 +47,11 @@ export interface PurchaseWarning {
   link?: { href: string; label: string };
 }
 
-/** What makes the figures come out low, each with what to do about it. */
+/** What the figures cannot count on, each with what to do about it. */
 export function purchaseWarnings(view: PurchaseView): PurchaseWarning[] {
   const out: PurchaseWarning[] = [];
-  // Shops with the same gap are said together.
-  const gaps = new Map<string, string[]>();
-  for (const m of view.missingSales) {
-    const stock = view.stockUnknownIn.includes(m.shop) ? ", y tampoco se sabe su stock" : "";
-    const rest = `en ${m.days} de ${m.of} días${stock}: cuentan como días sin vender y las cifras salen bajas.`;
-    gaps.set(rest, [...(gaps.get(rest) ?? []), m.shop]);
-  }
-  for (const [rest, names] of gaps) out.push({ text: `Faltan las ventas por producto de ${shopsObject(names)} ${rest}` });
-  const stockless = view.stockUnknownIn.filter((shop) => view.missingSales.every((m) => m.shop !== shop));
-  if (stockless.length > 0) out.push({ text: `No se sabe el stock de ${shopsObject(stockless)}: se resta lo registrado y la compra puede salir corta.` });
+  // In the words of the 04:30 message. When nothing is known the line under the title says it.
+  if (!view.gaps.nothingKnown) for (const text of forecastGapNotes("es", view.gaps, true)) out.push({ text });
   const next = view.countedDays.find((d) => d.date === addDays(view.day, 1));
   if (next?.closed != null && next.closed !== WEEKLY_CLOSURE_NAME) {
     out.push({
@@ -69,7 +64,7 @@ export function purchaseWarnings(view: PurchaseView): PurchaseWarning[] {
   }
   if (closingDaysUnset(view.closingDays)) {
     out.push({
-      text: "Di qué días cierra cada tienda: sin eso, un día de descanso cuenta como abierto y la compra sale corta.",
+      text: "Di qué días cierra cada tienda: sin eso, la compra cuenta con que abren todos los días.",
       link: { href: CLOSING_DAYS_HREF, label: "Elegir los días" },
     });
   }
@@ -109,6 +104,7 @@ export function countedSentence(view: PurchaseView): string | null {
  * strongest fiesta. "Ya cuentan el −15 % del martes y Nochevieja." Another day's weekday never counts.
  */
 export function countedCaption(view: PurchaseView): string {
+  if (view.gaps.nothingKnown) return "Tu pedido habitual no cuenta ninguna fiesta.";
   const own = view.countedDays.find((d) => d.date === view.day)?.weekdayEffect ?? null;
   const fiestas = [...new Set(view.countedDays.flatMap((d) => d.events.filter((e) => e.effects.length > 0).map((e) => e.name)))];
   const counts = [...(own === null ? [] : [`el ${own} del ${weekdayName(view.day)}`]), ...(fiestas.length > 1 ? ["la fiesta más fuerte"] : fiestas)];
@@ -123,20 +119,14 @@ export const NOTHING_TO_BUY = "Ese día no hace falta comprar nada.";
 export function coverSentences(view: PurchaseView): string[] {
   const out = [`La compra es para vender el ${weekdayName(view.day)}, un solo día. Si no vas a comprar los días siguientes, añade tú sus cajas.`];
   if (view.closedThatDay.length > 0) out.push(`${theShops(view.closedThatDay)} no ${view.closedThatDay.length === 1 ? "abre" : "abren"} ese día: ni sus ventas ni su stock cuentan.`);
+  for (const m of view.missingSales) out.push(`Faltan ventas de ${shopsObject([m.shop])} en ${m.days} de sus ${m.of} días: su media sale de los otros.`);
   out.push("No cuenta la merma que habrá ni lo pedido que aún no esté descargado y publicado. Es una recomendación: Huerta no hace ningún pedido.");
-  if (view.skipped > 0) out.push(`${formatCount(view.skipped, { one: "producto sin ventas en 7 días ni pedido habitual no aparece", other: "productos sin ventas en 7 días ni pedido habitual no aparecen" })}.`);
+  if (view.skipped > 0) out.push(`${formatCount(view.skipped, { one: "producto sin ventas apuntadas en 7 días ni pedido habitual no aparece", other: "productos sin ventas apuntadas en 7 días ni pedido habitual no aparecen" })}.`);
   return out;
 }
 
-/** Nobody sold anything in the 7 days: there is nothing to work a figure out from. */
-export function hasNoSales(view: PurchaseView): boolean {
-  return view.closed === null && view.rows.every((r) => r.sold === 0);
-}
-
-/** Without sales, the order is the usual one. */
-export function asUsual(rows: readonly PurchaseRow[]): PurchaseRow[] {
-  return rows.filter((r) => (r.usualCrates ?? 0) > 0).map((r) => ({ ...r, crates: r.usualCrates ?? 0, deltaCrates: 0, bigChange: false, reason: "–", magnitude: 0 }));
-}
+/** Neither sales nor a usual order: there is nothing to show. */
+export const NOTHING_TO_GO_BY = forecastGapNotes("es", { ...NO_GAPS, nothingKnown: true }, false)[0];
 
 export interface ProductTerm {
   sign: "" | "÷" | "×" | "+" | "−" | "=";
@@ -156,14 +146,41 @@ export function roughly(grams: number): string {
   return `unos ${kilos.toLocaleString("es-ES", { maximumFractionDigits: kilos < 10 ? 1 : 0 })} kg`;
 }
 
-/** How one product's crates come out, step by step, as computeForecast works them out. */
+/** What is taken off for the stock, and of which shops: what nobody can know is not. */
+function stockTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[] {
+  const counted = view.shops.flatMap((s, i) => (view.counted.includes(s.name) ? [{ name: s.name, known: row.stockByShop[i] !== null }] : []));
+  const known = counted.filter((s) => s.known).map((s) => s.name);
+  const unknown = counted.filter((s) => !s.known).map((s) => s.name);
+  if (known.length === 0) return [{ sign: "−", label: "Stock", note: "no se sabe: no se resta", value: UNKNOWN }];
+  const terms: ProductTerm[] = [
+    {
+      sign: "−",
+      label: known.length === view.shops.length ? `Queda en las ${known.length} tiendas` : `Queda en ${shopsObject(known)}`,
+      note: unknown.length === 0 ? undefined : `lo de ${shopsObject(unknown)} no se sabe: no se resta`,
+      value: `${kg(row.stock)} kg`,
+    },
+  ];
+  if (row.stillToSell > 0) terms.push({ sign: "+", label: "Se venderá hoy todavía", note: "lo que se espera menos lo ya vendido", value: roughly(row.stillToSell) });
+  return terms;
+}
+
+/** How one product's crates come out, step by step, as the advice works them out (adviceFor). */
 export function productTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[] {
+  const usualDay = `Un ${weekdayName(view.day)} normal`;
+  if (view.gaps.nothingKnown) return [{ sign: "", label: usualDay, note: "tu pedido habitual, tal cual", value: formatCount(row.crates, CRATE_WORDS), result: true }];
   const days = formatCount(row.openDays, { one: "día", other: "días" });
   const closures = view.closedLately.map((c) => `el ${Number(c.date.slice(8, 10))} fue ${eventLabel(c.name)}`);
   const openNote = closures.length === 0 ? undefined : `${formatCount(row.openDays, { one: "día abierto", other: "días abiertos" })}: ${list.format(closures)}`;
-  const stockLabel = row.stockShown !== "full" ? "Stock registrado" : view.closedThatDay.length > 0 ? "Queda en las tiendas que abren" : `Queda en las ${view.shops.length} tiendas`;
+  const soldNote = [
+    ...(view.counted.length < view.shops.length ? [`en ${shopsObject(view.counted)}`] : []),
+    // Half a day is no day of sales: today comes in when it is over.
+    `hasta el ${weekdayName(view.week.to)}`,
+    ...(view.adjusted ? ["ajustado a los días de cada tienda"] : openNote === undefined ? [] : [openNote]),
+  ].join(", ");
+  const worked = row.needed - row.usualPart;
+  const missing = (grams: number) => (grams === 0 ? "nada" : roughly(grams));
   return [
-    { sign: "", label: "Vendido en 7 días", note: view.adjusted ? "ajustado a los días que abre cada tienda" : openNote, value: `${kg(row.sold)} kg` },
+    { sign: "", label: "Vendido en 7 días", note: soldNote, value: `${kg(row.sold)} kg` },
     { sign: "÷", label: days, value: `${kg(row.average)} kg` },
     ...(row.weekdayFactor === 1 ? [] : [{ sign: "×", label: capital(weekdayName(view.day)), value: factor(row.weekdayFactor) } as const]),
     ...(row.fiestaName === null
@@ -171,21 +188,15 @@ export function productTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[
       : [{ sign: "×", label: eventLabel(row.fiestaName), note: row.fiestaDate === null ? undefined : onDay(row.fiestaDate, view.today), value: factor(row.fiestaMultiplier) } as const]),
     { sign: "=", label: "Se espera vender", value: roughly(row.expected), result: true },
     { sign: "×", label: `Un ${Math.round((row.safetyBuffer - 1) * 100)} % más`, note: "para que no falte", value: roughly(row.buffered) },
-    { sign: "−", label: stockLabel, note: row.stockShown === "full" ? undefined : "puede no ser el real", value: `${kg(row.stock)} kg` },
-    ...(row.stillToSell === 0
+    ...stockTerms(row, view),
+    // Each of these shops needs at least nothing, so what the others have over does not lower the usual part.
+    ...(row.usualPart === 0
       ? []
-      : [
-          {
-            sign: "+",
-            label: "Se venderá hoy todavía",
-            note:
-              view.stockUnknownIn.length > 0
-                ? `sin contar ${shopsObject(view.stockUnknownIn)}: no se sabe lo que vende`
-                : `${view.closedThatDay.length > 0 ? "en esas tiendas, " : ""}lo que se espera menos lo ya vendido`,
-            value: roughly(row.stillToSell),
-          } as const,
-        ]),
-    { sign: "=", label: "Falta", value: row.needed === 0 ? "nada" : roughly(row.needed), result: true },
+      : ([
+          { sign: "=", label: `Falta en ${shopsObject(view.counted)}`, value: missing(worked), result: true },
+          { sign: "+", label: `Lo de siempre en ${shopsObject(view.gaps.onUsual)}`, note: `su parte de ${usualDay.toLowerCase()}`, value: roughly(row.usualPart) },
+        ] as const)),
+    { sign: "=", label: "Falta", value: missing(row.needed), result: true },
     { sign: "÷", label: `${(row.crateSize / 1000).toLocaleString("es-ES", { maximumFractionDigits: 3 })} kg por caja`, note: "se redondea hacia arriba", value: formatCount(row.crates, CRATE_WORDS) },
   ];
 }
