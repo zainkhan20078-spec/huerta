@@ -91,6 +91,8 @@ backend. It reads `OWNER_PIN`, `STAFF_PIN` and `CRON_SECRET` (16+ characters) fr
     1230 g of Naranja + 500 g of Tomate Daniela (card);
   - one sale of 500 g of Naranja (cash) in each of the three shops, for the day close;
   - a 250 g merma of Lechuga in Shop 1;
+  - from the switch test: one more sale of 500 g of Naranja and a 350 g merma of Lechuga in Shop 1,
+    and a transfer request to Shop 3 left waiting. It puts the switches back to their defaults;
   - one canned factura from the scan, with its draft lines;
   - the manual item `Producto E2E`: 10 kg in 2 crates, one for Shop 1 and one for Shop 3, at
     2,60 or 2,82 €/kg (it alternates, so every run publishes a price change);

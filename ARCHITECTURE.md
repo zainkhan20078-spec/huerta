@@ -2,7 +2,8 @@
 
 Till, stock and supplier-invoice system for **3 shops in Zaragoza** (Shop 1, Shop 2, Shop 3):
 AI-assisted wholesale unloading, owner price review, touchscreen POS with a serial scale,
-inter-shop transfers approved from Telegram/WhatsApp, nightly reports and a 04:30 buying advisor.
+inter-shop transfers approved from Telegram/WhatsApp, the day close, nightly reports, and buying advice
+(on screen and at 04:30).
 The owner's brief is [docs/SPEC.md](docs/SPEC.md).
 
 This document is for the people who maintain the code: how it is organised, the rules every
@@ -40,7 +41,8 @@ When the code and this file disagree, fix whichever is wrong in the same change.
 - `next dev` writes to `.next/dev`, so `next build` can run next to it, but only one `next dev` per folder.
 
 **Rules (every change):**
-1. **Zero `any`** (explicit or `as any`). Use `unknown` + Zod. No `@ts-ignore`/`@ts-expect-error`/`eslint-disable`.
+1. **Zero `any`** (explicit or `as any`). Use `unknown` + Zod. No `@ts-ignore`/`@ts-expect-error`/`eslint-disable`, but
+   for `no-require-imports` on a `require()` behind `process.env.PUBLIC_DEMO === "1"`, which keeps a module out of a shop's build (§10).
 2. **Parse once at the boundary.** Every mutation input is Zod-validated (`parseInput`/`parseBody`);
    every database, RPC, Realtime and AI value is Zod-parsed when it arrives (`readRows`, `callRpc`, `DbNum`).
 3. Never read `process.env` at module top level: use the lazy getters in `src/lib/env.ts`.
@@ -79,7 +81,8 @@ src/instrumentation.ts        production env check at start; onRequestError logg
 src/proxy.ts                  optimistic access gate (§5)
 src/components/ui/            design-system primitives (§8.2)
 src/components/product/       ProductTile, CategoryIcon (shared by till and owner screens)
-src/components/pos/, admin/   screens of each module
+src/components/pos/, admin/   screens of each module (admin/ holds day-close/, purchase/ and settings/ too)
+src/components/demo/          what only the demos show: the strip, "Empezar de nuevo", the English help lines
 src/hooks/                    client hooks (§7.3): useMutation, useTransient, useSaleQueue, useCheckout,
                               useSpoilageMode, useLiveCatalog, useSerialScale / useScaleSnapshot
 src/lib/                      shared and server code
@@ -101,11 +104,13 @@ supabase/migrations/          the schema (frozen baseline + later files), supaba
 supabase/local-stubs.sql      Supabase stand-ins for local copies (SQL tests, types, demo); never pushed
 supabase/demo/                the public demo's invented shop and settable clock (§10); never run on a real project
 scripts/                      gen-db-types.mjs, demo-reset.mjs, lib/schema.mjs (schemaScripts(): stubs + migrations),
-                              build-public-demo.mjs, serve-public-demo.mjs, check-build.mjs (§10)
-tests/                        Vitest: api/, app/, auth/, lib/, pos/, admin/, ai/, automation/, sql/, demo/, public-demo/, ops/
+                              build-public-demo.mjs, serve-public-demo.mjs, check-build.mjs (§10), check-calendar.mjs
+design/demo-artwork/          the source of the product pictures of the demos (its STYLE.md says how to draw one)
+tests/                        Vitest: api/, app/, auth/, lib/, pos/, admin/, ai/, automation/, features/, ui/, ops/,
+                              sql/, demo/, public-demo/; support/ holds the shared helpers
 e2e/                          Playwright suite against the demo backend (§9; support/ holds the fixtures);
                               public-demo/ is the hosted demo's own (§10)
-.github/workflows/            CI (ci.yml) and e2e (e2e.yml)
+.github/workflows/            CI (ci.yml), e2e (e2e.yml) and the weekly holiday-calendar check (calendar.yml)
 ```
 
 ---
@@ -237,7 +242,21 @@ multipart overhead. Server actions accept 1 MB.
 `src/app/admin/unloading/actions.ts`: `confirmUnloading`, `undoUnloading`, `publishDrafts`,
 `createManualItem`. `src/app/admin/actions.ts`: `approveTransfer`, `rejectTransfer`.
 `src/app/admin/ajustes/actions.ts`: `changeFeatureSwitches`, `restoreFeatureDefaults`.
+`src/components/admin/day-close/actions.ts`: `markShopNotOpened`, `restartShopStock`.
+`src/components/admin/settings/actions.ts`: `saveClosingDays`.
 `src/app/login/actions.ts`: `loginWithPin` (public). All Zod-validated with the schemas in `contracts.ts`.
+
+### 4.8 Owner notification contract (`src/lib/notifications/transfer.ts`)
+```ts
+type NotifyResult =
+  | { delivered: true; channel: "telegram" | "whatsapp" }
+  | { delivered: false; reason: "not_configured" | "not_found" | "not_pending" | "load_failed" | "internal" }
+  | { delivered: false; reason: "provider"; provider: "telegram" | "whatsapp"; code: string };
+notifyTransferRequest(transferId: string): Promise<NotifyResult>; // never throws
+notificationSummary(result: NotifyResult): { delivered: boolean; channel: "telegram" | "whatsapp" | "none"; error?: string }; // the wire form
+```
+`POST /api/pos/transfers` calls it right after creating the pending transfer; a failed alert is
+reported in `notification`, never as a failed request.
 
 ### 4.9 Feature switches ("Funciones", `/admin/ajustes`)
 Every feature the owner can switch is one entry in `src/lib/features/registry.ts` (name, one Spanish sentence,
@@ -268,18 +287,6 @@ const on = useFeature("loyalty_points");
   visitor's own copy of the shop (§10).
 - The weekly closing days are edited in "Funciones" too: the day close and the buying screen need them, and
   either can be switched off.
-
-### 4.8 Owner notification contract (`src/lib/notifications/transfer.ts`)
-```ts
-type NotifyResult =
-  | { delivered: true; channel: "telegram" | "whatsapp" }
-  | { delivered: false; reason: "not_configured" | "not_found" | "not_pending" | "load_failed" | "internal" }
-  | { delivered: false; reason: "provider"; provider: "telegram" | "whatsapp"; code: string };
-notifyTransferRequest(transferId: string): Promise<NotifyResult>; // never throws
-notificationSummary(result: NotifyResult): { delivered: boolean; channel: "telegram" | "whatsapp" | "none"; error?: string }; // the wire form
-```
-`POST /api/pos/transfers` calls it right after creating the pending transfer; a failed alert is
-reported in `notification`, never as a failed request.
 
 ---
 
