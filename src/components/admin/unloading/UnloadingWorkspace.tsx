@@ -8,6 +8,7 @@ import type { DraftWorkspaceDto } from "@/lib/admin/types";
 import { cn } from "@/lib/cn";
 import { useFeature } from "@/lib/features/client";
 import { CorrectUnloadingModal } from "./CorrectUnloadingModal";
+import { CostModal } from "./CostModal";
 import { DraftList } from "./DraftList";
 import { ManualItemModal } from "./ManualItemModal";
 import { OpenPublishedList } from "./OpenPublishedList";
@@ -17,7 +18,7 @@ import { UnloadingHead } from "./UnloadingHead";
 import { useDraftPriceEdits } from "./useDraftPriceEdits";
 
 /** The one modal of the workspace that is open (the crate scan's AssignShopModal lives in UnloadingHead). */
-type OpenModal = { kind: "manual" } | { kind: "publish" } | { kind: "correct"; invoiceLineId: string } | null;
+type OpenModal = { kind: "manual" } | { kind: "publish" } | { kind: "correct"; invoiceLineId: string } | { kind: "sum"; invoiceLineId: string } | null;
 
 /**
  * /admin/unloading client root (§S3): scan facturas and crates, review and edit prices,
@@ -26,9 +27,9 @@ type OpenModal = { kind: "manual" } | { kind: "publish" } | { kind: "correct"; i
  * confirms each deletion inside the dialog. `openPublished` lines can still be
  * unloaded (crate scan) but are neither price cards nor part of the publish summary.
  */
-export function UnloadingWorkspace({ drafts, openPublished, shops }: DraftWorkspaceDto) {
+export function UnloadingWorkspace({ drafts, openPublished, shops, products }: DraftWorkspaceDto) {
   const crateScanOn = useFeature("crate_scan");
-  const { resolved, setPricing, setPromo } = useDraftPriceEdits(drafts);
+  const { resolved, setPricing, setPromo, setIva } = useDraftPriceEdits(drafts);
   const summary = useMemo(() => computePublishSummary(resolved), [resolved]);
   /** Every line that can receive crates: drafts first, then open published lines. */
   const unloadable = useMemo(() => [...drafts, ...openPublished], [drafts, openPublished]);
@@ -42,6 +43,7 @@ export function UnloadingWorkspace({ drafts, openPublished, shops }: DraftWorksp
   };
 
   const correctLine = modal?.kind === "correct" ? drafts.find((d) => d.invoice_line_id === modal.invoiceLineId) : undefined;
+  const summed = modal?.kind === "sum" ? resolved.find((d) => d.line.invoice_line_id === modal.invoiceLineId) : undefined;
 
   return (
     <div className={cn("flex flex-col gap-8", drafts.length > 0 && "pb-24")}>
@@ -53,6 +55,8 @@ export function UnloadingWorkspace({ drafts, openPublished, shops }: DraftWorksp
         <DraftList
           drafts={resolved}
           shops={shops}
+          onIva={setIva}
+          onOpen={(invoiceLineId) => setModal({ kind: "sum", invoiceLineId })}
           onPricingChange={setPricing}
           onPromoChange={setPromo}
           onCorrect={(invoiceLineId) => setModal({ kind: "correct", invoiceLineId })}
@@ -63,7 +67,8 @@ export function UnloadingWorkspace({ drafts, openPublished, shops }: DraftWorksp
 
       {drafts.length > 0 && <PublishBar summary={summary} onOpen={() => setModal({ kind: "publish" })} />}
 
-      {modal?.kind === "manual" && <ManualItemModal shops={shops} onClose={close} onDone={closeWith} />}
+      {modal?.kind === "manual" && <ManualItemModal shops={shops} products={products} onClose={close} onDone={closeWith} />}
+      {summed && <CostModal draft={summed} onIva={(rate) => setIva(summed.line.product_id, rate)} onClose={close} />}
       {modal?.kind === "publish" && <PublishConfirmModal summary={summary} drafts={drafts} shops={shops} onClose={close} onDone={closeWith} />}
       {correctLine && <CorrectUnloadingModal line={correctLine} shops={shops} onClose={close} />}
     </div>

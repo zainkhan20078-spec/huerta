@@ -1,11 +1,14 @@
 "use client";
 
+import { ChevronRight } from "lucide-react";
 import { ProductTile } from "@/components/product/ProductTile";
 import { Badge } from "@/components/ui/Badge";
 import { segmentClass, segmentGroupClass } from "@/components/ui/SegmentedControl";
 import { Toggle } from "@/components/ui/Toggle";
 import { eur, keepTogether, kg } from "@/lib/admin/figures";
 import { crateSplit, deliveryLabel, draftImageUrl, type ResolvedDraft } from "@/lib/admin/drafts";
+import { beforeSentence, changeWords, costChange, isCostJump } from "@/lib/admin/last-purchase";
+import { rateQuestion } from "@/lib/admin/rates";
 import {
   applyPreset,
   isLowMarkup,
@@ -20,11 +23,13 @@ import {
   type PricingState,
 } from "@/lib/admin/pricing";
 import { cn } from "@/lib/cn";
+import type { IvaRate } from "@/lib/contracts";
 import { useFeature } from "@/lib/features/client";
 import { searchText } from "@/lib/day-close/view";
-import { formatInt, formatPercentWhole, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS, toCents } from "@/lib/money";
+import { formatInt, formatPercent, formatPercentWhole, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS, toCents } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
 import { TOGGLE_IN_COLUMN } from "../toggle-in-column";
+import { RateChooser } from "./RateChooser";
 import { RowField } from "./RowField";
 
 export interface DraftRowProps {
@@ -32,6 +37,12 @@ export interface DraftRowProps {
   shops: readonly Shop[];
   /** Say on the row which delivery it came with: only when there is more than one. */
   withDelivery: boolean;
+
+  /** The Madrid day: a delivery of today is named without its date. */
+  today: string;
+  onIva: (rate: IvaRate) => void;
+  /** The product's name was tapped: show the sum of its price. */
+  onOpen: (invoiceLineId: string) => void;
   onPricingChange: (invoiceLineId: string, next: PricingState) => void;
   onPromoChange: (invoiceLineId: string, isPromo: boolean) => void;
   onCorrect: (invoiceLineId: string) => void;
@@ -66,9 +77,10 @@ function OnSale({ pricing, className }: { pricing: PricingState; className?: str
 }
 
 /** One product waiting for its price: what it cost, where its crates are, and the price it will have. */
-export function DraftRow({ draft, shops, withDelivery, onPricingChange, onPromoChange, onCorrect }: DraftRowProps) {
+export function DraftRow({ draft, shops, withDelivery, today, onIva, onOpen, onPricingChange, onPromoChange, onCorrect }: DraftRowProps) {
   const { line, pricing } = draft;
   const offers = useFeature("offers");
+  const purchaseCheck = useFeature("purchase_check");
   const id = line.invoice_line_id;
   const change = (next: PricingState) => onPricingChange(id, next);
   const cost = eur(toCents(line.cost_per_kg));
@@ -77,10 +89,24 @@ export function DraftRow({ draft, shops, withDelivery, onPricingChange, onPromoC
   // The invoice's own words help to check the product only when they say something else.
   const invoiceName = line.raw_product_name && searchText(line.raw_product_name) !== searchText(line.product_name) ? line.raw_product_name : null;
   const goods = `${inShops} ${kg(line.total_weight_grams)} kg.${line.crates_unloaded > 0 ? ` ${crateSplit(line, shops)}.` : ""}`;
+  // A delivery of today needs no date: it would be the same in every row.
+  const delivery = deliveryLabel(line);
   const origin = [
-    [line.brand_name ? `Marca ${line.brand_name}.` : "", invoiceName === null ? "" : `En la factura: ${invoiceName}.`].filter(Boolean).join(" "),
-    withDelivery ? `${deliveryLabel(line)}.` : "",
-  ].filter(Boolean);
+    line.brand_name ? `Marca ${line.brand_name}.` : "",
+    invoiceName === null ? "" : `En la factura: ${invoiceName}.`,
+    !withDelivery ? "" : `${line.invoice_date === today ? delivery.slice(0, delivery.lastIndexOf(", del ")) : delivery}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const last = purchaseCheck ? line.last_purchase : null;
+  const percent = last ? costChange(line.cost_per_kg, last.cost_per_kg) : null;
+  const moved = changeWords(percent);
+  const lowMargin = isLowMarkup(pricing) && validatePricing(pricing).length === 0;
+  // One amber thing a row: "Revisar", else the margin, else the cost that moved.
+  const amberMove = isCostJump(percent) && !line.needs_review && !lowMargin;
+  const rate = pricing.iva !== null && pricing.iva !== 4 ? `IVA ${formatPercent(pricing.iva)}` : null;
+  const question = draft.rateAnswered ? null : rateQuestion(line);
+  const first = purchaseCheck && !line.last_purchase && line.product_is_active ? "Primera compra." : "";
 
   return (
     <article aria-labelledby={`${id}-name`} className={cn("grid grid-cols-[4rem_minmax(0,1fr)_6rem] items-start gap-2 border-t border-line px-3 py-2 md:px-4", DRAFT_GRID)}>
@@ -92,30 +118,38 @@ export function DraftRow({ draft, shops, withDelivery, onPricingChange, onPromoC
         className="rounded-card border border-line max-md:self-center md:row-span-2 min-[87.5rem]:row-span-1"
       />
 
-      <div className="max-md:contents">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 max-md:min-h-16 max-md:content-center">
-          <h4 id={`${id}-name`} className="leading-6 font-semibold wrap-break-word">
-            {line.product_name}
+      <div className="min-w-0 max-md:contents md:relative">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 max-md:relative max-md:min-h-16 max-md:content-center">
+          <h4 className="min-w-0 leading-6 font-semibold wrap-break-word">
+            {/* The whole text block is the key: the stretched layer covers it. */}
+            <button type="button" onClick={() => onOpen(id)} className="text-left font-semibold after:absolute after:inset-0 after:rounded-key">
+              <span id={`${id}-name`}>{line.product_name}</span>
+              <span className="sr-only">: cómo sale su precio</span>
+              <ChevronRight className="ml-0.5 inline size-5 align-text-bottom text-ink-muted" aria-hidden />
+            </button>
           </h4>
           {line.needs_review && <Badge tone="warn">Revisar</Badge>}
         </div>
-        <div className="num text-sm text-ink-muted max-md:order-1 max-md:col-span-full">
-          <p>
-            <span className="md:hidden">Coste, {cost} €/kg. </span>
-            {keepTogether(goods)}
-          </p>
-          {origin.map((text) => (
-            <p key={text} className="wrap-break-word">
-              {keepTogether(text)}
-            </p>
-          ))}
-        </div>
+        <p className="num text-sm wrap-break-word text-ink-muted max-md:order-1 max-md:col-span-full">
+          <span className="md:hidden">
+            Coste, {cost} €/kg{moved !== null && <span className={amberMove ? "text-warn-ink" : undefined}>, {moved}</span>}
+            {rate !== null && `, ${rate}`}.{" "}
+          </span>
+          {/* Between md and xl the date of the last purchase is in the sum only. */}
+          {last && moved !== null && <span className="md:max-xl:hidden">{keepTogether(beforeSentence(last, line))} </span>}
+          {first && `${first} `}
+          {keepTogether([goods, origin].filter(Boolean).join(" "))}
+        </p>
       </div>
 
-      <p className="num pr-3.25 text-right leading-16 font-semibold max-md:hidden">
-        <span className="sr-only">Coste, €/kg: </span>
-        {cost}
-      </p>
+      <div className="num flex min-h-16 flex-col items-end justify-center pr-3.25 max-md:hidden">
+        <p className="leading-6 font-semibold">
+          <span className="sr-only">Coste, €/kg: </span>
+          {cost}
+        </p>
+        {moved !== null && <p className={cn("text-sm leading-5 whitespace-nowrap", amberMove ? "font-semibold text-warn-ink" : "text-ink-muted")}>{moved}</p>}
+        {rate !== null && <p className="text-sm leading-5 whitespace-nowrap text-ink-muted">{rate}</p>}
+      </div>
 
       {line.events.length > 0 ? (
         <button
@@ -145,7 +179,7 @@ export function DraftRow({ draft, shops, withDelivery, onPricingChange, onPromoC
         {MARKUP_PRESETS.map((preset) => {
           const active = isPresetActive(pricing, preset.value);
           return (
-            <button key={preset.value} type="button" aria-pressed={active} onClick={() => change(applyPreset(pricing, preset.value))} className={segmentClass({ selected: active, fullWidth: true })}>
+            <button key={preset.value} type="button" aria-pressed={active} disabled={pricing.iva === null} onClick={() => change(applyPreset(pricing, preset.value))} className={segmentClass({ selected: active, fullWidth: true })}>
               <span className="num text-center leading-5">{preset.label}</span>
             </button>
           );
@@ -165,9 +199,11 @@ export function DraftRow({ draft, shops, withDelivery, onPricingChange, onPromoC
             onValueChange={(raw) => change(setMarkup(pricing, raw))}
             onBlur={() => change(normalizeMarkupInput(pricing))}
             error={issueOf(pricing, "MARKUP")}
-            note={isLowMarkup(pricing) && validatePricing(pricing).length === 0 ? `Por debajo del ${formatPercentWhole(LOW_MARKUP_THRESHOLD_PERCENT)}` : undefined}
+            note={lowMargin ? `Por debajo del ${formatPercentWhole(LOW_MARKUP_THRESHOLD_PERCENT)}` : undefined}
+            unknown={pricing.iva === null}
           />
-          <OnSale pricing={pricing} className="md:text-right md:max-[87.49rem]:hidden" />
+          {/* On phones the share of the sale is in the sum. */}
+          <OnSale pricing={pricing} className="text-right max-[87.49rem]:hidden" />
         </div>
         <RowField
           id={`${id}-price`}
@@ -180,6 +216,7 @@ export function DraftRow({ draft, shops, withDelivery, onPricingChange, onPromoC
           onValueChange={(raw) => change(setPrice(pricing, raw))}
           onBlur={() => change(normalizePriceInput(pricing))}
           error={issueOf(pricing, "PRICE")}
+          unknown={pricing.iva === null}
           className={DRAFT_CELL.price}
         />
         {/* Between md and 1400 px the second line has room for it. */}
@@ -193,6 +230,13 @@ export function DraftRow({ draft, shops, withDelivery, onPricingChange, onPromoC
           />
         )}
       </div>
+
+      {question && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-md:order-4 max-md:col-span-full md:col-span-4 md:col-start-2 md:row-start-3 min-[87.5rem]:col-span-7 min-[87.5rem]:row-start-2">
+          <p className="num text-sm font-semibold">{keepTogether(question.text)}</p>
+          <RateChooser label={`IVA de ${line.product_name}`} selected={question.selected} onChoose={onIva} className="w-72 max-sm:w-full" />
+        </div>
+      )}
     </article>
   );
 }

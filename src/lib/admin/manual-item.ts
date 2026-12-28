@@ -1,9 +1,12 @@
-import { ManualItemInputSchema, type CategoryBracket, type ManualItemInput } from "@/lib/contracts";
+import { ManualItemInputSchema, type CategoryBracket, type IvaRate, type ManualItemInput } from "@/lib/contracts";
+import type { PriceBookRow } from "@/lib/price-book";
+import { searchText } from "@/lib/day-close/view";
 import type { Json } from "@/lib/supabase/database.types";
 import { CRATE_WEIGHT_RANGE, isCrateWeight } from "@/lib/crates";
 import { formatKg, kgToGrams, MAX_COST_PER_KG, parseDecimalInput } from "@/lib/money";
 import { emptyCratesByShop } from "./drafts";
-import { initPricing, PRICING_ISSUE_MESSAGES, resolvePricing, withCost, type PricingState } from "./pricing";
+import { initPricing, keptPrice, PRICING_ISSUE_MESSAGES, resolvePricing, withCost, withIva, type PricingState } from "./pricing";
+import { categoryRate } from "./rates";
 import type { CratesByShop } from "./types";
 
 /**
@@ -39,6 +42,7 @@ export type ManualItemField =
   | "crate_weight_kg"
   | "crates_by_shop"
   | "pricing"
+  | "iva_percent"
   | "is_promo"
   | "supplier_name";
 
@@ -54,6 +58,10 @@ export interface ManualItemForm {
   pricing: PricingState;
   isPromo: boolean;
   supplierName: string;
+  /** The rate he tapped; null = he has not. */
+  chosenIva: IvaRate | null;
+  /** He has set the price or OFERTA himself: the form no longer proposes them. */
+  priced: boolean;
 }
 
 export function initialManualItemForm(): ManualItemForm {
@@ -64,10 +72,48 @@ export function initialManualItemForm(): ManualItemForm {
     totalWeightInput: "",
     crateWeightInput: "",
     crates: emptyCratesByShop(),
-    pricing: initPricing(0),
+    pricing: initPricing(0, categoryRate("Fruta")),
     isPromo: false,
     supplierName: "",
+    chosenIva: null,
+    priced: false,
   };
+}
+
+const sameName = (name: string) => searchText(name.trim().replace(/\s+/g, " "));
+
+/** The product he is typing, when the shops already know it. */
+export function knownProduct(name: string, products: readonly PriceBookRow[]): PriceBookRow | undefined {
+  const needle = sameName(name);
+  return needle === "" ? undefined : products.find((p) => sameName(p.name) === needle);
+}
+
+/** The rate the form counts with: the one tapped, else the product's, else what its category keeps. null = ask. */
+export function manualRate(form: ManualItemForm, products: readonly PriceBookRow[]): IvaRate | null {
+  const known = knownProduct(form.productName, products);
+  if (form.chosenIva !== null) return form.chosenIva;
+  return known ? known.iva_percent : categoryRate(form.category);
+}
+
+/** The rate is shown only where it may not be 4 %. */
+export function asksRate(form: ManualItemForm, products: readonly PriceBookRow[]): boolean {
+  const rate = knownProduct(form.productName, products)?.iva_percent;
+  return categoryRate(form.category) === null || (rate !== undefined && rate !== null && rate !== 4);
+}
+
+/**
+ * The price the form proposes while he has not set one: with `keepPrice`, what is on sale keeps its
+ * price and OFERTA mark (DECISIONS 40); else cost + 35 %. A price he set follows cost and rate.
+ */
+export function syncManual(form: ManualItemForm, products: readonly PriceBookRow[], keepPrice: boolean): ManualItemForm {
+  const cost = parseDecimalInput(form.costInput);
+  const c = cost !== null && cost > 0 ? cost : 0;
+  const rate = manualRate(form, products);
+  if (form.priced) return { ...form, pricing: withCost(withIva(form.pricing, rate), c) };
+  const known = knownProduct(form.productName, products);
+  const current = keepPrice && known?.is_active && known.sold_by === "weight" ? known.price_per_kg : null;
+  if (current === null || current === undefined) return { ...form, pricing: initPricing(c, rate), isPromo: false };
+  return { ...form, pricing: keptPrice(c, rate, current), isPromo: known?.is_promo ?? false };
 }
 
 /** Cost typed: keep the raw text and re-sync the price/markup pair against the new cost. */
@@ -84,7 +130,7 @@ function decimalsOf(raw: string): number {
 const FIELD_FALLBACK = "Valor no válido.";
 
 /** Form -> validated ManualItemInput, or Spanish per-field errors. */
-export function buildManualItemInput(form: ManualItemForm): { ok: true; input: ManualItemInput } | { ok: false; fieldErrors: ManualItemFieldErrors } {
+export function buildManualItemInput(form: ManualItemForm, products: readonly PriceBookRow[] = []): { ok: true; input: ManualItemInput } | { ok: false; fieldErrors: ManualItemFieldErrors } {
   const errors: ManualItemFieldErrors = {};
 
   const productName = form.productName.trim();
@@ -108,8 +154,10 @@ export function buildManualItemInput(form: ManualItemForm): { ok: true; input: M
     else if (!isCrateWeight(kgToGrams(crateWeight))) errors.crate_weight_kg = CRATE_KG_MESSAGE;
   }
 
-  const pricing = resolvePricing(withCost(form.pricing, cost !== null && cost > 0 ? cost : 0));
-  if (!pricing.ok) errors.pricing = pricing.issues.map((i) => PRICING_ISSUE_MESSAGES[i]).join(" ");
+  const rate = manualRate(form, products);
+  if (rate === null) errors.iva_percent = "Elige el IVA.";
+  const pricing = resolvePricing(withCost(withIva(form.pricing, rate), cost !== null && cost > 0 ? cost : 0));
+  if (!pricing.ok && rate !== null) errors.pricing = pricing.issues.map((i) => PRICING_ISSUE_MESSAGES[i]).join(" ");
 
   const supplierName = form.supplierName.trim();
   if (supplierName.length > 120) errors.supplier_name = "Máximo 120 caracteres.";
@@ -127,6 +175,8 @@ export function buildManualItemInput(form: ManualItemForm): { ok: true; input: M
     final_retail_price_per_kg: pricing.final_retail_price_per_kg,
     is_promo: form.isPromo,
     supplier_name: supplierName === "" ? null : supplierName,
+    // Only when he chose it: a form that sends its default would turn a product at 21 % into one at 4 %.
+    ...(form.chosenIva === null ? {} : { iva_percent: form.chosenIva }),
   };
   const parsed = ManualItemFormSchema.safeParse(candidate);
   if (!parsed.success) return { ok: false, fieldErrors: fieldErrorsFromIssues(parsed.error.issues) };
@@ -140,6 +190,7 @@ const KNOWN_FIELDS: ReadonlySet<string> = new Set<ManualItemField>([
   "total_weight_kg",
   "crate_weight_kg",
   "crates_by_shop",
+  "iva_percent",
   "is_promo",
   "supplier_name",
 ]);
@@ -172,6 +223,8 @@ export function toCreateManualItemPayload(input: ManualItemInput): { [key: strin
     final_retail_price_per_kg: input.final_retail_price_per_kg,
     is_promo: input.is_promo,
   };
+  // Left out: not asked, so the product keeps its own rate.
+  if (input.iva_percent !== undefined) payload.iva_percent = input.iva_percent;
   if (input.crate_weight_kg !== null) payload.crate_weight_grams = kgToGrams(input.crate_weight_kg);
   if (input.supplier_name !== null && input.supplier_name !== "") payload.supplier_name = input.supplier_name;
   return payload;

@@ -19,7 +19,8 @@ import {
 } from "@/lib/admin/pricing";
 import { cn } from "@/lib/cn";
 import { useFeature } from "@/lib/features/client";
-import { COST_SURCHARGE_PERCENT, formatPercent, formatPercentWhole, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS } from "@/lib/money";
+import { formatPercent, formatPercentWhole, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS, TAX_PER_MILLE } from "@/lib/money";
+import { costSum, milli } from "@/lib/admin/last-purchase";
 
 export interface PricingFieldsProps {
   /** Unique per card, used for input ids. */
@@ -52,6 +53,14 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
   const low = isLowMarkup(state);
   const margin = pricingGrossMargin(state);
   const issues = showIssues ? validatePricing(state) : [];
+  const { iva, cost } = state;
+  const unknown = iva === null;
+  const costs =
+    iva === null
+      ? "Elige el IVA para ver el precio."
+      : cost > 0
+        ? `Con IVA ${formatPercent(iva)} y recargo ${formatPercent(TAX_PER_MILLE[iva] / 10 - iva)}, te cuesta ${milli(costSum(cost, iva, null).cost)} €/kg.`
+        : `El margen es sobre el coste con IVA ${formatPercent(iva)} y recargo ${formatPercent(TAX_PER_MILLE[iva] / 10 - iva)}.`;
 
   return (
     <div className="@container flex flex-col gap-4">
@@ -65,8 +74,9 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
           suffix="%"
           inputMode="decimal"
           enterKeyHint="done"
-          disabled={disabled}
-          value={state.markupInput}
+          disabled={disabled || unknown}
+          placeholder={unknown ? "s/d" : undefined}
+          value={unknown ? "" : state.markupInput}
           onValueChange={(raw) => onChange(setMarkup(state, raw))}
           onBlur={() => onChange(normalizeMarkupInput(state))}
           error={issueText(issues, "MARKUP")}
@@ -79,8 +89,9 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
           suffix="€/kg"
           inputMode="decimal"
           enterKeyHint="done"
-          disabled={disabled}
-          value={state.priceInput}
+          disabled={disabled || unknown}
+          placeholder={unknown ? "s/d" : undefined}
+          value={unknown ? "" : state.priceInput}
           onValueChange={(raw) => onChange(setPrice(state, raw))}
           onBlur={() => onChange(normalizePriceInput(state))}
           error={issueText(issues, "PRICE")}
@@ -94,7 +105,7 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
                 key={preset.value}
                 type="button"
                 aria-pressed={active}
-                disabled={disabled}
+                disabled={disabled || unknown}
                 onClick={() => onChange(applyPreset(state, preset.value))}
                 className={segmentClass({ selected: active, fullWidth: true })}
               >
@@ -109,7 +120,8 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
         <div className="num min-w-0 flex-1 basis-64 text-sm text-ink-muted">
           {low && <p className="font-semibold text-warn-ink">{LOW_MARKUP_MESSAGE}.</p>}
           <p>
-            {margin !== null && `Es el ${formatPercentWhole(margin)} de la venta. `}El margen es sobre el coste con IVA y recargo de equivalencia ({formatPercent(COST_SURCHARGE_PERCENT)}).
+            {costs}
+            {margin !== null && margin >= 0 && cost > 0 && ` Ganas el ${formatPercentWhole(margin)} de la venta.`}
           </p>
         </div>
         {offers && <Toggle label="OFERTA" checked={isPromo} disabled={disabled} onChange={onPromoChange} />}

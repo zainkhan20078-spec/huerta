@@ -11,7 +11,7 @@ import { keepTogether } from "@/lib/admin/figures";
 import type { DraftLineDto } from "@/lib/admin/types";
 import { cn } from "@/lib/cn";
 import { useFeatures } from "@/lib/features/client";
-import { COST_SURCHARGE_PERCENT, formatPercent } from "@/lib/money";
+
 import type { Shop } from "@/lib/shops";
 import { ScreenHead } from "../ScreenHead";
 import { SCREENS_IN_ENGLISH } from "../screens-in-english";
@@ -84,13 +84,9 @@ export function UnloadingHead({ lines, shops, hasDrafts, onAddManual, onDone }: 
       <ScreenHead
         title="Descarga y precios"
         lead={
-          <p className="num text-ink-muted">
+          hasDrafts ? undefined : <p className="num text-ink-muted">
             {keepTogether(
-              hasDrafts
-                ? `Los márgenes son sobre el coste con IVA y recargo de equivalencia (${formatPercent(COST_SURCHARGE_PERCENT)}).`
-                : lines.length > 0
-                  ? "No hay productos por publicar."
-                  : "No hay productos pendientes. Escanea las facturas del proveedor o añade un producto a mano para empezar la descarga.",
+              lines.length > 0 ? "No hay productos por publicar." : "No hay productos pendientes. Escanea las facturas del proveedor o añade un producto a mano para empezar la descarga.",
             )}
           </p>
         }

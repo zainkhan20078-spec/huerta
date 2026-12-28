@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
 import type { DraftEdit } from "@/lib/admin/drafts";
+import { IvaRateSchema } from "@/lib/contracts";
 
 /**
  * Owner's unsaved price edits, keyed by invoice_line_id, persisted in localStorage.
@@ -23,6 +24,7 @@ const DraftEditSchema = z.object({
   source: z.enum(["markup", "price"]),
   isPromo: z.boolean(),
   updatedAt: z.number().finite(),
+  iva: IvaRateSchema.optional(),
 });
 const DraftEditsSchema = z.record(z.string().max(64), DraftEditSchema);
 

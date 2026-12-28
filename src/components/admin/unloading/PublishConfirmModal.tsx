@@ -71,7 +71,7 @@ function IntakeTable({ summary, shops }: { summary: PublishSummary; shops: reado
 }
 
 /** What deserves a look before publishing, in one notice. */
-function Doubts({ summary, crateScanOn }: { summary: PublishSummary; crateScanOn: boolean }) {
+function Doubts({ summary, crateScanOn, windowDays }: { summary: PublishSummary; crateScanOn: boolean; windowDays: number | null }) {
   const doubts: Array<{ key: string; text: ReactNode }> = [];
   if (summary.unassigned.length > 0) {
     const crates = summary.unassigned.reduce((acc, u) => acc + u.crates, 0);
@@ -82,7 +82,7 @@ function Doubts({ summary, crateScanOn }: { summary: PublishSummary; crateScanOn
           {formatCount(crates, CRATE_WORDS)} sin asignar a ninguna tienda: {summary.unassigned.map((u) => `${u.product_name} ${formatInt(u.crates)}`).join(", ")}.{" "}
           {crates === 1 ? "Sigue" : "Siguen"} en la furgoneta y no {crates === 1 ? "entra" : "entran"} ahora en el stock de ninguna tienda.{" "}
           {crateScanOn
-            ? `Después de publicar podrás descargarlas con «Escanear cajas» durante ${formatInt(OPEN_PUBLISHED_WINDOW_DAYS)} días.`
+            ? `Después de publicar podrás descargarlas con «Escanear cajas»${windowDays === null ? "" : ` durante ${formatInt(windowDays)} días`}.`
             : "Para descargarlas después, enciende «Escanear cajas» en Funciones."}
         </>
       ),
@@ -94,8 +94,11 @@ function Doubts({ summary, crateScanOn }: { summary: PublishSummary; crateScanOn
       text: `Con un margen sobre coste por debajo del ${formatPercent(LOW_MARKUP_THRESHOLD_PERCENT)}: ${summary.lowMarkup.map((l) => `${l.product_name}, ${formatPercent(l.markup)}`).join("; ")}.`,
     });
   }
+  if (summary.rateDoubts.length > 0) {
+    doubts.push({ key: "rate", text: `IVA por comprobar: ${summary.rateDoubts.map((r) => r.words).join("; ")}.` });
+  }
   if (summary.needsReview.length > 0) {
-    doubts.push({ key: "review", text: `Revisa estos, no se leyeron bien: ${summary.needsReview.map((n) => n.product_name).join(", ")}.` });
+    doubts.push({ key: "review", text: `Revisa estos antes de publicar: ${summary.needsReview.map((n) => n.product_name).join(", ")}.` });
   }
   if (doubts.length === 0) return null;
   return (
@@ -114,6 +117,8 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
   const { publish, pending, error } = usePublish(drafts);
   const offers = useFeature("offers");
   const crateScanOn = useFeature("crate_scan");
+  // Without the list of leftovers, crates can be unloaded for a few days only.
+  const windowDays = useFeature("purchase_check") ? null : OPEN_PUBLISHED_WINDOW_DAYS;
 
   const confirm = async () => {
     if (!summary.canPublish) return;
@@ -143,7 +148,7 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
         {error && <ErrorNotice title="No se ha publicado nada" error={error} signInHref={UNLOADING_SIGN_IN} />}
 
         {summary.blocked.length > 0 && (
-          <Notice tone="error" title="No se puede publicar: corrige estos precios">
+          <Notice tone="error" title={summary.blocked.some((b) => b.issues.includes("IVA_MISSING")) ? "No se puede publicar todavía" : "No se puede publicar: corrige estos precios"}>
             <ul className="mt-1 list-disc pl-5">
               {summary.blocked.map((b) => (
                 <li key={b.invoice_line_id}>
@@ -158,7 +163,7 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
         <p className="num">
           <span className="font-semibold">{publishSentence(summary, offers)}</span> Los precios{offers ? ", las ofertas" : ""} y las fotos nuevas salen al momento en las 3 tiendas.
         </p>
-        <Doubts summary={summary} crateScanOn={crateScanOn} />
+        <Doubts summary={summary} crateScanOn={crateScanOn} windowDays={windowDays} />
       </div>
     </Modal>
   );

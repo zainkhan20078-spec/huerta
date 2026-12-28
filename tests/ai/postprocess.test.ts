@@ -275,3 +275,22 @@ describe("text clamping", () => {
     expect(cleanOptional(null)).toBeNull();
   });
 });
+
+describe("the IVA rate on a line (CDN, C5 and C6)", () => {
+  const rates = new Map([["Licor de caña", 21 as const]]);
+  const line = (over: Partial<Parameters<typeof processExtractedLine>[0]>) => {
+    const out = processExtractedLine(item({ normalized_product_name: "Licor de caña", category_bracket: "Otros", cost_per_kg: 1, line_total_eur: null, ...over }), buildExistingNameIndex([...rates.keys()]), [], rates);
+    if (!out.ok) throw new Error(out.reason);
+    return out.line;
+  };
+
+  it("prices a product known at 21 % at 21 % when nothing is printed", () => {
+    expect(line({})).toMatchObject({ suggested_retail_price: 1.7, iva_percent: null, iva_printed: null, needs_review: false });
+  });
+
+  it("keeps what the paper says beside the rate, and sends only 4, 10, 21 or null", () => {
+    expect(line({ iva_percent: 10 })).toMatchObject({ iva_percent: 10, iva_printed: 10, suggested_retail_price: 1.5 });
+    expect(line({ iva_percent: 5 })).toMatchObject({ iva_percent: null, iva_printed: 5, suggested_retail_price: 1.7 });
+    expect(line({ iva_percent: 0 })).toMatchObject({ iva_percent: null, iva_printed: null });
+  });
+});

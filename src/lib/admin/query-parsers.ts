@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { CategoryBracketSchema, INVOICE_STATUSES, isShopId, type ShopId } from "@/lib/contracts";
+import { CategoryBracketSchema, INVOICE_STATUSES, isShopId, IvaRateSchema, type ShopId } from "@/lib/contracts";
+import type { PriceBookRow } from "@/lib/price-book";
 import { DbId, DbInt, DbNum, firstIfArray } from "@/lib/supabase/values";
 import { OPEN_PUBLISHED_WINDOW_DAYS, remainingCrates, sumCratesByShop } from "./drafts";
 import type { DraftLineDto } from "./types";
@@ -38,7 +39,7 @@ const EventRow = z.object({
 });
 
 export const DRAFT_LINES_SELECT =
-  "id, invoice_id, product_id, raw_product_name, brand_name, crates_bought, crates_unloaded, total_weight_grams, weight_per_crate_grams, cost_per_kg, markup_percent, final_retail_price_per_kg, is_promo, proposed_image_url, needs_review, status, created_at, " +
+  "id, invoice_id, product_id, raw_product_name, brand_name, crates_bought, crates_unloaded, total_weight_grams, weight_per_crate_grams, cost_per_kg, markup_percent, final_retail_price_per_kg, is_promo, proposed_image_url, needs_review, status, created_at, iva_percent, iva_printed, published_at, " +
   "products(name, category_bracket, image_url, current_retail_price_per_kg, is_active), suppliers(name), invoices(invoice_number, invoice_date, source), " +
   "unloading_events(id, shop_id, confirmed_crates, ai_detected_crates, created_at, posted_to_ledger_at)";
 
@@ -60,6 +61,9 @@ export const DraftRowSchema = z.object({
   needs_review: z.boolean(),
   status: z.enum(INVOICE_STATUSES),
   created_at: z.string(),
+  iva_percent: DbInt.pipe(IvaRateSchema).nullable(),
+  iva_printed: DbNum.nullable(),
+  published_at: z.string().nullable(),
   products: z.preprocess(firstIfArray, ProductEmbed),
   suppliers: z.preprocess(firstIfArray, SupplierEmbed.nullable()).optional(),
   invoices: z.preprocess(firstIfArray, InvoiceEmbed.nullable()).optional(),
@@ -67,7 +71,9 @@ export const DraftRowSchema = z.object({
 });
 export type DraftRow = z.infer<typeof DraftRowSchema>;
 
-export function mapDraftRow(row: DraftRow): DraftLineDto {
+/** `book`: the product's row of price_book(), for what the line itself does not know. */
+export function mapDraftRow(row: DraftRow, book?: PriceBookRow): DraftLineDto {
+  const last = book?.last_purchase;
   const events = [...(row.unloading_events ?? [])]
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
     .map((e) => ({
@@ -87,6 +93,12 @@ export function mapDraftRow(row: DraftRow): DraftLineDto {
     product_image_url: row.products.image_url,
     product_current_price_per_kg: row.products.current_retail_price_per_kg,
     product_is_active: row.products.is_active,
+    product_is_promo: book?.is_promo ?? false,
+    product_iva: book?.iva_percent ?? null,
+    last_purchase: last && last.cost_per_kg !== null ? { cost_per_kg: last.cost_per_kg, supplier_name: last.supplier_name, invoice_date: last.invoice_date } : null,
+    iva_percent: row.iva_percent,
+    iva_printed: row.iva_printed,
+    published_at: row.published_at,
     supplier_name: row.suppliers?.name ?? null,
     invoice_number: row.invoices?.invoice_number ?? null,
     invoice_date: row.invoices?.invoice_date ?? row.created_at.slice(0, 10),

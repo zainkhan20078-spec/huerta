@@ -1,8 +1,9 @@
-import { CATEGORY_BRACKETS, SHOP_IDS, type AnalyzeCratePhotoResponse, type CategoryBracket } from "@/lib/contracts";
+import { CATEGORY_BRACKETS, SHOP_IDS, type AnalyzeCratePhotoResponse, type CategoryBracket, type IvaRate } from "@/lib/contracts";
 import { formatInt } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
 import { formatLongDayEs } from "@/lib/time";
-import { initPricing, pricingFromInputs, withCost, type PricingSource, type PricingState } from "./pricing";
+import { initPricing, keptPrice, pricingFromInputs, withCost, type PricingSource, type PricingState } from "./pricing";
+import { draftRate } from "./rates";
 import type { CratesByShop, DraftLineDto, UnloadingEventDto } from "./types";
 
 /** Below this AI confidence the owner must confirm which invoice line the crates belong to. */
@@ -199,6 +200,8 @@ export interface DraftEdit {
   source: PricingSource;
   isPromo: boolean;
   updatedAt: number;
+  /** The rate he tapped. Left out = not asked or not answered; edits stored before it stay valid. */
+  iva?: IvaRate;
 }
 
 export interface ResolvedDraft {
@@ -206,25 +209,34 @@ export interface ResolvedDraft {
   pricing: PricingState;
   isPromo: boolean;
   edited: boolean;
+  /** He has tapped a rate for this line: nothing more to ask about it. */
+  rateAnswered: boolean;
 }
 
 /**
  * Server row + optional local edit. An edit always wins over server values; if the
- * server cost changed since the edit, the owner's driving field is kept (withCost).
+ * server cost or rate changed since the edit, the owner's driving field is kept.
+ *
+ * `keepPrice` (switch keep_price, DECISIONS 40 and 53): a product on sale starts at the price it has,
+ * with its OFERTA mark, and the margin follows. A new product, and every one with the switch off,
+ * starts at cost + 35 %. What was typed into "Añadir a mano" is his own price.
  */
-export function resolveDraft(line: DraftLineDto, edit: DraftEdit | undefined): ResolvedDraft {
+export function resolveDraft(line: DraftLineDto, edit: DraftEdit | undefined, keepPrice: boolean): ResolvedDraft {
+  const iva = edit?.iva ?? draftRate(line);
   if (!edit) {
-    return {
-      line,
-      pricing: initPricing(line.cost_per_kg, { markup: line.markup_percent, price: line.final_retail_price_per_kg }),
-      isPromo: line.is_promo,
-      edited: false,
-    };
+    if (line.invoice_source === "manual") {
+      return { line, pricing: initPricing(line.cost_per_kg, iva, { markup: line.markup_percent, price: line.final_retail_price_per_kg }), isPromo: line.is_promo, edited: false, rateAnswered: false };
+    }
+    if (keepPrice && line.product_is_active && line.product_current_price_per_kg > 0) {
+      return { line, pricing: keptPrice(line.cost_per_kg, iva, line.product_current_price_per_kg), isPromo: line.product_is_promo, edited: false, rateAnswered: false };
+    }
+    // The price stored with a scanned line was worked out when it was read: the markup is what counts.
+    return { line, pricing: initPricing(line.cost_per_kg, iva, { markup: line.markup_percent }), isPromo: line.is_promo, edited: false, rateAnswered: false };
   }
-  const restored = pricingFromInputs(edit.cost, edit.markupInput, edit.priceInput, edit.source);
-  return { line, pricing: withCost(restored, line.cost_per_kg), isPromo: edit.isPromo, edited: true };
+  const restored = pricingFromInputs(edit.cost, iva, edit.markupInput, edit.priceInput, edit.source);
+  return { line, pricing: withCost(restored, line.cost_per_kg), isPromo: edit.isPromo, edited: true, rateAnswered: edit.iva !== undefined };
 }
 
-export function toDraftEdit(pricing: PricingState, isPromo: boolean, updatedAt: number): DraftEdit {
-  return { cost: pricing.cost, markupInput: pricing.markupInput, priceInput: pricing.priceInput, source: pricing.source, isPromo, updatedAt };
+export function toDraftEdit(pricing: PricingState, isPromo: boolean, updatedAt: number, iva?: IvaRate): DraftEdit {
+  return { cost: pricing.cost, markupInput: pricing.markupInput, priceInput: pricing.priceInput, source: pricing.source, isPromo, updatedAt, ...(iva === undefined ? {} : { iva }) };
 }

@@ -13,6 +13,7 @@ export function RowField({
   onBlur,
   error,
   note,
+  unknown = false,
   className,
 }: {
   id: string;
@@ -24,6 +25,8 @@ export function RowField({
   error?: string;
   /** It can, but it needs a look. */
   note?: string;
+  /** Nothing can be typed yet: the field says "s/d" (no rate, so no price). */
+  unknown?: boolean;
   className?: string;
 }) {
   const message = error ?? note;
@@ -38,7 +41,9 @@ export function RowField({
         <span className="text-sm leading-5 text-ink-muted md:sr-only">{label}</span>
         <input
           id={id}
-          value={value}
+          value={unknown ? "" : value}
+          placeholder={unknown ? "s/d" : undefined}
+          disabled={unknown}
           onChange={(e) => onValueChange(e.target.value)}
           onBlur={onBlur}
           inputMode="decimal"

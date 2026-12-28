@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
-import { CategoryBracketSchema, MAX_DRAFT_CANDIDATES, UuidSchema, type CategoryBracket } from "../contracts";
+import { categoryRate } from "../admin/rates";
+import { CategoryBracketSchema, IvaRateSchema, MAX_DRAFT_CANDIDATES, UuidSchema, type CategoryBracket, type IvaRate } from "../contracts";
 import { parseInput } from "../errors";
 import { readRows } from "../supabase/read";
 import { callRpc } from "../supabase/rpc-errors";
@@ -21,12 +22,23 @@ export const OPEN_PUBLISHED_LOOKBACK_DAYS = 7;
 export const MAX_PUBLISHED_ROWS_SCANNED = 1_000;
 const DAY_MS = 86_400_000;
 
-const ProductNameRowsSchema = z.array(z.object({ name: z.string() }));
+const ProductNameRowsSchema = z.array(
+  z.object({ name: z.string(), category_bracket: CategoryBracketSchema.nullish(), iva_percent: DbInt.pipe(IvaRateSchema).nullish(), is_active: z.boolean().nullish() }),
+);
 
-/** Existing product names (active or not), most recently updated first. Throws DbError. */
-export async function loadExistingProductNames(client: ServiceClient): Promise<string[]> {
-  const query = client.from("products").select("name").order("updated_at", { ascending: false }).limit(MAX_EXISTING_PRODUCTS);
-  return readRows("products.names", ProductNameRowsSchema, await query).map((r) => r.name);
+export interface ExistingProduct {
+  name: string;
+  /** null = nobody has said it: a product never published outside fruit, vegetables and greens. */
+  iva: IvaRate | null;
+}
+
+/** Existing products (active or not), most recently updated first. Throws DbError. */
+export async function loadExistingProducts(client: ServiceClient): Promise<ExistingProduct[]> {
+  const query = client.from("products").select("name, category_bracket, iva_percent, is_active").order("updated_at", { ascending: false }).limit(MAX_EXISTING_PRODUCTS);
+  return readRows("products.names", ProductNameRowsSchema, await query).map((r) => {
+    const known = r.is_active === true || (r.category_bracket != null && categoryRate(r.category_bracket) !== null);
+    return { name: r.name, iva: known ? (r.iva_percent ?? null) : null };
+  });
 }
 
 /** Calls RPC ingest_parsed_invoice with a validated payload and returns its parsed jsonb result. */

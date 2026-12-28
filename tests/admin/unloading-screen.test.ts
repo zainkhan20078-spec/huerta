@@ -26,7 +26,7 @@ const off = (key: string): FeatureOverride => ({ key, shop_id: null, enabled: fa
 const withFeatures = (element: ReactElement, overrides: FeatureOverride[]) => createElement(FeaturesProvider, { overrides, children: element });
 const render = (element: ReactElement, overrides: FeatureOverride[] = []) => renderToStaticMarkup(withFeatures(element, overrides));
 const text = (page: string) => page.replace(/<[^>]+>/g, "\n").replaceAll("\u00a0", " ").replace(/\n+/g, "\n");
-const workspace = (over: Partial<DraftWorkspaceDto>, overrides: FeatureOverride[] = []) => render(createElement(UnloadingWorkspace, { drafts: [], openPublished: [], shops, ...over }), overrides);
+const workspace = (over: Partial<DraftWorkspaceDto>, overrides: FeatureOverride[] = []) => render(createElement(UnloadingWorkspace, { drafts: [], openPublished: [], shops, products: [], cleared: [], cratesEverScanned: true, ...over }), overrides);
 const times = (page: string, words: string) => page.split(words).length - 1;
 
 const invoice = { invoice_id: "11111111-1111-4111-8111-111111111111", brand_name: null };
@@ -34,12 +34,13 @@ const tomato = makeDraft(invoice);
 const lettuce = makeDraft({ ...invoice, product_name: "Lechuga", category_bracket: "Verdura", raw_product_name: "LECHUGA ROMANA 8 UDS", product_is_active: false, needs_review: true, events: [makeEvent({ shop_id: 1, confirmed_crates: 3, ai_detected_crates: 4 })] });
 
 describe("the list to publish", () => {
-  it("is one row per product by category, with the delivery and the tax said once", () => {
+  it("is one row per product by category, with the delivery said once", () => {
     const page = workspace({ drafts: [tomato, lettuce] });
     expect([...page.matchAll(/<h3[^>]*>([^<]+)/g)].map((m) => m[1].trim())).toEqual(["Verdura", "Hortaliza"]);
-    expect([...page.matchAll(/<h4[^>]*>([^<]+)/g)].map((m) => m[1])).toEqual(["Lechuga", "Tomate Daniela"]);
+    expect([...page.matchAll(/<h4[\s\S]*?<span[^>]*>([^<]+)/g)].map((m) => m[1])).toEqual(["Lechuga", "Tomate Daniela"]);
     expect(times(text(page), "Frutas Ebro SL, factura A-100, del 16 de diciembre.")).toBe(1);
-    expect(times(text(page), "recargo de equivalencia")).toBe(1);
+    // The rate is in each product's sum, not over the list.
+    expect(times(text(page), "recargo")).toBe(0);
   });
 
   it("repeats a word of the invoice only when it says something else", () => {
@@ -105,7 +106,7 @@ describe("crates still on the van", () => {
 });
 
 describe("before publishing", () => {
-  const dialog = (drafts: DraftLineDto[]) => text(render(createElement(PublishConfirmModal, { summary: computePublishSummary(drafts.map((d) => resolveDraft(d, undefined))), drafts, shops, onClose: () => undefined, onDone: () => undefined })));
+  const dialog = (drafts: DraftLineDto[]) => text(render(createElement(PublishConfirmModal, { summary: computePublishSummary(drafts.map((d) => resolveDraft(d, undefined, false))), drafts, shops, onClose: () => undefined, onDone: () => undefined })));
 
   it("says what enters each shop in one table, what changes in one sentence, and one notice for the doubts", () => {
     const page = dialog([tomato, lettuce]);
@@ -113,7 +114,7 @@ describe("before publishing", () => {
     expect(page).toMatch(/Tienda 2\n–\n–\n–\n/);
     expect(page).toContain("Cambia 1 precio. Hay 1 producto nuevo.");
     expect(page).toContain("17 cajas");
-    expect(page).toContain("Revisa estos, no se leyeron bien: Lechuga.");
+    expect(page).toContain("Revisa estos antes de publicar: Lechuga.");
   });
 });
 

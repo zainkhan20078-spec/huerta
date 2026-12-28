@@ -12,17 +12,22 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { TextField } from "@/components/ui/TextField";
 import { useMutation } from "@/hooks/useMutation";
 import { totalCrates } from "@/lib/admin/drafts";
-import { buildManualItemInput, initialManualItemForm, setManualCost, type ManualItemFieldErrors, type ManualItemForm } from "@/lib/admin/manual-item";
+import { asksRate, buildManualItemInput, initialManualItemForm, manualRate, syncManual, type ManualItemFieldErrors, type ManualItemForm } from "@/lib/admin/manual-item";
+import type { PriceBookRow } from "@/lib/price-book";
+import { useFeature } from "@/lib/features/client";
 import { CATEGORY_BRACKETS, type CategoryBracket } from "@/lib/contracts";
 import { randomUuid } from "@/lib/pos/device";
 import { CRATE_WORDS, formatInt, formatStockKg, kgToGrams, parseDecimalInput } from "@/lib/money";
 import { categoryLabel } from "@/lib/day-close/ledger";
 import type { Shop } from "@/lib/shops";
 import { PricingFields } from "./PricingFields";
+import { RateChooser } from "./RateChooser";
 import { UNLOADING_SIGN_IN } from "./sign-in";
 
 export interface ManualItemModalProps {
   shops: readonly Shop[];
+  /** What the shops already sell: a known name brings its rate and price. */
+  products: readonly PriceBookRow[];
   onClose: () => void;
   /** Created: the parent closes the modal and shows `message` as a toast. */
   onDone: (message: string) => void;
@@ -34,21 +39,23 @@ const CATEGORY_LAYOUT =
   "sm:*:px-2 max-sm:grid max-sm:grid-cols-6 max-sm:overflow-hidden max-sm:*:col-span-2 max-sm:*:rounded-none! max-sm:*:px-1 max-sm:*:nth-3:border-r-0 max-sm:*:nth-[n+4]:col-span-3 max-sm:*:nth-[n+4]:border-t max-sm:*:nth-[n+4]:border-line";
 
 /** "Añadir a mano": product, cost, weight, retail price and shop crate split without AI or factura. */
-export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps) {
+export function ManualItemModal({ shops, products, onClose, onDone }: ManualItemModalProps) {
+  const keepPrice = useFeature("keep_price");
   const [form, setForm] = useState<ManualItemForm>(initialManualItemForm);
   const [errors, setErrors] = useState<ManualItemFieldErrors>({});
   const create = useMutation(createManualItem);
   // One id per content: "Añadir" again after a lost answer adds nothing, a changed form is new.
   const sent = useRef<{ content: string; id: string } | null>(null);
 
-  const update = (patch: Partial<ManualItemForm>) => setForm((f) => ({ ...f, ...patch }));
+  const update = (patch: Partial<ManualItemForm>) => setForm((f) => syncManual({ ...f, ...patch }, products, keepPrice));
+  const rate = manualRate(form, products);
   const crateTotal = totalCrates(form.crates);
   const totalKg = parseDecimalInput(form.totalWeightInput);
   const estimatedCrateGrams = form.crateWeightInput.trim() === "" && totalKg !== null && totalKg > 0 && crateTotal > 0 ? Math.round(kgToGrams(totalKg) / crateTotal) : null;
 
   const submit = async () => {
     create.reset();
-    const built = buildManualItemInput(form);
+    const built = buildManualItemInput(form, products);
     setErrors(built.ok ? {} : built.fieldErrors);
     if (!built.ok) return;
     const content = JSON.stringify(built.input);
@@ -108,6 +115,14 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
           />
         </fieldset>
 
+        {asksRate(form, products) && (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 text-sm font-semibold text-ink-muted">IVA</legend>
+            <RateChooser label="IVA" selected={rate} onChoose={(chosenIva) => update({ chosenIva })} />
+            {errors.iva_percent && rate === null && <p className="text-sm font-semibold text-alert-ink">{errors.iva_percent}</p>}
+          </fieldset>
+        )}
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <TextField
             id="manual-cost"
@@ -116,7 +131,7 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
             numeric
             inputMode="decimal"
             value={form.costInput}
-            onValueChange={(v) => setForm((f) => setManualCost(f, v))}
+            onValueChange={(costInput) => update({ costInput })}
             error={errors.cost_per_kg}
             hint="Como en la factura, sin IVA ni recargo."
             placeholder="0,00"
@@ -176,9 +191,10 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
         <PricingFields
           idPrefix="manual"
           state={form.pricing}
-          onChange={(pricing) => update({ pricing })}
+          // The blur of an untouched field is not a price of his.
+          onChange={(pricing) => update({ pricing, priced: form.priced || pricing.priceInput !== form.pricing.priceInput || pricing.markupInput !== form.pricing.markupInput })}
           isPromo={form.isPromo}
-          onPromoChange={(isPromo) => update({ isPromo })}
+          onPromoChange={(isPromo) => update({ isPromo, priced: true })}
           disabled={create.pending}
           showIssues={false}
         />

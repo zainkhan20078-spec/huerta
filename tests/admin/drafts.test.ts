@@ -163,22 +163,22 @@ describe("crate photo matching", () => {
 describe("resolveDraft (client edits merged with server data)", () => {
   it("uses the server values when there is no edit", () => {
     const line = makeDraft({ cost_per_kg: 2, markup_percent: 35, final_retail_price_per_kg: 2.82, is_promo: true });
-    const r = resolveDraft(line, undefined);
+    const r = resolveDraft(line, undefined, false);
     expect(r).toMatchObject({ edited: false, isPromo: true });
     expect(r.pricing).toMatchObject({ markup: 35, price: 2.82 });
   });
 
   it("never loses the owner's edit on refresh", () => {
     const line = makeDraft({ cost_per_kg: 2 });
-    const edit = toDraftEdit(setPrice(initPricing(2), "3,10"), true, 1);
-    const r = resolveDraft(line, edit);
+    const edit = toDraftEdit(setPrice(initPricing(2, 4), "3,10"), true, 1);
+    const r = resolveDraft(line, edit, false);
     expect(r).toMatchObject({ edited: true, isPromo: true });
     expect(r.pricing).toMatchObject({ price: 3.1, priceInput: "3,10", markup: 48.33, source: "price" });
   });
 
   it("rebases an edit onto a changed server cost keeping the driving field", () => {
-    const edit = toDraftEdit(setPrice(initPricing(2), "3"), false, 1);
-    const r = resolveDraft(makeDraft({ cost_per_kg: 2.5 }), edit);
+    const edit = toDraftEdit(setPrice(initPricing(2, 4), "3"), false, 1);
+    const r = resolveDraft(makeDraft({ cost_per_kg: 2.5 }), edit, false);
     expect(r.pricing).toMatchObject({ cost: 2.5, price: 3, markup: 14.83 });
   });
 });
