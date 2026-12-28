@@ -95,7 +95,7 @@ const nextConfig: NextConfig = {
   // PGlite (a ~27 MB devDependency) runs in the local demo and in the public demo, never in a real
   // shop: keep it out of a shop's functions, with any demo data a previous build left behind.
   // "**/" also covers the .next/node_modules link Turbopack makes for external packages.
-  // CI checks the built traces (scripts/check-build.mjs).
+  // scripts/check-build.mjs checks the result.
   outputFileTracingExcludes: {
     "/*": isPublicDemo ? ["**/@electric-sql/pglite/dist/**/*.{map,cjs,cts,tar.gz}"] : ["**/node_modules/@electric-sql/**", ".public-demo/**"],
   },
