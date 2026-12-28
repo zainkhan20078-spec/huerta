@@ -42,7 +42,8 @@ const ProductCard = memo(function ProductCard({
   const out = level === "out";
   const crates = formatCratesCount(gramsToCrates(stock, product.default_crate_weight_grams));
   // The tile says the stock only under one crate; grey already marks a product that ran out.
-  const stockText = level === "ok" ? null : out ? "Sin stock" : crates;
+  // Under 0,05 crates the count would read "0 cajas": say there is little instead.
+  const stockText = level === "ok" ? null : out ? "Sin stock" : gramsToCrates(stock, product.default_crate_weight_grams) < 0.05 ? "Queda poco" : crates;
   const photo = NAME_BELOW_PHOTO && isSafeImageSrc(product.image_url);
   return (
     <button
