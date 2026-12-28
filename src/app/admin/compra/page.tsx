@@ -1,7 +1,7 @@
 import { ClipboardList } from "lucide-react";
 import type { Metadata } from "next";
 import { Coverage } from "@/components/admin/purchase/Coverage";
-import { DayChips, PURCHASE_PATH } from "@/components/admin/purchase/DayChips";
+import { DayChips } from "@/components/admin/purchase/DayChips";
 import { MarketList } from "@/components/admin/purchase/MarketList";
 import { PurchaseTable } from "@/components/admin/purchase/PurchaseTable";
 import { RefreshButton } from "@/components/admin/RefreshButton";
@@ -12,7 +12,7 @@ import { requireOwnerPage } from "@/lib/auth/page-auth";
 import { closingDaysUnset } from "@/lib/closing-days";
 import { longDay } from "@/lib/day-close/day";
 import { loadPurchase } from "@/lib/purchase/data";
-import { parsePurchaseDay } from "@/lib/purchase/day";
+import { parsePurchaseDay, PURCHASE_PATH } from "@/lib/purchase/day";
 import { getServiceClient } from "@/lib/supabase/server";
 import { addDays, madridToday } from "@/lib/time";
 
