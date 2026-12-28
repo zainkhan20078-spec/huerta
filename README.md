@@ -334,7 +334,9 @@ The end-to-end tests read as a day in the shops, for example:
 12. **A demo that runs the real code, and one quality gate.** Demo mode runs the app unchanged: a
     route inside the app imitates Supabase's REST and Storage APIs on an in-process Postgres
     (PGlite) built from the real migrations and seed. It answers 404 when `NODE_ENV=production`, and
-    CI fails if PGlite shows up in the production file trace. `npm run check` runs strict type
+    CI fails if a shop's build contains any of it. The hosted [public demo](docs/PUBLIC_DEMO.md)
+    works the same way: its own Postgres in memory, no database, no keys, and a private copy of the
+    shops for every visitor. `npm run check` runs strict type
     checking, ESLint with zero warnings, the unit and SQL suites, a check that the generated
     database types are current, and `next build` with no environment variables. A pull-request job
     fails if an existing migration was edited, and a separate workflow runs Playwright against the
@@ -472,8 +474,8 @@ Every npm script, the same `.env.local` written by hand, and the e2e suite:
 
 Going live is a checklist in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), from empty Supabase and
 Vercel projects to the first sale on each till. CI ([ci.yml](.github/workflows/ci.yml)) runs
-`npm run check` on every push to `main` and every pull request, and on pull requests rejects edits
-to existing migrations; [e2e.yml](.github/workflows/e2e.yml) runs Playwright. Branch protection for
+`npm run check` and the public demo on every push to `main` and every pull request, and on pull
+requests rejects edits to existing migrations; [e2e.yml](.github/workflows/e2e.yml) runs Playwright. Branch protection for
 your own copy: [docs/SETUP.md](docs/SETUP.md#put-it-on-github).
 
 ## Project structure

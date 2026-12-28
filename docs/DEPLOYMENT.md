@@ -101,7 +101,8 @@ built into the pages.
 
 Never set `DEMO_MODE` or `DEMO_DATA_DIR` on Vercel (they are for the local demo and are ignored in
 production anyway). Never set `PUBLIC_DEMO` on the shop's project: it belongs to the separate
-showcase deployment ([PUBLIC_DEMO.md](PUBLIC_DEMO.md)). Vercel sets `VERCEL_GIT_COMMIT_SHA` itself;
+showcase deployment, in another Vercel team ([PUBLIC_DEMO.md](PUBLIC_DEMO.md)). With it the build
+stops, and the version that is live stays live. Vercel sets `VERCEL_GIT_COMMIT_SHA` itself;
 `/api/health` reports it.
 
 ### Platform limits the code is sized for
