@@ -563,3 +563,7 @@ node scripts/serve-public-demo.mjs 3200   # as hosted: only the packed files
 npm run test:demo                         # two such servers and a browser
 PUBLIC_DEMO=1 npm run dev                 # to work on its screens
 ```
+
+A test that needs another day or hour takes its `test` from `e2e/public-demo/moments.ts`: a server of its own,
+at that moment. Give a new state of an owner screen such a test: the unit tests draw a page without the split
+between server and browser, so they pass on a page that the built app cannot draw.
