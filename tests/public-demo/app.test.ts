@@ -148,7 +148,9 @@ describe("a visitor", () => {
   it("sells, asks for crates and approves them, publishes prices and sets the shop up, and nobody else sees it", async () => {
     await asManager();
     const before = await stock();
-    const product = before.products.find((p) => p.name === "Naranja")!;
+    // What Tienda 1 has most of: it can give a crate away, whatever time it is.
+    const most = before.inventory.filter((r) => r.shop_id === 1).reduce((a, b) => (b.remaining_grams > a.remaining_grams ? b : a));
+    const product = before.products.find((p) => p.id === most.product_id)!;
     const grams = (s: typeof before, shop: number) => s.inventory.find((r) => r.shop_id === shop && r.product_id === product.id)!.remaining_grams;
 
     const sale = { sale_id: crypto.randomUUID(), shop_id: 1, payment_method: "card", sold_at: new Date().toISOString(), device_id: "tablet", items: [{ product_id: product.id, grams_sold: 1230, price_per_kg: product.current_retail_price_per_kg }] };
@@ -159,8 +161,8 @@ describe("a visitor", () => {
     const { transfer, notification } = (await asked.json()) as { transfer: { id: string }; notification: { delivered: boolean } };
     expect(notification.delivered).toBe(false);
     expect(await approveTransfer({ transfer_id: transfer.id })).toMatchObject({ ok: true, data: { status: "approved" } });
-    // Its row stays on the dashboard with the answer.
-    expect((await loadTransfers()).transfers.map((t) => [t.id === transfer.id, t.status])).toEqual([[false, "pending"], [false, "pending"], [true, "approved"]]);
+    // Its row stays on the dashboard with the answer. (Yesterday's, turned down at 09:00, are there for ten minutes too.)
+    expect((await loadTransfers()).transfers.filter((t) => t.status !== "rejected").map((t) => [t.id === transfer.id, t.status])).toEqual([[false, "pending"], [false, "pending"], [true, "approved"]]);
 
     const drafts = (await loadDraftWorkspace()).drafts;
     expect(drafts.length).toBeGreaterThan(3);
@@ -214,9 +216,9 @@ describe("a visitor", () => {
   });
 
   it("finds two requests waiting on the dashboard, signed by the shop that asks", async () => {
-    const { transfers } = await loadTransfers();
-    expect(transfers.map((t) => t.requested_by)).toEqual(transfers.map((t) => `Caja Tienda ${t.to_shop_id}`));
-    expect(transfers.map((t) => t.status)).toEqual(["pending", "pending"]);
+    const waiting = (await loadTransfers()).transfers.filter((t) => t.status === "pending");
+    expect(waiting).toHaveLength(2);
+    expect(waiting.map((t) => t.requested_by)).toEqual(waiting.map((t) => `Caja Tienda ${t.to_shop_id}`));
   });
 });
 
