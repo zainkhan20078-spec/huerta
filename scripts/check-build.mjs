@@ -2,7 +2,8 @@
 /**
  * What did `npm run build` pack? Reads the finished build in .next and fails when
  *   shop  anything of the public demo is in it: PGlite, the invented shop, the demo's code or PINs,
- *         or a question about PUBLIC_DEMO. The build has decided it: setting it later does nothing
+ *         or a question about PUBLIC_DEMO. The build has decided it: setting it later does nothing.
+ *         Also when the function that opens crate photos lacks a part of the picture library
  *   demo  a server function lacks the invented shop or PGlite, the build has a client for a real
  *         database, or the secret that signs the demo's cookies is in a file the browser gets
  *
@@ -49,6 +50,10 @@ if (kind === "shop") {
   }
   for (const mark of [...DEMO_MARKS, FLAG]) for (const file of containing(code, mark)) problems.push(`${file} has the demo's code ("${mark}")`);
   if (containing(code, REAL_CLIENT_MARK).length === 0) problems.push(`no client for the database ("${REAL_CLIENT_MARK}")`);
+  const photos = functions.find(({ route }) => route.startsWith("api/ai/analyze-crate-photo/"));
+  const library = readdirSync("node_modules/@img").filter((name) => name.startsWith("sharp-")).flatMap((name) => readdirSync(`node_modules/@img/${name}/lib`).map((file) => `@img/${name}/lib/${file}`));
+  if (library.length === 0) problems.push("no picture library (node_modules/@img/sharp-…) is installed");
+  for (const part of library) if (!photos?.files.some((file) => file.endsWith(part))) problems.push(`the function for crate photos lacks ${part}`);
 } else {
   for (const { route, files: packed } of functions) {
     for (const needed of [".public-demo/shop.tar.gz", ".public-demo/first-screens.json", "pglite/dist/index.js", "pglite/dist/pglite.wasm", "pglite/dist/pglite.data"]) {

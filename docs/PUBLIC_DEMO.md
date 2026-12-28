@@ -92,7 +92,7 @@ renewed too.
 **Once a year, in autumn, the holiday calendar needs the next year's dates**, for the shop and the
 demo alike ([DATABASE.md](DATABASE.md), "Holiday calendar"). It now ends on **31 December 2027**.
 Without new dates the demo goes on working, but it trades on holidays. **Put a reminder for October
-2027 in your own calendar.** The project's automatic checks also fail from 1 October 2027 until the
-dates of 2028 are in, but they run only when somebody changes the app.
+2027 in your own calendar.** From then on the real shop also says so at the top of **Compra**, until
+the dates of 2028 are in.
 
 For developers: [ARCHITECTURE.md §10](../ARCHITECTURE.md#10-the-public-demo).

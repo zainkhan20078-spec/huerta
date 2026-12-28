@@ -491,7 +491,7 @@ scripts/            database type generator, demo reset, the schema loader share
 tests/              Vitest: unit, route and SQL suites (SQL on PGlite)
 e2e/                Playwright suite against the demo backend
 docs/               the documents below, the screenshots and the demo recording (docs/demo/)
-.github/workflows/  CI (ci.yml) and e2e (e2e.yml)
+.github/workflows/  CI (ci.yml), e2e (e2e.yml) and the weekly look at the holiday calendar (calendar.yml)
 ```
 
 | Document | For |

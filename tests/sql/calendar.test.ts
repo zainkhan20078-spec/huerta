@@ -24,27 +24,6 @@ const VIEW_COLUMNS = `event_date::text, event_name, demand_multiplier::text as m
 const viewRows = (where: string, params: unknown[] = []) =>
   rows<ViewRow>(db(), `select ${VIEW_COLUMNS} from public.v_calendar_events where ${where} order by event_date, event_name`, params);
 
-/** Null while the calendar reaches three months ahead of `today`; then what to do. */
-function calendarAlarm(last: string, today: string): string | null {
-  const ahead = new Date(`${today}T00:00:00Z`);
-  ahead.setUTCMonth(ahead.getUTCMonth() + 3);
-  if (last >= ahead.toISOString().slice(0, 10)) return null;
-  const year = Number(last.slice(0, 4)) + 1;
-  return `The holiday calendar ends on ${last}. Add ${year} from the official lists (BOA) in a new migration: docs/DATABASE.md, "Holiday calendar". Without it the shop's buying advice forgets the fiestas and the public demo trades on holidays.`;
-}
-
-describe("the end of the calendar", () => {
-  it("is more than three months away", async () => {
-    const last = await value<string>(db(), "(select max(event_date)::text from public.calendar_events)");
-    expect(calendarAlarm(last, new Date().toISOString().slice(0, 10))).toBeNull();
-  });
-
-  it("is announced from October of its last year, when Aragón's list for the next one is out", () => {
-    expect(calendarAlarm("2027-12-31", "2027-09-30")).toBeNull();
-    expect(calendarAlarm("2027-12-31", "2027-10-01")).toContain("Add 2028");
-  });
-});
-
 describe("production calendar migration", () => {
   it("ships the 2026-12 .. 2027-12 closures of Spain, Aragón and Zaragoza", async () => {
     const closed = await rows<{ d: string; name: string; multiplier: string }>(
