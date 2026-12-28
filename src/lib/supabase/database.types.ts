@@ -810,6 +810,10 @@ export type Database = {
           lines: number;
         }[];
       };
+      day_close: {
+        Args: { p_day: string; p_report_time?: string };
+        Returns: Json;
+      };
     };
     Enums: {
       product_category: "Fruta" | "Verdura" | "Hortaliza" | "Frutos Secos" | "Otros";

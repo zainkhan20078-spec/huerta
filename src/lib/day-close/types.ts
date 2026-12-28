@@ -1,0 +1,152 @@
+import type { Unit } from "@/lib/quantity";
+import type { ShopDayState } from "@/lib/shop-day";
+
+/**
+ * The view model of /admin/cierre. Plain serialisable data: built on the server
+ * (./build.ts) and read by the screen, the filters (./view.ts) and the CSV (./csv.ts).
+ * Quantities are integers in the product's unit (grams for everything weighed) and
+ * money is integer cents.
+ */
+
+/** Madrid time at which the closing report is sent (vercel.json runs it at 21:30). */
+export const REPORT_TIME = "21:30";
+
+/** High waste: at least this much… */
+export const HIGH_WASTE_MIN: Record<Unit, number> = { g: 500 };
+/** …and more than this share of what was there to sell (opening + received + transfers in). */
+export const HIGH_WASTE_PERCENT = 5;
+/** Sold out: at most this much left in a shop that sold the product that day. */
+export const SOLD_OUT_MAX: Record<Unit, number> = { g: 99 };
+
+/** One shop's figures of one product, or their sum over shops or products. */
+export interface Figures {
+  opening: number;
+  /** Deliveries published that day (records). */
+  received: number;
+  /** Approved transfers (records). */
+  transferIn: number;
+  transferOut: number;
+  /** Till sale lines, the figure of the nightly report (records). */
+  sold: number;
+  /** From the ledger: a waste entry has no other record. */
+  waste: number;
+  /** Stock at the end of the day, from the ledger. */
+  closing: number;
+  /** Ledger movements of any other kind, by kind (signed). Empty for the kinds known today. */
+  other: Record<string, number>;
+  /** closing − (opening + received + transferIn − transferOut − sold − waste + other). 0 when it adds up. */
+  difference: number;
+  revenueCents: number;
+  /** Margin of the lines whose cost is known; null when none of them has one. */
+  marginCents: number | null;
+  linesWithoutCost: number;
+}
+
+export type Source = "sold" | "received" | "transferIn" | "transferOut";
+
+/** A figure on which the records and the ledger disagree. */
+export interface SourceGap {
+  shopIndex: number;
+  source: Source;
+  records: number;
+  ledger: number;
+}
+
+export interface DayCloseProduct {
+  id: string;
+  name: string;
+  category: string;
+  /** What every quantity of this product is in. */
+  unit: Unit;
+  /** One per shop, in the order of DayCloseView.shops. */
+  shops: Figures[];
+  /** The shops whose stock is known, added up (all of them today). */
+  total: Figures;
+  /** True when only shops left out of the total have this product: its total is unknown, not zero. */
+  totalUnknown: boolean;
+  /** Crates left at each shop that were not in stock at the end of the day. */
+  unpublishedCrates: number[];
+  gaps: SourceGap[];
+  /** Shop indexes with each exception. */
+  negative: number[];
+  highWaste: number[];
+  soldOut: number[];
+  offList: number[];
+}
+
+export interface ShopSummary {
+  name: string;
+  revenueCents: number;
+  tickets: number;
+  marginCents: number;
+  /** null when no sale line had a known cost. */
+  marginPercent: number | null;
+  linesWithoutCost: number;
+  cashCents: number;
+  cardCents: number;
+  bizumCents: number;
+  /** What the till headers add up to; revenueCents and tickets when the day adds up. */
+  paidCents: number;
+  paidTickets: number;
+}
+
+export interface OffListSale {
+  shopIndex: number;
+  productId: string;
+  name: string;
+  soldPriceCents: number;
+  listPriceCents: number;
+  lines: number;
+}
+
+export interface UnpublishedDelivery {
+  shopIndex: number;
+  productId: string;
+  name: string;
+  crates: number;
+}
+
+/** "unchecked": there are no sales per product to check against. */
+export type Verdict = "balanced" | "unbalanced" | "unchecked";
+
+export interface DayCloseShop {
+  id: number;
+  name: string;
+  state: ShopDayState;
+  /** The holiday that closed it, when one did. */
+  closure: string | null;
+  verdict: Verdict;
+  /** False: sales, takings and margin are unknown, not zero. */
+  salesKnown: boolean;
+  /** False: a past day without sales data, so its closing stock is unknown too. */
+  stockKnown: boolean;
+}
+
+export interface MoneyGap {
+  shopIndex: number;
+  revenueCents: number;
+  paidCents: number;
+  tickets: number;
+  paidTickets: number;
+}
+
+export interface DayCloseView {
+  day: string;
+  shops: DayCloseShop[];
+  summary: { shops: ShopSummary[]; total: ShopSummary };
+  products: DayCloseProduct[];
+  /** Ledger movement kinds of the day that have no column of their own, sorted. */
+  otherKinds: string[];
+  offList: OffListSale[];
+  unpublished: UnpublishedDelivery[];
+  /** Tickets that reached the server after the closing report's time; laterDay = after midnight. */
+  lateSales: { tickets: number; totalCents: number; laterDayTickets: number };
+  checks: {
+    /** Unbalanced when any shop with sales data is; else unchecked when a shop lacks it. */
+    verdict: Verdict;
+    /** Shop × product pairs compared (shops with sales data). */
+    rowsChecked: number;
+    rowsWithDifference: number;
+    moneyGaps: MoneyGap[];
+  };
+}
