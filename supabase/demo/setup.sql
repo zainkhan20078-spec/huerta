@@ -797,8 +797,9 @@ begin
   update public.public_demo_state set app_seen_at = clock_timestamp() where id;
   -- Nobody came for longer than the history the simulator fills in: the days between would
   -- stay without sales, and the day close would call every stock unknown. Start again; this
-  -- visit and the next fill in the week, as on the very first one.
-  if v_state.simulated_until < now() - interval '7 days' then
+  -- visit and the next fill in the week, as on the very first one. Compared with the start of
+  -- the simulator's first day, not with 7 x 24 hours ago: one visit fills in only part of it.
+  if v_state.simulated_until < ((now() at time zone 'Europe/Madrid')::date - 7)::timestamp at time zone 'Europe/Madrid' then
     if not public.public_demo_wipe() then
       return jsonb_build_object('status', 'not_demo');
     end if;

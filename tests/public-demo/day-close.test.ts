@@ -103,4 +103,16 @@ describe("a demo nobody opened for more than a week", () => {
     expect(await count(pg, "sales")).toBeLessThan(200);
     expect(await scalar<boolean>(pg, "public.public_demo_marker()")).toBe(true);
   });
+
+  it("goes on with a week it has begun, whatever the hour", async () => {
+    // One visit fills in part of the first day, and by the afternoon that is more than 7 x 24 hours ago.
+    await pg.exec(`update public.public_demo_state
+                     set last_tick_at = null,
+                         simulated_until = ((now() at time zone 'Europe/Madrid')::date - 7)::timestamp at time zone 'Europe/Madrid' + interval '1 minute'
+                   where id`);
+    const lastReset = () => scalar<string>(pg, "(select last_reset_at::text from public.public_demo_state)");
+    const before = await lastReset();
+    expect(await scalar<string>(pg, "public.public_demo_tick(20)->>'status'")).toBe("ok");
+    expect(await lastReset()).toBe(before);
+  });
 });
