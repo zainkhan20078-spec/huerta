@@ -15,7 +15,7 @@ import { log } from "../log";
  * browser keeps the one that answers last: the other change is lost, whole, and every screen shows
  * the shop without it at its next load or poll.
  *
- * About fifty sales or eighteen scanned invoices fit: in the cookie, and in the time a server may
+ * About fifty sales or fifteen scanned invoices fit: in the cookie, and in the time a server may
  * take to apply them while others wait. After that the oldest sales and waste entries are
  * forgotten first; when there are none left, the visitor is asked to start again.
  */
@@ -56,10 +56,11 @@ const MAX_JSON_BYTES = 256 * 1024;
 const MAC_CHARS = 22;
 
 /**
- * What a list costs a server to apply, about 3 ms for each unit: one for every change, and one for
- * every 2 500 bytes in it (some thirty lines of a ticket).
+ * What a list costs a server to apply, about 3 ms for each unit: one for a sale, less than half for
+ * any other change, and one for every 2 500 bytes in it (some thirty lines of a ticket).
  */
-export const costOf = (changes: readonly Change[]): number => changes.reduce((sum, change) => sum + 1 + Buffer.byteLength(JSON.stringify(change.args)) / 2_500, 0);
+export const costOf = (changes: readonly Change[]): number =>
+  changes.reduce((sum, { rpc, args }) => sum + (rpc === "record_sale" ? 1 : 0.4) + Buffer.byteLength(JSON.stringify(args)) / 2_500, 0);
 const MAX_COST = 60;
 
 const ChangesSchema = z.array(z.tuple([z.number().int().min(0).max(VISITOR_RPCS.length - 1), z.number().int(), z.record(z.string(), z.unknown())]));

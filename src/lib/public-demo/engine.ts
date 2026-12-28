@@ -3,8 +3,10 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { z } from "zod";
+import { SHOP_IDS } from "../contracts";
 import type { DemoDb } from "../demo/db";
 import { handleRest, type RestRequest } from "../demo/postgrest";
+import { isOn, type FeatureOverride } from "../features/resolve";
 import { log } from "../log";
 import { copyText, currentTradingDay, emptyRows, HISTORY_DAYS, TRADE_COLUMNS, tradeUpTo, type DemoShopData, type TradeSlot, type TradeTable } from "./trade";
 import { costOf, VISITOR_RPCS, VisitorCodec, type Change, type VisitorRpc } from "./visitor";
@@ -195,12 +197,14 @@ export class DemoShop {
   }
 
   private async serve(req: RestRequest, visitor: Visitor): Promise<DemoAnswer> {
+    const name = req.segments[0] === "rpc" ? req.segments[1] : undefined;
+    const rpc = VISITOR_RPCS.find((visitorRpc) => visitorRpc === name);
+    // Before the try: a request that cannot be read says nothing about the database.
+    const args = rpc ? z.record(z.string(), z.unknown()).parse(JSON.parse(await req.readBody())) : {};
     try {
       await this.catchUp();
       await this.mount(visitor);
-      const name = req.segments[0] === "rpc" ? req.segments[1] : undefined;
-      const rpc = VISITOR_RPCS.find((visitorRpc) => visitorRpc === name);
-      if (rpc) return await this.change(rpc, z.record(z.string(), z.unknown()).parse(JSON.parse(await req.readBody())), visitor);
+      if (rpc) return await this.change(rpc, args, visitor);
       const response = await handleRest(this.db, req);
       if (response.status >= 500) this.distrust();
       return { response: STOCK_SNAPSHOTS.has(name) ? await this.upToNow(response, visitor) : response, cookie: null };
@@ -286,13 +290,32 @@ export class DemoShop {
     // Nobody's until every change is in: if one breaks, the next visitor must not get the rest.
     this.mounted = OUTDATED;
     await this.pg.exec("begin");
-    for (const change of visitor.changes) {
+    for (const [i, change] of visitor.changes.entries()) {
       const response = await this.apply(change);
       // Yesterday's change may no longer fit today's shop: the rest still counts.
       if (!response.ok) log.info("public_demo.change_skipped", { rpc: change.rpc, status: response.status });
+      if (change.rpc === "set_feature_settings") await this.sendCustomersAway(change.at, visitor.changes.slice(i + 1).find((later) => later.rpc === "set_feature_settings")?.at);
       await this.breathe();
     }
     this.mounted = visitor.key;
+  }
+
+  /**
+   * Where the visitor has switched the till off, the invented customers leave no tickets from
+   * `since` until the switches change again. The visitor's own later sales are not in yet.
+   */
+  private async sendCustomersAway(since: number, until?: number): Promise<void> {
+    const { rows } = await this.pg.query<FeatureOverride>("select key, shop_id, enabled, baseline from public.feature_settings where key = 'till'");
+    const off = SHOP_IDS.filter((shop) => !isOn(rows, "till", shop));
+    if (off.length === 0) return;
+    await this.pg.exec("set local session_replication_role = replica");
+    await this.pg.query(
+      `with tickets as (delete from public.sales where shop_id = any ($1::smallint[]) and created_at > $2 and created_at <= $3 returning id),
+            items as (delete from public.sale_items i using tickets t where i.sale_id = t.id returning i.id)
+       delete from public.inventory_ledger l using items i where l.reference_id = i.id and l.movement_type = 'sale'`,
+      [off, new Date(since).toISOString(), until === undefined ? "infinity" : new Date(until).toISOString()],
+    );
+    await this.pg.exec("set local session_replication_role = origin");
   }
 
   private async unmount(): Promise<void> {

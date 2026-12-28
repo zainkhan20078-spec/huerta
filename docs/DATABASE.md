@@ -271,7 +271,7 @@ the nightly report need `daily_price_mismatches`).
 contains no product ids: product rules use `affected_product_patterns`, resolved by `v_calendar_events`.
 `20261228210000_calendar_2027_official.sql` checked 2027 against the official lists (BOA núm. 180 and 230 of 2026) and
 added Monday 16 August, which replaces Sunday 15. **The calendar ends on 31 December 2027**: the lists for 2028 are
-expected in autumn 2027.
+expected in autumn 2027, and `tests/sql/calendar.test.ts` fails from 1 October 2027 until they are in.
 **It must be extended every year** (before December): verify the Aragón calendar (BOA, published in autumn;
 Sunday holidays may move to Monday) and Zaragoza's two local holidays (city council), then add a **new**
 migration (e.g. `supabase/migrations/20271201000000_calendar_2028.sql`) with the same

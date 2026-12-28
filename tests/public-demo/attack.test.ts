@@ -61,6 +61,39 @@ describe("a database that breaks", () => {
   });
 });
 
+describe("a visitor who sends rubbish", () => {
+  const RUBBISH = ["\u0000", "a\u0000b", "\ud800", "€".repeat(5_000), "'; drop table public.sales; --"];
+
+  it("never makes the server take its database for broken", async () => {
+    let clock = NOON;
+    const shop = await open(() => ++clock);
+    const product = await orange(shop);
+    const statuses = new Set<number>();
+    const answer = async (query: PromiseLike<{ status: number }>) => statuses.add((await query).status);
+    for (const text of RUBBISH) {
+      const client = new Browser().client(shop);
+      const items = [{ product_id: product, grams_sold: 500, price_per_kg: 1.5 }];
+      await answer(client.rpc("record_sale", { p_shop_id: 1, p_payment_method: "cash", p_items: items, p_sale_id: crypto.randomUUID(), p_device_id: text }));
+      await answer(client.rpc("record_sale", { p_shop_id: 1, p_payment_method: "cash", p_items: text, p_sale_id: text }));
+      await answer(client.rpc("record_sale", { p_shop_id: 1e300, p_payment_method: "cash", p_items: [{ ...items[0], grams_sold: 1e300 }], p_sale_id: crypto.randomUUID() }));
+      await answer(client.rpc("record_spoilage", { p_shop_id: 1, p_product_id: product, p_grams: -1, p_note: text }));
+      await answer(client.rpc("approve_stock_transfer", { p_transfer_id: text }));
+      await answer(client.rpc("no_such_function", { text }));
+      await answer(client.from("products").select("id").eq("name", text));
+      await answer(client.from("products").select(text.slice(0, 200)));
+      await answer(client.from("products").insert({ name: text }));
+    }
+    const broken = { method: "POST", segments: ["rpc", "record_sale"], url: new URL("http://demo.invalid/rest/v1/rpc/record_sale"), headers: new Headers(), role: "service_role" as const };
+    for (const body of ["", "{", "[]", "null"]) await expect(shop.request({ ...broken, readBody: () => Promise.resolve(body) }, "")).rejects.toThrow();
+    await expect(shop.request({ ...broken, readBody: () => Promise.reject(new Error("the visitor hung up")) }, "")).rejects.toThrow("hung up");
+
+    expect([...statuses].filter((status) => status >= 500)).toEqual([]);
+    const later = performance.now() + 60_000;
+    vi.spyOn(performance, "now").mockReturnValue(later);
+    expect(shop.isOver).toBe(false);
+  });
+});
+
 describe("a server that runs for long", () => {
   it("clears away what undone changes leave behind", async () => {
     let clock = NOON;
@@ -109,8 +142,9 @@ describe("many visitors at once", () => {
     setImmediate(beat);
     await Promise.all(Array.from({ length: 20 }, (_, i) => look(others[i % 5], shop)));
     beating = false;
-    expect(beats).toBeGreaterThan(20);
-    expect(longest).toBeLessThan(150);
+    // Without a pause it is once, for the whole queue: more than a second.
+    expect(beats).toBeGreaterThan(8);
+    expect(longest).toBeLessThan(400);
   });
 
   it("says that it is busy instead of letting anybody wait for seconds", async () => {

@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { approveTransfer } from "@/app/admin/actions";
 import { changeFeatureSwitches } from "@/app/admin/ajustes/actions";
-import { createManualItem, publishDrafts } from "@/app/admin/unloading/actions";
+import { confirmUnloading, createManualItem, publishDrafts } from "@/app/admin/unloading/actions";
 import { POST as parseInvoices } from "@/app/api/ai/parse-invoices/route";
 import { GET as morningForecast } from "@/app/api/cron/morning-forecast/route";
 import { GET as nightlyReport } from "@/app/api/cron/nightly-report/route";
@@ -22,6 +22,7 @@ import { saveClosingDays } from "@/components/admin/settings/actions";
 import { ErrorScreen } from "@/components/ui/ErrorScreen";
 import { loadDashboard, loadDraftWorkspace } from "@/lib/admin/queries";
 import { requireOwner } from "@/lib/auth/session";
+import { ParseInvoicesResponseSchema } from "@/lib/contracts";
 import { demoDefaults, isOn } from "@/lib/features/resolve";
 import { loadFeatureMenu, loadFeatureOverrides } from "@/lib/features/server";
 import { PosInventoryResponseSchema } from "@/lib/pos/schemas";
@@ -110,7 +111,7 @@ describe("the first screens", () => {
     const [shops, switches] = [await loadShopsOrLabels(createDemoClient(), "launcher"), await loadFeatureOverrides()];
     expect(isShopOpen()).toBe(false);
     expect(shops.map((s) => s.name)).toEqual(["Tienda 1", "Tienda 2", "Tienda 3"]);
-    expect(([1, 2, 3] as const).map((shop) => isOn(switches, "till", shop))).toEqual([true, true, false]);
+    expect(([1, 2, 3] as const).map((shop) => isOn(switches, "till", shop))).toEqual([true, true, true]);
 
     await openDemoShop();
     expect(isShopOpen()).toBe(true);
@@ -219,6 +220,24 @@ describe("machines", () => {
     expect((await nightlyReport(cron)).status).toBe(401);
     expect((await morningForecast(cron)).status).toBe(401);
     expect((await botWebhook(new Request("http://demo.test/", { method: "POST", headers: { "x-telegram-bot-api-secret-token": "x" }, body: "{}" }))).status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe("a visitor who goes on and on", () => {
+  it("can scan and unload fifteen invoices, line by line, before the list is full", async () => {
+    await asManager();
+    const jpeg = Buffer.from("ffd8ffe000104a46494600010100000100010000ffd9", "hex");
+    for (let round = 0; round < 15; round++) {
+      const form = new FormData();
+      form.append("files", new File([Buffer.concat([jpeg, Buffer.from(`photo ${round}`)])], "factura.jpg", { type: "image/jpeg" }));
+      const answer = await parseInvoices(new Request("http://demo.test/", { method: "POST", body: form }));
+      expect([round, answer.status]).toEqual([round, 200]);
+      const { invoices } = ParseInvoicesResponseSchema.parse(await answer.json());
+      for (const line of invoices.flatMap((invoice) => invoice.lines)) {
+        const unloaded = await confirmUnloading({ invoice_line_id: line.invoice_line_id, shop_id: 1, confirmed_crates: line.crates_bought, ai_detected_crates: null, photo_url: null, product_image_url: null });
+        expect([round, unloaded.ok]).toEqual([round, true]);
+      }
+    }
   });
 });
 
