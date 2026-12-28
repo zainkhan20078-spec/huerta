@@ -4,7 +4,8 @@ import type { FakeResult } from "../support/fake-supabase";
 
 /**
  * F13: the launcher, the till's PIN screen and the till's tab title show the configured
- * shops.name, and fall back to the spec labels ("Shop 1") when the names cannot be read.
+ * shops.name, and fall back to "Tienda 1" (never the spec's English "Shop 1") when the names
+ * cannot be read.
  */
 
 type ShopRow = { id: number; name: string };
@@ -82,8 +83,8 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("configured shop names", () => {
-  it("the launcher labels each till with its shop name (a blank name keeps the spec label), per request", async () => {
-    expect(await launcherTills()).toEqual(["/pos/1: Delicias", "/pos/2: Actur", "/pos/3: Shop 3"]);
+  it("the launcher labels each till with its shop name (a blank name reads Tienda 3), per request", async () => {
+    expect(await launcherTills()).toEqual(["/pos/1: Delicias", "/pos/2: Actur", "/pos/3: Tienda 3"]);
     expect(db.connection).toHaveBeenCalled();
   });
 
@@ -106,10 +107,10 @@ describe("when the shop names cannot be read", () => {
     db.shops = null;
   });
 
-  it("every screen still renders, with the spec labels, and the failure is logged per screen", async () => {
-    expect(await launcherTills()).toEqual(["/pos/1: Shop 1", "/pos/2: Shop 2", "/pos/3: Shop 3"]);
-    expect(await loginDetail("/pos/3")).toBe("Caja de Shop 3");
-    expect(await tillTitle("2")).toBe("Caja Shop 2");
+  it("every screen still renders, with Tienda labels, and the failure is logged per screen", async () => {
+    expect(await launcherTills()).toEqual(["/pos/1: Tienda 1", "/pos/2: Tienda 2", "/pos/3: Tienda 3"]);
+    expect(await loginDetail("/pos/3")).toBe("Caja de Tienda 3");
+    expect(await tillTitle("2")).toBe("Caja Tienda 2");
     const sources = vi.mocked(console.warn).mock.calls.map((call) => JSON.parse(String(call[0])));
     expect(sources).toMatchObject([
       { event: "shops.names_unavailable", source: "launcher" },

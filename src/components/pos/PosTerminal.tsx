@@ -17,12 +17,13 @@ import type { PosInventoryResponse, SpoilageResponse } from "@/lib/pos/schemas";
 import { spoilageLedgerEvent, spoilageRecordedMessage, type SpoilageTarget } from "@/lib/pos/spoilage-client";
 import { EMPTY_TICKET, MAX_TICKET_LINES, ticketReducer, ticketTotal } from "@/lib/pos/ticket";
 import { checkScaleWeight, checkWeighing, type WeighingCheck } from "@/lib/pos/weighing";
-import { shopName, type Shop } from "@/lib/shops";
+import type { Shop } from "@/lib/shops";
 import { CatalogStatusBanner } from "./CatalogStatusBanner";
 import { PosTopBar, type PosTab } from "./PosTopBar";
 import { SaleView, type TapNotice } from "./SaleView";
 import { ScaleSettingsModal } from "./ScaleSettingsModal";
 import { ScaleSimulatorPanel } from "./ScaleSimulatorPanel";
+import { displayShopName } from "./shop-display-name";
 import { SpoilageConfirmModal } from "./SpoilageConfirmModal";
 import { StockHub } from "./StockHub";
 import { TicketPanel } from "./TicketPanel";
@@ -130,7 +131,7 @@ export function PosTerminal({ shopId, shops, initial, initialLoadFailed, simulat
     <div className={cn("flex h-dvh flex-col overflow-hidden bg-canvas text-ink", TICKET_SIZE)}>
       <PosTopBar
         shopId={shopId}
-        shopName={shopName(shops, shopId)}
+        shopName={displayShopName(shops, shopId)}
         scale={scale}
         queue={queue}
         tab={tab}

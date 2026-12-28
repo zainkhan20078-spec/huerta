@@ -8,7 +8,8 @@ import { log } from "@/lib/log";
 import { loadPosInventory } from "@/lib/pos/queries";
 import type { PosInventoryResponse } from "@/lib/pos/schemas";
 import { isPublicDemoForDisplay } from "@/lib/public-demo/state";
-import { normalizeShops, shopName, type Shop } from "@/lib/shops";
+import { displayShopName } from "@/components/pos/shop-display-name";
+import { normalizeShops, type Shop } from "@/lib/shops";
 import { loadShops, loadShopsOrLabels } from "@/lib/supabase/shops";
 import { getServiceClient } from "@/lib/supabase/server";
 
@@ -38,12 +39,12 @@ async function loadInitialData(session: Session, shopId: ShopId): Promise<Initia
   }
 }
 
-/** Tab title "Caja <configured shop name>"; the spec label ("Shop 1") if the names cannot be read. */
+/** Tab title "Caja <configured shop name>"; "Caja Tienda 1" if the names cannot be read. */
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const id = parseShopId((await params).shopId);
   if (id === null) return { title: "Caja" };
   const shops = await loadShopsOrLabels(getServiceClient(), "pos.title");
-  return { title: `Caja ${shopName(shops, id)}` };
+  return { title: `Caja ${displayShopName(shops, id)}` };
 }
 
 export default async function PosPage({ params }: { params: Params }) {

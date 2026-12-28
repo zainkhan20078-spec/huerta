@@ -11,8 +11,8 @@ export const LOGIN_MESSAGES = {
   unavailable: "No se puede verificar el PIN ahora. Inténtalo en un momento.",
   lockedClient: "Demasiados intentos. Espera 15 minutos.",
   // Global lock: it lasts as long as someone keeps failing, so no fixed wait is promised.
-  lockedGlobal: "Demasiados intentos fallidos en el sistema. Inténtalo más tarde o entra desde un dispositivo que ya hayas usado.",
-  lockedStaffPinOnly: "Demasiados intentos fallidos en el sistema. En este dispositivo ahora solo funciona el PIN de tienda.",
+  lockedGlobal: "Demasiados intentos. Prueba más tarde o desde otro dispositivo ya usado.",
+  lockedStaffPinOnly: "Este dispositivo ahora solo admite el PIN de tienda.",
   wrongPin: "PIN incorrecto.",
   chooseShop: "El PIN de tienda solo abre una caja. Elige la tienda desde el inicio.",
 } as const;
