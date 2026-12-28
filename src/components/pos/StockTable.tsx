@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowRightLeft } from "lucide-react";
+import type { ReactNode } from "react";
 import { PromoBadge } from "@/components/ui/Badge";
 import { cn } from "@/lib/cn";
 import { SHOP_IDS, type Product, type ShopId } from "@/lib/contracts";
@@ -12,15 +13,19 @@ import { shopName, type Shop } from "@/lib/shops";
 const CRATES = new Intl.NumberFormat("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /**
- * One shop's stock of one product: crates (the unit is in the column head), kilos under it.
- * Colour is only this shop's ("Agotado" red, "Bajo" amber); another shop with nothing is "–".
+ * One shop's stock of one product: crates (the unit is in the column head), kilos under it,
+ * the transfer arrows beside the crates. Colour is only this shop's ("Agotado" red, "Bajo"
+ * amber); another shop with nothing is "–".
  */
-function Figures({ grams, level, crates, here }: { grams: number; level: StockLevel; crates: number; here: boolean }) {
+function Figures({ grams, level, crates, here, arrows }: { grams: number; level: StockLevel; crates: number; here: boolean; arrows?: ReactNode }) {
   if (level === "out") return here ? <span className="font-semibold text-alert-ink">Agotado</span> : <span className="text-ink-muted">–</span>;
   return (
     <span className="flex flex-col items-end">
-      <span className="num text-lg font-bold">{CRATES.format(crates)}</span>
-      <span className="num text-sm text-ink-muted">{formatKg(grams)}</span>
+      <span className="num inline-flex items-center gap-2 text-lg font-bold">
+        {arrows}
+        {CRATES.format(crates)}
+      </span>
+      <span className="num text-sm whitespace-nowrap text-ink-muted">{formatKg(grams)}</span>
       {here && level === "low" && <span className="text-sm font-semibold text-warn-ink">Bajo</span>}
     </span>
   );
@@ -61,7 +66,7 @@ export function StockTable({
         <colgroup>
           <col />
           {SHOP_IDS.map((id) => (
-            <col key={id} className="w-18 sm:w-36" />
+            <col key={id} className="w-20 sm:w-36" />
           ))}
         </colgroup>
         <thead>
@@ -70,7 +75,7 @@ export function StockTable({
               Producto, en cajas
             </th>
             {SHOP_IDS.map((id) => (
-              <th key={id} scope="col" className={cn("px-2 py-2 text-right text-sm font-semibold", id === shopId ? "text-ink" : "text-ink-muted")}>
+              <th key={id} scope="col" className={cn("px-1 py-2 text-right text-sm font-semibold sm:px-2", id === shopId ? "text-ink" : "text-ink-muted")}>
                 {shopName(shops, id)}
                 {id === shopId && <span className="sr-only"> (esta tienda)</span>}
               </th>
@@ -101,13 +106,18 @@ export function StockTable({
                         type="button"
                         onClick={() => onRequestTransfer(p, id)}
                         aria-label={`Pedir traspaso de ${p.name} desde ${shopName(shops, id)}: ${formatCratesCount(crates)} disponibles`}
-                        className="flex min-h-16 w-full items-center justify-end gap-2 px-2 text-right transition-transform duration-75 active:scale-[0.98] active:bg-canvas"
+                        className="flex min-h-16 w-full items-center justify-end px-1 text-right transition-transform duration-75 active:scale-[0.98] active:bg-canvas sm:px-2"
                       >
-                        <ArrowRightLeft className={cn("size-5 shrink-0 max-sm:size-4", ask && short ? "text-primary" : "text-ink-faint")} aria-hidden />
-                        <Figures grams={grams} level={level} crates={crates} here={false} />
+                        <Figures
+                          grams={grams}
+                          level={level}
+                          crates={crates}
+                          here={false}
+                          arrows={<ArrowRightLeft className={cn("size-5 shrink-0 max-sm:size-4", ask && short ? "text-primary" : "text-ink-faint")} aria-hidden />}
+                        />
                       </button>
                     ) : (
-                      <div className="flex min-h-16 items-center justify-end px-2 text-right">
+                      <div className="flex min-h-16 items-center justify-end px-1 text-right sm:px-2">
                         <Figures grams={grams} level={level} crates={crates} here={here} />
                       </div>
                     )}

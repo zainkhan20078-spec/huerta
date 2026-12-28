@@ -185,7 +185,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         neverLoaded={initialLoadFailed && catalog.lastSyncAt === null}
       />
       <ScaleSimulatorPanel controller={scale} demo={demo} />
-      {!tillOn && (
+      {/* On the product screen the merma banner says it (SaleView). */}
+      {!tillOn && shownTab !== "venta" && (
         <div className="mx-3 mt-3">
           <Notice tone="info">La caja está apagada en esta tablet: aquí no se vende.</Notice>
         </div>
@@ -201,6 +202,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
             onCategoryChange={setCategory}
             popular={popular}
             spoilageActive={spoilageActive}
+            tillOff={!tillOn}
             onExitSpoilage={tillOn ? toggleSpoilage : undefined}
             notice={notice}
             flashProductId={flashProductId}

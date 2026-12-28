@@ -74,7 +74,7 @@ export function PosTopBar({
     onTabChange(key);
   };
   return (
-    <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1.5 max-sm:px-3 max-sm:py-1.5">
+    <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1 max-sm:px-3 max-sm:py-1">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:flex-nowrap max-sm:gap-x-2">
         {/* The demo tag sits beside the heading, never inside it (the h1 stays "Caja Tienda 1").
             With the till off the shop's name alone says it. */}

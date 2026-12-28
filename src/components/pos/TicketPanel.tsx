@@ -137,7 +137,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
         </ol>
       </div>
 
-      <footer className="flex flex-col gap-2 border-t border-line px-4 py-3 max-sm:grid max-sm:grid-cols-2 max-sm:p-2">
+      <footer className="flex flex-col gap-2 border-t border-line px-4 py-3 max-sm:grid max-sm:grid-cols-2 max-sm:gap-1 max-sm:p-1">
         {storageWarning && (
           <div className="max-sm:col-span-2 sm:order-first">
             <Notice tone="warn">Este navegador no permite guardar ventas sin conexión: no recargues la página hasta que se sincronicen.</Notice>
@@ -170,7 +170,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
             aria-label={`Ver el ticket: ${lineCount}, ${formatEur(total)}`}
             disabled={empty}
             onClick={() => setLinesOpen(true)}
-            className="absolute inset-0 rounded-key active:bg-ink/5 sm:hidden"
+            className="absolute -inset-px rounded-key active:bg-ink/5 sm:hidden"
           />
         </div>
         <Button variant="primary" size="xl" fullWidth icon={<ReceiptEuro className="size-7" aria-hidden />} disabled={empty} loading={checkingOut} onClick={onCheckout} className="max-sm:min-h-16">

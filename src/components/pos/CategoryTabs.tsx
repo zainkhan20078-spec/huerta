@@ -28,7 +28,7 @@ export function CategoryTabs({ value, onChange, label = "Categoría" }: { value:
       onChange={onChange}
       fullWidth
       size="lg"
-      className="max-sm:*:min-w-0 max-sm:*:flex-auto max-sm:*:px-1 max-sm:*:text-base max-sm:*:font-stretch-semi-condensed max-[23rem]:*:text-sm"
+      className="max-sm:*:flex-auto max-sm:*:px-1 max-sm:*:text-base max-sm:*:font-stretch-semi-condensed max-[23rem]:*:text-sm"
       options={POS_CATEGORIES.filter((c) => offers || c !== "Ofertas").map((c) => ({ value: c, label: c, icon: <TabIcon tab={c} /> }))}
     />
   );

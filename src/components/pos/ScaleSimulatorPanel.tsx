@@ -1,8 +1,7 @@
 "use client";
 
-import { RotateCcw, SlidersHorizontal, Weight } from "lucide-react";
+import { RotateCcw, SlidersHorizontal, TriangleAlert, Weight } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import { Notice } from "@/components/ui/Notice";
 import { useScaleSnapshot, useSimulatorGrams } from "@/hooks/useSerialScale";
 import { cn } from "@/lib/cn";
 import { formatKg } from "@/lib/money";
@@ -16,7 +15,7 @@ const QUICK_WEIGHTS = [
 ] as const;
 
 // Phones: one row that scrolls sideways, quick weights first, so the grid keeps its height.
-const QUICK_KEY = "num shrink-0 max-sm:min-w-16 max-sm:shrink max-sm:gap-1 max-sm:px-1";
+const QUICK_KEY = "num shrink-0 whitespace-nowrap max-sm:min-w-16 max-sm:shrink max-sm:gap-1 max-sm:px-1 max-sm:text-sm";
 const QUICK_ICON = "size-5 max-sm:hidden";
 
 /**
@@ -31,12 +30,16 @@ export function ScaleSimulatorPanel({ controller, demo = false }: { controller: 
   if (scale.status !== "simulated") return null;
   return (
     <section aria-label="Simulador de balanza" className={cn("border-b", demo ? "border-line bg-surface" : "border-warn/40 bg-warn-soft")}>
-      {/* Permanent while simulating: nobody may take these weights for real ones. One line from
-          tablets up, so the ticket below keeps its room at 1024x768. */}
-      <div className="px-4 pt-2 max-sm:px-2 max-sm:pt-1.5">
-        <Notice tone="error" fill title={<span className="max-sm:text-sm">SIMULADOR: LOS PESOS SON INVENTADOS. No cobres ni apuntes nada real.</span>} />
-      </div>
-      <div className="flex flex-wrap items-center gap-3 px-4 py-2 max-sm:flex-nowrap max-sm:gap-2 max-sm:px-2 max-sm:py-1">
+      {/* Permanent while simulating: nobody may take these weights for real ones. One thin line
+          (two on phones), so the products keep their room. */}
+      <p role="alert" className="flex items-center gap-2 border-b border-alert/40 bg-alert-soft px-4 py-1 text-sm font-semibold text-alert-ink max-sm:px-2">
+        <TriangleAlert className="size-5 shrink-0" aria-hidden />
+        {/* Phones drop the second sentence from sight, not from the announcement. */}
+        <span>
+          SIMULADOR: LOS PESOS SON INVENTADOS. <span className="max-sm:sr-only">No cobres ni apuntes nada real.</span>
+        </span>
+      </p>
+      <div className="flex flex-wrap items-center gap-3 px-4 py-1 max-sm:flex-nowrap max-sm:gap-2 max-sm:px-2">
         <span className={cn("inline-flex items-center gap-2 font-semibold max-sm:sr-only", demo ? "text-ink-muted" : "text-warn-ink")}>
           <SlidersHorizontal className="size-5" aria-hidden />
           Simulador
