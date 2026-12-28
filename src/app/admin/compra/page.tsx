@@ -24,7 +24,8 @@ export default async function PurchasePage({ searchParams }: { searchParams: Pro
 
   const now = new Date();
   const { day, problem } = parsePurchaseDay(dia, madridToday(now), defaultPurchaseDay(now));
-  const [view, overrides] = await Promise.all([loadPurchase(getServiceClient(), day, now), pageFeatureOverrides()]);
+  const switches = pageFeatureOverrides();
+  const [view, overrides] = await Promise.all([loadPurchase(getServiceClient(), day, now, switches), switches]);
 
   if (view.closed !== null) return <ClosedPurchase view={view} problem={problem} />;
   return <PurchaseWorkspace key={day} view={view} problem={problem} demo={isPublicDemo()} dayClose={isOn(overrides, "day_close") ? DAY_CLOSE_PATH : null} />;
