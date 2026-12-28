@@ -4,7 +4,7 @@ import { parsePurchaseDay, purchaseDays } from "@/lib/purchase/day";
 import { reasonText, relativeDay } from "@/lib/purchase/reasons";
 import { outOfStockDays, type StockHistory } from "@/lib/purchase/stock-outs";
 import type { PurchaseRow } from "@/lib/purchase/types";
-import { filterPurchase, sortPurchase } from "@/lib/purchase/view";
+import { purchaseGroups, type PurchaseList } from "@/lib/purchase/view";
 
 const row = (over: Partial<PurchaseRow>): PurchaseRow => ({
   source: "sales",
@@ -112,17 +112,18 @@ describe("buying list", () => {
   ];
   const names = (list: readonly PurchaseRow[]) => list.map((r) => r.name);
 
-  it("puts the biggest changes first and sorts by crates, stock or name", () => {
-    expect(names(sortPurchase(rows, "change"))).toEqual(["Acelga", "Limón", "Kiwi"]);
-    expect(names(sortPurchase(rows, "crates"))).toEqual(["Limón", "Kiwi", "Acelga"]);
-    expect(names(sortPurchase(rows, "stock"))).toEqual(["Kiwi", "Limón", "Acelga"]);
-    expect(names(sortPurchase(rows, "name"))).toEqual(["Acelga", "Kiwi", "Limón"]);
+  const shown = (list: PurchaseList, query = "", of: readonly PurchaseRow[] = rows) => purchaseGroups(of, { list, query }).map((g) => names(g.rows));
+
+  it("puts the biggest change of each category first, then the most crates, then the name", () => {
+    expect(shown("all")).toEqual([["Limón", "Kiwi"], ["Acelga"]]);
+    const ties = [row({ name: "Pera", crates: 1 }), row({ name: "Melón", crates: 4 }), row({ name: "Caqui", crates: 1 })];
+    expect(shown("all", "", ties)).toEqual([["Melón", "Caqui", "Pera"]]);
   });
 
-  it("filters by text without accents, category and what has to be bought", () => {
-    expect(names(filterPurchase(rows, { query: "limon", category: "all", onlyToBuy: false }))).toEqual(["Limón"]);
-    expect(names(filterPurchase(rows, { query: "", category: "Verdura", onlyToBuy: false }))).toEqual(["Acelga"]);
-    expect(names(filterPurchase(rows, { query: "", category: "all", onlyToBuy: true }))).toEqual(["Kiwi", "Limón"]);
+  it("finds by text without accents, by category and what has to be bought", () => {
+    expect(shown("all", "limon")).toEqual([["Limón"]]);
+    expect(shown("all", "verdu")).toEqual([["Acelga"]]);
+    expect(shown("order", "", rows.map((r) => ({ ...r, usualCrates: null })))).toEqual([["Limón", "Kiwi"]]);
   });
 
   it("writes a CSV with the same protections as the day close", () => {

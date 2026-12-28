@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildCsv, csvEur, csvQuantity, guardText } from "@/lib/csv";
 import { buildDayClose } from "@/lib/day-close/build";
 import { dayCloseCsv, dayCloseFileName } from "@/lib/day-close/csv";
-import { defaultCloseDay, longDay, parseDayParam } from "@/lib/day-close/day";
+import { defaultCloseDay, parseDayParam } from "@/lib/day-close/day";
 import type { DayCloseProduct, Figures } from "@/lib/day-close/types";
 import { filterProducts, NO_FILTER, sortProducts, sumFigures, tableTotals, type TableFilter } from "@/lib/day-close/view";
 import { normalizeShops } from "@/lib/shops";
@@ -273,10 +273,5 @@ describe("?dia=", () => {
       expect(parseDayParam(bad, today)).toEqual({ day: today, problem: expect.stringContaining("no es válida") });
     }
     expect(parseDayParam("2027-03-29", today)).toEqual({ day: today, problem: expect.stringContaining("todavía no ha llegado") });
-  });
-
-  it("names the weekday and date on both sides of a clock change", () => {
-    expect(longDay("2027-03-28")).toBe("domingo 28/03/2027");
-    expect(longDay("2027-10-31")).toBe("domingo 31/10/2027");
   });
 });

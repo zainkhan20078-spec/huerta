@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createMorningForecastJob } from "@/lib/forecast/morning-job";
-import type { ForecastResult } from "@/lib/forecast/advisor";
+import { alertMagnitude, type ForecastResult } from "@/lib/forecast/advisor";
 import { loadPurchase } from "@/lib/purchase/data";
-import { sortPurchase } from "@/lib/purchase/view";
+import { purchaseGroups } from "@/lib/purchase/view";
 import type { PurchaseView } from "@/lib/purchase/types";
 import { addDays } from "@/lib/time";
 import { insertMovement, insertSale } from "../support/day-close-fixtures";
@@ -101,11 +101,14 @@ function expectSameFigures({ forecast, text, screen }: Both) {
       expected: p.expected_demand_grams,
     });
   }
-  // Each line of the message is that product's figure on screen, in the same order.
+  // Each line of the message is that product's figure on screen, and in its category the biggest change comes first too.
   const lines = [...text.matchAll(/^• Compra (\d+) cajas? de (.+?)(?: en vez de \d+)?(?: — .*)?$/gm)].map((m) => ({ name: m[2], crates: Number(m[1]) }));
   expect(lines).toEqual(forecast.alerts.map((p) => ({ name: p.product_name, crates: p.recommended_crates })));
-  const byChange = sortPurchase(screen.rows, "change").map((r) => r.name);
-  expect(byChange.filter((n) => lines.some((l) => l.name === n))).toEqual(lines.map((l) => l.name));
+  const rank = new Map(forecast.alerts.map((p) => [p.product_name, alertMagnitude(p)]));
+  for (const { rows: group } of purchaseGroups(screen.rows, { list: "all", query: "" })) {
+    const changes = group.flatMap((r) => rank.get(r.name) ?? []);
+    expect(changes).toEqual([...changes].sort((a, b) => b - a));
+  }
 }
 
 describe("the buying screen and the 04:30 message", () => {

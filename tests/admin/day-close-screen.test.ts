@@ -233,6 +233,9 @@ describe("the screen", () => {
   it("titles the day, with the year only when it is another one", () => {
     expect(dayCloseTitle("2027-02-01", "2027-02-03")).toBe("Cierre del lunes 1 de febrero");
     expect(dayCloseTitle("2026-12-28", "2027-01-02")).toBe("Cierre del lunes 28 de diciembre de 2026");
+    // Both clock changes.
+    expect(dayCloseTitle("2027-03-28", "2027-03-28")).toBe("Cierre del domingo 28 de marzo");
+    expect(dayCloseTitle("2027-10-31", "2027-10-31")).toBe("Cierre del domingo 31 de octubre");
   });
 
   it("never prints cents as checked, an internal word or a zero for what is unknown", () => {
