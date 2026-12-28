@@ -42,6 +42,7 @@ export const VISITOR_RPCS = [
   "void_spoilage",
   "set_product_price",
   "close_leftover_line",
+  "close_leftover_lines",
 ] as const;
 export type VisitorRpc = (typeof VISITOR_RPCS)[number];
 

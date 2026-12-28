@@ -87,8 +87,8 @@ it("stock on a screen: shownStockOf, never the recorded grams", async () => {
 
 it("«¿Seguro?»: asked on the tablet with the poll's row, and answered in the payload", async () => {
   const row = stockRowOf(await poll(), 1, tomato);
-  expect(wasteQuestion(13_500, "scale", { row, caseSize: CRATE })).toBeNull();
-  expect(wasteQuestion(13_501, "scale", { row, caseSize: CRATE })).toEqual({ question: "over_stock", data: {} });
+  expect(wasteQuestion(13_500, { row, caseSize: CRATE })).toBeNull();
+  expect(wasteQuestion(13_501, { row, caseSize: CRATE })).toEqual({ question: "over_stock", data: {} });
 });
 
 it("a tablet's entry: stored, sent with the moment, answered once; one SQL function for its kind", async () => {

@@ -201,7 +201,7 @@ alter table public.invoice_lines add constraint invoice_lines_kind_check check (
 alter table public.invoice_lines drop constraint if exists invoice_lines_leftover_check;
 alter table public.invoice_lines add constraint invoice_lines_leftover_check check (
   (leftover_closed_at is null) = (leftover_closed_reason is null)
-  and coalesce(leftover_closed_reason in ('not_arrived', 'entry_error'), true));
+  and coalesce(leftover_closed_reason in ('not_arrived', 'entry_error', 'cleared'), true));
 create index if not exists invoice_lines_leftover_idx on public.invoice_lines (published_at desc)
   where status = 'published' and crates_unloaded < crates_bought and leftover_closed_at is null;
 
