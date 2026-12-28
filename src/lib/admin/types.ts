@@ -1,5 +1,6 @@
 import type { CategoryBracket, InvoiceStatus, ShopId } from "@/lib/contracts";
 import type { Shop } from "@/lib/shops";
+import type { DashboardDay } from "./dashboard";
 
 /**
  * Serializable DTOs passed from the admin server components (queries.ts) to the
@@ -74,22 +75,8 @@ export interface DailyShopSalesDto {
   tickets: number;
   revenue: number;
   avg_basket: number;
-  gross_margin_eur: number;
-}
-
-export interface SalesTotalsDto {
-  tickets: number;
-  revenue: number;
-  avg_basket: number;
-  gross_margin_eur: number;
-  /** gross margin / revenue × 100, null without revenue. */
-  gross_margin_percent: number | null;
-}
-
-export interface DashboardDayDto {
-  day: string;
-  byShop: Record<ShopId, DailyShopSalesDto>;
-  total: SalesTotalsDto;
+  /** Over the lines that have a cost; null when none has one. */
+  gross_margin_eur: number | null;
 }
 
 export interface PendingTransferDto {
@@ -116,9 +103,11 @@ export interface PriceMismatchDto {
 
 export interface DashboardDto {
   today: string;
+  /** ISO time of the figures. */
+  asOf: string;
   shops: Shop[];
-  /** Newest first, exactly 7 entries (today … today − 6), zero-filled. */
-  days: DashboardDayDto[];
+  /** Newest first: today and the seven days before it, every shop in each. */
+  days: DashboardDay[];
   priceMismatches: PriceMismatchDto[];
   pendingTransfers: PendingTransferDto[];
   draftCount: number;

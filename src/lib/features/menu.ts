@@ -55,7 +55,10 @@ export interface ChangePlan {
   stops: string[];
   keeps: string[];
   alsoOn: string[];
+  /** What to know before confirming. */
   notes: string[];
+  /** How it reaches the tablets, when it does: nothing to worry about, so it is not a note. */
+  onTablets: string | null;
   /** Shown once saved. */
   done: string;
 }
@@ -87,7 +90,6 @@ export function planChange(overrides: readonly FeatureOverride[], key: FeatureKe
   if (enabled && spec.onWarning) notes.push(spec.onWarning);
   for (const needed of waitsFor) notes.push(`Funcionará cuando enciendas «${featureLabel(needed.key, needed.shopId, shopName)}».`);
   if (!enabled && key === "till" && !isOn(next, "till")) notes.push("Ninguna tienda podrá vender en las tablets.");
-  if (spec.affectsTills) notes.push("Las tablets lo aplican solas en unos segundos, sin recargar y nunca a mitad de un ticket.");
   const where = shopId === null ? "" : ` en ${shopName(shopId)}`;
   return {
     key,
@@ -100,6 +102,7 @@ export function planChange(overrides: readonly FeatureOverride[], key: FeatureKe
     keeps,
     alsoOn,
     notes,
+    onTablets: spec.affectsTills ? "Las tablets lo aplican solas en unos segundos, sin recargar y nunca a mitad de un ticket." : null,
     done: `${enabled ? "Encendido" : "Apagado"}: ${featureLabel(key, shopId, shopName)}`,
   };
 }

@@ -267,5 +267,14 @@ Every `shops_closed` day in (D, D+4] is announced under the title, whatever its 
 closure at 1.00 too, which changes no quantity), one line per run of consecutive days so the owner buys
 ahead: `Cerrado el jueves y viernes (Jueves Santo, Viernes Santo): compra para 2 días más` when the run
 starts tomorrow, `Cerrado el sábado (San Jorge) en 3 días` otherwise (`upcomingClosures`, `closureNotices`).
+The buying screen (`/admin/compra`) shows this same calculation. Read before closing (21:30) for a later
+day, it first replaces the stock by the one expected at closing (`src/lib/forecast/closing-stock.ts`):
+```
+still_to_sell    = max(0, expected demand of today − grams sold so far today)
+stock_at_closing = max(0, current_stock_grams − still_to_sell)
+```
+Without it the morning's delivery would count as if nothing more were sold that day, and the list would come
+out almost empty. From 21:30 nothing is still to sell, and the screen and the message agree to the gram. The
+message itself never uses this step.
 All factors are evaluated with exact integer arithmetic, so the result never rounds up a floating-point
 artefact. The JSON response contains every computed field per product.

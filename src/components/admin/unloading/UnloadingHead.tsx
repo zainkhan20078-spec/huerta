@@ -7,32 +7,35 @@ import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import { assignableDrafts } from "@/lib/admin/drafts";
+import { keepTogether } from "@/lib/admin/figures";
 import type { DraftLineDto } from "@/lib/admin/types";
 import { cn } from "@/lib/cn";
 import { useFeatures } from "@/lib/features/client";
+import { COST_SURCHARGE_PERCENT, formatPercent } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
+import { ScreenHead } from "../ScreenHead";
 import { AssignShopModal } from "./AssignShopModal";
 import { CrateScanNotice, InvoiceScanNotice } from "./ScanNotices";
 import { useCrateScan } from "./useCrateScan";
 import { useInvoiceScan } from "./useInvoiceScan";
 
-export interface ScanPanelProps {
+export interface UnloadingHeadProps {
   /** Every line that can receive crates: drafts first, then open published lines. */
   lines: readonly DraftLineDto[];
   shops: readonly Shop[];
-  /** Nothing to publish yet: the scans are the screen's main actions (green). */
-  primary: boolean;
+  /** Something waits to be published: that is the next step, and not another scan. */
+  hasDrafts: boolean;
   onAddManual: () => void;
   /** A crate scan was unloaded: the parent shows `message` as a toast. */
   onDone: (message: string) => void;
 }
 
 /**
- * The ways goods come in: "Escanear facturas" (AI reads the invoices into draft lines),
- * "Escanear cajas" (AI counts the crates, then AssignShopModal records the unloading) and
- * "Añadir a mano". Owns both scan pipelines and their notices.
+ * The top of the screen, with the ways goods come in: "Escanear facturas" (AI reads the invoices
+ * into draft lines), "Escanear cajas" (AI counts the crates, then AssignShopModal records the
+ * unloading) and "Añadir a mano". Owns both scan pipelines and their notices.
  */
-export function ScanPanel({ lines, shops, primary, onAddManual, onDone }: ScanPanelProps) {
+export function UnloadingHead({ lines, shops, hasDrafts, onAddManual, onDone }: UnloadingHeadProps) {
   const router = useRouter();
   const [, startRefresh] = useTransition();
   const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
@@ -67,42 +70,61 @@ export function ScanPanel({ lines, shops, primary, onAddManual, onDone }: ScanPa
   };
 
   const scanBusy = invoiceScan.busy || crateScan.busy;
-  const variant = primary ? "primary" : "secondary";
-  const iconClass = cn("size-7", !primary && "text-primary");
+  // One green key: with nothing to publish, the goods that arrive (an invoice), or those still to unload.
+  const next = hasDrafts ? null : invoiceOn && lines.length === 0 ? "invoice" : crateOn && lines.length > 0 ? "crates" : invoiceOn ? "invoice" : "manual";
+  const variant = (key: "invoice" | "crates" | "manual") => (next === key ? "primary" : "secondary");
 
   return (
-    <>
+    <div className="flex flex-col gap-3">
       {/* Hidden pickers: opened from the big buttons (camera or gallery on phones). */}
       <input ref={invoiceInputRef} type="file" accept="image/*,application/pdf" multiple className="sr-only" tabIndex={-1} aria-hidden onChange={onInvoiceFiles} />
       <input ref={crateInputRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden onChange={onCratePhoto} />
 
-      <section aria-label="Escanear" className="flex flex-col gap-3">
-        <div className={cn("grid grid-cols-1 gap-3", invoiceOn && crateOn && "sm:grid-cols-2")}>
-          {invoiceOn && (
-            <Button
-              variant={variant}
-              size="xl"
-              icon={<FileScan className={iconClass} aria-hidden />}
-              loading={invoiceScan.busy}
-              disabled={scanBusy}
-              onClick={() => invoiceInputRef.current?.click()}
-            >
-              Escanear facturas
-            </Button>
-          )}
-          {crateOn && (
-            <Button variant={variant} size="xl" icon={<Camera className={iconClass} aria-hidden />} loading={crateScan.busy} disabled={scanBusy} onClick={openCamera}>
-              Escanear cajas
-            </Button>
-          )}
+      <ScreenHead
+        title="Descarga y precios"
+        lead={
+          <p className="num text-ink-muted">
+            {keepTogether(
+              hasDrafts
+                ? `Los márgenes son sobre el coste con IVA y recargo de equivalencia (${formatPercent(COST_SURCHARGE_PERCENT)}).`
+                : lines.length > 0
+                  ? "No hay productos por publicar."
+                  : "No hay productos pendientes. Escanea las facturas del proveedor o añade un producto a mano para empezar la descarga.",
+            )}
+          </p>
+        }
+        wideKeys={
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3 lg:justify-end">
+            {invoiceOn && (
+              <Button
+                variant={variant("invoice")}
+                size="lg"
+                icon={<FileScan className="size-6" aria-hidden />}
+                loading={invoiceScan.busy}
+                disabled={scanBusy}
+                onClick={() => invoiceInputRef.current?.click()}
+              >
+                Escanear facturas
+              </Button>
+            )}
+            {crateOn && (
+              <Button variant={variant("crates")} size="lg" icon={<Camera className="size-6" aria-hidden />} loading={crateScan.busy} disabled={scanBusy} onClick={openCamera}>
+                Escanear cajas
+              </Button>
+            )}
+            {manualOn && (
+              <Button variant={variant("manual")} size="lg" icon={<ClipboardPlus className="size-6" aria-hidden />} onClick={onAddManual} className={cn(invoiceOn === crateOn && "max-sm:col-span-2")}>
+                Añadir a mano
+              </Button>
+            )}
+          </div>
+        }
+      />
+      {!invoiceOn && !crateOn && !manualOn && (
+        <div className="max-w-[40rem]">
+          <Notice tone="info">Escanear y añadir a mano están apagados. Actívalos en «Funciones».</Notice>
         </div>
-        {manualOn && (
-          <Button variant="secondary" size="lg" fullWidth icon={<ClipboardPlus className="size-6" aria-hidden />} onClick={onAddManual}>
-            Añadir a mano
-          </Button>
-        )}
-        {!invoiceOn && !crateOn && !manualOn && <Notice tone="info">Escanear y añadir a mano están apagados. Actívalos en «Funciones».</Notice>}
-      </section>
+      )}
 
       <InvoiceScanNotice state={invoiceScan.state} onClose={invoiceScan.reset} />
       <CrateScanNotice state={crateScan.state} onClose={crateScan.reset} onRetake={retakePhoto} />
@@ -122,6 +144,6 @@ export function ScanPanel({ lines, shops, primary, onAddManual, onDone }: ScanPa
           }}
         />
       )}
-    </>
+    </div>
   );
 }

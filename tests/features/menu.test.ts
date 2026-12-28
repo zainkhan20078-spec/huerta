@@ -15,7 +15,10 @@ describe("switching a till on", () => {
   it("asks first, with metrology and the gestor", () => {
     const plan = planChange(NO_OVERRIDES, "till", 1, true, shopName);
     expect(plan).toMatchObject({ confirm: true, title: "¿Encender «Caja de la tienda» en Tienda 1?", changes: [{ key: "till", shop_id: 1, enabled: true }] });
-    expect(plan.notes).toContain(METROLOGY);
+    // Only what needs a look is a note: that the tablets follow by themselves is not.
+    expect(plan.notes).toEqual([METROLOGY]);
+    expect(plan.onTablets).toContain("nunca a mitad de un ticket");
+    expect(planChange(NO_OVERRIDES, "day_close", null, false, shopName).onTablets).toBeNull();
   });
 
   it("is never done in passing by switching a payment method on", () => {

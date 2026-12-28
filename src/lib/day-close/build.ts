@@ -301,6 +301,7 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
 
   const view = {
     day,
+    openDay,
     shops: shops.map((s, i) => ({
       ...s,
       state: states[i],
@@ -317,12 +318,13 @@ export function buildDayClose(day: string, configured: readonly Shop[], raw: Day
       tickets: raw.late_sales.reduce((acc, l) => acc + l.tickets, 0),
       totalCents: raw.late_sales.reduce((acc, l) => acc + toCents(l.total), 0),
       laterDayTickets: raw.late_sales.reduce((acc, l) => acc + l.later_day_tickets, 0),
+      shopIndexes: raw.late_sales.filter((l) => l.tickets > 0).map((l) => indexOf(l.shop_id)),
     },
     checks: { verdict, rowsChecked, rowsWithDifference, moneyGaps },
     closingDaysUnset: closingDaysUnset(raw.closingDays),
     kilos: kiloSums(products, known, openDay),
   };
-  return { ...view, review: reviewItems(view, { openDay }) };
+  return { ...view, review: reviewItems(view) };
 }
 
 /** Each shop's day in kilos, and the shops whose sum is complete added up. */

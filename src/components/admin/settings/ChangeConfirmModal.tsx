@@ -1,6 +1,6 @@
 "use client";
 
-import { Power, PowerOff, RotateCcw, X } from "lucide-react";
+import { Power, PowerOff, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -21,10 +21,24 @@ function Listed({ title, items }: { title: string; items: readonly string[] }) {
   );
 }
 
+/** What to know before confirming, in one notice however much it is. */
+function Warnings({ texts }: { texts: readonly string[] }) {
+  if (texts.length === 0) return null;
+  return (
+    <Notice tone="warn">
+      <ul className="flex flex-col gap-2">
+        {texts.map((text) => (
+          <li key={text}>{text}</li>
+        ))}
+      </ul>
+    </Notice>
+  );
+}
+
 function Footer({ pending, onCancel, children }: { pending: boolean; onCancel: () => void; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-2 gap-3">
-      <Button size="lg" icon={<X className="size-6" aria-hidden />} disabled={pending} onClick={onCancel}>
+    <div className="grid grid-cols-2 gap-3 sm:flex sm:justify-end">
+      <Button size="lg" disabled={pending} onClick={onCancel}>
         Cancelar
       </Button>
       {children}
@@ -58,11 +72,8 @@ export function ChangeConfirmModal({ plan, pending, onCancel, onConfirm }: { pla
         <Listed title="Deja de funcionar" items={plan.stops} />
         <Listed title="Sigue funcionando" items={plan.keeps} />
         <Listed title="Se encenderá también, porque hace falta" items={plan.alsoOn} />
-        {plan.notes.map((note) => (
-          <Notice key={note} tone="warn">
-            {note}
-          </Notice>
-        ))}
+        <Warnings texts={plan.notes} />
+        {plan.onTablets !== null && <p className="text-ink-muted">{plan.onTablets}</p>}
       </div>
     </Modal>
   );
@@ -97,11 +108,7 @@ export function RestoreDefaultsModal({
     >
       <div className="flex flex-col gap-4">
         <Listed title="Cambiará" items={differences} />
-        {warnings.map((warning) => (
-          <Notice key={warning} tone="warn">
-            {warning}
-          </Notice>
-        ))}
+        <Warnings texts={warnings} />
         <p className="text-ink-muted">No se borra ningún dato. Las tablets lo aplican solas, nunca a mitad de un ticket.</p>
       </div>
     </Modal>

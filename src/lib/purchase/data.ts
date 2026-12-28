@@ -6,9 +6,10 @@ import { readRows } from "@/lib/supabase/read";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { loadShops } from "@/lib/supabase/shops";
-import { DbId, DbInt } from "@/lib/supabase/values";
+import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
 import { addDays, madridToday } from "@/lib/time";
-import { buildPurchase, CALENDAR_SEARCH_DAYS, HISTORY_DAYS } from "./build";
+import { buildPurchase, CALENDAR_SEARCH_DAYS, HISTORY_DAYS, type PurchaseInputs } from "./build";
+import { stillSelling } from "./day";
 import type { StockHistory } from "./stock-outs";
 import type { PurchaseView } from "./types";
 
@@ -36,18 +37,24 @@ const CalendarRows = z.array(
     event_date: z.iso.date(),
     event_name: z.string(),
     shops_closed: z.boolean(),
+    demand_multiplier: DbNum,
+    affected_categories: z.array(z.string()).nullable().transform((v) => v ?? []),
     affected_product_ids: z.array(z.string()).nullable().transform((v) => v ?? []),
   }),
 );
 
-export async function loadPurchase(client: ServiceClient, day: string, now: Date): Promise<PurchaseView> {
-  const [forecast, history, currency, calendar, closingDays, shops] = await Promise.all([
+/** The rows behind one day's order. */
+export async function readPurchase(client: ServiceClient, day: string, now: Date): Promise<PurchaseInputs> {
+  const today = madridToday(now);
+  const [forecast, openToday, history, currency, calendar, closingDays, shops] = await Promise.all([
     loadForecastInputs(client, day),
+    // What is still expected to sell today will not be there on `day`.
+    day > today && stillSelling(now) ? loadForecastInputs(client, today) : null,
     callRpc(client, "stock_history", { p_from: addDays(day, -HISTORY_DAYS), p_to: addDays(day, -1) }, HistorySchema),
-    callRpc(client, "stock_currency", { p_day: madridToday(now) }, CurrencySchema),
+    callRpc(client, "stock_currency", { p_day: today }, CurrencySchema),
     client
       .from("v_calendar_events")
-      .select("event_date, event_name, shops_closed, affected_product_ids")
+      .select("event_date, event_name, shops_closed, demand_multiplier, affected_categories, affected_product_ids")
       .gte("event_date", addDays(day, -HISTORY_DAYS))
       .lte("event_date", addDays(day, CALENDAR_SEARCH_DAYS))
       .order("event_date")
@@ -55,5 +62,9 @@ export async function loadPurchase(client: ServiceClient, day: string, now: Date
     loadClosingDays(client),
     loadShops(client),
   ]);
-  return buildPurchase({ day, now, shops, forecast, history, currency, closingDays, calendar: readRows("v_calendar_events", CalendarRows, calendar) });
+  return { day, now, shops, forecast, openToday, history, currency, closingDays, calendar: readRows("v_calendar_events", CalendarRows, calendar) };
+}
+
+export async function loadPurchase(client: ServiceClient, day: string, now: Date): Promise<PurchaseView> {
+  return buildPurchase(await readPurchase(client, day, now));
 }

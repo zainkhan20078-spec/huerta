@@ -4,7 +4,7 @@ import { parsePurchaseDay, purchaseDays } from "@/lib/purchase/day";
 import { reasonText, relativeDay } from "@/lib/purchase/reasons";
 import { outOfStockDays, type StockHistory } from "@/lib/purchase/stock-outs";
 import type { PurchaseRow } from "@/lib/purchase/types";
-import { filterPurchase, sortPurchase } from "@/lib/purchase/view";
+import { purchaseGroups, type PurchaseList } from "@/lib/purchase/view";
 
 const row = (over: Partial<PurchaseRow>): PurchaseRow => ({
   source: "sales",
@@ -19,6 +19,7 @@ const row = (over: Partial<PurchaseRow>): PurchaseRow => ({
   usualSource: "configured",
   deltaCrates: -1,
   stock: 2_500,
+  stillToSell: 0,
   stockByShop: [2_500, 0, 0],
   knownStock: over.stock ?? 2_500,
   stockShown: "full",
@@ -33,9 +34,13 @@ const row = (over: Partial<PurchaseRow>): PurchaseRow => ({
   buffered: 14_500,
   reasons: [],
   warnings: [],
+  doubt: null,
   outOfStockDays: 0,
   unpublishedCrates: 0,
   alert: "none",
+  bigChange: false,
+  fiestaDate: null,
+  reason: "",
   magnitude: 1,
   ...over,
 });
@@ -63,7 +68,7 @@ describe("reasons in plain Spanish", () => {
 });
 
 describe("?dia= of the buying screen", () => {
-  it("is tomorrow by default and only from today to five days ahead", () => {
+  it("is the default day without one and only from today to five days ahead", () => {
     expect(purchaseDays("2026-12-28")).toEqual(["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
     expect(parsePurchaseDay(undefined, "2026-12-28")).toEqual({ day: "2026-12-29", problem: null });
     expect(parsePurchaseDay("2027-01-02", "2026-12-28").day).toBe("2027-01-02");
@@ -107,23 +112,24 @@ describe("buying list", () => {
   ];
   const names = (list: readonly PurchaseRow[]) => list.map((r) => r.name);
 
-  it("puts the biggest changes first and sorts by crates, stock or name", () => {
-    expect(names(sortPurchase(rows, "change"))).toEqual(["Acelga", "Limón", "Kiwi"]);
-    expect(names(sortPurchase(rows, "crates"))).toEqual(["Limón", "Kiwi", "Acelga"]);
-    expect(names(sortPurchase(rows, "stock"))).toEqual(["Kiwi", "Limón", "Acelga"]);
-    expect(names(sortPurchase(rows, "name"))).toEqual(["Acelga", "Kiwi", "Limón"]);
+  const shown = (list: PurchaseList, query = "", of: readonly PurchaseRow[] = rows) => purchaseGroups(of, { list, query }).map((g) => names(g.rows));
+
+  it("puts the biggest change of each category first, then the most crates, then the name", () => {
+    expect(shown("all")).toEqual([["Limón", "Kiwi"], ["Acelga"]]);
+    const ties = [row({ name: "Pera", crates: 1 }), row({ name: "Melón", crates: 4 }), row({ name: "Caqui", crates: 1 })];
+    expect(shown("all", "", ties)).toEqual([["Melón", "Caqui", "Pera"]]);
   });
 
-  it("filters by text without accents, category and what has to be bought", () => {
-    expect(names(filterPurchase(rows, { query: "limon", category: "all", onlyToBuy: false }))).toEqual(["Limón"]);
-    expect(names(filterPurchase(rows, { query: "", category: "Verdura", onlyToBuy: false }))).toEqual(["Acelga"]);
-    expect(names(filterPurchase(rows, { query: "", category: "all", onlyToBuy: true }))).toEqual(["Kiwi", "Limón"]);
+  it("finds by text without accents, by category and what has to be bought", () => {
+    expect(shown("all", "limon")).toEqual([["Limón"]]);
+    expect(shown("all", "verdu")).toEqual([["Acelga"]]);
+    expect(shown("order", "", rows.map((r) => ({ ...r, usualCrates: null })))).toEqual([["Limón", "Kiwi"]]);
   });
 
   it("writes a CSV with the same protections as the day close", () => {
     const csv = purchaseCsv([row({ name: "=2+2", warnings: ["@x"] })]);
     expect(csv.startsWith('\uFEFF"Producto";')).toBe(true);
     const line = csv.split("\r\n")[1];
-    expect(line.startsWith(`"'=2+2";"Fruta";"kg";3;12,000;5,000;4;-1;2,500;70,000;7;10,000;1,00;1,00;"";10,000;"Ventas de los últimos 7 días";"";"'@x"`)).toBe(true);
+    expect(line.startsWith(`"'=2+2";"Fruta";"kg";3;12,000;5,000;4;-1;2,500;0,000;70,000;7;10,000;1,00;1,00;"";10,000;"Ventas de los últimos 7 días";"";"'@x"`)).toBe(true);
   });
 });

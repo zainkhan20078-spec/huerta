@@ -1,9 +1,6 @@
-import { Spinner } from "@/components/ui/Spinner";
+import { DashboardLoading } from "@/components/admin/dashboard/DashboardLoading";
 
-export default function AdminLoading() {
-  return (
-    <div className="flex min-h-40 items-center justify-center">
-      <Spinner label="Cargando…" />
-    </div>
-  );
+/** The dashboard's frame; every other owner screen has a loading.tsx of its own. */
+export default function Loading() {
+  return <DashboardLoading />;
 }

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { buildDashboardDays, marginPercent, summarizeSales, zeroSales } from "@/lib/admin/dashboard";
 import { OPEN_PUBLISHED_WINDOW_DAYS } from "@/lib/admin/drafts";
 import {
   DailySalesRowSchema,
@@ -90,12 +89,12 @@ describe("draft row parsing", () => {
 });
 
 describe("sales and transfer rows", () => {
-  it("drops shops outside 1..3, coerces numerics and ignores line_items (not shown to the owner)", () => {
+  it("drops shops outside 1..3, coerces numerics, ignores line_items (not shown to the owner) and keeps a margin nobody knows apart from 0 €", () => {
     const rows = z.array(DailySalesRowSchema).parse([
       { day: "2026-12-16", shop_id: 1, tickets: 10, line_items: 25, revenue: "123.45", avg_basket: 12.35, gross_margin_eur: null },
       { day: "2026-12-16", shop_id: 4, tickets: 1, line_items: 1, revenue: 1, avg_basket: 1, gross_margin_eur: 1 },
     ]);
-    expect(mapDailySalesRows(rows)).toEqual([{ day: "2026-12-16", shop_id: 1, tickets: 10, revenue: 123.45, avg_basket: 12.35, gross_margin_eur: 0 }]);
+    expect(mapDailySalesRows(rows)).toEqual([{ day: "2026-12-16", shop_id: 1, tickets: 10, revenue: 123.45, avg_basket: 12.35, gross_margin_eur: null }]);
   });
 
   it("rejects database values that are not numbers instead of reading them as 0", () => {
@@ -112,31 +111,5 @@ describe("sales and transfer rows", () => {
       { id: uuid(), from_shop_id: 9, to_shop_id: 1, product_id: uuid(), crates_requested: 1, grams_amount: 1, requested_at: "2026-12-16T10:00:00Z", requested_by: null, products: null },
     ]);
     expect(mapPendingTransferRows(rows)).toEqual([expect.objectContaining({ id, from_shop_id: 3, to_shop_id: 1, product_name: "Tomate Daniela", grams_amount: 12000 })]);
-  });
-});
-
-describe("dashboard aggregation (§S7)", () => {
-  it("recomputes combined average basket and margin from sums", () => {
-    const rows = [
-      { ...zeroSales("2026-12-16", 1), tickets: 10, revenue: 100.1, avg_basket: 10.01, gross_margin_eur: 30.03 },
-      { ...zeroSales("2026-12-16", 2), tickets: 5, revenue: 49.95, avg_basket: 9.99, gross_margin_eur: 10 },
-      zeroSales("2026-12-16", 3),
-    ];
-    expect(summarizeSales(rows)).toEqual({ tickets: 15, revenue: 150.05, avg_basket: 10, gross_margin_eur: 40.03, gross_margin_percent: 26.68 });
-    expect(summarizeSales([zeroSales("2026-12-16", 1)])).toMatchObject({ avg_basket: 0, gross_margin_percent: null });
-    expect(marginPercent({ revenue: 0, gross_margin_eur: 0 })).toBeNull();
-  });
-
-  it("builds 7 zero-filled Madrid days, newest first", () => {
-    const days = buildDashboardDays("2026-12-16", [
-      { ...zeroSales("2026-12-16", 2), tickets: 3, revenue: 20 },
-      { ...zeroSales("2026-12-10", 1), tickets: 1, revenue: 5 },
-      { ...zeroSales("2026-12-01", 1), tickets: 99, revenue: 999 }, // outside the window
-    ]);
-    expect(days.map((d) => d.day)).toEqual(["2026-12-16", "2026-12-15", "2026-12-14", "2026-12-13", "2026-12-12", "2026-12-11", "2026-12-10"]);
-    expect(days[0].byShop[2].revenue).toBe(20);
-    expect(days[0].byShop[1]).toEqual(zeroSales("2026-12-16", 1));
-    expect(days[0].total).toMatchObject({ tickets: 3, revenue: 20 });
-    expect(days[6].total.revenue).toBe(5);
   });
 });

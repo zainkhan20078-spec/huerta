@@ -19,7 +19,7 @@ export default async function SettingsPage() {
   await requireOwnerPage("/admin/ajustes");
   const [menu, shops, device] = await Promise.all([loadFeatureMenu(HISTORY_ENTRIES), loadShopsOrLabels(getServiceClient(), "admin/ajustes"), getTrustedDevice()]);
   return (
-    <div className="flex flex-col gap-8 pb-8">
+    <div className="flex max-w-[62rem] flex-col gap-8">
       <FeatureSettings menu={menu} shops={shops} thisDevice={device ? deviceRef(device.deviceId) : null} today={madridToday()} />
       <ClosingDaysSettings />
     </div>

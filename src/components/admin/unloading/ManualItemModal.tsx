@@ -3,7 +3,7 @@
 import { PackagePlus } from "lucide-react";
 import { useState } from "react";
 import { createManualItem } from "@/app/admin/unloading/actions";
-import { CategoryIcon } from "@/components/product/CategoryIcon";
+import { displayShopName } from "@/components/pos/shop-display-name";
 import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { Modal } from "@/components/ui/Modal";
@@ -15,6 +15,7 @@ import { totalCrates } from "@/lib/admin/drafts";
 import { buildManualItemInput, initialManualItemForm, setManualCost, type ManualItemFieldErrors, type ManualItemForm } from "@/lib/admin/manual-item";
 import { CATEGORY_BRACKETS, type CategoryBracket } from "@/lib/contracts";
 import { CRATE_WORDS, formatInt, formatStockKg, kgToGrams, parseDecimalInput } from "@/lib/money";
+import { categoryLabel } from "@/lib/day-close/ledger";
 import type { Shop } from "@/lib/shops";
 import { PricingFields } from "./PricingFields";
 import { UNLOADING_SIGN_IN } from "./sign-in";
@@ -26,7 +27,10 @@ export interface ManualItemModalProps {
   onDone: (message: string) => void;
 }
 
-const CATEGORY_OPTIONS = CATEGORY_BRACKETS.map((c) => ({ value: c, label: c, icon: <CategoryIcon category={c} className="size-5" /> }));
+const CATEGORY_OPTIONS = CATEGORY_BRACKETS.map((c) => ({ value: c, label: categoryLabel(c) }));
+/** Five words do not fit side by side on a phone: three over two, each row filled. */
+const CATEGORY_LAYOUT =
+  "sm:*:px-2 max-sm:grid max-sm:grid-cols-6 max-sm:overflow-hidden max-sm:*:col-span-2 max-sm:*:rounded-none! max-sm:*:px-1 max-sm:*:nth-3:border-r-0 max-sm:*:nth-[n+4]:col-span-3 max-sm:*:nth-[n+4]:border-t max-sm:*:nth-[n+4]:border-line";
 
 /** "Añadir a mano": product, cost, weight, retail price and shop crate split without AI or factura. */
 export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps) {
@@ -56,7 +60,7 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
       onClose={onClose}
       title="Añadir producto a mano"
       footer={
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:flex sm:justify-end">
           <Button variant="secondary" size="lg" disabled={create.pending} onClick={onClose}>
             Cancelar
           </Button>
@@ -95,7 +99,7 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
             value={form.category}
             onChange={(category) => update({ category })}
             fullWidth
-            className="flex-wrap"
+            className={CATEGORY_LAYOUT}
           />
         </fieldset>
 
@@ -150,9 +154,9 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
           </legend>
           {shops.map((shop) => (
             <div key={shop.id} className="flex flex-col gap-2">
-              <span className="text-lg font-semibold">{shop.name}</span>
+              <span className="font-semibold">{displayShopName(shops, shop.id)}</span>
               <NumberStepper
-                label={`Cajas para ${shop.name}`}
+                label={`Cajas para ${displayShopName(shops, shop.id)}`}
                 unit={CRATE_WORDS}
                 min={0}
                 max={10_000}

@@ -1,5 +1,7 @@
 import "server-only";
 import { z } from "zod";
+import { WEEKLY_CLOSURE_NAME } from "@/lib/closing-days";
+import { loadClosingDays } from "@/lib/closing-days-data";
 import { isPublicDemo } from "@/lib/public-demo/config";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc } from "@/lib/supabase/rpc-errors";
@@ -40,6 +42,7 @@ const MAX_PENDING_TRANSFERS = 100;
 const DraftRowsSchema = z.array(DraftRowSchema);
 const DailySalesRowsSchema = z.array(DailySalesRowSchema);
 const PendingTransferRowsSchema = z.array(PendingTransferRowSchema);
+const ClosureRowsSchema = z.array(z.object({ event_date: z.iso.date(), event_name: z.string() }));
 
 /**
  * Draft invoice lines with product/supplier/invoice info and their unloading events,
@@ -67,7 +70,7 @@ export async function loadDraftWorkspace(now: Date = new Date()): Promise<DraftW
 }
 
 /**
- * §S7: today's sales per shop, the last 7 Madrid days, today's price mismatches, pending transfers and draft count.
+ * §S7: today's sales per shop, the week before, today's price mismatches, pending transfers and draft count.
  * `show` leaves out what is switched off in "Funciones": it is not even read.
  */
 export async function loadDashboard(now: Date = new Date(), show: { transfers?: boolean; priceMismatches?: boolean } = {}): Promise<DashboardDto> {
@@ -75,8 +78,10 @@ export async function loadDashboard(now: Date = new Date(), show: { transfers?: 
   const today = madridToday(now);
   const from = addDays(today, -(DASHBOARD_DAYS - 1));
 
-  const [shops, sales, mismatches, transfers, drafts] = await Promise.all([
+  const [shops, closingDays, closures, sales, mismatches, transfers, drafts] = await Promise.all([
     loadShops(db),
+    loadClosingDays(db),
+    db.from("v_calendar_events").select("event_date, event_name").eq("shops_closed", true).gte("event_date", from).lte("event_date", today).order("event_name"),
     callRpc(db, "daily_shop_sales", { p_from: from, p_to: today }, DailySalesRowsSchema),
     show.priceMismatches === false ? Promise.resolve([]) : callRpc(db, "daily_price_mismatches", { p_day: today }, PriceMismatchRowsSchema),
     show.transfers === false
@@ -85,10 +90,16 @@ export async function loadDashboard(now: Date = new Date(), show: { transfers?: 
     db.from("invoice_lines").select("id", { count: "exact", head: true }).eq("status", "draft"),
   ]);
 
+  const closed = new Map<string, string>();
+  for (const e of readRows("v_calendar_events.closed", ClosureRowsSchema, closures)) {
+    // A holiday on the week's day off is the reason that is said.
+    if (!closed.has(e.event_date) || closed.get(e.event_date) === WEEKLY_CLOSURE_NAME) closed.set(e.event_date, e.event_name);
+  }
   return {
     today,
+    asOf: now.toISOString(),
     shops,
-    days: buildDashboardDays(today, mapDailySalesRows(sales)),
+    days: buildDashboardDays({ today, shops, sales: mapDailySalesRows(sales), closures: closed, closingDays }),
     priceMismatches: mismatches,
     pendingTransfers: mapPendingTransferRows(readRows("stock_transfers.pending", PendingTransferRowsSchema, transfers)),
     // A head request answers with `count` instead of rows.

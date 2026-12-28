@@ -1,98 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildCsv, csvEur, csvQuantity, guardText } from "@/lib/csv";
-import { buildDayClose, type DayCloseRaw } from "@/lib/day-close/build";
-import { formatEur } from "@/lib/money";
+import { buildDayClose } from "@/lib/day-close/build";
 import { dayCloseCsv, dayCloseFileName } from "@/lib/day-close/csv";
-import { defaultCloseDay, longDay, parseDayParam } from "@/lib/day-close/day";
+import { defaultCloseDay, parseDayParam } from "@/lib/day-close/day";
 import type { DayCloseProduct, Figures } from "@/lib/day-close/types";
 import { filterProducts, NO_FILTER, sortProducts, sumFigures, tableTotals, type TableFilter } from "@/lib/day-close/view";
 import { normalizeShops } from "@/lib/shops";
+import { A, B, raw, sale, stock, view } from "../support/day-close-view";
 
-const A = "00000000-0000-4000-8000-000000000001";
-const B = "00000000-0000-4000-8000-000000000002";
-
-const stock = (shop_id: number, product_id: string, over: Partial<DayCloseRaw["stock"][number]> = {}) => ({
-  shop_id,
-  product_id,
-  opening_grams: 0,
-  received_grams: 0,
-  transfer_in_grams: 0,
-  transfer_out_grams: 0,
-  sold_grams: 0,
-  waste_grams: 0,
-  closing_grams: 0,
-  ...over,
-});
-
-const sale = (shop_id: number, product_id: string, grams: number, revenue: number, margin: number, over: Partial<DayCloseRaw["sales"][number]> = {}) => ({
-  product_id,
-  product_name: product_id === A ? "Limón" : "=Melón",
-  category_bracket: "Fruta",
-  shop_id,
-  grams_sold: grams,
-  revenue,
-  cost_eur: 0,
-  gross_margin_eur: margin,
-  lines_without_cost: 0,
-  cost_known_revenue: revenue,
-  ...over,
-});
-
-/** Two products: A sells in shops 1 and 2 with a known margin; B has no cost. */
-function raw(over: Partial<DayCloseRaw> = {}): DayCloseRaw {
-  return {
-    sales: [
-      sale(1, A, 1_000, 2.0, 0.66),
-      sale(2, A, 500, 1.0, 0.33),
-      sale(1, B, 250, 1.0, 0, { lines_without_cost: 1, cost_known_revenue: 0 }),
-    ],
-    // Shop margins are rounded once per shop, so they need not equal the sum of the rows.
-    daily: [
-      { shop_id: 1, tickets: 2, line_items: 2, revenue: 3, avg_basket: 1.5, gross_margin_eur: 0.67 },
-      { shop_id: 2, tickets: 1, line_items: 1, revenue: 1, avg_basket: 1, gross_margin_eur: 0.33 },
-    ],
-    spoilage: [],
-    price_mismatches: [],
-    payments: [
-      { shop_id: 1, payment_method: "cash", tickets: 2, total: 3 },
-      { shop_id: 2, payment_method: "card", tickets: 1, total: 1 },
-    ],
-    closures: [],
-    closingDays: [],
-    price_differences: [],
-    // Shops 3 and 7 had no sales on the day; their products arrived before it.
-    currency: {
-      shops: [
-        { shop_id: 1, gap_before: null, gap_on_day: false },
-        { shop_id: 2, gap_before: null, gap_on_day: false },
-        { shop_id: 3, gap_before: null, gap_on_day: true },
-        { shop_id: 7, gap_before: null, gap_on_day: true },
-      ],
-      since: [
-        { shop_id: 7, product_id: A, day: "2027-01-01" },
-        { shop_id: 3, product_id: A, day: "2027-01-01" },
-        { shop_id: 3, product_id: B, day: "2027-01-01" },
-      ],
-    },
-    late_sales: [],
-    stock: [
-      stock(1, A, { opening_grams: 5_000, sold_grams: 1_000, closing_grams: 4_000 }),
-      stock(2, A, { opening_grams: 400, sold_grams: 500, closing_grams: -100 }),
-      stock(1, B, { opening_grams: 250, sold_grams: 250, closing_grams: 0 }),
-    ],
-    other_movements: [],
-    received_records: [],
-    transfer_records: [],
-    unpublished: [],
-    products: [
-      { id: A, name: "Limón", category_bracket: "Fruta", default_crate_weight_grams: 10_000 },
-      { id: B, name: "=Melón", category_bracket: "Hortaliza", default_crate_weight_grams: 8_000 },
-    ],
-    ...over,
-  };
-}
-
-const view = (over: Partial<DayCloseRaw> = {}) => buildDayClose("2027-02-01", normalizeShops([{ id: 1, name: "Delicias" }]), raw(over));
 const byName = (products: readonly DayCloseProduct[], name: string) => products.find((p) => p.name === name) as DayCloseProduct;
 
 describe("CSV for Spanish Excel", () => {
@@ -334,7 +249,7 @@ describe("the day in kilos and the review list", () => {
     expect(negative.reason).toBe("Había 2,115 y se vendieron 3,465. Hay 3 cajas descargadas sin publicar.");
     expect(negative.amount).toEqual({ unit: "g", amount: -1_350 });
     expect(waste.reason).toBe("Merma: el 59 % de lo que había.");
-    expect(offList.reason).toBe(`4 ventas a ${formatEur(2)}/kg. En la lista, a ${formatEur(2.4)}/kg.`);
+    expect(offList.reason).toBe("4 ventas a 2,00 €/kg. En la lista, a 2,40.");
     expect(offList.amount).toEqual({ cents: -60 });
   });
 });
@@ -358,10 +273,5 @@ describe("?dia=", () => {
       expect(parseDayParam(bad, today)).toEqual({ day: today, problem: expect.stringContaining("no es válida") });
     }
     expect(parseDayParam("2027-03-29", today)).toEqual({ day: today, problem: expect.stringContaining("todavía no ha llegado") });
-  });
-
-  it("names the weekday and date on both sides of a clock change", () => {
-    expect(longDay("2027-03-28")).toBe("domingo 28/03/2027");
-    expect(longDay("2027-10-31")).toBe("domingo 31/10/2027");
   });
 });

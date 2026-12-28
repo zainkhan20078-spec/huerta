@@ -1,7 +1,10 @@
 import { z } from "zod";
-import { addDays, formatDateMadrid, madridParts, weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
+import { addDays, madridParts } from "@/lib/time";
 
 /** The ?dia= parameter of /admin/cierre: a Madrid day up to today. */
+
+/** Here and not in a "use client" file, whose values a server component cannot read. */
+export const DAY_CLOSE_PATH = "/admin/cierre";
 
 /** Before this Madrid hour the screen opens on yesterday: the evening's close is still the one to read (R9). */
 export const YESTERDAY_UNTIL_HOUR = 6;
@@ -25,10 +28,4 @@ export function parseDayParam(raw: string | string[] | undefined, today: string,
   if (!parsed.success) return { day: fallback, problem: `La fecha pedida no es válida: se muestra ${shown}.` };
   if (parsed.data > today) return { day: fallback, problem: `Ese día todavía no ha llegado: se muestra ${shown}.` };
   return { day: parsed.data, problem: null };
-}
-
-/** "lunes 28/12/2026". */
-export function longDay(day: string): string {
-  // Noon UTC is that calendar day in Madrid all year.
-  return `${WEEKDAY_NAMES_ES[weekdayOf(day)]} ${formatDateMadrid(`${day}T12:00:00Z`)}`;
 }

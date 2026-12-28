@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { displayShopName } from "@/components/pos/shop-display-name";
 import { action } from "@/lib/actions";
 import { TransferResolutionSchema, type TransferResolution } from "@/lib/admin/rpc-results";
 import { TransferDecisionInputSchema, type TransferDecisionInput } from "@/lib/admin/schemas";
@@ -8,7 +9,7 @@ import type { ActionResult, TransferStatus } from "@/lib/contracts";
 import { parseInput } from "@/lib/errors";
 import { requireFeature } from "@/lib/features/server";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
-import { shopName, type Shop } from "@/lib/shops";
+import type { Shop } from "@/lib/shops";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import { getServiceClient } from "@/lib/supabase/server";
 import { loadShopsOrLabels } from "@/lib/supabase/shops";
@@ -32,7 +33,7 @@ function describe(r: TransferResolution, decision: Decision, shops: readonly Sho
   if (decision === "approve") {
     return r.already_resolved
       ? `Ese traspaso ya estaba aprobado (${what}).`
-      : `Traspaso aprobado: ${what} de ${shopName(shops, r.from_shop_id)} a ${shopName(shops, r.to_shop_id)}. Inventarios de ambas tiendas actualizados.`;
+      : `Traspaso aprobado: ${what} de ${displayShopName(shops, r.from_shop_id)} a ${displayShopName(shops, r.to_shop_id)}.`;
   }
   return r.already_resolved ? `Ese traspaso ya estaba rechazado (${what}).` : `Traspaso rechazado: ${what}.`;
 }

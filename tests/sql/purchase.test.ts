@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createMorningForecastJob } from "@/lib/forecast/morning-job";
-import type { ForecastResult } from "@/lib/forecast/advisor";
+import { alertMagnitude, type ForecastResult } from "@/lib/forecast/advisor";
 import { loadPurchase } from "@/lib/purchase/data";
-import { sortPurchase } from "@/lib/purchase/view";
+import { purchaseGroups } from "@/lib/purchase/view";
 import type { PurchaseView } from "@/lib/purchase/types";
 import { addDays } from "@/lib/time";
 import { insertMovement, insertSale } from "../support/day-close-fixtures";
@@ -101,11 +101,14 @@ function expectSameFigures({ forecast, text, screen }: Both) {
       expected: p.expected_demand_grams,
     });
   }
-  // Each line of the message is that product's figure on screen, in the same order.
+  // Each line of the message is that product's figure on screen, and in its category the biggest change comes first too.
   const lines = [...text.matchAll(/^• Compra (\d+) cajas? de (.+?)(?: en vez de \d+)?(?: — .*)?$/gm)].map((m) => ({ name: m[2], crates: Number(m[1]) }));
   expect(lines).toEqual(forecast.alerts.map((p) => ({ name: p.product_name, crates: p.recommended_crates })));
-  const byChange = sortPurchase(screen.rows, "change").map((r) => r.name);
-  expect(byChange.filter((n) => lines.some((l) => l.name === n))).toEqual(lines.map((l) => l.name));
+  const rank = new Map(forecast.alerts.map((p) => [p.product_name, alertMagnitude(p)]));
+  for (const { rows: group } of purchaseGroups(screen.rows, { list: "all", query: "" })) {
+    const changes = group.flatMap((r) => rank.get(r.name) ?? []);
+    expect(changes).toEqual([...changes].sort((a, b) => b - a));
+  }
 }
 
 describe("the buying screen and the 04:30 message", () => {
@@ -176,6 +179,42 @@ describe("the buying screen and the 04:30 message", () => {
     const result = await both(date);
     expect(result.screen.rows.find((r) => r.id === id)?.sold).toBe(320);
     expectSameFigures(result);
+  });
+});
+
+describe("the list for tomorrow, read today", () => {
+  /** Friday 5 November is the last day with sales; Saturday's list is read during it. */
+  const TODAY = "2027-11-05";
+  const TOMORROW = "2027-11-06";
+  const at = (time: string) => new Date(`${TODAY}T${time}:00${offset(TODAY)}`);
+
+  it("is the 04:30 message's from closing time on", async () => {
+    const client = supabaseOver(db());
+    const forecast = (await createMorningForecastJob(() => client).compute(TOMORROW)).payload.forecast as ForecastResult;
+    const screen = await loadPurchase(client, TOMORROW, at("21:30"));
+    expect(screen.rows.map((r) => [r.id, r.crates, r.needed, r.stock, r.stillToSell]).sort()).toEqual(
+      forecast.products.map((p) => [p.product_id, p.recommended_crates, p.recommended_grams, p.current_stock_grams, 0]).sort(),
+    );
+  });
+
+  it("subtracts before that only what will be left at closing", async () => {
+    // 20 kg a day on the six days open that week (Todos los Santos is not), and all of it sold. On Friday 40 kg come in and 13 are sold by eleven.
+    const id = await createProduct(db(), { name: "Pepino", category: "Hortaliza", crateWeightGrams: 5_000, pricePerKg: 2 });
+    for (let day = addDays(TODAY, -7); day < TODAY; day = addDays(day, 1)) {
+      if (day === "2027-11-01") continue;
+      await insertMovement(db(), { shop: 1, product: id, grams: 20_000, type: "unloading", at: `${day}T08:00:00${offset(day)}` });
+      await insertSale(db(), { shop: 1, at: `${day}T12:30:00${offset(day)}`, items: [{ product: id, grams: 20_000 }] });
+    }
+    await insertMovement(db(), { shop: 1, product: id, grams: 40_000, type: "unloading", at: `${TODAY}T08:00:00${offset(TODAY)}` });
+    await insertSale(db(), { shop: 1, at: `${TODAY}T10:00:00${offset(TODAY)}`, items: [{ product: id, grams: 13_000 }] });
+
+    const client = supabaseOver(db());
+    const row = async (time: string) => (await loadPurchase(client, TOMORROW, at(time))).rows.find((r) => r.id === id);
+    // 26 kg are expected on a Friday: 13 still to sell of the 27 there are, 14 left at closing. Saturday
+    // is to have 113 / 6 × 1.30 × 1.10 = 26.932 kg.
+    expect(await row("11:20")).toMatchObject({ stock: 27_000, stillToSell: 13_000, needed: 12_932, crates: 3 });
+    // Closed without having sold them, there is enough.
+    expect(await row("21:30")).toMatchObject({ stock: 27_000, stillToSell: 0, needed: 0, crates: 0 });
   });
 });
 

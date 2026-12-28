@@ -6,7 +6,6 @@ import { toCents } from "@/lib/money";
 import { addDays, madridToday } from "@/lib/time";
 import { e2eEnv } from "./env";
 import { expect, test } from "./support/fixtures";
-import { centsIn } from "./support/money";
 import { findProduct, inventory } from "./support/till";
 
 /**
@@ -23,12 +22,18 @@ const NightlyReportSchema = z.object({
   }),
 });
 
-/** A card of "Caja del día": revenue and tickets of one shop, or of all ("Total"). */
-async function summaryCard(owner: Page, name: string): Promise<{ revenueCents: number; tickets: number }> {
-  const card = owner.getByRole("region", { name: "Caja del día" }).getByRole("heading", { level: 3, name, exact: true }).locator("..");
-  const revenue = await card.getByRole("paragraph").first().innerText();
-  const tickets = await card.locator("dl > div").filter({ has: owner.getByText("Tiques", { exact: true }) }).getByRole("definition").innerText();
-  return { revenueCents: centsIn(revenue), tickets: Number(tickets.replace(/\./g, "")) };
+/** A figure of "Por tienda" ("1.234,50", "117") as a whole number: cents, or a count. */
+const whole = (text: string) => Number(text.replace(/[.,]/g, ""));
+
+/** The rows "Ventas" and "Tickets" of "Por tienda": one figure per shop, then the shops together. */
+async function byShop(owner: Page): Promise<Array<{ revenueCents: number; tickets: number }>> {
+  const table = owner.getByRole("table", { name: "Los kilos y los euros del día en cada tienda" });
+  const cells = async (label: string) => {
+    const row = table.getByRole("row").filter({ has: owner.getByRole("rowheader", { name: label }) });
+    return (await row.getByRole("cell").allInnerTexts()).map(whole);
+  };
+  const [revenue, tickets] = [await cells("Ventas"), await cells("Tickets")];
+  return revenue.map((revenueCents, i) => ({ revenueCents, tickets: tickets[i] }));
 }
 
 test("the owner closes the day: it adds up and agrees with the nightly report", async ({ owner, request }) => {
@@ -55,26 +60,24 @@ test("the owner closes the day: it adds up and agrees with the nightly report", 
   await owner.goto("/admin");
   await owner.getByRole("navigation", { name: "Secciones del encargado" }).getByRole("link", { name: "Cierre" }).click();
   await expect(owner).toHaveURL(/\/admin\/cierre$/);
-  await expect(owner.getByRole("heading", { level: 2, name: /^Cierre del día · / })).toBeVisible();
+  await expect(owner.getByRole("heading", { level: 1, name: /^Cierre del / })).toBeVisible();
   // Before 06:00 the screen opens on yesterday: ask for today, whose sales were just made.
   await owner.goto(`/admin/cierre?dia=${madridToday()}`);
-  await expect(owner.getByText("El día cuadra, según lo registrado")).toBeVisible();
+  await expect(owner.getByText("Cuadra al gramo, según lo registrado.")).toBeVisible();
 
-  for (const shop of report.shop_totals) {
-    expect(await summaryCard(owner, shop.shop_name), shop.shop_name).toEqual({ revenueCents: toCents(shop.revenue), tickets: shop.tickets });
-  }
-  expect(await summaryCard(owner, "Total")).toEqual({ revenueCents: toCents(report.combined.revenue), tickets: report.combined.tickets });
+  expect(await byShop(owner)).toEqual([...report.shop_totals, report.combined].map((s) => ({ revenueCents: toCents(s.revenue), tickets: s.tickets })));
 
   // The table follows the search, and so does the download.
   await owner.getByRole("searchbox", { name: "Buscar producto" }).fill("naranja");
-  const table = owner.getByRole("table", { name: "Movimientos del día por producto" });
-  await expect(table.locator("tbody tr")).toHaveCount(1);
-  const row = table.getByRole("row", { name: /^Naranja/ });
-  await row.getByRole("button").click();
-  await expect(table.locator("tbody tr")).toHaveCount(4); // the product and one row per shop
+  const table = owner.getByRole("table", { name: "Cada producto, en kilos: Las 3 tiendas" });
+  const products = table.getByRole("rowheader").getByRole("button");
+  await expect(products).toHaveText(["Naranja"]);
+  await products.click();
+  // Its own sum: one column per shop and one for the three.
+  await expect(owner.getByRole("table", { name: "Naranja, tienda por tienda" }).getByRole("columnheader")).toHaveText(["Kilos", "Tienda 1", "Tienda 2", "Tienda 3", "Las 3"]);
 
   const downloading = owner.waitForEvent("download");
-  await owner.getByRole("button", { name: "Descargar CSV" }).click();
+  await owner.getByRole("button", { name: "Descargar la tabla en CSV" }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toMatch(/^cierre-\d{4}-\d{2}-\d{2}-filtrado\.csv$/);
   const csv = readFileSync(await download.path(), "utf8");
@@ -85,18 +88,21 @@ test("the owner closes the day: it adds up and agrees with the nightly report", 
 
 test("a past day is shown as closed, and the day after today is not offered", async ({ owner }) => {
   await owner.goto(`/admin/cierre?dia=${madridToday()}`);
-  await expect(owner.getByText("Día abierto")).toBeVisible();
-  await expect(owner.getByRole("button", { name: "Día siguiente" })).toBeDisabled();
-  await owner.getByRole("link", { name: "Día anterior" }).click();
+  // An open day says until when its figures go.
+  const asOf = owner.getByText(/Datos hasta las\s\d{2}:\d{2}\./);
+  await expect(asOf).toBeVisible();
+  await expect(owner.getByRole("link", { name: /^Día siguiente/ })).toHaveCount(0);
+  await owner.getByRole("link", { name: /^Día anterior/ }).click();
+  await expect(owner.getByRole("link", { name: /^Día siguiente/ })).toBeVisible();
   await expect(owner).toHaveURL(/\/admin\/cierre(\?dia=\d{4}-\d{2}-\d{2})?$/);
-  await expect(owner.getByText("Día cerrado")).toBeVisible();
+  await expect(asOf).toHaveCount(0);
 
   // Before the demo's history: no sales, so no verdict and no zeros.
   await owner.goto(`/admin/cierre?dia=${addDays(madridToday(), -40)}`);
-  // exact: under the title, each shop's line says the same about that shop.
-  await expect(owner.getByText("No se puede comprobar: sin datos de ventas por producto", { exact: true })).toBeVisible();
-  await expect(owner.getByRole("region", { name: "Caja del día" }).getByText("Sin datos de ventas").first()).toBeVisible();
-  await expect(owner.getByText("El día cuadra, según lo registrado")).toHaveCount(0);
+  await expect(owner.getByText("No se puede comprobar: ninguna tienda tiene ventas por producto ese día.")).toBeVisible();
+  const sold = owner.getByRole("row").filter({ has: owner.getByRole("rowheader", { name: "Ventas" }) });
+  await expect(sold.getByRole("cell")).toHaveText(["s/d", "s/d", "s/d", "s/d"]);
+  await expect(owner.getByText("Cuadra al gramo")).toHaveCount(0);
 });
 
 const MorningForecastSchema = z.object({
@@ -115,26 +121,45 @@ test("after closing, the buying screen for tomorrow matches the 04:30 advice", a
   const { forecast } = MorningForecastSchema.parse(await response.json());
 
   await owner.goto(`/admin/cierre?dia=${madridToday()}`);
-  await owner.getByRole("link", { name: "Compra para mañana" }).click();
-  await expect(owner).toHaveURL(/\/admin\/compra$/);
-  await expect(owner.getByRole("heading", { level: 2, name: /^Compra para mañana · / })).toBeVisible();
+  await owner.getByRole("link", { name: "Ver la compra de mañana" }).click();
+  // The plain address shows tomorrow only from noon on.
+  await expect(owner).toHaveURL(/\/admin\/compra(\?dia=\d{4}-\d{2}-\d{2})?$/);
+  await expect(owner.getByRole("heading", { level: 1, name: "Compra para mañana" })).toBeVisible();
   if (forecast.closed !== null) {
-    await expect(owner.getByText(`Las tiendas cierran ese día (${forecast.closed.event_name}): no hay recomendación`)).toBeVisible();
+    await expect(owner.getByText("Mañana no hay compra: las tiendas cierran por ")).toBeVisible();
     return;
   }
 
-  const table = owner.getByRole("table", { name: "Compra recomendada por producto, en cajas y kilos" });
+  // Until closing the screen counts on what is still to sell today, so it may ask for more than the message would now.
+  const open = await owner.getByText(/^Cuenta con lo que falta por vender hoy\./).isVisible();
+
+  await owner.getByRole("radio", { name: /^Todos / }).click();
+  const table = owner.getByRole("table", { name: "Cajas que comprar de cada producto" });
+  await expect(table.getByRole("rowheader").getByRole("button")).toHaveCount(forecast.products.length);
   const shown = await table
-    .locator("tbody tr")
-    .evaluateAll((trs) => trs.map((tr) => [tr.querySelector("th button span span")?.textContent ?? "", tr.querySelector("td")?.textContent ?? ""]));
-  expect(Object.fromEntries(shown)).toEqual(Object.fromEntries(forecast.products.map((p) => [p.product_name, String(p.recommended_crates)])));
+    .locator("tbody tr:has(td)")
+    .evaluateAll((trs) => trs.map((tr) => [tr.querySelector("th button")?.textContent ?? "", tr.querySelector("td")?.textContent ?? ""]));
+  const crates = new Map(shown.map(([name, text]) => [name, Number(text)]));
+  for (const p of forecast.products) {
+    if (open) expect(crates.get(p.product_name), p.product_name).toBeGreaterThanOrEqual(p.recommended_crates);
+    else expect(crates.get(p.product_name), p.product_name).toBe(p.recommended_crates);
+  }
+  const total = [...crates.values()].reduce((acc, n) => acc + n, 0);
+  await expect(owner.getByRole("term").filter({ hasText: "Comprar para un día" }).locator("..").getByRole("definition")).toHaveText(new RegExp(`${total.toLocaleString("es-ES")}\\s*cajas?$`));
 
   const downloading = owner.waitForEvent("download");
-  await owner.getByRole("button", { name: "Descargar CSV" }).click();
+  await owner.getByRole("button", { name: "Descargar la lista en CSV" }).click();
   const csv = readFileSync(await (await downloading).path(), "utf8");
   expect(csv.startsWith('\uFEFF"Producto";"Categoría";"Unidad";"Comprar (cajas)";')).toBe(true);
 
-  await owner.getByRole("link", { name: "Lista para el mercado" }).click();
-  await expect(owner.getByRole("heading", { level: 2, name: /^Lista para el mercado · / })).toBeVisible();
-  await expect(owner.getByRole("listitem")).toHaveCount(forecast.products.filter((p) => p.recommended_crates > 0).length);
+  // On a phone the same address is the list for the market, and what is ticked off is still there after a reload.
+  await owner.setViewportSize({ width: 390, height: 844 });
+  const boxes = owner.getByRole("checkbox");
+  await expect(boxes).toHaveCount([...crates.values()].filter((n) => n > 0).length);
+  // With the shelves full there is nothing to tick off.
+  if (total === 0) return;
+  await boxes.first().click();
+  await owner.reload();
+  await expect(boxes.first()).toBeChecked();
+  await expect(owner.getByRole("progressbar", { name: "Cajas compradas" })).not.toHaveAttribute("aria-valuenow", "0");
 });

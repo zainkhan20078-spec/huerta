@@ -1,13 +1,14 @@
 "use client";
 
-import { ClipboardCheck, LayoutDashboard, ShoppingCart, ToggleRight, Truck, type LucideIcon } from "lucide-react";
+import { Boxes, LayoutDashboard, Scale, Settings, Truck, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { buttonClass } from "@/components/ui/Button";
 import { segmentClass, segmentGroupClass } from "@/components/ui/SegmentedControl";
 import { cn } from "@/lib/cn";
 import { useFeatures } from "@/lib/features/client";
 
-interface NavLink {
+interface Section {
   href: string;
   label: string;
   Icon: LucideIcon;
@@ -15,40 +16,55 @@ interface NavLink {
   visible?: (on: ReturnType<typeof useFeatures>) => boolean;
 }
 
-const LINKS: readonly NavLink[] = [
+/** In the order of the owner's day. Each screen that can be switched off follows its own switch. */
+const SECTIONS: readonly Section[] = [
   { href: "/admin", label: "Resumen", Icon: LayoutDashboard },
   { href: "/admin/unloading", label: "Descarga", Icon: Truck },
-  { href: "/admin/cierre", label: "Cierre", Icon: ClipboardCheck, visible: (on) => on("day_close") },
-  // Opened from "Cierre"; with that screen off it needs its own way in.
-  { href: "/admin/compra", label: "Compra", Icon: ShoppingCart, visible: (on) => on("tomorrow_buying") && !on("day_close") },
-  { href: "/admin/ajustes", label: "Funciones", Icon: ToggleRight },
+  { href: "/admin/cierre", label: "Cierre", Icon: Scale, visible: (on) => on("day_close") },
+  { href: "/admin/compra", label: "Compra", Icon: Boxes, visible: (on) => on("tomorrow_buying") },
 ];
+
+const SETTINGS_PATH = "/admin/ajustes";
 
 function isActive(pathname: string, href: string): boolean {
   return href === "/admin" ? pathname === "/admin" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** The owner's sections as segment-styled links (not a dropdown): full width below lg (icons above the labels on phones). */
+/**
+ * The owner's sections as one joined chooser of links, and "Funciones" as the settings key.
+ * `contents`: both are laid out by the header (AdminHeader), so on phones the key stays beside
+ * "Salir" and the sections, words only, take a row of their own.
+ */
 export function AdminNav() {
   const pathname = usePathname();
   const on = useFeatures();
+  const settings = isActive(pathname, SETTINGS_PATH);
   return (
-    <nav aria-label="Secciones del encargado" className={cn(segmentGroupClass({ fullWidth: true }), "lg:inline-flex lg:w-auto")}>
-      {LINKS.filter((link) => link.visible?.(on) ?? true).map(({ href, label, Icon }) => {
-        const active = isActive(pathname, href);
-        return (
-          <Link
-            key={href}
-            href={href}
-            aria-current={active ? "page" : undefined}
-            // Phones: icon over label, or four sections do not fit in 390 px.
-            className={cn(segmentClass({ selected: active, size: "lg", fullWidth: true }), "max-sm:flex-col max-sm:gap-0 max-sm:px-1 max-sm:text-base lg:min-w-36")}
-          >
-            <Icon className="size-6" aria-hidden />
-            {label}
-          </Link>
-        );
-      })}
+    <nav aria-label="Secciones del encargado" className="contents">
+      <div className={cn(segmentGroupClass({}), "order-last w-full lg:order-none lg:ml-auto lg:w-auto")}>
+        {SECTIONS.filter((section) => section.visible?.(on) ?? true).map(({ href, label, Icon }) => {
+          const active = isActive(pathname, href);
+          return (
+            <Link
+              key={href}
+              href={href}
+              aria-current={active ? "page" : undefined}
+              className={cn(segmentClass({ selected: active, size: "lg", fullWidth: true }), "max-lg:px-1 max-lg:text-base lg:min-w-34 lg:flex-none lg:px-5")}
+            >
+              <Icon className="size-6 max-lg:hidden" aria-hidden />
+              {label}
+            </Link>
+          );
+        })}
+      </div>
+      <Link
+        href={SETTINGS_PATH}
+        aria-current={settings ? "page" : undefined}
+        className={cn(settings ? "flex size-16 shrink-0 items-center justify-center rounded-key bg-ink text-white [&>svg]:size-7" : buttonClass({ variant: "secondary", size: "icon" }), "max-lg:ml-auto")}
+      >
+        <Settings aria-hidden />
+        <span className="sr-only">Funciones</span>
+      </Link>
     </nav>
   );
 }

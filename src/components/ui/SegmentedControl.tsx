@@ -41,7 +41,7 @@ export function segmentClass({ selected, size = "md", fullWidth, tone = "ink" }:
     "inline-flex min-h-16 min-w-16 select-none items-center justify-center gap-2 px-4 font-semibold transition-transform duration-75 first:rounded-l-[9px] last:rounded-r-[9px] focus-visible:-outline-offset-4 active:scale-[0.98] disabled:opacity-40 [&>svg]:shrink-0",
     size === "lg" ? "text-lg" : "text-base",
     fullWidth && "flex-1",
-    selected ? (tone === "danger" ? "bg-alert text-white focus-visible:outline-white" : "bg-ink text-white") : "bg-surface text-ink active:bg-canvas",
+    selected ? cn("text-white focus-visible:outline-white", tone === "danger" ? "bg-alert" : "bg-ink") : "bg-surface text-ink active:bg-canvas",
   );
 }
 

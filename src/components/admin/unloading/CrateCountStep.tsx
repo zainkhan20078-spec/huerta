@@ -1,6 +1,5 @@
 "use client";
 
-import { Store } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { Notice } from "@/components/ui/Notice";
@@ -18,7 +17,7 @@ export interface CrateCountStepProps {
   shops: readonly Shop[];
   /** Crates still on the van for this line. */
   remaining: number;
-  /** What the AI counted (shown when it differs from the factura). */
+  /** What was counted in the photo (shown when it differs from the factura). */
   detected: number;
   prefill: InitialCrateCount;
   crates: number;
@@ -39,7 +38,7 @@ export function CrateCountStep({ line, shops, remaining, detected, prefill, crat
   return (
     <>
       <div className="flex flex-col items-start gap-2">
-        <h3 className="text-2xl font-bold">¿Cuántas cajas de {line.product_name}?</h3>
+        <h3 className="text-xl font-bold">¿Cuántas cajas de {line.product_name}?</h3>
         <NumberStepper value={crates} onChange={onCratesChange} min={1} max={Math.max(1, remaining)} label="Cajas a descargar" size="lg" disabled={blocked} />
         <p className="text-ink-muted">
           {pluralWord(remaining, { one: "Queda", other: "Quedan" })} <span className="num font-bold text-ink">{formatInt(remaining)}</span> en la factura.
@@ -52,11 +51,11 @@ export function CrateCountStep({ line, shops, remaining, detected, prefill, crat
       )}
       {prefill.exceeded && remaining > 0 && (
         <Notice tone="warn">
-          La IA ha contado <span className="num font-bold">{formatCount(detected, CRATE_WORDS)}</span>, pero en la factura solo quedan{" "}
+          En la foto se ven <span className="num font-bold">{formatCount(detected, CRATE_WORDS)}</span>, pero en la factura solo quedan{" "}
           <span className="num font-bold">{formatInt(remaining)}</span>. Revisa el número.
         </Notice>
       )}
-      {prefill.noneDetected && remaining > 0 && <Notice tone="warn">La IA no ha contado cajas en la foto. Indica el número a mano.</Notice>}
+      {prefill.noneDetected && remaining > 0 && <Notice tone="warn">En la foto no se ven cajas. Pon tú el número.</Notice>}
       {error && <ErrorNotice error={error} signInHref={UNLOADING_SIGN_IN} />}
 
       <div className="flex flex-col gap-2">
@@ -65,10 +64,8 @@ export function CrateCountStep({ line, shops, remaining, detected, prefill, crat
           {shops.map((shop) => (
             <Button
               key={shop.id}
-              variant="primary"
               size="xl"
               fullWidth
-              icon={<Store className="size-7" aria-hidden />}
               loading={pendingShop === shop.id}
               disabled={blocked}
               onClick={() => onConfirm(shop.id)}
