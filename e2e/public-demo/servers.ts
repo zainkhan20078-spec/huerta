@@ -1,7 +1,13 @@
+import { readFileSync } from "node:fs";
+
 /** The two servers of playwright.demo.config.ts: different ports of localhost, so a browser sends both the same cookies. */
 const FIRST_PORT = Number(process.env.DEMO_TEST_PORT ?? 3200);
 
 export const DEMO_SERVERS = [FIRST_PORT, FIRST_PORT + 1].map((port) => ({ port, url: `http://localhost:${port}`, log: `.next/public-demo-${port}.log` }));
+
+/** What a server has complained about so far. */
+export const problemsLogged = (log: string): string[] =>
+  readFileSync(log, "utf8").split("\n").filter((line) => /"level":"(warn|error)"|\bError\b|failed to/.test(line));
 
 /** What a real shop's project holds. The servers get all of it, and must not use any of it. */
 export const SHOP_KEYS = {

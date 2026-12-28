@@ -5,7 +5,7 @@ import { addDays, madridToday } from "@/lib/time";
 import { expect, test } from "../support/fixtures";
 import { enterPin } from "../support/login";
 import { nextPost, productButton, serverStock, showAllProducts, ticket, weighAndTap } from "../support/till";
-import { DEMO_SERVERS, SHOP_KEYS } from "./servers";
+import { DEMO_SERVERS, problemsLogged, SHOP_KEYS } from "./servers";
 
 /**
  * A stranger tries the public demo. Two servers answer, as on a serverless platform: whatever
@@ -146,6 +146,6 @@ test("no server has logged an error", () => {
   for (const { log } of DEMO_SERVERS) {
     const lines = readFileSync(log, "utf8").split("\n");
     expect(lines.filter((line) => line.includes("public_demo.started"))).toEqual([expect.stringContaining(`"ignored_variables":${Object.keys(SHOP_KEYS).length}`)]);
-    expect(lines.filter((line) => /"level":"(warn|error)"|\bError\b|failed to/.test(line))).toEqual([]);
+    expect(problemsLogged(log)).toEqual([]);
   }
 });
