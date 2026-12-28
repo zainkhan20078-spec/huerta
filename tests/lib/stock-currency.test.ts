@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stockKnownNow, withGapDays } from "@/lib/stock-currency";
+import { stockKnownAtEnd, stockKnownAtStart, stockKnownNow, withGapDays } from "@/lib/stock-currency";
 
 /** Rule R2 for the stock on the shelf right now. `gaps` are stock_currency(today)'s. */
 
@@ -24,6 +24,26 @@ describe("stockKnownNow", () => {
 
   it("knows the stock of something never delivered: none", () => {
     expect(stockKnownNow(undefined, { gapBefore: "2027-02-09", gapOnDay: true }, { tillOn: false, opens: true, now: at("15:00") })).toBe(true);
+  });
+});
+
+describe("the day a shop's stock is restarted", () => {
+  // Counted from nothing during the day: since = that day.
+  const restarted = { gapBefore: null, gapOnDay: false, restarted: true };
+
+  it("does not know the stock at its start, and knows it from the restart on", () => {
+    expect(stockKnownAtStart("2027-02-10", restarted)).toBe(false);
+    expect(stockKnownAtEnd("2027-02-10", restarted, "2027-02-10", false)).toBe(true);
+    expect(stockKnownNow("2027-02-10", restarted, { tillOn: true, opens: true, now: at("20:00") })).toBe(true);
+  });
+
+  it("still loses it when the scale sells after the restart", () => {
+    expect(stockKnownNow("2027-02-10", restarted, { tillOn: false, opens: true, now: at("20:00") })).toBe(false);
+    expect(withGapDays(restarted, ["2027-02-09"], "2027-02-10")).toMatchObject({ restarted: true });
+  });
+
+  it("keeps a part day of the restart day unknown at its end", () => {
+    expect(stockKnownAtEnd("2027-02-10", { ...restarted, gapOnDay: true }, "2027-02-10", false)).toBe(false);
   });
 });
 
