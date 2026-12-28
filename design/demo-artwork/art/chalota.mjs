@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, glint, place, smooth } from "../lib/shapes.mjs";
-import { lifted, mixed, plated } from "../veg-lib.mjs";
+import { lifted, mixed, plated } from "../lib/veg.mjs";
 
 // neck up, fatter towards the foot, one side a little flat
 const BULB = [

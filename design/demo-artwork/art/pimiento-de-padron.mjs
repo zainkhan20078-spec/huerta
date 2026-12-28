@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, place, smooth } from "../lib/shapes.mjs";
-import { lifted, plated, stalk } from "../veg-lib.mjs";
+import { lifted, plated, stalk } from "../lib/veg.mjs";
 
 // stalk end up
 const PADRON = [

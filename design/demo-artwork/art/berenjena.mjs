@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, glint, place, smooth } from "../lib/shapes.mjs";
-import { lifted, mixed, pip, plated } from "../veg-lib.mjs";
+import { lifted, mixed, pip, plated } from "../lib/veg.mjs";
 
 // stalk end up; a slim neck into a full round foot
 const BODY = [

@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink } from "../lib/print.mjs";
 import { brush, dots, glint, leaf, oval, place, smooth, veins } from "../lib/shapes.mjs";
-import { mixed, plated } from "../veg-lib.mjs";
+import { mixed, plated } from "../lib/veg.mjs";
 
 const TIE = [646, 156];
 

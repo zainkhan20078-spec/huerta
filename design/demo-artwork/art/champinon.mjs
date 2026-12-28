@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink } from "../lib/print.mjs";
 import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";
-import { lifted, plated } from "../veg-lib.mjs";
+import { lifted, plated } from "../lib/veg.mjs";
 
 const CAP = [
   [-158, 4], [-150, -56], [-106, -108], [-34, -134], [46, -132], [112, -102], [152, -50], [158, 6], [134, 30], [66, 40],

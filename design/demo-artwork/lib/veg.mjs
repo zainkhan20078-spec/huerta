@@ -1,8 +1,8 @@
 // Shared by the vegetable pictures: the two-plate body, printed-over mixes, calyces and
 // stalks. Built only on lib/, and every colour is one of the existing inks.
-import { INK } from "./lib/inks.mjs";
-import { ink, inside } from "./lib/print.mjs";
-import { brush } from "./lib/shapes.mjs";
+import { INK } from "./inks.mjs";
+import { ink, inside } from "./print.mjs";
+import { brush } from "./shapes.mjs";
 
 /** Local outline points scaled about the origin and shifted: the lit plate of a form. */
 export const lifted = (points, fx, fy = fx, dx = 0, dy = 0) => points.map(([x, y, c]) => [x * fx + dx, y * fy + dy, c]);

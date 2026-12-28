@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink } from "../lib/print.mjs";
 import { brush, dots, leaf, place, smooth, veins } from "../lib/shapes.mjs";
-import { lifted, plated } from "../veg-lib.mjs";
+import { lifted, plated } from "../lib/veg.mjs";
 
 // narrow stalk end up, broad puckered end down
 const BODY = [

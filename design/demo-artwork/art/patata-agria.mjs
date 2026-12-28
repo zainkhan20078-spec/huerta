@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink } from "../lib/print.mjs";
 import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";
-import { lifted, pip, plated } from "../veg-lib.mjs";
+import { lifted, pip, plated } from "../lib/veg.mjs";
 
 // about twice as long as it is thick, never waisted
 const LONG = [

@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, smooth } from "../lib/shapes.mjs";
-import { pip } from "../veg-lib.mjs";
+import { pip } from "../lib/veg.mjs";
 
 // [spine, width]: the stem of the hand first, then the fingers budding from it
 const LIMBS = [

@@ -4,7 +4,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, glint, smooth } from "../lib/shapes.mjs";
-import { calyx, pip, plated, stalk } from "../veg-lib.mjs";
+import { calyx, pip, plated, stalk } from "../lib/veg.mjs";
 
 const art = {
   ground: INK.lavanda,

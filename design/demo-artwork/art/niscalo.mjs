@@ -4,7 +4,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";
-import { plated } from "../veg-lib.mjs";
+import { plated } from "../lib/veg.mjs";
 
 const art = {
   ground: INK.bosque,

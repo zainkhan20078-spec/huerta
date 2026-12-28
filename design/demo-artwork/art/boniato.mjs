@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";
-import { lifted, mixed, pip, plated } from "../veg-lib.mjs";
+import { lifted, mixed, pip, plated } from "../lib/veg.mjs";
 
 // blunt and knobbed at the stem end, drawn out to the tail
 const ROOT = [

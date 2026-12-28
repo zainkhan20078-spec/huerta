@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, glint, oval, smooth } from "../lib/shapes.mjs";
-import { calyx, pip, plated } from "../veg-lib.mjs";
+import { calyx, pip, plated } from "../lib/veg.mjs";
 
 const art = {
   ground: INK.cielo,

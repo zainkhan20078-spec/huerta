@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, place, smooth } from "../lib/shapes.mjs";
-import { mixed } from "../veg-lib.mjs";
+import { mixed } from "../lib/veg.mjs";
 
 const FOOT = [742, 516];
 

@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, place, smooth } from "../lib/shapes.mjs";
-import { lifted, plated } from "../veg-lib.mjs";
+import { lifted, plated } from "../lib/veg.mjs";
 
 // neck up: round as a ball, drawn to a short point at the root plate
 const BULB = [

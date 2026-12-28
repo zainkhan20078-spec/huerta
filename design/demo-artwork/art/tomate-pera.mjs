@@ -4,7 +4,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink } from "../lib/print.mjs";
 import { brush, dots, glint, oval, place, smooth } from "../lib/shapes.mjs";
-import { calyx, lifted, pip, plated, stalk } from "../veg-lib.mjs";
+import { calyx, lifted, pip, plated, stalk } from "../lib/veg.mjs";
 
 // stalk end up; about twice as long as wide, fuller below the middle
 const PERA = [

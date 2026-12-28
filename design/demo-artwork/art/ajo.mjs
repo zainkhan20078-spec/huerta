@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, place, smooth } from "../lib/shapes.mjs";
-import { lifted, plated } from "../veg-lib.mjs";
+import { lifted, plated } from "../lib/veg.mjs";
 
 const art = {
   ground: INK.turquesa,

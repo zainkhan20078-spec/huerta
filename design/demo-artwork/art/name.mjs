@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";
-import { lifted, plated } from "../veg-lib.mjs";
+import { lifted, plated } from "../lib/veg.mjs";
 
 // a heavy log of a tuber: thick all along, never waisted, with lumps and a stubby offshoot
 const TUBER = [

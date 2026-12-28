@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, oval, smooth, spine } from "../lib/shapes.mjs";
-import { pip, stalk } from "../veg-lib.mjs";
+import { pip, stalk } from "../lib/veg.mjs";
 
 const GREEN = [INK.umbria, INK.verde, INK.hoja, INK.lima];
 const RED = [INK.granate, INK.carmin, INK.rojo, INK.rosa];

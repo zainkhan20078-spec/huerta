@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink } from "../lib/print.mjs";
 import { brush, dots, glint, place, smooth } from "../lib/shapes.mjs";
-import { lifted, plated, stalk } from "../veg-lib.mjs";
+import { lifted, plated, stalk } from "../lib/veg.mjs";
 
 // hanging from the origin: broad shoulders, then tapering to a blunt point; a little uneven
 // because the skin has shrunk

@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, oval, smooth, spine } from "../lib/shapes.mjs";
-import { pip } from "../veg-lib.mjs";
+import { pip } from "../lib/veg.mjs";
 
 const art = {
   ground: INK.ciruela,

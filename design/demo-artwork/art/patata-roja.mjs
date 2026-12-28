@@ -3,7 +3,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";
-import { mixed, pip } from "../veg-lib.mjs";
+import { mixed, pip } from "../lib/veg.mjs";
 
 const art = {
   ground: INK.salvia,

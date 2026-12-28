@@ -4,7 +4,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, glint, oval, smooth } from "../lib/shapes.mjs";
-import { calyx, mixed, pip, stalk } from "../veg-lib.mjs";
+import { calyx, mixed, pip, stalk } from "../lib/veg.mjs";
 
 const BODY = [
   [506, 62], [566, 24], [650, 34], [690, 66, 1], [746, 70], [778, 130], [784, 210], [752, 292], [700, 330], [650, 338, 1],

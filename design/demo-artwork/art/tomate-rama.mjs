@@ -4,7 +4,7 @@
 import { INK } from "../lib/inks.mjs";
 import { ink } from "../lib/print.mjs";
 import { dots, glint, oval, smooth } from "../lib/shapes.mjs";
-import { calyx, plated, stalk } from "../veg-lib.mjs";
+import { calyx, plated, stalk } from "../lib/veg.mjs";
 
 const art = {
   ground: INK.ciruela,
