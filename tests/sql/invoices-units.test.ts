@@ -12,9 +12,9 @@ beforeEach(async () => {
 });
 
 interface Line { invoice_line_id: string; product_id: string; needs_review?: boolean }
-const ingest = async (lines: object[], n = "1") =>
+const ingest = async (lines: object[], n = "1", supplier_name = "Frutas Demo") =>
   (await value<{ lines: Line[] }>(db, "public.ingest_parsed_invoice($1::jsonb)", [
-    JSON.stringify({ supplier_name: "Frutas Demo", invoice_number: n, invoice_date: "2026-12-28", lines }),
+    JSON.stringify({ supplier_name, invoice_number: n, invoice_date: "2026-12-28", lines }),
   ])).lines;
 const weighed = (name: string, o: object = {}) => ({ normalized_product_name: name, category_bracket: "Hortaliza", crates_bought: 2, total_weight_grams: 20_000, cost_per_kg: 1, final_retail_price_per_kg: 1.41, ...o });
 const cases = (name: string, o: object = {}) => ({ normalized_product_name: name, category_bracket: "Envasados", crates_bought: 3, line_amount: 36, ...o });
@@ -75,6 +75,10 @@ describe("IVA per line", () => {
     const lines = await ingest([weighed("Nuez pelada", { category_bracket: "Frutos Secos" })]);
     const byHand = async (o: object) =>
       (await value<Line>(db, "public.create_manual_item($1::jsonb)", [JSON.stringify({ product_name: "Miel", category_bracket: "Otros", total_weight_grams: 5000, cost_per_kg: 4, final_retail_price_per_kg: 6, markup_percent: 35, is_promo: false, crates_by_shop: { 1: 1 }, ...o })]));
+    // Published once at 21 %: a form that does not ask keeps it.
+    const [honey] = await ingest([weighed("Licor", { category_bracket: "Otros", iva_percent: 21 })], "2");
+    await publish([{ invoice_line_id: honey.invoice_line_id, final_retail_price_per_kg: 9 }]);
+    expect((await rates([await byHand({ product_name: "Licor" })])).map((l) => l.iva)).toEqual([21]);
     const [old, asked] = [await byHand({}), await byHand({ iva_percent: null })];
     expect((await rates([lines[0], old, asked])).map((l) => l.iva)).toEqual([4, 4, null]);
     expect((await publish([{ invoice_line_id: lines[0].invoice_line_id, final_retail_price_per_kg: 9 }, { invoice_line_id: old.invoice_line_id, final_retail_price_per_kg: 6 }])).skipped).toEqual([]);
@@ -149,6 +153,24 @@ describe("leftovers and prices", () => {
     expect(await code(db.query("select public.close_leftover_line($1, 'lost')", [line.invoice_line_id]))).toBe("INVALID_PAYLOAD");
   });
 
+  it("all of them go and come back at once: goods that came and were never scanned; stock stays as it is", async () => {
+    const lines = await ingest(Array.from({ length: 40 }, (_, i) => weighed(`Fruta ${i}`, { crates_bought: 3, total_weight_grams: 30_000 })));
+    const [unloaded] = await ingest([weighed("Pera")], "2");
+    for (const l of [lines[0], unloaded]) await unload(l.invoice_line_id, 1, 2);
+    const ids = [...lines, unloaded].map((l) => l.invoice_line_id);
+    await publish(ids.map((invoice_line_id) => ({ invoice_line_id, final_retail_price_per_kg: 2 })));
+    const listed = () => value(db, "(select count(*)::int from public.invoice_lines where status = 'published' and crates_left > 0 and leftover_closed_at is null)");
+    const stock = () => rows(db, "select * from public.stock_levels order by shop_id, product_id");
+    const all = (reason: string | null) => value(db, "public.close_leftover_lines($1::uuid[], $2)", [ids, reason]);
+    const before = await stock();
+    expect(await listed()).toBe(40);
+    // The one with every crate unloaded is passed over, and a second tap changes nothing.
+    expect([await all("cleared"), await listed(), await all("cleared")]).toEqual([40, 0, 0]);
+    expect([await all(null), await listed()]).toEqual([40, 40]);
+    expect(await stock()).toEqual(before);
+    expect(await code(all("lost"))).toBe("INVALID_PAYLOAD");
+  });
+
   it("a price changed directly touches no stock and keeps the old price with its time; an offer never turns dearer than single units", async () => {
     const [kg, unit] = await ingest([weighed("Pera"), cases("Cola 2 L", { units_per_case: 12 })]);
     await publish([{ invoice_line_id: kg.invoice_line_id, final_retail_price_per_kg: 23.9 }, { invoice_line_id: unit.invoice_line_id, final_unit_price: 1.5 }]);
@@ -190,7 +212,7 @@ describe("leftovers and prices", () => {
     const [first] = await ingest([weighed("Tomate", { cost_per_kg: 1.35 })]);
     await publish([{ invoice_line_id: first.invoice_line_id, final_retail_price_per_kg: 1.9 }]);
     await setNow(db, "2026-12-27T08:00:00Z");
-    const [second] = await ingest([weighed("Tomate", { cost_per_kg: 1.59, iva_percent: 10 })], "2");
+    const [second] = await ingest([weighed("Tomate", { cost_per_kg: 1.59, iva_percent: 10 })], "2", "Huertas Ficticias");
     await publish([{ invoice_line_id: second.invoice_line_id, final_retail_price_per_kg: 2.39 }]);
     await ingest([weighed("Tomate", { cost_per_kg: 9 })], "3"); // a draft is no purchase yet
     await setNow(db, "2026-12-28T09:12:00Z");
@@ -201,7 +223,7 @@ describe("leftovers and prices", () => {
       {
         name: "Tomate", sold_by: "weight", is_active: true, is_promo: true, iva_percent: 10, price_per_kg: 1.99, unit_price: null, price_since: "2026-12-28T09:12:00+00:00",
         before: { price_per_kg: 2.39, unit_price: null },
-        last_purchase: { invoice_line_id: second.invoice_line_id, cost_per_kg: 1.59, cost_per_unit: null, iva_percent: 10, supplier_name: "Frutas Demo", invoice_date: "2026-12-28" },
+        last_purchase: { invoice_line_id: second.invoice_line_id, cost_per_kg: 1.59, cost_per_unit: null, iva_percent: 10, supplier_name: "Huertas Ficticias", invoice_date: "2026-12-28" },
       },
     ]);
   });

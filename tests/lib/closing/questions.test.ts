@@ -36,7 +36,7 @@ const payloadOf = (c: ScaleCase) => ({ day_from: addDays(TODAY, -(c.from ?? 0)),
 
 describe("¿Seguro?", () => {
   it.each(WASTE_CASES)("waste: $name", (c) => {
-    expect(wasteQuestion(c.amount, c.entry, { row: rowOf(c), caseSize: CASE_SIZE })?.question ?? null).toBe(c.asks ? "over_stock" : null);
+    expect(wasteQuestion(c.amount, { row: rowOf(c), caseSize: CASE_SIZE })?.question ?? null).toBe(c.asks ? "over_stock" : null);
   });
 
   it.each(COUNT_CASES)("count: $name", (c) => {

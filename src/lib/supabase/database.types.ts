@@ -1591,6 +1591,10 @@ export type Database = {
         Args: { p_shop_id: number; p_product_id: string };
         Returns: Json;
       };
+      close_leftover_lines: {
+        Args: { p_invoice_line_ids: string[]; p_reason: string };
+        Returns: number;
+      };
       close_leftover_line: {
         Args: { p_invoice_line_id: string; p_reason: string };
         Returns: undefined;

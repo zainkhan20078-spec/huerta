@@ -31,6 +31,9 @@ export const count = (db: Connection, shop: number, product: string, grams: numb
 
 export const voidCount = (db: Connection, id: string) => call(db, "private.void_count($1::uuid)", [id]);
 
+/** "Empezar de cero": every product of the shop to nothing, now. */
+export const restart = (db: Connection, shop: number) => call(db, "public.restart_shop_stock($1::smallint)", [shop]);
+
 export const poll = (db: Connection) => call<{ max_ledger_id: number }>(db, "public.inventory_snapshot()");
 
 export const lockShops = (db: Connection, shops: number[]) => db.query("select private.lock_shop_stock($1::smallint[])", [shops]);

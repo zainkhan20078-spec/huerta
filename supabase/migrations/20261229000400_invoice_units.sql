@@ -476,7 +476,36 @@ begin
 end;
 $$;
 
--- "No llegaron" / "Error al apuntar", or null to open the line again. Never touches stock.
+-- Takes crates off the list of those still to unload: not_arrived ("No llegó"), entry_error ("Error al apuntar") or
+-- cleared ("Quitarlas todas": they came and nobody scanned them). Null puts them back. Never touches stock. Lines with
+-- nothing left are passed over. Returns how many lines changed.
+create or replace function public.close_leftover_lines(p_invoice_line_ids uuid[], p_reason text)
+returns integer
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_changed integer;
+begin
+  if p_reason is not null and p_reason not in ('not_arrived', 'entry_error', 'cleared') then
+    perform private.invalid_payload('p_reason debe ser not_arrived, entry_error, cleared o null');
+  end if;
+  if p_invoice_line_ids is null or cardinality(p_invoice_line_ids) > 1000 then
+    perform private.invalid_payload('p_invoice_line_ids: entre 0 y 1000 líneas');
+  end if;
+  -- In id order, as every writer of these lines.
+  perform 1 from public.invoice_lines l where l.id = any (p_invoice_line_ids) order by l.id for update;
+  update public.invoice_lines
+     set leftover_closed_at = case when p_reason is null then null else now() end, leftover_closed_reason = p_reason
+   where id = any (p_invoice_line_ids) and status = 'published' and crates_left > 0 and leftover_closed_reason is distinct from p_reason;
+  get diagnostics v_changed = row_count;
+  return v_changed;
+end;
+$$;
+
+-- One line; tells when it has nothing left.
 create or replace function public.close_leftover_line(p_invoice_line_id uuid, p_reason text)
 returns void
 language plpgsql
@@ -485,13 +514,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  if p_reason is not null and p_reason not in ('not_arrived', 'entry_error') then
-    perform private.invalid_payload('p_reason debe ser not_arrived, entry_error o null');
-  end if;
-  update public.invoice_lines
-     set leftover_closed_at = case when p_reason is null then null else now() end, leftover_closed_reason = p_reason
-   where id = p_invoice_line_id and status = 'published' and crates_unloaded < crates_bought;
-  if not found then
+  perform public.close_leftover_lines(array[p_invoice_line_id], p_reason);
+  if not exists (select 1 from public.invoice_lines l where l.id = p_invoice_line_id and l.status = 'published' and l.crates_left > 0) then
     raise exception 'INVOICE_LINE_NOT_FOUND' using detail = format('No hay cajas por descargar en la línea %s', p_invoice_line_id), errcode = 'P0001';
   end if;
 end;
@@ -588,9 +612,11 @@ comment on function public.price_book() is
   'rate, supplier, invoice date). For the owner only: it holds costs.';
 
 revoke all on all functions in schema private from public;
+revoke all on function public.close_leftover_lines(uuid[], text) from public, anon, authenticated;
 revoke all on function public.close_leftover_line(uuid, text) from public, anon, authenticated;
 revoke all on function public.set_product_price(uuid, jsonb) from public, anon, authenticated;
 revoke all on function public.price_book() from public, anon, authenticated;
 grant execute on function public.price_book() to service_role;
+grant execute on function public.close_leftover_lines(uuid[], text) to service_role;
 grant execute on function public.close_leftover_line(uuid, text) to service_role;
 grant execute on function public.set_product_price(uuid, jsonb) to service_role;

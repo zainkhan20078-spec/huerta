@@ -21,21 +21,13 @@ export interface StockCase {
   asks: boolean;
 }
 
-export interface WasteCase extends StockCase {
-  entry: "scale" | "typed" | "crates";
-  /** The tablet asks, but the server does not mark it. */
-  tabletOnly?: true;
-}
-
-export const WASTE_CASES: readonly WasteCase[] = [
-  { name: "half a crate above what there is", entry: "scale", basis: "current", record: 20_000, amount: 25_000, asks: false },
-  { name: "more than half a crate above what there is", entry: "scale", basis: "current", record: 20_000, amount: 25_001, asks: true },
-  { name: "half a crate when the record is below zero", entry: "crates", basis: "current", record: -500, amount: 5_000, asks: false },
-  { name: "more than half a crate when the record is below zero", entry: "crates", basis: "current", record: -500, amount: 5_001, asks: true },
-  { name: "two crates when nobody knows", entry: "scale", basis: "none", record: 90_000, amount: 20_000, asks: false },
-  { name: "more than two crates when nobody knows", entry: "scale", basis: "count", record: 90_000, amount: 20_001, asks: true },
-  { name: "half a crate typed by hand", entry: "typed", basis: "current", record: 90_000, amount: 5_000, asks: false },
-  { name: "more than half a crate typed by hand", entry: "typed", basis: "current", record: 90_000, amount: 5_001, asks: true, tabletOnly: true },
+export const WASTE_CASES: readonly StockCase[] = [
+  { name: "half a crate above what there is", basis: "current", record: 20_000, amount: 25_000, asks: false },
+  { name: "more than half a crate above what there is", basis: "current", record: 20_000, amount: 25_001, asks: true },
+  { name: "half a crate when the record is below zero", basis: "current", record: -500, amount: 5_000, asks: false },
+  { name: "more than half a crate when the record is below zero", basis: "current", record: -500, amount: 5_001, asks: true },
+  { name: "two crates when nobody knows", basis: "none", record: 90_000, amount: 20_000, asks: false },
+  { name: "more than two crates when nobody knows", basis: "count", record: 90_000, amount: 20_001, asks: true },
 ];
 
 export const COUNT_CASES: readonly StockCase[] = [

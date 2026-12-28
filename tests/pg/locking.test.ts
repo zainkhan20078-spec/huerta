@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ago, approveTransfer, broken, call, count, delivery, lockShops, poll, product, publish, requestTransfer, sale, stock, voidCount, voidWaste, waste } from "./actors";
+import { ago, approveTransfer, broken, call, count, delivery, lockShops, poll, product, publish, requestTransfer, restart, sale, stock, voidCount, voidWaste, waste } from "./actors";
 import { createServerDb, serverAvailable, type Session, type TestServer } from "./server";
 
 /**
@@ -57,6 +57,16 @@ describe.skipIf(!available)("several connections at once", () => {
     await a.commit();
     await counted;
     expect(await stock(db, 1, tomato)).toBe(36_000);
+  });
+
+  it("starting a shop from nothing waits for a sale being written, and takes it along", async () => {
+    await a.begin();
+    await sale(a, 1, tomato, 3_000, ago(1));
+    const restarted = restart(b, 1);
+    await b.waits();
+    await a.commit();
+    await restarted;
+    expect(await stock(db, 1, tomato)).toBe(0);
   });
 
   it("two deliveries priced at once, left in opposite orders in the same shops, do not deadlock", async () => {
@@ -173,6 +183,7 @@ describe.skipIf(!available)("several connections at once", () => {
           } else if (op < 0.75 && counted.length > 0) await voidCount(session, any(counted));
           else if (op < 0.82) await publish(session, [await delivery(session, p, any([[1, 2], [2, 1], [3, 1], [2, 3, 1]]))]);
           else if (op < 0.89) await approveTransfer(session, await requestTransfer(session, shop, (shop % 3) + 1, p));
+          else if (op < 0.91) await restart(session, shop);
           else await poll(session);
         } catch (err) {
           failures.push(err instanceof Error ? err.message : String(err));
