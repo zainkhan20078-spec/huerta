@@ -43,11 +43,6 @@ export interface PosTerminalProps {
  */
 const TICKET_SIZE = "[--ticket-w:24rem] [--ticket-max-h:48dvh] xl:[--ticket-w:26rem]";
 const TICKET_PANEL_CLASS = "max-h-(--ticket-max-h) border-t lg:max-h-none lg:w-(--ticket-w) lg:shrink-0 lg:border-l lg:border-t-0";
-/**
- * On "Venta" the bottom toast sits over the product grid: clear of the live weight readout (top
- * bar, §S4.1) and of the ticket's total and «Cobrar» (right column from lg, bottom panel below).
- */
-const TOAST_OVER_GRID_CLASS = "max-lg:bottom-[calc(var(--ticket-max-h)+1rem)] lg:right-(--ticket-w)";
 
 /** "Esperando peso estable" and "Pon el producto" pass by themselves; the rest needs the cashier. */
 function weighingNotice(check: Extract<WeighingCheck, { ok: false }>): TapNotice {
@@ -160,6 +155,7 @@ export function PosTerminal({ shopId, shops, initial, initialLoadFailed, simulat
             notice={notice}
             flashProductId={flashProductId}
             onSelect={handleProductTap}
+            neverLoaded={initialLoadFailed && catalog.lastSyncAt === null}
           />
           <TicketPanel
             className={TICKET_PANEL_CLASS}
@@ -174,6 +170,8 @@ export function PosTerminal({ shopId, shops, initial, initialLoadFailed, simulat
             paidAmount={checkout.paidAmount}
             error={checkout.error}
             storageWarning={queue.storage === "memory"}
+            // Over the ticket header from lg, so no product tile sits under it and swallows a tap.
+            toast={<Toast text={toast} onDismiss={clearToast} placement="ticket-header" />}
           />
         </div>
       ) : (
@@ -202,7 +200,8 @@ export function PosTerminal({ shopId, shops, initial, initialLoadFailed, simulat
         />
       )}
 
-      <Toast text={toast} onDismiss={clearToast} placement="bottom" className={tab === "venta" ? TOAST_OVER_GRID_CLASS : undefined} />
+      {/* "Venta" draws its toast inside the ticket panel; "Otras tiendas" has no ticket. */}
+      {tab !== "venta" && <Toast text={toast} onDismiss={clearToast} placement="bottom" />}
     </div>
   );
 }

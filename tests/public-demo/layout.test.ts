@@ -5,8 +5,7 @@ import type { ReactElement } from "react";
 
 const mocks = vi.hoisted(() => ({ after: vi.fn(), demo: vi.fn(), catchUp: vi.fn() }));
 vi.mock("next/server", () => ({ after: mocks.after, connection: async () => {} }));
-vi.mock("geist/font/sans", () => ({ GeistSans: { variable: "sans" } }));
-vi.mock("geist/font/mono", () => ({ GeistMono: { variable: "mono" } }));
+vi.mock("next/font/google", () => ({ Archivo: () => ({ variable: "archivo" }) }));
 vi.mock("@/lib/public-demo/state", () => ({ isPublicDemoForDisplay: mocks.demo }));
 vi.mock("@/lib/public-demo/simulate", () => ({ runDemoCatchUp: mocks.catchUp }));
 

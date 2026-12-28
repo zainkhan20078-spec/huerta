@@ -209,7 +209,7 @@ The rules every change follows, the HTTP API and the auth model are in
 | Layer | Choice |
 | --- | --- |
 | App | Next.js 16.5 (App Router, Turbopack), React 19.3, TypeScript 5.9 in strict mode |
-| UI | Tailwind CSS 4.3, lucide-react icons, Geist font |
+| UI | Tailwind CSS 4.3, lucide-react icons, Archivo font |
 | Data | Supabase: Postgres (PG 15 target), Realtime, Storage; `@supabase/supabase-js` 2.120 |
 | Validation | Zod 4.6 |
 | AI | Google Gemini through `@google/genai` (default model `gemini-2.5-flash`), structured JSON output |

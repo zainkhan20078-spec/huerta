@@ -64,8 +64,8 @@
   --shadow-sheet: 0 16px 48px rgb(24 24 27 / 0.24);
   --shadow-toast: 0 8px 24px rgb(24 24 27 / 0.2);
 
-  /* Archivo (next/font, src/app/layout.tsx) with its width axis; Geist until it is loaded. */
-  --font-sans: var(--font-archivo, var(--font-geist-sans)), ui-sans-serif, system-ui, sans-serif;
+  /* Archivo with its width axis (next/font, src/app/layout.tsx). */
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, monospace;
 
   /*

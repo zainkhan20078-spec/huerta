@@ -11,7 +11,8 @@ import { enterPin } from "./support/login";
 setup("STAFF_PIN unlocks the Tienda 1 till", async ({ page }) => {
   await page.goto("/pos/1");
   await expect(page).toHaveURL(/\/login\?next=%2Fpos%2F1$/);
-  await expect(page.getByRole("heading", { name: "Caja Tienda 1 — PIN" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Introduce el PIN" })).toBeVisible();
+  await expect(page.getByText("Caja de Tienda 1", { exact: true })).toBeVisible();
 
   await enterPin(page, e2eEnv().staffPin);
 
@@ -23,7 +24,7 @@ setup("STAFF_PIN unlocks the Tienda 1 till", async ({ page }) => {
 setup("OWNER_PIN opens the owner area", async ({ page }) => {
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin$/);
-  await expect(page.getByRole("heading", { name: "PIN del encargado" })).toBeVisible();
+  await expect(page.getByText("Acceso del encargado", { exact: true })).toBeVisible();
 
   await enterPin(page, e2eEnv().ownerPin);
 

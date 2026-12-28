@@ -28,7 +28,7 @@ const { default: Home } = await import("@/app/page");
 const { default: LoginPage } = await import("@/app/login/page");
 const { generateMetadata } = await import("@/app/pos/[shopId]/page");
 
-type Props = { children?: ReactNode; href?: unknown; heading?: unknown };
+type Props = { children?: ReactNode; href?: unknown; detail?: unknown };
 
 /** Visits the props of every element in a page's tree (components are not rendered). */
 function walk(node: ReactNode, visit: (props: Props) => void): void {
@@ -57,12 +57,13 @@ async function launcherTills(): Promise<string[]> {
   return tills;
 }
 
-async function loginHeading(next: string | undefined): Promise<string | null> {
-  let heading: string | null = null;
+/** The PIN screen's line under the heading: which till, or the owner's area. */
+async function loginDetail(next: string | undefined): Promise<string | null> {
+  let detail: string | null = null;
   walk(await LoginPage({ searchParams: Promise.resolve({ next }) }), (props) => {
-    if (typeof props.heading === "string") heading = props.heading;
+    if (typeof props.detail === "string") detail = props.detail;
   });
-  return heading;
+  return detail;
 }
 
 async function tillTitle(shopId: string): Promise<unknown> {
@@ -87,10 +88,10 @@ describe("configured shop names", () => {
   });
 
   it("a till's PIN screen names its shop; the owner's PIN screen reads no names", async () => {
-    expect(await loginHeading("/pos/2")).toBe("Caja Actur — PIN");
+    expect(await loginDetail("/pos/2")).toBe("Caja de Actur");
     db.shops = null;
-    expect(await loginHeading("/admin")).toBe("PIN del encargado");
-    expect(await loginHeading(undefined)).toBe("PIN del encargado");
+    expect(await loginDetail("/admin")).toBe("Acceso del encargado");
+    expect(await loginDetail(undefined)).toBe("Acceso del encargado");
     expect(console.warn).not.toHaveBeenCalled();
   });
 
@@ -107,7 +108,7 @@ describe("when the shop names cannot be read", () => {
 
   it("every screen still renders, with the spec labels, and the failure is logged per screen", async () => {
     expect(await launcherTills()).toEqual(["/pos/1: Shop 1", "/pos/2: Shop 2", "/pos/3: Shop 3"]);
-    expect(await loginHeading("/pos/3")).toBe("Caja Shop 3 — PIN");
+    expect(await loginDetail("/pos/3")).toBe("Caja de Shop 3");
     expect(await tillTitle("2")).toBe("Caja Shop 2");
     const sources = vi.mocked(console.warn).mock.calls.map((call) => JSON.parse(String(call[0])));
     expect(sources).toMatchObject([

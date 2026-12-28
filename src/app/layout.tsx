@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { GeistSans } from "geist/font/sans";
-import { GeistMono } from "geist/font/mono";
+import { Archivo } from "next/font/google";
 import { after, connection } from "next/server";
 import { DemoBanner } from "@/components/demo/DemoBanner";
 import { isPublicDemoRequested } from "@/lib/public-demo/config";
@@ -8,7 +7,13 @@ import { runDemoCatchUp } from "@/lib/public-demo/simulate";
 import { isPublicDemoForDisplay } from "@/lib/public-demo/state";
 import "./globals.css";
 
-// Self-hosted (no build-time fetch from Google Fonts).
+/**
+ * Archivo (OFL, Omnibus-Type), one family with two voices through its width axis: normal for the
+ * interface, 75 % for prices, the weight and totals (`cartel` in globals.css). next/font downloads
+ * it from Google Fonts at build time and serves it from this app: the browser never talks to Google.
+ */
+const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo", display: "swap" });
+
 export const metadata: Metadata = {
   title: {
     default: "Huerta",
@@ -18,8 +23,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-// Owner and login screens must stay zoomable (WCAG 1.4.4); only the till turns
-// pinch-zoom off, in src/app/pos/layout.tsx.
+// Every screen stays zoomable, the till included (WCAG 1.4.4); `touch-action: manipulation`
+// (globals.css) already stops double-tap zoom.
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
@@ -28,7 +33,7 @@ export const viewport: Viewport = {
 
 function Document({ banner, children }: Readonly<{ banner?: React.ReactNode; children: React.ReactNode }>) {
   return (
-    <html lang="es" className={`${GeistSans.variable} ${GeistMono.variable} h-full`}>
+    <html lang="es" className={`${archivo.variable} h-full`}>
       <body className="min-h-full bg-canvas text-ink antialiased">
         {banner}
         {children}
