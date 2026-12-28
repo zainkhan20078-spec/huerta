@@ -296,6 +296,8 @@ describe("a demo that is very busy", () => {
     const poll = await getInventory(new Request("http://demo.test/"));
     expect([poll.status, await poll.json()]).toEqual([503, { error: { code: "DEMO_BUSY", message: expect.stringMatching(/demo está muy ocupada.*vuelve a intentarlo/) } }]);
     expect(await approveTransfer({ transfer_id: crypto.randomUUID() })).toMatchObject({ ok: false, error: { code: "DEMO_BUSY", message: expect.stringContaining("muy ocupada") } });
+    // A real shop goes on with the switches it knows. Here that could be another visitor's shop, or one without a scale.
+    await expect(loadFeatureOverrides()).rejects.toMatchObject({ digest: "DEMO_BUSY" });
     // A page: Next passes only the digest of its error on to the screen.
     const failure = await loadDraftWorkspace().catch((err: unknown) => err);
     expect(failure).toMatchObject({ digest: "DEMO_BUSY" });

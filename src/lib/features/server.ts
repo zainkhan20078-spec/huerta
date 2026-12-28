@@ -21,7 +21,8 @@ import { changeProblem, demoDefaults, FeatureOverrideSchema, isOn, WHEN_UNKNOWN,
  *   if (await featureOn("nightly_report")) …      // jobs and messages
  *
  * Reading never fails: when the database cannot say, the last switches read by this server
- * are used, and before any were read, the registry's defaults (with the till on).
+ * are used, and before any were read, the registry's defaults (with the till on). Only the public
+ * demo fails: it has nothing to go by, because every visitor has switches of their own.
  */
 
 export interface FeatureMenu {
@@ -105,12 +106,13 @@ export function overridesInForce(stored: readonly FeatureOverride[] | undefined)
   return [...localDemoDefaults(), ...(stored ?? lastRead ?? WHEN_UNKNOWN)];
 }
 
-/** The overrides for this request. Never throws (see the fallbacks above). */
+/** The overrides for this request. In a shop it never throws (see the fallbacks above). */
 export async function loadFeatureOverrides(db?: ServiceClient): Promise<FeatureOverride[]> {
   let stored: FeatureOverride[] | undefined;
   try {
     stored = await readStored(db ?? getServiceClient());
   } catch (err) {
+    if (isPublicDemo()) throw err;
     log.warn("features.settings_unavailable", { using: lastRead === null ? "defaults" : "last_read" }, err);
   }
   return overridesInForce(stored);

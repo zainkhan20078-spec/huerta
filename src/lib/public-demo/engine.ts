@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
 import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { z } from "zod";
@@ -20,8 +21,9 @@ import { costOf, VISITOR_RPCS, VisitorCodec, type Change, type VisitorRpc } from
  * here, reaches another visitor or piles up.
  *
  * All visitors of a server share this one database and its one thread. So requests wait in a queue
- * in which nobody can hold up the others for long, and nothing a visitor sends can make the server
- * drop the database: only a failure of the database itself replaces it.
+ * in which internet addresses take turns: whoever asks for much mostly waits for themselves. And
+ * nothing a visitor sends can make the server drop the database: only a failure of the database
+ * itself replaces it.
  */
 
 interface Visitor {
@@ -38,13 +40,14 @@ export interface DemoAnswer {
   cookie: string | null;
 }
 
-/** A request that waits for its turn. Times are performance.now(). */
+/** A request that waits for its turn. */
 interface Job {
+  /** The visitor whose copy of the shop it needs. */
   key: string;
-  /** Whoever is due first has the next turn. A visitor with much to apply lets the others go first. */
+  /** The internet address it comes from; "" where no host reports one (a developer's computer). */
+  from: string;
+  /** Of one address, the request that is due first goes first: the oldest, but those with much to apply let others pass. */
   due: number;
-  /** When it has waited long enough: then it is refused. */
-  until: number;
   /** Never rejects. */
   run: () => Promise<void>;
   refuse: () => void;
@@ -59,13 +62,17 @@ const rowNumber = (at: number): number => at * 1_000;
 const STOCK_SNAPSHOTS: ReadonlySet<string | undefined> = new Set(["till_snapshot", "inventory_snapshot"]);
 /** No visitor's key: the open copy is not (or no longer) exactly what one visitor should see. */
 const OUTDATED = "outdated";
-/** Nobody waits longer than this for a turn, and no more than this many wait: the others hear at once that the demo is busy. */
-const MAX_WAIT_MS = 1_500;
-const MAX_WAITING = 500;
-/** How long one visitor is served in a row while others wait. */
+/**
+ * No more than this many wait. One more, and the newest of the address with most requests waiting
+ * hears at once that the demo is busy. (Not a time: that would turn visitors away from a slow server.)
+ */
+const MAX_WAITING = 300;
+/** How long one address is served in a row while others wait. */
 const TURN_MS = 150;
-/** How long a visitor lets others go first, for each unit of cost. */
+/** How long a visitor lets others at the same address go first, for each unit of cost. */
 const YIELD_MS = 10;
+/** Postgres keeps some 8 KB for each request until the transaction ends: after this many, a visitor's is started afresh. */
+const MAX_IN_A_TRANSACTION = 1_000;
 /** The web server gets the thread at least this often. */
 const BREATHE_MS = 20;
 /** What visitors' undone changes leave in the tables and in the log is cleared away each time the log has grown by this. */
@@ -84,15 +91,19 @@ const ProductsSchema = z.array(
 
 export class DemoShop {
   private mounted: string | null = null;
+  /** Requests served in the transaction that is open. */
+  private served = 0;
   private failed = false;
   private readonly openedAt = performance.now();
   /** The end of the database's log when it was last cleared. */
   private clearedAt = "0/0";
-  private waiting: Job[] = [];
+  private readonly waiting: Job[] = [];
   private working = false;
+  /** When each address was last served, while requests wait. Kept nowhere else. */
+  private readonly lastServed = new Map<string, number>();
   private breathedAt = 0;
   private keep = false;
-  private next: IteratorResult<TradeSlot, void>;
+  private nextTrade: IteratorResult<TradeSlot, void>;
   private lastVisitor: Visitor = { key: "", changes: [], cost: 0 };
   private readonly db: DemoDb;
 
@@ -107,7 +118,7 @@ export class DemoShop {
     private readonly sequences: readonly string[],
     private readonly now: () => number,
   ) {
-    this.next = trade.next();
+    this.nextTrade = trade.next();
     this.db = {
       dataDir: "",
       query: async <T>(sql: string, params: readonly unknown[] = []) => (await pg.query<T>(sql, [...params])).rows,
@@ -177,22 +188,26 @@ export class DemoShop {
   }
 
   /** Closes the database, which gives its memory back, once every request it has is answered. */
-  close(): Promise<void> {
-    return new Promise((resolve) => {
-      const run = () => this.pg.close().then(resolve, resolve);
-      // Not before the requests that are on their way to request() at this moment.
-      setImmediate(() => this.enqueue({ key: OUTDATED, due: Infinity, until: Infinity, run, refuse: () => {} }));
-    });
+  async close(): Promise<void> {
+    // At least once: some requests are on their way to request() at this moment.
+    do await sleep(50);
+    while (this.working);
+    await this.pg.close().catch(() => undefined);
   }
 
-  /** One request to the REST API, answered for the visitor whose browser sent `cookie`. */
-  request(req: RestRequest, cookie: string): Promise<DemoAnswer> {
+  /** One request to the REST API, answered for the visitor whose browser at the address `from` sent `cookie`. */
+  request(req: RestRequest, cookie: string, from: string): Promise<DemoAnswer> {
     const visitor = this.visitorOf(cookie);
     return new Promise((resolve, reject) => {
-      const refuse = () => resolve({ response: Response.json({ code: "DEMO_BUSY", message: "DEMO_BUSY" }, { status: 503 }), cookie: null });
-      if (this.waiting.length >= MAX_WAITING) return refuse();
-      const now = performance.now();
-      this.enqueue({ key: visitor.key, due: now + visitor.cost * YIELD_MS, until: now + MAX_WAIT_MS, run: () => this.serve(req, visitor).then(resolve, reject), refuse });
+      this.waiting.push({
+        key: visitor.key,
+        from,
+        due: performance.now() + visitor.cost * YIELD_MS,
+        run: () => this.serve(req, visitor).then(resolve, reject),
+        refuse: () => resolve({ response: Response.json({ code: "DEMO_BUSY", message: "DEMO_BUSY" }, { status: 503 }), cookie: null }),
+      });
+      if (this.waiting.length > MAX_WAITING) this.refuseOne();
+      if (!this.working) void this.work();
     });
   }
 
@@ -285,8 +300,9 @@ export class DemoShop {
 
   /** Opens the visitor's own version of the shop, unless it is the one already open. */
   private async mount(visitor: Visitor): Promise<void> {
-    if (this.mounted === visitor.key) return;
+    if (this.mounted === visitor.key && ++this.served < MAX_IN_A_TRANSACTION) return;
     await this.unmount();
+    this.served = 0;
     // Nobody's until every change is in: if one breaks, the next visitor must not get the rest.
     this.mounted = OUTDATED;
     await this.pg.exec("begin");
@@ -357,11 +373,11 @@ export class DemoShop {
   /** Loads the invented trade up to this minute. Does nothing until the next customers are due. */
   private async catchUp(): Promise<void> {
     const now = this.now();
-    if (this.next.done || this.next.value.at > now) return;
+    if (this.nextTrade.done || this.nextTrade.value.at > now) return;
     await this.unmount();
     const rows = emptyRows();
-    for (; !this.next.done && this.next.value.at <= now; this.next = this.trade.next()) {
-      for (const table of Object.keys(rows) as TradeTable[]) rows[table].push(...this.next.value.rows[table]);
+    for (; !this.nextTrade.done && this.nextTrade.value.at <= now; this.nextTrade = this.trade.next()) {
+      for (const table of Object.keys(rows) as TradeTable[]) rows[table].push(...this.nextTrade.value.rows[table]);
     }
     await this.pg.exec("begin; set local session_replication_role = replica");
     for (const [table, columns] of Object.entries(TRADE_COLUMNS) as [TradeTable, string][]) {
@@ -370,34 +386,40 @@ export class DemoShop {
     await this.pg.exec("commit");
   }
 
-  private enqueue(job: Job): void {
-    this.waiting.push(job);
-    if (!this.working) void this.work();
+  private refuseOne(): void {
+    const count = new Map<string, number>();
+    for (const { from } of this.waiting) count.set(from, (count.get(from) ?? 0) + 1);
+    const most = Math.max(...count.values());
+    this.waiting.splice(this.waiting.findLastIndex(({ from }) => count.get(from) === most), 1)[0].refuse();
   }
 
-  /** One request at a time. */
+  /** One request at a time. Whoever has the turn goes on until it ends, with the copy of the shop that is open. */
   private async work(): Promise<void> {
     this.working = true;
-    let turnEnds = 0;
-    for (let job = this.nextJob(turnEnds); job; job = this.nextJob(turnEnds)) {
-      const another = job.key !== this.mounted;
+    let turn = { from: "", ends: 0 };
+    for (;;) {
+      const goesOn = performance.now() < turn.ends ? this.next((job) => job.from === turn.from && job.key === this.mounted) : undefined;
+      const job = goesOn ?? this.next(() => true);
+      if (!job) break;
       await job.run();
-      if (another) turnEnds = performance.now() + TURN_MS;
+      if (!goesOn) turn = { from: job.from, ends: performance.now() + TURN_MS };
       await this.breathe();
     }
+    this.lastServed.clear();
     this.working = false;
   }
 
-  /** The visitor whose copy is open goes on until the end of the turn; then whoever is due first. */
-  private nextJob(turnEnds: number): Job | undefined {
-    const now = performance.now();
-    const late = this.waiting.filter((job) => job.until < now);
-    if (late.length > 0) this.waiting = this.waiting.filter((job) => job.until >= now);
-    for (const job of late) job.refuse();
-
-    let chosen = now < turnEnds ? this.waiting.findIndex((job) => job.key === this.mounted) : -1;
-    if (chosen < 0) this.waiting.forEach((job, i) => (chosen = chosen < 0 || job.due < this.waiting[chosen].due ? i : chosen));
-    return chosen < 0 ? undefined : this.waiting.splice(chosen, 1)[0];
+  /** Takes a request out of the queue: of the address that was not served for longest, the one that is due first. */
+  private next(eligible: (job: Job) => boolean): Job | undefined {
+    const servedAt = (job: Job) => this.lastServed.get(job.from) ?? 0;
+    let next: Job | undefined;
+    for (const job of this.waiting) {
+      if (eligible(job) && (!next || (servedAt(job) - servedAt(next) || job.due - next.due) < 0)) next = job;
+    }
+    if (!next) return undefined;
+    this.waiting.splice(this.waiting.indexOf(next), 1);
+    this.lastServed.set(next.from, performance.now());
+    return next;
   }
 
   /** The database has the web server's only thread: lets it take and answer other requests. */
