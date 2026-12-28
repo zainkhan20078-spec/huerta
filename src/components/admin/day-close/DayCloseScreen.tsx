@@ -86,14 +86,15 @@ export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, 
               <RefreshButton />
             </div>
           )}
-          <div className="mt-7 grid gap-7 lg:mt-8 lg:grid-cols-[minmax(0,10fr)_minmax(0,11fr)] lg:items-start lg:gap-10">
-            <section aria-labelledby="shops-heading" className="max-lg:order-last">
+          {/* On paper the day is one page: its sums, and both lists side by side. The products are in the CSV. */}
+          <div className="mt-7 grid gap-7 lg:mt-8 lg:grid-cols-[minmax(0,10fr)_minmax(0,11fr)] lg:items-start lg:gap-10 print:mt-5 print:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] print:items-start print:gap-5">
+            <section aria-labelledby="shops-heading" className="max-lg:order-last print:order-first">
               <h2 id="shops-heading" className="mb-3 text-xl font-bold">
                 Por tienda
               </h2>
               <ShopSumTable caption="Los kilos y los euros del día en cada tienda" shops={view.shops.map((s) => s.name)} groups={dayShopTable(view)} />
               <p className="num mt-2 text-sm text-ink-muted">
-                <span className="font-semibold text-ink lg:hidden">{keepTogether(togetherSentence(view) ?? "")} </span>
+                <span className="font-semibold text-ink sm:hidden">{keepTogether(togetherSentence(view) ?? "")} </span>
                 {keepTogether(smallPrint(view).join(" "))}
               </p>
             </section>

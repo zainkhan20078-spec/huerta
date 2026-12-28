@@ -4,8 +4,8 @@ import type { ShopTableGroup, ShopTableRow } from "@/lib/day-close/shop-table";
 
 const HEAD = "h-9 pl-2 text-right text-sm font-semibold text-ink-muted";
 
-/** Phones leave out the last column: there the last shop's figures end 16 px from the edge. */
-const isLast = (i: number, all: readonly unknown[]) => i === all.length - 1 && "max-lg:pr-4";
+/** Phones leave out the last column: there the last shop's figures end 16 px from the edge, 12 on the narrowest. */
+const isLast = (i: number, all: readonly unknown[]) => i === all.length - 1 && "max-sm:pr-4 max-[23.75rem]:pr-3";
 
 function Row({ row }: { row: ShopTableRow }) {
   const cell = cn("h-9 border-t pl-2 text-right", row.result ? "border-ink font-bold" : "border-line");
@@ -24,7 +24,7 @@ function Row({ row }: { row: ShopTableRow }) {
           {text}
         </td>
       ))}
-      <td className={cn(cell, "pr-4 max-lg:hidden", !row.result && "font-semibold", row.total === UNKNOWN && "text-ink-muted")}>{row.total}</td>
+      <td className={cn(cell, "pr-4 max-sm:hidden", !row.result && "font-semibold", row.total === UNKNOWN && "text-ink-muted")}>{row.total}</td>
     </tr>
   );
 }
@@ -35,16 +35,16 @@ function Row({ row }: { row: ShopTableRow }) {
  */
 export function ShopSumTable({ caption, shops, groups, className }: { caption: string; shops: readonly string[]; groups: readonly ShopTableGroup[]; className?: string }) {
   return (
-    <div className={cn("overflow-hidden rounded-card border border-line bg-surface", className)}>
+    <div className={cn("overflow-hidden rounded-card border border-line bg-surface print:text-sm", className)}>
       <table className="num w-full table-fixed border-collapse">
         <caption className="sr-only">{caption}</caption>
         <colgroup>
-          <col className="w-28 max-[23.75rem]:w-26 lg:w-[26%]" />
+          <col className="w-28.5 max-[23.75rem]:w-26.5 sm:w-[26%]" />
           {/* Phones: the last shop's column takes what is left, its margin included. */}
           {shops.map((name, i) => (
-            <col key={name} className={i < shops.length - 1 ? "w-19.25 max-[23.75rem]:w-17 lg:w-auto" : undefined} />
+            <col key={name} className={i < shops.length - 1 ? "w-19 max-[23.75rem]:w-17.5 sm:w-auto" : undefined} />
           ))}
-          <col className="max-lg:hidden lg:w-[22%]" />
+          <col className="max-sm:hidden sm:w-[22%]" />
         </colgroup>
         {groups.map((group, g) => (
           <tbody key={group.head}>
@@ -60,11 +60,11 @@ export function ShopSumTable({ caption, shops, groups, className }: { caption: s
                 ))}
               {/* Said again only when it adds up other shops. */}
               {g === 0 || (group.totalHead !== "" && group.totalHead !== groups[0].totalHead) ? (
-                <th scope="col" className={cn("pr-4 pl-2 text-right text-sm font-semibold max-lg:hidden", g > 0 && "pt-4")}>
+                <th scope="col" className={cn("pr-4 pl-2 text-right text-sm font-semibold max-sm:hidden", g > 0 && "pt-4")}>
                   {group.totalHead}
                 </th>
               ) : (
-                <td className="max-lg:hidden" />
+                <td className="max-sm:hidden" />
               )}
             </tr>
             {group.rows.map((row) => (

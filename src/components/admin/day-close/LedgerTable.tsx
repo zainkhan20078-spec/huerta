@@ -90,14 +90,14 @@ function Cells({ columns, cells, className }: { columns: readonly LedgerColumn[]
   ));
 }
 
-/** A head that sorts. The key is as tall as the label and the total under it: 64 px and more. */
+/** A head that sorts. The key is as wide as its column and as tall as the label and the total under it: 64 px and more. */
 function SortHead({ label, active, direction, onSort, first }: { label: ReactNode; active: boolean; direction: SortDirection; onSort: () => void; first?: boolean }) {
   const Arrow = direction === "asc" ? ArrowUp : ArrowDown;
   return (
     <button
       type="button"
       onClick={onSort}
-      className={cn("relative inline-flex h-7 items-center gap-1 focus-visible:outline-white after:absolute after:top-0 after:-bottom-10", first ? "after:-inset-x-2" : "after:-right-1 after:-left-3")}
+      className={cn("relative inline-flex h-7 items-center gap-1 focus-visible:outline-white after:absolute after:top-0 after:-bottom-10", first ? "after:-inset-x-2" : "w-full justify-end after:right-0 after:-left-3")}
     >
       {active && <Arrow className="size-4 shrink-0" aria-hidden />}
       {label}
@@ -150,11 +150,11 @@ export function LedgerTable({ view, ledger, shown, all, open, onToggle, caption,
       <thead className="sticky top-[var(--demo-strip,0px)] z-10 text-sm text-tiza [&_td]:bg-pizarra [&_th]:bg-pizarra [&_tr:first-child>*:first-child]:rounded-tl-[7px] [&_tr:first-child>*:last-child]:rounded-tr-[7px]">
         {!oneShop && (
           <tr className="h-7">
-            <th colSpan={before + 1} />
+            <td colSpan={before + 1} />
             <th scope="colgroup" colSpan={shops.length + 1} className="pt-1 pl-3 font-semibold">
               <span className="block border-b border-tiza/50 pb-0.5">Vendido</span>
             </th>
-            <th colSpan={columns.length - before - shops.length - 1} />
+            <td colSpan={columns.length - before - shops.length - 1} />
           </tr>
         )}
         <tr className="h-7">
@@ -166,7 +166,8 @@ export function LedgerTable({ view, ledger, shown, all, open, onToggle, caption,
             const label = isShop(column) ? view.shops[shopOf(column)].name : column === "sold" && !oneShop ? ledger.soldHead : LABELS[column];
             const active = key !== undefined && sort?.key === key;
             return (
-              <th key={column} scope="col" aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined} className="truncate pl-3 text-right font-semibold last:pr-4">
+              <th key={column} scope="col" aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : undefined} // A shop with a long name takes two lines.
+              className="pl-3 text-right align-bottom leading-4 font-semibold wrap-break-word last:pr-4">
                 {key === undefined ? label : <SortHead label={label} active={active} direction={sort?.direction ?? "desc"} onSort={() => onSort(key)} />}
               </th>
             );

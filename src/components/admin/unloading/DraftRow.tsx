@@ -120,12 +120,16 @@ export function DraftRow({ draft, shops, withDelivery, onPricingChange, onPromoC
       {line.events.length > 0 ? (
         <button
           type="button"
-          aria-label={`Corregir las cajas de ${line.product_name}: ${crates} descargadas`}
           onClick={() => onCorrect(id)}
           className="num flex min-h-16 flex-col items-end justify-center rounded-key border border-line bg-surface px-3 shadow-key transition-transform duration-75 active:scale-[0.98] active:bg-canvas active:shadow-none"
         >
-          <span className="font-semibold">{crates}</span>
-          <span className="text-sm text-ink-muted">Corregir</span>
+          <span className="font-semibold">
+            {crates}
+            <span className="sr-only"> cajas descargadas. </span>
+          </span>
+          <span className="text-sm text-ink-muted">
+            Corregir<span className="sr-only"> las cajas de {line.product_name}</span>
+          </span>
         </button>
       ) : (
         <p className="num flex min-h-16 flex-col items-end justify-center pr-3.25 font-semibold">

@@ -1,5 +1,5 @@
 import { TriangleAlert } from "lucide-react";
-import Link from "next/link";
+import { ButtonLink } from "@/components/ui/ButtonLink";
 import { keepTogether } from "@/lib/admin/figures";
 import type { PurchaseWarning } from "@/lib/purchase/words";
 import { cn } from "@/lib/cn";
@@ -13,11 +13,11 @@ export function PurchaseWarnings({ warnings, className }: { warnings: readonly P
       <ul className="flex flex-col gap-2">
         {warnings.map((w) => (
           <li key={w.text}>
-            {keepTogether(w.text)}{" "}
+            {keepTogether(w.text)}
             {w.link && (
-              <Link href={w.link.href} className="font-semibold whitespace-nowrap underline underline-offset-3">
+              <ButtonLink href={w.link.href} size="lg" className="mt-2 flex w-fit text-ink">
                 {w.link.label}
-              </Link>
+              </ButtonLink>
             )}
           </li>
         ))}

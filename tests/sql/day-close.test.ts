@@ -46,7 +46,7 @@ describe("day_close", () => {
 
     const made = await view("2027-02-03");
     expect(shop(made, "Pera offline")).toMatchObject({ opening: 5_000, sold: 1_234, closing: 3_766, difference: 0, revenueCents: 247 });
-    expect(made.lateSales).toEqual({ tickets: 1, totalCents: 247, laterDayTickets: 1 });
+    expect(made.lateSales).toEqual({ tickets: 1, totalCents: 247, laterDayTickets: 1, shopIndexes: [0] });
     expect(made.shops.map((s) => [s.state, s.verdict])).toEqual([
       ["detail", "balanced"],
       ["missing", "unchecked"],
@@ -67,7 +67,7 @@ describe("day_close", () => {
     ] as const) {
       await insertSale(db(), { shop: 2, at: `${day}T12:00:00${offset}`, received: `${day}T21:29:59${offset}`, items: [{ product: id, grams: 100 }] });
       await insertSale(db(), { shop: 2, at: `${day}T12:00:00${offset}`, received: `${day}T21:30:00${offset}`, items: [{ product: id, grams: 500 }] });
-      expect((await view(day)).lateSales, day).toEqual({ tickets: 1, totalCents: 100, laterDayTickets: 0 });
+      expect((await view(day)).lateSales, day).toEqual({ tickets: 1, totalCents: 100, laterDayTickets: 0, shopIndexes: [1] });
     }
   });
 

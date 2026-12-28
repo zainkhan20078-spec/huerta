@@ -58,7 +58,8 @@ describe("the list to publish", () => {
 
   it("offers to correct the crates only of what was unloaded, and says where they are", () => {
     const page = workspace({ drafts: [tomato, lettuce] });
-    expect([...page.matchAll(/aria-label="(Corregir[^"]+)"/g)].map((m) => m[1])).toEqual(["Corregir las cajas de Lechuga: 3 de 10 descargadas"]);
+    const keys = [...page.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1]).replace(/\s+/g, " ").trim()).filter((name) => name.includes("Corregir"));
+    expect(keys).toEqual(["3 de 10 cajas descargadas. Corregir las cajas de Lechuga"]);
     expect(text(page)).toContain("Tienda 1: 3, sin asignar: 7.");
   });
 

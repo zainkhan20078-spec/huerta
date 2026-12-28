@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DayCloseScreen, dayCloseTitle } from "@/components/admin/day-close/DayCloseScreen";
-import { shopsObject, shortShops, theOthers, theShops, totalOf } from "@/lib/admin/shop-words";
+import { shopsObject, shortShops, shortTotalOf, theOthers, theShops, totalOf } from "@/lib/admin/shop-words";
 import type { Sum } from "@/lib/admin/sum";
 import { buildDayClose, type DayCloseRaw } from "@/lib/day-close/build";
 import { changeSentence, isCloseSeen, seenOf } from "@/lib/day-close/changed";
@@ -68,6 +68,8 @@ describe("shops in words", () => {
     expect([totalOf(["Tienda 1", "Tienda 2", "Tienda 3"], 3), totalOf(["Tienda 1", "Tienda 2"], 3), totalOf(["Delicias", "Actur"], 3)]).toEqual(["Las 3", "1 y 2", "Delicias y Actur"]);
     expect([theShops(["Tienda 1"]), theShops(["Tienda 1", "Tienda 2"]), theShops(["Delicias"])]).toEqual(["La Tienda 1", "Las tiendas 1 y 2", "Delicias"]);
     expect([theOthers(["Tienda 3"]), theOthers(["Tienda 1", "Tienda 3"]), shopsObject(["Tienda 2"]), shortShops(["Tienda 2"]), shortShops(["Actur"])]).toEqual(["La 3", "La 1 y la 3", "la Tienda 2", "la 2", "Actur"]);
+    // Where there is no room for names, how many there are.
+    expect([shortTotalOf(["Tienda 1", "Tienda 2"], 3), shortTotalOf(["Delicias", "Actur"], 3), shortTotalOf(["A", "B", "C"], 3)]).toEqual(["1 y 2", "2 de 3", "Las 3"]);
     // One shop with a name of its own: all are named.
     expect(theShops(["Tienda 1", "Actur"])).toBe("Tienda 1 y Actur");
   });

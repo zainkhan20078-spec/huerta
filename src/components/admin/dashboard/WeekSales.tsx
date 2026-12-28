@@ -28,7 +28,7 @@ export function WeekSales({ sales }: { sales: DashboardSales }) {
       <table className="num w-full table-fixed border-separate border-spacing-0 rounded-card border border-line bg-surface max-sm:text-sm">
         <caption className="sr-only">Los últimos 7 días por tienda. {measure}</caption>
         <colgroup>
-          <col className="w-15 sm:w-auto" />
+          <col className="w-15.5 sm:w-auto" />
           {sales.shops.map((s) => (
             <col key={s.id} />
           ))}

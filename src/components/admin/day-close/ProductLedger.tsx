@@ -46,7 +46,7 @@ export function ProductLedger({ view }: { view: DayCloseView }) {
   const shared = { view, ledger, shown: rows.length, all: inScope, open, onToggle: toggle };
 
   return (
-    <section aria-labelledby="products-heading" className="mt-8 lg:mt-10">
+    <section aria-labelledby="products-heading" className="mt-8 lg:mt-10 print:hidden">
       <div className="mb-3 grid grid-cols-[1fr_auto] items-center gap-3 lg:grid-cols-[1fr_minmax(12.5rem,18.75rem)_auto_auto] print:hidden">
         <h2 id="products-heading" className="text-xl font-bold whitespace-nowrap">
           Por producto

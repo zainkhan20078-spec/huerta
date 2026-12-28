@@ -53,7 +53,7 @@ export function ClosingDaysEditor({ shops }: { shops: readonly ShopClosingDays[]
                       marked ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink active:bg-canvas",
                     )}
                   >
-                    {WEEKDAY_NAMES_ES[day].slice(0, 3)}
+                    {WEEKDAY_NAMES_ES[day]}
                   </button>
                 );
               })}

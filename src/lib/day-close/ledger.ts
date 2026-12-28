@@ -1,5 +1,5 @@
 import { crates, eur, figure, kg, NOTHING, signed, UNKNOWN } from "@/lib/admin/figures";
-import { totalOf } from "@/lib/admin/shop-words";
+import { shortTotalOf, totalOf } from "@/lib/admin/shop-words";
 import { signedTerm, type SumTerm } from "@/lib/admin/sum";
 import { CATEGORY_BRACKETS } from "@/lib/contracts";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
@@ -135,7 +135,7 @@ export function buildLedger(view: DayCloseView, rows: readonly DayCloseProduct[]
 
   return {
     columns: scope === "all" ? ["opening", "received", ...(needsTransfers(view) ? (["transfers"] as const) : []), ...perShop.map((i): LedgerColumn => `shop:${i}`), ...COLUMNS_ALL] : [...COLUMNS_SHOP],
-    soldHead: shops.length === view.shops.length ? "Total" : totalOf(shops.map((i) => view.shops[i].name), view.shops.length),
+    soldHead: shops.length === view.shops.length ? "Total" : shortTotalOf(shops.map((i) => view.shops[i].name), view.shops.length),
     totals: totalsOf(rows),
     sections,
   };

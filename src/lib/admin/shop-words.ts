@@ -18,6 +18,11 @@ export function totalOf(names: readonly string[], all: number): string {
   return list.format(numbersOf(names) ?? names);
 }
 
+/** The same in a narrow column, where names do not fit: "Las 3", "1 y 2", "2 de 3". */
+export function shortTotalOf(names: readonly string[], all: number): string {
+  return names.length === all || numbersOf(names) !== null ? totalOf(names, all) : `${names.length} de ${all}`;
+}
+
 /** The subject of a sentence: "La Tienda 1", "Las tiendas 1 y 2", "Delicias y Actur". */
 export function theShops(names: readonly string[]): string {
   const numbers = numbersOf(names);

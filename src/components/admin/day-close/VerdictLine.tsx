@@ -17,7 +17,8 @@ export function VerdictLine({ view, asOf }: { view: DayCloseView; asOf: string }
       <span>
         {keepTogether(text)}{" "}
         {count > 0 && (
-          <a href={`#${REVIEW_ID}`} className="font-semibold whitespace-nowrap underline underline-offset-3">
+          // The words, and room for a finger around them.
+          <a href={`#${REVIEW_ID}`} className="relative font-semibold whitespace-nowrap underline underline-offset-3 after:absolute after:-inset-x-2 after:-top-4 after:-bottom-5">
             {reviewSentence(count)}
           </a>
         )}

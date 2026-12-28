@@ -67,7 +67,7 @@ function Sign({ sign, look, result }: { sign: SumTerm["sign"]; look: Look; resul
 function Line({ sum, look, figure, next }: { sum: Sum; look: Look; figure: string; next: boolean }) {
   const { terms, result } = sum;
   return (
-    <dl className={cn(next && "mt-5", look.line, next && look.next)}>
+    <dl className={cn(next && "mt-5 print:mt-0", look.line, next && look.next)}>
       {terms.map((term) => (
         <div key={term.label} className={cn("relative flex items-baseline justify-between gap-3 pl-6", look.term)}>
           <dt className={cn("py-1 leading-6 font-semibold text-tiza", look.label)}>{term.label}</dt>
@@ -99,7 +99,7 @@ export function SlateSum({ label, sums }: { label: string; sums: readonly Sum[] 
     <section aria-label={label} className="@container/slate">
       <div
         style={{ "--terms": columns } as React.CSSProperties}
-        className={cn("rounded-card bg-pizarra px-4 pt-4 pb-5 text-white print:border print:border-ink print:bg-white print:text-ink print:**:text-ink", look.panel)}
+        className={cn("rounded-card bg-pizarra px-4 pt-4 pb-5 text-white print:grid print:auto-cols-fr print:grid-flow-col print:gap-10 print:border print:border-ink print:bg-white print:text-ink print:**:text-ink", look.panel)}
       >
         {sums.map((sum, i) => (
           <Line key={sum.result.label} sum={sum} look={look} figure={figure} next={i > 0} />
