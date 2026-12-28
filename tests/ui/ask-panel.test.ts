@@ -143,7 +143,7 @@ function stage(first: AskPanelProps) {
   const now = vi.spyOn(performance, "now").mockReturnValue(0);
 
   const refs: { current: unknown }[] = [];
-  const effects: { on: readonly unknown[]; undo: ReturnType<EffectCallback> }[] = [];
+  const effects: { on: readonly unknown[]; run: EffectCallback; undo: ReturnType<EffectCallback> }[] = [];
   let tree: unknown;
   const render = (props: AskPanelProps, at: number) => {
     now.mockReturnValue(at);
@@ -158,7 +158,7 @@ function stage(first: AskPanelProps) {
         if (before && before.on.every((value, k) => Object.is(value, on[k]))) return;
         due.push(() => {
           before?.undo?.();
-          effects[i] = { on, undo: run() };
+          effects[i] = { on, run, undo: run() };
         });
       },
     };
@@ -166,6 +166,11 @@ function stage(first: AskPanelProps) {
     byHand.hooks = null;
     refs[0].current = box;
     for (const run of due) run();
+  };
+  /** What React does in development right after the first drawing: every effect undone and run again. */
+  const strict = () => {
+    for (const effect of effects) effect.undo?.();
+    for (const effect of effects) effect.undo = effect.run();
   };
   /** The question goes, and with it the wrapper and whatever in it had the focus. */
   const remove = () => {
@@ -179,7 +184,7 @@ function stage(first: AskPanelProps) {
     (key?.props.onClick as (event: { timeStamp: number }) => void)({ timeStamp: at });
   };
   render(first, 1_000);
-  return { page, element, column, box, green, render, remove, tap };
+  return { page, element, column, green, render, strict, remove, tap };
 }
 
 describe("when AskPanel hears a tap", () => {
@@ -272,6 +277,14 @@ describe("where AskPanel puts the focus", () => {
   it("remembers the first key through several questions", () => {
     const { page, render, remove } = stage(asking().props);
     render(asking({ question: "¿Está ya borrado el total en la balanza?" }).props, 3_000);
+    expect(page.activeElement?.name).toBe("question");
+    remove();
+    expect(page.activeElement?.name).toBe("Apuntar 592,40 €");
+  });
+
+  it("does not take itself for that key when React runs its effects twice", () => {
+    const { page, strict, remove } = stage(asking().props);
+    strict();
     expect(page.activeElement?.name).toBe("question");
     remove();
     expect(page.activeElement?.name).toBe("Apuntar 592,40 €");
