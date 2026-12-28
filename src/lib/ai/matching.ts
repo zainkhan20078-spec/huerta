@@ -14,6 +14,8 @@ export interface MatchCandidate {
   raw_product_name: string;
   brand_name: string | null;
   remaining_unallocated_crates: number;
+  /** The day on the invoice (YYYY-MM-DD). */
+  invoice_date?: string;
 }
 
 export interface RankedCandidate extends MatchCandidate {
@@ -133,10 +135,31 @@ export function scoreCandidate(candidate: MatchCandidate, detection: Detection):
 
 /** Candidates best-first: score desc, then more remaining crates, then input order. */
 export function rankCandidates(candidates: readonly MatchCandidate[], detection: Detection): RankedCandidate[] {
-  return candidates
+  const ranked = candidates
     .map((c, i) => ({ ranked: scoreCandidate(c, detection), i }))
     .sort((x, y) => y.ranked.score - x.ranked.score || y.ranked.remaining_unallocated_crates - x.ranked.remaining_unallocated_crates || x.i - y.i)
     .map((x) => x.ranked);
+  return newestDeliveryFirst(ranked);
+}
+
+/** How well the brand on the crate fits, in tenths: closer than that is no difference. */
+const brandStep = (c: RankedCandidate) => Math.round((c.brand_score ?? 0) * 10);
+
+/**
+ * Of several lines of one product the newest delivery wins, whatever it has left, unless the brand
+ * on the crate says otherwise. They only change places among themselves.
+ */
+function newestDeliveryFirst(ranked: readonly RankedCandidate[]): RankedCandidate[] {
+  const groups = new Map<string, RankedCandidate[]>();
+  for (const c of ranked) groups.set(foldText(c.product_name), [...(groups.get(foldText(c.product_name)) ?? []), c]);
+  for (const group of groups.values()) group.sort((a, b) => brandStep(b) - brandStep(a) || (b.invoice_date ?? "").localeCompare(a.invoice_date ?? ""));
+  return ranked.map((c) => groups.get(foldText(c.product_name))!.shift()!);
+}
+
+/** The pick among the lines of one product is never the model's: it is the first of them in the ranking. */
+export function preferredLine(ranked: readonly RankedCandidate[], id: string): string {
+  const picked = ranked.find((c) => c.invoice_line_id === id);
+  return picked ? ranked.find((c) => foldText(c.product_name) === foldText(picked.product_name))!.invoice_line_id : id;
 }
 
 // ---------------------------------------------------------------------------

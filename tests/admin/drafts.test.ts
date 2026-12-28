@@ -129,7 +129,7 @@ describe("crate photo matching", () => {
   });
 
   it("offers open published lines next to the drafts, flagged as published", () => {
-    const orange = makeDraft({ product_name: "Naranja", status: "published", crates_bought: 50, events: [makeEvent({ confirmed_crates: 20, posted: true })] });
+    const orange = makeDraft({ product_name: "Naranja", status: "published", published_at: new Date().toISOString(), crates_bought: 50, events: [makeEvent({ confirmed_crates: 20, posted: true })] });
     const lines = [...drafts, orange];
     expect(assignableDrafts(lines).map((d) => d.product_name)).toEqual(["Manzana", "Naranja", "Tomate"]);
     const analysis = makeAnalysis({ matched_invoice_line_id: orange.invoice_line_id, confidence_score: 0.9 });

@@ -6,7 +6,7 @@ import { parseInput } from "../errors";
 import { readRows } from "../supabase/read";
 import { callRpc } from "../supabase/rpc-errors";
 import type { ServiceClient } from "../supabase/server";
-import { DbInt } from "../supabase/values";
+import { DbInt, firstIfArray } from "../supabase/values";
 import { IngestPayloadSchema, IngestResultSchema, type IngestPayload, type IngestResult } from "./invoice-ingest";
 
 /**
@@ -59,11 +59,12 @@ const CandidateLineRowsSchema = z.array(
     crates_unloaded: DbInt,
     // PostgREST embeds a many-to-one relation as an object; tolerate the array form too.
     products: z.union([ProductEmbedSchema, z.array(ProductEmbedSchema)]).nullable(),
+    invoices: z.preprocess(firstIfArray, z.object({ invoice_date: z.string() }).nullish()),
   }),
 );
 type CandidateLineRow = z.infer<typeof CandidateLineRowsSchema>[number];
 
-const CANDIDATE_COLUMNS = "id, product_id, raw_product_name, brand_name, crates_bought, crates_unloaded, products(name, category_bracket)";
+const CANDIDATE_COLUMNS = "id, product_id, raw_product_name, brand_name, crates_bought, crates_unloaded, products(name, category_bracket), invoices(invoice_date)";
 
 export interface DraftCandidate {
   invoice_line_id: string;
@@ -75,6 +76,7 @@ export interface DraftCandidate {
   crates_bought: number;
   crates_unloaded: number;
   remaining_unallocated_crates: number;
+  invoice_date?: string;
 }
 
 function toCandidates(rows: readonly CandidateLineRow[]): DraftCandidate[] {
@@ -93,6 +95,7 @@ function toCandidates(rows: readonly CandidateLineRow[]): DraftCandidate[] {
       crates_bought: row.crates_bought,
       crates_unloaded: row.crates_unloaded,
       remaining_unallocated_crates: remaining,
+      ...(row.invoices ? { invoice_date: row.invoices.invoice_date } : {}),
     });
   }
   return out;
@@ -114,7 +117,8 @@ function toCandidates(rows: readonly CandidateLineRow[]): DraftCandidate[] {
 export async function loadDraftCandidates(client: ServiceClient, ids: readonly string[] | null, now: Date = new Date()): Promise<DraftCandidate[]> {
   const only = ids !== null && ids.length > 0 && ids.length <= MAX_DRAFT_CANDIDATES ? [...ids] : null;
   let drafts = client.from("invoice_lines").select(CANDIDATE_COLUMNS).eq("status", "draft");
-  let published = client.from("invoice_lines").select(CANDIDATE_COLUMNS).eq("status", "published");
+  // Crates taken off the list of leftovers are no longer expected.
+  let published = client.from("invoice_lines").select(CANDIDATE_COLUMNS).eq("status", "published").is("leftover_closed_at", null);
   if (only) {
     drafts = drafts.in("id", only);
     published = published.in("id", only);

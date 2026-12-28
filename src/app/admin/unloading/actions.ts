@@ -21,7 +21,7 @@ import { log } from "@/lib/log";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc, rpcAppError } from "@/lib/supabase/rpc-errors";
 import { getServiceClient, STORAGE_BUCKETS, type ServiceClient } from "@/lib/supabase/server";
-import { DbId } from "@/lib/supabase/values";
+import { DbId, DbInt } from "@/lib/supabase/values";
 
 /**
  * Owner-only mutations of /admin/unloading (ARCHITECTURE.md §4 "Admin server actions").
@@ -120,6 +120,26 @@ async function keepOfferFlags(db: ServiceClient, items: PublishDraftsInput["item
   const lines = readRows("invoice_lines.offer_flags", LineOfferRowsSchema, await query);
   const flags = new Map(lines.map((line) => [line.id.toLowerCase(), line.products?.is_promo ?? false]));
   return items.map((item) => ({ ...item, is_promo: flags.get(item.invoice_line_id.toLowerCase()) ?? false }));
+}
+
+const CloseLeftoversSchema = z.object({
+  invoice_line_ids: z.array(UuidSchema).min(1).max(1000),
+  /** null brings them back into the list. */
+  reason: z.enum(["not_arrived", "entry_error", "cleared"]).nullable(),
+});
+
+/** Takes crates off the list of those still to unload, or brings them back. The stock never changes. */
+export async function closeLeftovers(input: z.input<typeof CloseLeftoversSchema>): Promise<ActionResult<{ changed: number }>> {
+  return action("admin/closeLeftovers", "owner", async () => {
+    await requireFeature("purchase_check");
+    const v = parseInput(CloseLeftoversSchema, input);
+    const changed = await callRpc(getServiceClient(), "close_leftover_lines", { p_invoice_line_ids: v.invoice_line_ids, p_reason: v.reason as string }, DbInt);
+    // Nothing changed: unloaded or gone meanwhile.
+    if (changed === 0) throw rpcAppError("INVOICE_LINE_NOT_FOUND");
+
+    revalidateAdmin();
+    return { changed };
+  });
 }
 
 /** "Corregir" -> delete one unposted unloading event. */

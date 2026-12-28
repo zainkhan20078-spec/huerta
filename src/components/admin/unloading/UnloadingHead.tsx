@@ -26,6 +26,8 @@ export interface UnloadingHeadProps {
   shops: readonly Shop[];
   /** Something waits to be published: that is the next step, and not another scan. */
   hasDrafts: boolean;
+  /** Drafts and today's published lines still on the van: old leftovers do not count for the next step. */
+  waiting: number;
   onAddManual: () => void;
   /** A crate scan was unloaded: the parent shows `message` as a toast. */
   onDone: (message: string) => void;
@@ -36,7 +38,7 @@ export interface UnloadingHeadProps {
  * into draft lines), "Escanear cajas" (AI counts the crates, then AssignShopModal records the
  * unloading) and "Añadir a mano". Owns both scan pipelines and their notices.
  */
-export function UnloadingHead({ lines, shops, hasDrafts, onAddManual, onDone }: UnloadingHeadProps) {
+export function UnloadingHead({ lines, shops, hasDrafts, waiting, onAddManual, onDone }: UnloadingHeadProps) {
   const router = useRouter();
   const [, startRefresh] = useTransition();
   const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
@@ -72,7 +74,7 @@ export function UnloadingHead({ lines, shops, hasDrafts, onAddManual, onDone }: 
 
   const scanBusy = invoiceScan.busy || crateScan.busy;
   // One green key: with nothing to publish, the goods that arrive (an invoice), or those still to unload.
-  const next = hasDrafts ? null : invoiceOn && lines.length === 0 ? "invoice" : crateOn && lines.length > 0 ? "crates" : invoiceOn ? "invoice" : "manual";
+  const next = hasDrafts ? null : invoiceOn && waiting === 0 ? "invoice" : crateOn && waiting > 0 ? "crates" : invoiceOn ? "invoice" : "manual";
   const variant = (key: "invoice" | "crates" | "manual") => (next === key ? "primary" : "secondary");
 
   return (
@@ -86,7 +88,7 @@ export function UnloadingHead({ lines, shops, hasDrafts, onAddManual, onDone }: 
         lead={
           hasDrafts ? undefined : <p className="num text-ink-muted">
             {keepTogether(
-              lines.length > 0 ? "No hay productos por publicar." : "No hay productos pendientes. Escanea las facturas del proveedor o añade un producto a mano para empezar la descarga.",
+              waiting > 0 ? "No hay productos por publicar." : "No hay productos pendientes. Escanea las facturas del proveedor o añade un producto a mano para empezar la descarga.",
             )}
           </p>
         }

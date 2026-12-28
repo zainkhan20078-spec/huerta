@@ -1,7 +1,7 @@
 import { CATEGORY_BRACKETS, SHOP_IDS, type AnalyzeCratePhotoResponse, type CategoryBracket, type IvaRate } from "@/lib/contracts";
 import { formatInt } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
-import { formatLongDayEs } from "@/lib/time";
+import { formatLongDayEs, madridToday } from "@/lib/time";
 import { initPricing, keptPrice, pricingFromInputs, withCost, type PricingSource, type PricingState } from "./pricing";
 import { draftRate } from "./rates";
 import type { CratesByShop, DraftLineDto, UnloadingEventDto } from "./types";
@@ -110,6 +110,7 @@ export interface LineChoice {
   score: number | null;
   /** Already published: its crates enter inventory as soon as they are unloaded. */
   published: boolean;
+  invoice_date: string;
 }
 
 function toChoice(line: DraftLineDto, score: number | null): LineChoice {
@@ -121,6 +122,7 @@ function toChoice(line: DraftLineDto, score: number | null): LineChoice {
     remaining: remainingCrates(line),
     score,
     published: line.status === "published",
+    invoice_date: line.invoice_date,
   };
 }
 
@@ -129,12 +131,23 @@ export function assignableDrafts(drafts: readonly DraftLineDto[]): DraftLineDto[
   return drafts.filter((d) => remainingCrates(d) > 0).sort(compareDrafts);
 }
 
-/** The AI match is used directly only when confident AND the line still has crates left. */
-export function autoMatchedLineId(analysis: AnalyzeCratePhotoResponse, drafts: readonly DraftLineDto[]): string | null {
+/** Published on an earlier day: what is unloaded on it enters the stock at once, so he taps it himself. */
+function ofAnotherDay(line: DraftLineDto, today: string): boolean {
+  return line.status === "published" && madridToday(new Date(line.published_at ?? line.created_at)) < today;
+}
+
+/** The AI match is used directly only when confident, the line has crates left and it is not one of another day. */
+export function autoMatchedLineId(analysis: AnalyzeCratePhotoResponse, drafts: readonly DraftLineDto[], today: string = madridToday()): string | null {
   const id = analysis.matched_invoice_line_id;
   if (id === null || analysis.confidence_score < AUTO_MATCH_MIN_CONFIDENCE) return null;
   const line = drafts.find((d) => d.invoice_line_id === id);
-  return line && remainingCrates(line) > 0 ? id : null;
+  return line && remainingCrates(line) > 0 && !ofAnotherDay(line, today) ? id : null;
+}
+
+/** "factura de hoy", "factura del 19 de diciembre" */
+export function invoiceDayWords(invoiceDate: string, today: string = madridToday()): string {
+  const long = formatLongDayEs(invoiceDate);
+  return invoiceDate === today ? "factura de hoy" : `factura del ${long.slice(long.indexOf(" ") + 1)}`;
 }
 
 /** AI candidates (best first) resolved against the *current* drafts (fresher remaining counts). */
@@ -169,7 +182,8 @@ export function pickLineNotice(analysis: AnalyzeCratePhotoResponse, drafts: read
   if (analysis.matched_invoice_line_id === null || analysis.confidence_score < AUTO_MATCH_MIN_CONFIDENCE) {
     return "En la foto no queda claro qué producto es. Elígelo en la factura.";
   }
-  if (autoMatchedLineId(analysis, drafts) !== null) return "Elige el producto de la factura.";
+  const matched = drafts.find((d) => d.invoice_line_id === analysis.matched_invoice_line_id);
+  if (matched && remainingCrates(matched) > 0) return "Elige el producto de la factura.";
   return "Esa línea ya no tiene cajas pendientes. Elige otra.";
 }
 
