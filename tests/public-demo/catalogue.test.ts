@@ -109,6 +109,70 @@ describe("catalogue", () => {
   });
 });
 
+describe("the stock in the shops", () => {
+  interface Level {
+    low: number;
+    out: number;
+    pairs: number;
+    best: number;
+    days: number;
+  }
+
+  it("is low for one product in eight or so, sold out for a few, and several crates of what sells best", async () => {
+    const seen: Level[] = [];
+    // A Wednesday, a Saturday, a Monday, a Tuesday in summer and a Thursday in autumn; at 11:00, 13:00 and 18:00.
+    for (const [day, utc] of [["2027-03-10", 1], ["2027-01-23", 1], ["2026-12-28", 1], ["2027-07-13", 2], ["2027-10-14", 2]] as const) {
+      let clock = 0;
+      const at = (hour: number) => (clock = Date.parse(`${day}T00:00:00Z`) + (hour - utc) * 3_600_000);
+      at(11);
+      const shop = await open(() => clock);
+      for (const hour of [11, 13, 18]) {
+        at(hour);
+        await new Browser().client(shop).from("shops").select("id"); // any request brings the trade up to date
+        seen.push(
+          await one<Level>(
+            shop,
+            `select count(*)::int as pairs, count(*) filter (where v.remaining_grams <= 0)::int as out,
+                    count(*) filter (where v.remaining_grams > 0 and v.remaining_grams < p.default_crate_weight_grams)::int as low,
+                    (avg(v.remaining_crates) filter (where d.daily_grams >= 10000))::float8 as best,
+                    avg(greatest(v.remaining_grams, 0)::numeric / d.daily_grams)::float8 as days
+               from public.v_shop_live_inventory v join public.products p on p.id = v.product_id join demo.products d on d.product_id = p.id
+              where v.is_active`,
+          ),
+        );
+      }
+    }
+    const average = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+    const low = seen.map((s) => (100 * s.low) / s.pairs);
+    expect(average(low)).toBeGreaterThan(10);
+    expect(average(low)).toBeLessThan(15);
+    expect(Math.min(...low)).toBeGreaterThan(5);
+    expect(Math.max(...low)).toBeLessThan(20);
+    expect(average(seen.map((s) => s.out))).toBeGreaterThan(1);
+    expect(Math.max(...seen.map((s) => s.out))).toBeLessThan(15); // of more than 300
+    expect(Math.min(...seen.map((s) => s.best))).toBeGreaterThan(2);
+    // Fresh produce: about a working week of the slowest things, not a month.
+    expect(Math.max(...seen.map((s) => s.days))).toBeLessThan(7);
+  });
+
+  it("is asked for by a shop that runs low, from one that has crates to spare", async () => {
+    const shop = await demoAt("2027-03-10T08:05:00Z");
+    const asked = await rows<{ crates: number; giver: number; asker: number; crate: number }>(
+      shop,
+      `select t.crates_requested as crates, g.remaining_grams::int as giver, a.remaining_grams::int as asker, p.default_crate_weight_grams as crate
+         from public.stock_transfers t join public.products p on p.id = t.product_id
+         join public.v_shop_live_inventory g on g.product_id = t.product_id and g.shop_id = t.from_shop_id
+         join public.v_shop_live_inventory a on a.product_id = t.product_id and a.shop_id = t.to_shop_id
+        where t.status = 'pending'`,
+    );
+    expect(asked.map((t) => t.crates).sort()).toEqual([1, 2]);
+    for (const t of asked) {
+      expect(t.asker).toBeLessThan(t.crate);
+      expect(t.giver).toBeGreaterThan(t.crates * t.crate);
+    }
+  });
+});
+
 describe("several weeks of trade", () => {
   let pg: DemoShop;
   // Around the new year: closed days (25 December, 1 and 6 January) and the Nochevieja rush.

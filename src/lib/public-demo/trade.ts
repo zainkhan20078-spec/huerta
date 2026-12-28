@@ -141,7 +141,9 @@ export function* tradeUpTo(data: DemoShopData, current: string, history = HISTOR
   const stock = new Array<number>(shops.length * n).fill(0);
   let ledgerId = 0;
 
-  for (let day = addDays(current, -history); day <= current; day = addDays(day, 1)) {
+  const first = addDays(current, -history);
+
+  for (let day = first; day <= current; day = addDays(day, 1)) {
     if (isClosed(events, day)) continue;
     const dice = diceFor(`huerta-demo ${day}`);
     const wentOut = new Array<number>(stock.length).fill(0);
@@ -180,11 +182,17 @@ export function* tradeUpTo(data: DemoShopData, current: string, history = HISTOR
     const morning = () => {
       at = new Date(madridTime(day, OPENING[0][0] - 30)).toISOString();
       products.forEach((p, i) => {
-        // Today's problem cases get no delivery. Now and then an order falls short.
+        // Best sellers are bought fresh, for today and most of tomorrow. The rest keep enough for
+        // today and a crate over, and what runs low waits until it would not last the day. One in
+        // five of what sold out was not to be had this morning. The history starts with one product
+        // in eight low. Today's problem cases get no delivery.
+        const fresh = demand[i] >= p.crateGrams;
+        const enough = fresh ? demand[i] * 1.7 : Math.max(demand[i] * 1.45, p.basketGrams * 2);
         const crates = shops.map((_, s) => {
           const left = stock[s * n + i];
-          if (isCase(s, i) || left >= demand[i] * 1.45) return 0;
-          return Math.min(100, Math.max(1, Math.ceil((demand[i] * (dice(100) < 1 ? 0.5 : 1.65) - left) / p.crateGrams)));
+          if (isCase(s, i) || (day > first && left < 100 && dice(5) === 0)) return 0;
+          const low = day > first ? left < p.crateGrams : dice(8) === 0;
+          return Math.min(100, Math.max(0, Math.ceil((enough + (fresh || low ? 0 : p.crateGrams) - left) / p.crateGrams)));
         });
         const bought = crates.reduce((a, b) => a + b, 0);
         if (bought === 0) return;
@@ -211,13 +219,20 @@ export function* tradeUpTo(data: DemoShopData, current: string, history = HISTOR
         move(c.shop, c.product, -grams, "transfer_out", id, `Traspaso a tienda ${shops[to].id}`);
         move(to, c.product, grams, "transfer_in", id, `Traspaso desde tienda ${shops[c.shop].id}`);
       }
-      // Two requests from the tills wait for the owner.
-      if (day === current && shops.length > 1) {
-        for (let k = 0; k < 2; k++) {
-          const from = dice(shops.length);
-          const to = (from + 1 + dice(shops.length - 1)) % shops.length;
-          const p = products[dice(n)];
-          rows.stock_transfers.push([uuid(dice), shops[from].id, shops[to].id, p.id, 1 + k, (1 + k) * p.crateGrams, "pending", at, null, `Caja ${shops[to].name}`]);
+      // Two requests wait for the owner: a shop that runs low asks one that has crates to spare.
+      if (day === current) {
+        const start = dice(n);
+        const asked = shops.flatMap((_, to) =>
+          products.flatMap((__, k) => {
+            const i = (start + k) % n;
+            const from = shops.findIndex((___, s) => stock[s * n + i] >= products[i].crateGrams * 3);
+            return from >= 0 && stock[to * n + i] < products[i].crateGrams ? [{ k, i, from, to }] : [];
+          }),
+        );
+        asked.sort((a, b) => a.k - b.k);
+        for (const [crates, { i, from, to }] of asked.filter((r, at) => asked.findIndex((o) => o.i === r.i) === at).slice(0, 2).entries()) {
+          const p = products[i];
+          rows.stock_transfers.push([uuid(dice), shops[from].id, shops[to].id, p.id, 1 + crates, (1 + crates) * p.crateGrams, "pending", at, null, `Caja ${shops[to].name}`]);
         }
       }
     };
@@ -258,11 +273,11 @@ export function* tradeUpTo(data: DemoShopData, current: string, history = HISTOR
         const p = products[oldProduct];
         sell(oldShop, "cash", [{ product: oldProduct, grams: 5 * Math.floor(p.basketGrams / 5), cents: p.priceCents + 10 }]);
       }
-      // Waste: a little of a few things in every shop (always under 500 g), and one bad case.
+      // Waste: a little of a few things in every shop (under 500 g and a third of what there is), and one bad case.
       shops.forEach((_, s) => {
         for (let k = 0; k < 3; k++) {
           const [i, grams] = [dice(n), 50 + 5 * dice(70)];
-          if (stock[s * n + i] >= grams + 100) waste(s, i, grams);
+          if (stock[s * n + i] >= grams * 3) waste(s, i, grams);
         }
       });
       const [badShop, badFrom, badPercent] = [dice(shops.length), dice(n), 6 + dice(5)];
