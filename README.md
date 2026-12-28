@@ -43,16 +43,12 @@ suppliers and sales.
 
 One tablet in each shop.
 
-<table>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/02-till.jpg" width="400" alt="The till in Tienda 1: a weight of 0,500 kg marked Estable, product tiles with their price per kilo, a ticket of three lines totalling 6,43 euros, the choice of cash, card or Bizum, and the green key Cobrar"><br><sub><b>Weigh and tap.</b> One tap adds what is on the scale to the ticket.</sub></td>
-    <td width="50%" valign="top"><img src="docs/screenshots/03-till-charged.jpg" width="400" alt="The till just after charging: Cobrado 6,43 euros, Venta guardada, and an empty ticket"><br><sub><b>Charged.</b> <i>Cobrar</i> records the sale as cash, card or Bizum.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/04-till-offline.jpg" width="400" alt="The till without a network: a notice reads Sin conexión, 1 venta por enviar, and a sale of 2,43 euros has been charged, to be sent when the connection returns"><br><sub><b>No Wi-Fi.</b> It goes on selling, and sends each sale once when the network is back.</sub></td>
-    <td width="50%" valign="top"><img src="docs/screenshots/08-other-shops.jpg" width="400" alt="Otras tiendas: each product's stock in the three shops, in crates and kilos, marked Bajo or Agotado, with a key on the other shops' figures to ask for crates"><br><sub><b>Other shops.</b> What the three shops have; a tap asks another one for crates.</sub></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/demo/sell.gif" width="260" alt="Steps in the demo at the Tienda 1 till: 1 kg is put on the scale and Banana is tapped, which adds 1,55 euros; a second tap is refused, saying that Banana is already on the ticket with this weight and offering Añadir otra vez; Cobrar then charges 1,55 euros">
+  <img src="docs/demo/offline.gif" width="260" alt="Steps on the ticket side of the tablet till: an avocado line of 2,43 euros; the network drops and the till says Sin conexión, nada pendiente; Cobrar still charges it and the till says Sin conexión, 1 venta por enviar; back online it says En línea y al día and Venta guardada">
+  <img src="docs/screenshots/08-other-shops.jpg" width="260" alt="Otras tiendas: each product's stock in the three shops, in crates and kilos, marked Bajo or Agotado, with arrows on the other shops' figures to ask them for crates">
+</p>
+<p align="center"><sub><b>Sell by weight</b>, <b>keep selling without Wi-Fi</b> and <b>see the other shops</b>.<br>The moving pictures are steps taken from the demo, at phone width; the Wi-Fi one is the ticket side of a tablet till.</sub></p>
 
 - **Sell by weight.** The weight is shown large, the price of each product per kilo. The first tab,
   *Más vendidos*, holds the best sellers; then Fruta, Verdura, Hortaliza, Secos y otros, Ofertas and
@@ -70,12 +66,9 @@ One tablet in each shop.
 
 ### Closing the day
 
-<table>
-  <tr>
-    <td width="70%" valign="top"><img src="docs/screenshots/05-day-close.jpg" width="600" alt="The day close of Saturday 26 December: Cuadra al gramo. 1.975,265 kg at opening plus 1.082,500 delivered, minus 1.178,890 sold and 4,930 thrown away, leaves 1.873,945 kg; takings of 2.942,86 euros in cash, card and Bizum; a table by shop and seven things to look at, such as stock below zero"></td>
-    <td width="30%" valign="top"><img src="docs/screenshots/11-day-close-phone.jpg" width="220" alt="The same day close on a phone: the stock sum and the takings one line under another, and a key to the list to buy tomorrow"></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/demo/day-close.gif" width="300" alt="Steps on a phone through the day close of Saturday 26 December: the day adds up, 1.975,265 kg at opening plus 1.082,500 delivered, minus 1.178,890 sold and 4,930 thrown away, leaves 1.873,945 kg; then the list of things to look at; then the row of Pomelo in Tienda 1, which had 1,860 kg and sold 2,070, so it is below zero">
+</p>
 
 *Cierre* answers one question: does the day add up? For each shop and product, what there was at
 opening, plus deliveries, plus or minus transfers, minus sales and waste, is what should be left,
@@ -88,12 +81,9 @@ was recorded; nobody counts the shelves.
 
 ### Buying for tomorrow
 
-<table>
-  <tr>
-    <td width="70%" valign="top"><img src="docs/screenshots/06-buying.jpg" width="600" alt="Buy for tomorrow: 74 crates in all, the days ahead with New Year's Eve and a closed New Year's Day, the list by product and, beside it, the sum for white grapes: 104,640 kg sold in six open days, the Tuesday factor and New Year's Eve grapes times 3.5, ten per cent more, less what is left, makes 12 crates"></td>
-    <td width="30%" valign="top"><img src="docs/screenshots/12-buying-phone.jpg" width="220" alt="The sum for white grapes on a phone, step by step, ending in 12 crates"></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/demo/buying.gif" width="300" alt="Steps on a phone through tomorrow's buying list of 74 crates: a tap on white grapes shows the sum behind their 12 crates, down to the rounding up to whole crates; then, at the market, products are ticked off and the count of crates bought goes up">
+</p>
 
 *Compra para mañana* says how many crates of each product to order, and shows the sum behind each
 figure: what sold in the last seven days (days the shop was closed do not count against it), the
@@ -542,7 +532,7 @@ scripts/            database type generator, demo reset, public-demo build and s
 design/             the source of the demo's product pictures
 tests/              Vitest: unit, route and SQL suites (SQL on PGlite)
 e2e/                Playwright: against the local demo, and e2e/public-demo/ for the public one
-docs/               the documents below, the screenshots and the walkthrough (docs/demo/)
+docs/               the documents below, the screenshots and the walkthroughs (docs/demo/)
 .github/workflows/  CI (ci.yml), e2e (e2e.yml) and the weekly look at the holiday calendar (calendar.yml)
 ```
 
