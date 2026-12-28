@@ -22,6 +22,9 @@ sale, transfer between shops and write-off goes into one stock record, so that t
 each day and decide what to buy. Google Gemini reads the supplier invoices, and nothing it reads
 reaches a till until the owner has published it.
 
+**How to use it:** the [user guide](docs/GUIDE.md) goes through every screen step by step, and says
+what each key and switch does.
+
 **Status:** not deployed yet, so it is not in use in the shops, and it has not been tried with a real
 scale. It is being prepared to run in the owner's three shops; so far it has run against its demo
 backends and a scale simulator. [What is verified and what is not](#status).
@@ -43,6 +46,9 @@ suppliers and sales.
 
 One tablet in each shop.
 
+<p align="center">
+  <img src="docs/screenshots/02-till.jpg" width="600" alt="The till in Tienda 1: a weight of 0,500 kg marked Estable, product tiles with their price per kilo, a ticket of three lines totalling 6,43 euros, the choice of cash, card or Bizum, and the green key Cobrar">
+</p>
 <p align="center">
   <img src="docs/demo/sell.gif" width="260" alt="Steps in the demo at the Tienda 1 till: 1 kg is put on the scale and Banana is tapped, which adds 1,55 euros; a second tap is refused, saying that Banana is already on the ticket with this weight and offering Añadir otra vez; Cobrar then charges 1,55 euros">
   <img src="docs/demo/offline.gif" width="260" alt="Steps on the ticket side of the tablet till: an avocado line of 2,43 euros; the network drops and the till says Sin conexión, nada pendiente; Cobrar still charges it and the till says Sin conexión, 1 venta por enviar; back online it says En línea y al día and Venta guardada">
@@ -67,7 +73,8 @@ One tablet in each shop.
 ### Closing the day
 
 <p align="center">
-  <img src="docs/demo/day-close.gif" width="300" alt="Steps on a phone through the day close of Saturday 26 December: the day adds up, 1.975,265 kg at opening plus 1.082,500 delivered, minus 1.178,890 sold and 4,930 thrown away, leaves 1.873,945 kg; then the list of things to look at; then the row of Pomelo in Tienda 1, which had 1,860 kg and sold 2,070, so it is below zero">
+  <img src="docs/screenshots/05-day-close.jpg" width="520" align="top" alt="The day close of Saturday 26 December: Cuadra al gramo. 1.975,265 kg at opening plus 1.082,500 delivered, minus 1.178,890 sold and 4,930 thrown away, leaves 1.873,945 kg; takings of 2.942,86 euros in cash, card and Bizum; a table by shop and seven things to look at, such as stock below zero">
+  <img src="docs/demo/day-close.gif" width="260" align="top" alt="Steps on a phone through the day close of Saturday 26 December: the day adds up, 1.975,265 kg at opening plus 1.082,500 delivered, minus 1.178,890 sold and 4,930 thrown away, leaves 1.873,945 kg; then the list of things to look at; then the row of Pomelo in Tienda 1, which had 1,860 kg and sold 2,070, so it is below zero">
 </p>
 
 *Cierre* answers one question: does the day add up? For each shop and product, what there was at
@@ -82,7 +89,8 @@ was recorded; nobody counts the shelves.
 ### Buying for tomorrow
 
 <p align="center">
-  <img src="docs/demo/buying.gif" width="300" alt="Steps on a phone through tomorrow's buying list of 74 crates: a tap on white grapes shows the sum behind their 12 crates, down to the rounding up to whole crates; then, at the market, products are ticked off and the count of crates bought goes up">
+  <img src="docs/screenshots/06-buying.jpg" width="520" align="top" alt="Buy for tomorrow: 74 crates in all, the days ahead with New Year's Eve and a closed New Year's Day, the list by product and, beside it, the sum for white grapes: 104,640 kg sold in six open days, the Tuesday factor and New Year's Eve grapes times 3.5, ten per cent more, less what is left, makes 12 crates">
+  <img src="docs/demo/buying.gif" width="260" align="top" alt="Steps on a phone through tomorrow's buying list of 74 crates: a tap on white grapes shows the sum behind their 12 crates, down to the rounding up to whole crates; then, at the market, products are ticked off and the count of crates bought goes up">
 </p>
 
 *Compra para mañana* says how many crates of each product to order, and shows the sum behind each
