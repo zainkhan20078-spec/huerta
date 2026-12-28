@@ -3,6 +3,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
+import { useFeature } from "@/lib/features/client";
 import { SALE_TABS, type SaleTab } from "./sale-tabs";
 
 const ARROWS: Partial<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
@@ -23,14 +24,16 @@ const LETTER_KEY =
 export function SaleTabBar({ value, onChange, letters, onJump }: { value: SaleTab; onChange: (tab: SaleTab) => void; letters: readonly string[] | null; onJump: (letter: string) => void }) {
   const [choosing, setChoosing] = useState(false);
   const group = useRef<HTMLDivElement>(null);
+  const offers = useFeature("offers");
+  const tabs = SALE_TABS.filter((t) => offers || t.value !== "Ofertas");
 
   // The ARIA radio group pattern: one tab stop, arrows move and choose.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = ARROWS[e.key];
     if (!step) return;
     e.preventDefault();
-    const index = (SALE_TABS.findIndex((t) => t.value === value) + step + SALE_TABS.length) % SALE_TABS.length;
-    onChange(SALE_TABS[index].value);
+    const index = (tabs.findIndex((t) => t.value === value) + step + tabs.length) % tabs.length;
+    onChange(tabs[index].value);
     group.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[index]?.focus();
   };
 
@@ -44,7 +47,7 @@ export function SaleTabBar({ value, onChange, letters, onJump }: { value: SaleTa
           onKeyDown={onKeyDown}
           className="grid grid-cols-4 gap-px overflow-hidden rounded-key border border-line bg-line @[46rem]:flex @[46rem]:min-w-0 @[46rem]:flex-1"
         >
-          {SALE_TABS.map((t) => {
+          {tabs.map((t) => {
             const selected = t.value === value;
             return (
               <button
@@ -60,8 +63,10 @@ export function SaleTabBar({ value, onChange, letters, onJump }: { value: SaleTa
               </button>
             );
           })}
-          {/* The eighth place of the two-row layout, under the A–Z key. */}
-          <span aria-hidden className="bg-surface @[46rem]:hidden" />
+          {/* The places left of the two-row layout: the eighth is under the A–Z key. */}
+          {Array.from({ length: 8 - tabs.length }, (_, i) => (
+            <span key={i} aria-hidden className="bg-surface @[46rem]:hidden" />
+          ))}
         </div>
         <button
           type="button"

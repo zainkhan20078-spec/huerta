@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import type { ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
 import { LiveCatalogStore, type LiveCatalogSnapshot } from "@/lib/pos/live-catalog-store";
 import type { LedgerEvent, PosInventoryResponse } from "@/lib/pos/schemas";
@@ -25,12 +26,13 @@ export interface LiveCatalog extends LiveCatalogSnapshot {
  * Products, per-shop stock and transfer requests, seeded from the server render
  * and kept live with Supabase Realtime plus periodic reconciliation.
  */
-export function useLiveCatalog(initial: PosInventoryResponse): LiveCatalog {
+export function useLiveCatalog(initial: PosInventoryResponse, shopId: ShopId): LiveCatalog {
   const [store] = useState(
     () =>
       new LiveCatalogStore(initial, {
         getClient: browserClientOrNull,
         realtimeAvailable,
+        shopId,
       }),
   );
   // The store is seeded from server props, so the server snapshot is the same object.

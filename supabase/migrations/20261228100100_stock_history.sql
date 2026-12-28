@@ -27,31 +27,45 @@ begin
   v_start := p_from::timestamp at time zone 'Europe/Madrid';
   v_end := (p_to + 1)::timestamp at time zone 'Europe/Madrid';
 
+  -- A sale counts when it was made (as in day_close): the only ledger rows posted since
+  -- p_from that need dating are those of tickets received since then.
   return (
-    with moves as (
-      select l.shop_id, l.product_id, l.movement_type, l.grams_delta, l.created_at as happened_at
-        from public.inventory_ledger l
-       where l.created_at < v_start
+    with late as (
+      -- "offset 0" keeps ticket -> lines -> ledger row as index lookups, whatever the statistics say.
+      select l.shop_id, l.product_id, l.movement_type, l.grams_delta, s.created_at as happened_at
+        from public.sales s
+        cross join lateral (select x.id from public.sale_items x where x.sale_id = s.id offset 0) si
+        cross join lateral (
+          select x.shop_id, x.product_id, x.movement_type, x.grams_delta, x.created_at
+            from public.inventory_ledger x
+           where x.movement_type = 'sale' and x.reference_id = si.id
+          offset 0) l
+       where s.created_at < v_end and s.received_at >= v_start and l.created_at >= v_start
+    ),
+    -- Movements dated in [p_from, p_to].
+    ranged as (
+      select * from late where late.happened_at >= v_start
       union all
-      select l.shop_id, l.product_id, l.movement_type, l.grams_delta,
-             case when l.movement_type = 'sale' then coalesce(s.created_at, l.created_at) else l.created_at end
+      select l.shop_id, l.product_id, l.movement_type, l.grams_delta, l.created_at
         from public.inventory_ledger l
-        left join public.sale_items si on l.movement_type = 'sale' and si.id = l.reference_id
-        left join public.sales s on s.id = si.sale_id
-       where l.created_at >= v_start
+       where l.created_at >= v_start and l.created_at < v_end
+         and (l.movement_type <> 'sale' or (select 1 from public.sale_items si where si.id = l.reference_id limit 1) is null)
     )
     select jsonb_build_object(
       -- Stock right now.
       'current', (
         select coalesce(jsonb_agg(to_jsonb(g)), '[]'::jsonb)
-          from (select m.shop_id, m.product_id, sum(m.grams_delta)::bigint as grams
-                  from moves m group by m.shop_id, m.product_id) g
+          from (select l.shop_id, l.product_id, sum(l.grams_delta)::bigint as grams
+                  from public.inventory_ledger l group by l.shop_id, l.product_id) g
       ),
-      -- Stock at the start of p_from.
+      -- Stock at the start of p_from: what was posted before it, and earlier sales that arrived later.
       'opening', (
         select coalesce(jsonb_agg(to_jsonb(g)), '[]'::jsonb)
           from (select m.shop_id, m.product_id, sum(m.grams_delta)::bigint as grams
-                  from moves m where m.happened_at < v_start group by m.shop_id, m.product_id) g
+                  from (select l.shop_id, l.product_id, l.grams_delta from public.inventory_ledger l where l.created_at < v_start
+                        union all
+                        select shop_id, product_id, grams_delta from late where late.happened_at < v_start) m
+                 group by m.shop_id, m.product_id) g
       ),
       -- Days with movement in [p_from, p_to].
       'days', (
@@ -61,8 +75,7 @@ begin
                        (m.happened_at at time zone 'Europe/Madrid')::date as day,
                        sum(m.grams_delta)::bigint as net_grams,
                        coalesce(-sum(m.grams_delta) filter (where m.movement_type = 'sale'), 0)::bigint as sold_grams
-                  from moves m
-                 where m.happened_at >= v_start and m.happened_at < v_end
+                  from ranged m
                  group by m.shop_id, m.product_id, 3) g
       ),
       -- Crates unloaded and still not in stock.

@@ -38,7 +38,7 @@ function PhoneCount({ count }: { count: number | null }) {
  * (opens the list), offline, stock not refreshing, and otherwise all is well, said quietly (and
  * hidden on phones). Each key's name says what the tap does.
  */
-export function SyncStatus({ queue, shopId, catalogError, neverLoaded }: { queue: SaleQueueApi; shopId: ShopId; catalogError: RequestError | null; neverLoaded: boolean }) {
+export function SyncStatus({ queue, shopId, catalogError = null, neverLoaded = false }: { queue: SaleQueueApi; shopId: ShopId; catalogError?: RequestError | null; neverLoaded?: boolean }) {
   const [open, setOpen] = useState(false);
   const pill = queue.pill;
   const sessionEnded = pill.action === "login" || (catalogError !== null && isSessionError(catalogError));

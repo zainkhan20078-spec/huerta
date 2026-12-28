@@ -26,7 +26,8 @@ export interface SaleViewProps {
   popular: readonly string[];
   /** Merma mode: a tap records spoilage instead of adding a ticket line. */
   spoilageActive: boolean;
-  onExitSpoilage: () => void;
+  /** Absent with the till off: the merma is then all there is, and it cannot be left. */
+  onExitSpoilage?: () => void;
   notice: TapNotice | null;
   /** The card that just added a line (green check for a moment). */
   flashProductId: string | null;
@@ -78,10 +79,14 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
       {spoilageActive && (
         <div role="status" className="flex items-center gap-3 rounded-card border-2 border-alert bg-alert-soft py-1 pr-1 pl-4 text-alert-ink">
           <Trash2 className="size-7 shrink-0" aria-hidden />
-          <p className="min-w-0 flex-1 text-xl font-semibold max-sm:text-base">Modo merma: pesa y toca el producto</p>
-          <Button variant="ghost" icon={<X className="size-6" aria-hidden />} onClick={onExitSpoilage} className="shrink-0">
-            Salir
-          </Button>
+          <p className="min-w-0 flex-1 text-xl font-semibold max-sm:text-base">
+            {onExitSpoilage ? "Modo merma: pesa y toca el producto" : "Merma: toca el producto y pesa o escribe los kilos"}
+          </p>
+          {onExitSpoilage && (
+            <Button variant="ghost" icon={<X className="size-6" aria-hidden />} onClick={onExitSpoilage} className="shrink-0">
+              Salir
+            </Button>
+          )}
         </div>
       )}
       {/* The margin and padding leave room for the tiles' focus ring and edge. */}

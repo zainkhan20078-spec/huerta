@@ -1,4 +1,5 @@
 import "server-only";
+import { featureOn } from "@/lib/features/server";
 import { getServiceClient, type ServiceClient } from "@/lib/supabase/server";
 import type { CronJobDefinition } from "./cron";
 import { loadNightlyInputs } from "./nightly-data";
@@ -9,8 +10,9 @@ import { buildNightlyReport } from "./nightly-report";
 export function createNightlyReportJob(getClient: () => ServiceClient = getServiceClient): CronJobDefinition {
   return {
     name: "nightly-report",
+    feature: "nightly_report",
     async compute(date) {
-      const report = buildNightlyReport(await loadNightlyInputs(getClient(), date));
+      const report = buildNightlyReport(await loadNightlyInputs(getClient(), date, { priceMismatches: await featureOn("price_mismatch") }));
       return {
         payload: { report },
         message: { text: (style, locale) => formatNightlyReport(report, { style, locale }) },

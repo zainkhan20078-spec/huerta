@@ -27,7 +27,7 @@ export const LONG_LIST = 24;
 /**
  * The ids for "Más vendidos", most sold first: the shop's sale lines of the last days, one
  * entry per line. Without enough sales the list is completed with what the shop has most of,
- * so a new shop still opens on something it can sell.
+ * then by name, so a new shop still opens on something it can sell.
  */
 export function rankPopular(soldLines: readonly string[], products: readonly Product[], inventory: InventoryGrams, shopId: Parameters<typeof stockGrams>[1]): string[] {
   const active = new Map(products.map((p) => [p.id, p]));
@@ -37,10 +37,9 @@ export function rankPopular(soldLines: readonly string[], products: readonly Pro
   const top = [...lines.keys()].sort((a, b) => (lines.get(b) ?? 0) - (lines.get(a) ?? 0) || name(a).localeCompare(name(b), "es")).slice(0, TOP_COUNT);
   if (top.length >= TOP_SCREEN) return top;
   const chosen = new Set(top);
-  const stocked = products
-    .filter((p) => !chosen.has(p.id) && stockGrams(inventory, shopId, p.id) > 0)
-    .sort((a, b) => stockGrams(inventory, shopId, b.id) - stockGrams(inventory, shopId, a.id) || a.name.localeCompare(b.name, "es"));
-  return [...top, ...stocked.map((p) => p.id)].slice(0, TOP_COUNT);
+  const stock = (p: Product) => Math.max(0, stockGrams(inventory, shopId, p.id));
+  const rest = products.filter((p) => !chosen.has(p.id)).sort((a, b) => stock(b) - stock(a) || a.name.localeCompare(b.name, "es"));
+  return [...top, ...rest.map((p) => p.id)].slice(0, TOP_COUNT);
 }
 
 /** `products` arrive sorted by name; "top" keeps that order within each screenful of the ranking. */

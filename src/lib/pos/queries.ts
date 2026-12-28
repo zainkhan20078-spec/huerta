@@ -2,6 +2,9 @@ import "server-only";
 import { z } from "zod";
 import type { Session } from "@/lib/auth/session";
 import { ProductSchema, StockTransferSchema, type Product, type StockTransfer } from "@/lib/contracts";
+import { AppError } from "@/lib/errors";
+import { viewerOverrides } from "@/lib/features/server";
+import { withholdFromTill } from "@/lib/features/till";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
@@ -26,8 +29,15 @@ async function loadActiveProducts(db: ServiceClient): Promise<Product[]> {
   return readRows("products.active", z.array(ProductSchema), await query);
 }
 
+/** The stock and the feature switches in one call, so the till's poll makes no extra request. */
 async function loadInventorySnapshot(db: ServiceClient): Promise<InventorySnapshot> {
-  return callRpc(db, "inventory_snapshot", {}, InventorySnapshotSchema);
+  try {
+    return await callRpc(db, "till_snapshot", {}, InventorySnapshotSchema);
+  } catch (err) {
+    // The feature-switches migration is not applied yet: the stock alone, the tills keep their switches.
+    if (err instanceof AppError && err.code === "NOT_DEPLOYED") return callRpc(db, "inventory_snapshot", {}, InventorySnapshotSchema);
+    throw err;
+  }
 }
 
 /**
@@ -60,5 +70,8 @@ async function loadRecentTransfers(db: ServiceClient, session: Session, now: Dat
 
 export async function loadPosInventory(db: ServiceClient, session: Session, now: Date): Promise<PosInventoryResponse> {
   const [products, snapshot, transfers] = await Promise.all([loadActiveProducts(db), loadInventorySnapshot(db), loadRecentTransfers(db, session, now)]);
-  return { products, inventory: snapshot.rows, max_ledger_id: snapshot.max_ledger_id, transfers };
+  const shared = snapshot.features?.overrides;
+  const overrides = await viewerOverrides(shared);
+  const data = { products, inventory: snapshot.rows, max_ledger_id: snapshot.max_ledger_id, transfers };
+  return { ...withholdFromTill(data, session, overrides), ...(shared === undefined ? {} : { features: overrides }) };
 }

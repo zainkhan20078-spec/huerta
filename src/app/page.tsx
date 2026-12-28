@@ -7,35 +7,32 @@ import { demoStatus } from "@/components/demo/demo-status";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { cn } from "@/lib/cn";
-import type { ShopId } from "@/lib/contracts";
+import type { FeatureKey } from "@/lib/features/registry";
+import { isOn } from "@/lib/features/resolve";
+import { loadFeatureOverrides } from "@/lib/features/server";
 import { crateLabel } from "@/lib/public-demo/entrance";
 import { loadShopsOrLabels } from "@/lib/supabase/shops";
 import { getServiceClient } from "@/lib/supabase/server";
 import { madridToday } from "@/lib/time";
 import { CRATE, CRATE_CARD, CRATE_CARD_NAME, CRATE_EDGE, CRATE_PICTURE, CRATE_PLAIN, CRATE_PLAIN_CARD, DESK_KEY, ENTRANCE_PAGE, MAST, PRESS } from "./entrance-styles";
 
-const DESK: ReadonlyArray<{ href: string; title: string; caption: string; en: string; enMore?: string; Icon: LucideIcon }> = [
-  { href: "/admin/cierre", title: "Cierre del día", caption: "Qué se vendió y qué queda", en: "Close the day", Icon: Scale },
-  { href: "/admin/compra", title: "Compra para mañana", caption: "Cuántas cajas pedir", en: "Buy for tomorrow", Icon: Boxes },
+const DESK: ReadonlyArray<{ href: string; title: string; caption: string; en: string; enMore?: string; Icon: LucideIcon; feature?: FeatureKey }> = [
+  { href: "/admin/cierre", title: "Cierre del día", caption: "Qué se vendió y qué queda", en: "Close the day", Icon: Scale, feature: "day_close" },
+  { href: "/admin/compra", title: "Compra para mañana", caption: "Cuántas cajas pedir", en: "Buy for tomorrow", Icon: Boxes, feature: "tomorrow_buying" },
   { href: "/admin", title: "Resumen", caption: "Ventas de hoy y traspasos", en: "Dashboard", Icon: LayoutDashboard },
   { href: "/admin/unloading", title: "Descarga y precios", caption: "Facturas, cajas y precios", en: "Deliveries", enMore: " and prices", Icon: Truck },
 ];
 
 /**
- * Shops whose till is switched off: they sell at the scale. The feature switches will fill this
- * (isOn(overrides, "till", shop)); until then every shop has a till.
- */
-const TILL_OFF: ReadonlySet<ShopId> = new Set();
-
-/**
  * Launcher: the three shops as crates (their seasonal pictures in the public demo only, white
- * keys in a real shop) and the manager's keys below. One left edge; from 640 px the crates take
- * the height that is left, so the page ends with the screen. Rendered per request so a renamed
- * shop shows up at once.
+ * keys in a real shop) and the manager's keys below. A shop whose till is switched off says
+ * "Vende en la balanza"; a manager's screen switched off has no key. One left edge; from 640 px
+ * the crates take the height that is left, so the page ends with the screen. Rendered per
+ * request so a renamed shop shows up at once.
  */
 export default async function Home() {
   await connection();
-  const [status, shops] = await Promise.all([demoStatus(), loadShopsOrLabels(getServiceClient(), "launcher")]);
+  const [status, shops, overrides] = await Promise.all([demoStatus(), loadShopsOrLabels(getServiceClient(), "launcher"), loadFeatureOverrides()]);
   const demo = status !== "real";
   const asleep = status === "asleep";
   const day = madridToday();
@@ -103,7 +100,7 @@ export default async function Home() {
               {label && <Image src={label.src} alt="" width={1200} height={900} unoptimized loading="eager" fetchPriority="high" className={CRATE_PICTURE} />}
               <span className={label ? cn(CRATE_CARD, "bottom-3 sm:max-lg:flex-col sm:max-lg:items-start lg:bottom-4") : cn(CRATE_PLAIN_CARD, "sm:max-lg:flex-col sm:max-lg:items-start sm:max-lg:justify-center")}>
                 <b className={cn("cartel", CRATE_CARD_NAME, label ? "sm:text-4xl" : "lg:text-4xl")}>{name}</b>
-                {TILL_OFF.has(shop.id) && (
+                {!isOn(overrides, "till", shop.id) && (
                   <small className="shrink-0 text-sm font-semibold text-ink-muted">
                     Vende en la balanza
                     {demo && (
@@ -123,7 +120,7 @@ export default async function Home() {
         Encargado
       </h2>
       <nav aria-labelledby="encargado" className="mt-2 grid grid-cols-2 gap-2.5 lg:mt-3 lg:grid-cols-4 lg:gap-4">
-        {DESK.map(({ href, title, caption, en, enMore, Icon }) => (
+        {DESK.filter((key) => !key.feature || isOn(overrides, key.feature)).map(({ href, title, caption, en, enMore, Icon }) => (
           <Link key={href} href={href} className={cn(DESK_KEY, PRESS, "min-h-20 lg:min-h-22 lg:gap-4 lg:px-5")}>
             <Icon className="size-7 shrink-0" aria-hidden />
             <span>

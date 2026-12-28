@@ -88,7 +88,8 @@ The screens are in Spanish, the shops' language.
   server rejects go to a list where staff can retry or discard them.
 - **Scale connection.** Talks to an RS-232/USB shop scale through the browser's Web Serial API,
   with the baud rate and poll command set per tablet, and reconnects to the last adapter. A
-  simulator bar stands in when no scale is attached.
+  simulator bar can stand in for tests (on in the demo, off in a shop unless the owner switches it
+  on, with a permanent warning).
 - **Stock in the other shops.** *Otras tiendas* shows the kg and crates of every product in
   all three shops, marked *Bajo* or *Agotado*. Tapping another shop's cell requests crates from it
   (*Pedir traspaso*): a pending transfer is created and the owner is alerted. Sales never wait on

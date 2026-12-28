@@ -626,6 +626,82 @@ export type Database = {
         };
         Relationships: [];
       };
+      feature_settings: {
+        Row: {
+          key: string;
+          shop_id: number | null;
+          enabled: boolean;
+          updated_at: string;
+          updated_by: string;
+          baseline: boolean;
+        };
+        Insert: {
+          key: string;
+          shop_id?: number | null;
+          enabled: boolean;
+          updated_at?: string;
+          updated_by: string;
+          baseline?: boolean;
+        };
+        Update: {
+          key?: string;
+          shop_id?: number | null;
+          enabled?: boolean;
+          updated_at?: string;
+          updated_by?: string;
+          baseline?: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "feature_settings_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      feature_setting_changes: {
+        Row: {
+          id: number;
+          key: string;
+          shop_id: number | null;
+          old_enabled: boolean | null;
+          new_enabled: boolean | null;
+          changed_by: string;
+          changed_from: string | null;
+          changed_at: string;
+        };
+        Insert: {
+          id?: never;
+          key: string;
+          shop_id?: number | null;
+          old_enabled?: boolean | null;
+          new_enabled?: boolean | null;
+          changed_by: string;
+          changed_from?: string | null;
+          changed_at?: string;
+        };
+        Update: {
+          id?: never;
+          key?: string;
+          shop_id?: number | null;
+          old_enabled?: boolean | null;
+          new_enabled?: boolean | null;
+          changed_by?: string;
+          changed_from?: string | null;
+          changed_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "feature_setting_changes_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       v_shop_live_inventory: {
@@ -828,6 +904,18 @@ export type Database = {
       set_shop_closed_weekdays: {
         Args: { p_shop_id: number; p_weekdays: number[] };
         Returns: undefined;
+      };
+      feature_settings_snapshot: {
+        Args: { p_history?: number };
+        Returns: Json;
+      };
+      set_feature_settings: {
+        Args: { p_changes: Json; p_expected_revision: number; p_changed_by: string; p_changed_from?: string };
+        Returns: Json;
+      };
+      till_snapshot: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
       };
     };
     Enums: {

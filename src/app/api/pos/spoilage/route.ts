@@ -1,4 +1,5 @@
 import { assertShopAccess, requireSession } from "@/lib/auth/session";
+import { requireFeature } from "@/lib/features/server";
 import { jsonOk, parseBody, route } from "@/lib/http";
 import { DEMO_SPOILAGE_NOTE } from "@/lib/public-demo/config";
 import { assertDemoSpoilage } from "@/lib/public-demo/limits";
@@ -16,6 +17,7 @@ export const POST = route("pos/spoilage", async (request) => {
   const session = await requireSession();
   const input = await parseBody(request, SpoilageRequestSchema, "Merma no válida");
   assertShopAccess(session, input.shop_id);
+  await requireFeature("waste", input.shop_id);
   const demo = await assertDemoSpoilage(input.grams);
   const result = await callRpc(
     getServiceClient(),

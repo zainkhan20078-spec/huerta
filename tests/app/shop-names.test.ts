@@ -111,7 +111,9 @@ describe("when the shop names cannot be read", () => {
     expect(await launcherTills()).toEqual(["/pos/1: Tienda 1", "/pos/2: Tienda 2", "/pos/3: Tienda 3"]);
     expect(await loginDetail("/pos/3")).toBe("Caja de Tienda 3");
     expect(await tillTitle("2")).toBe("Caja Tienda 2");
-    const sources = vi.mocked(console.warn).mock.calls.map((call) => JSON.parse(String(call[0])));
+    // The launcher also reads the feature switches, which fail here too (their own tests cover that).
+    const logged = vi.mocked(console.warn).mock.calls.map((call) => JSON.parse(String(call[0])));
+    const sources = logged.filter((line) => line.event !== "features.settings_unavailable");
     expect(sources).toMatchObject([
       { event: "shops.names_unavailable", source: "launcher" },
       { event: "shops.names_unavailable", source: "login" },

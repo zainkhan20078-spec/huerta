@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import { useCallback, useRef, useTransition, type ChangeEvent } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/Button";
+import { Notice } from "@/components/ui/Notice";
 import { assignableDrafts } from "@/lib/admin/drafts";
 import type { DraftLineDto } from "@/lib/admin/types";
 import { cn } from "@/lib/cn";
+import { useFeatures } from "@/lib/features/client";
 import type { Shop } from "@/lib/shops";
 import { AssignShopModal } from "./AssignShopModal";
 import { CrateScanNotice, InvoiceScanNotice } from "./ScanNotices";
@@ -36,6 +38,10 @@ export function ScanPanel({ lines, shops, primary, onAddManual, onDone }: ScanPa
   const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
   const invoiceScan = useInvoiceScan(refresh);
   const crateScan = useCrateScan();
+  const on = useFeatures();
+  const invoiceOn = on("invoice_scan");
+  const crateOn = on("crate_scan");
+  const manualOn = on("manual_items");
   const invoiceInputRef = useRef<HTMLInputElement>(null);
   const crateInputRef = useRef<HTMLInputElement>(null);
 
@@ -71,24 +77,31 @@ export function ScanPanel({ lines, shops, primary, onAddManual, onDone }: ScanPa
       <input ref={crateInputRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden onChange={onCratePhoto} />
 
       <section aria-label="Escanear" className="flex flex-col gap-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Button
-            variant={variant}
-            size="xl"
-            icon={<FileScan className={iconClass} aria-hidden />}
-            loading={invoiceScan.busy}
-            disabled={scanBusy}
-            onClick={() => invoiceInputRef.current?.click()}
-          >
-            Escanear facturas
-          </Button>
-          <Button variant={variant} size="xl" icon={<Camera className={iconClass} aria-hidden />} loading={crateScan.busy} disabled={scanBusy} onClick={openCamera}>
-            Escanear cajas
-          </Button>
+        <div className={cn("grid grid-cols-1 gap-3", invoiceOn && crateOn && "sm:grid-cols-2")}>
+          {invoiceOn && (
+            <Button
+              variant={variant}
+              size="xl"
+              icon={<FileScan className={iconClass} aria-hidden />}
+              loading={invoiceScan.busy}
+              disabled={scanBusy}
+              onClick={() => invoiceInputRef.current?.click()}
+            >
+              Escanear facturas
+            </Button>
+          )}
+          {crateOn && (
+            <Button variant={variant} size="xl" icon={<Camera className={iconClass} aria-hidden />} loading={crateScan.busy} disabled={scanBusy} onClick={openCamera}>
+              Escanear cajas
+            </Button>
+          )}
         </div>
-        <Button variant="secondary" size="lg" fullWidth icon={<ClipboardPlus className="size-6" aria-hidden />} onClick={onAddManual}>
-          Añadir a mano
-        </Button>
+        {manualOn && (
+          <Button variant="secondary" size="lg" fullWidth icon={<ClipboardPlus className="size-6" aria-hidden />} onClick={onAddManual}>
+            Añadir a mano
+          </Button>
+        )}
+        {!invoiceOn && !crateOn && !manualOn && <Notice tone="info">Escanear y añadir a mano están apagados. Actívalos en «Funciones».</Notice>}
       </section>
 
       <InvoiceScanNotice state={invoiceScan.state} onClose={invoiceScan.reset} />

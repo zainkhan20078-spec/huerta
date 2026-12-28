@@ -11,8 +11,8 @@ export interface SpoilageMode {
   /** The merma waiting for confirmation (the dialog is open), or null. */
   target: SpoilageTarget | null;
   toggle: () => void;
-  /** A product was tapped in merma mode with a valid weight: open the confirmation. */
-  confirm: (product: Product, grams: number) => void;
+  /** A product was tapped in merma mode with a valid weight (or one was typed): open the confirmation. */
+  confirm: (product: Product, grams: number, typed?: boolean) => void;
   /** Close the confirmation and stay in merma mode. */
   cancel: () => void;
   /** The merma was stored: close the confirmation and go back to selling. */
@@ -26,7 +26,7 @@ export function useSpoilageMode(): SpoilageMode {
 
   const toggle = useCallback(() => setActive((on) => !on), []);
   // One event id per confirmation: retries from the dialog reuse it, so the server never counts it twice.
-  const confirm = useCallback((product: Product, grams: number) => setTarget({ eventId: randomUuid(), product, grams }), []);
+  const confirm = useCallback((product: Product, grams: number, typed?: boolean) => setTarget({ eventId: randomUuid(), product, grams, typed }), []);
   const cancel = useCallback(() => setTarget(null), []);
   const finish = useCallback(() => {
     setTarget(null);

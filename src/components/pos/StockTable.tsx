@@ -4,6 +4,7 @@ import { ArrowRightLeft } from "lucide-react";
 import { PromoBadge } from "@/components/ui/Badge";
 import { cn } from "@/lib/cn";
 import { SHOP_IDS, type Product, type ShopId } from "@/lib/contracts";
+import { useFeature } from "@/lib/features/client";
 import { formatCratesCount, formatKg, gramsToCrates } from "@/lib/money";
 import { stockGrams, stockLevel, type InventoryGrams, type StockLevel } from "@/lib/pos/catalog";
 import { shopName, type Shop } from "@/lib/shops";
@@ -43,10 +44,11 @@ export function StockTable({
   shops: readonly Shop[];
   onRequestTransfer: (product: Product, fromShopId: ShopId) => void;
 }) {
+  const transfers = useFeature("transfers");
   const rows = products.map((p) => {
     const short = stockLevel(stockGrams(inventory, shopId, p.id), p.default_crate_weight_grams) !== "ok";
     const elsewhere = SHOP_IDS.some((id) => id !== shopId && stockGrams(inventory, id, p.id) > 0);
-    return { p, short, ask: short && elsewhere };
+    return { p, short, ask: transfers && short && elsewhere };
   });
   // The sort keeps the order by name within both groups.
   const ordered = [...rows].sort((a, b) => Number(b.ask) - Number(a.ask));
@@ -91,9 +93,10 @@ export function StockTable({
                 const level = stockLevel(grams, p.default_crate_weight_grams);
                 const crates = gramsToCrates(grams, p.default_crate_weight_grams);
                 const here = id === shopId;
+                const canRequest = transfers && !here && grams > 0;
                 return (
                   <td key={id} className={cn("p-0 align-middle", here && "bg-canvas")}>
-                    {!here && grams > 0 ? (
+                    {canRequest ? (
                       <button
                         type="button"
                         onClick={() => onRequestTransfer(p, id)}

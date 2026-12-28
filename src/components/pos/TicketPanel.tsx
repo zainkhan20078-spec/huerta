@@ -10,6 +10,8 @@ import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { useOnline } from "@/hooks/useSaleQueue";
 import { cn } from "@/lib/cn";
 import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from "@/lib/contracts";
+import { useFeatures } from "@/lib/features/client";
+import { PAYMENT_FEATURE } from "@/lib/features/registry";
 import { formatCount, formatEur, formatKg, formatPricePerKg } from "@/lib/money";
 import type { TicketLine } from "@/lib/pos/ticket";
 
@@ -81,6 +83,8 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
   const [confirmClear, setConfirmClear] = useState(false);
   const [linesOpen, setLinesOpen] = useState(false);
   const online = useOnline();
+  const on = useFeatures();
+  const paymentOptions = PAYMENT_OPTIONS.filter((option) => on(PAYMENT_FEATURE[option.value]));
   const listRef = useRef<HTMLDivElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   /** The phone-only key over the total; it has no box from sm up. */
@@ -144,7 +148,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
             <Notice tone="error">{error}</Notice>
           </div>
         )}
-        <SegmentedControl<PaymentMethod> label="Forma de pago" fullWidth size="lg" value={payment} onChange={onPaymentChange} options={PAYMENT_OPTIONS} className="max-sm:col-span-2" />
+        <SegmentedControl<PaymentMethod> label="Forma de pago" fullWidth size="lg" value={payment} onChange={onPaymentChange} options={paymentOptions} className="max-sm:col-span-2" />
         {/* The total: a row above the payment keys, or on phones a key beside "Cobrar" that opens the lines. */}
         <div
           ref={summaryRef}

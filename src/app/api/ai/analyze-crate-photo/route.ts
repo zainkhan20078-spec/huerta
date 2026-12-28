@@ -3,6 +3,7 @@ import { analyzeCratePhoto, PHOTO_TOO_LARGE_MESSAGE } from "@/lib/ai/analyze-cra
 import { requireOwner } from "@/lib/auth/session";
 import { UPLOAD_LIMITS, UuidSchema } from "@/lib/contracts";
 import { AppError, parseInput } from "@/lib/errors";
+import { requireFeature } from "@/lib/features/server";
 import { jsonOk, route } from "@/lib/http";
 import { limitDemoWrite } from "@/lib/public-demo/limits";
 import { declaredContentLength, isFileEntry, readMultipart } from "@/lib/storage/incoming";
@@ -52,6 +53,7 @@ async function readCratePhotoForm(request: Request): Promise<{ photo: File; line
 export const POST = route("ai/analyze-crate-photo", async (request) => {
   const startedAt = Date.now();
   await requireOwner();
+  await requireFeature("crate_scan");
   await limitDemoWrite();
   const { photo, lineIds } = await readCratePhotoForm(request);
   const body = await analyzeCratePhoto(photo, lineIds, { deadlineAt: startedAt + AI_BUDGET_MS });

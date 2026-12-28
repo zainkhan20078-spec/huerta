@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, place, smooth } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.lavanda,
+  ground: INK.turquesa,
   draw(r) {
     const twigs = [
       [[676, 90], [580, 122], [494, 196], [432, 250]], [[688, 110], [762, 184], [790, 292]], [[668, 130], [640, 232], [546, 320], [502, 396]],

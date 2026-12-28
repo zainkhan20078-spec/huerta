@@ -6,6 +6,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { TONE_CLASSES, type Tone } from "@/components/ui/tones";
 import { useScaleSnapshot } from "@/hooks/useSerialScale";
 import { cn } from "@/lib/cn";
+import { useFeature } from "@/lib/features/client";
 import type { ScaleController } from "@/lib/scale/controller";
 import type { ScaleSnapshot } from "@/lib/scale/types";
 
@@ -27,6 +28,9 @@ export function scaleStatusText(scale: Pick<ScaleSnapshot, "status" | "error" | 
   }
 }
 
+/** "Balanza conectada" switched off: the till neither searches for a scale nor shows its state. */
+export const SCALE_OFF_STATUS: { text: string; tone: Tone } = { text: "Balanza apagada en Funciones", tone: "neutral" };
+
 /**
  * Top-bar scale status, the one action the current state needs, and the settings button.
  * "Conectar balanza" is secondary: "Cobrar" stays the till's only green action. Phones show the
@@ -34,10 +38,12 @@ export function scaleStatusText(scale: Pick<ScaleSnapshot, "status" | "error" | 
  */
 export function ScaleControls({ controller, onOpenSettings, demo = false }: { controller: ScaleController; onOpenSettings: () => void; demo?: boolean }) {
   const scale = useScaleSnapshot(controller);
-  const status = scaleStatusText(scale);
+  const serialOn = useFeature("scale");
+  const simulatorOn = useFeature("scale_simulator");
+  const status = serialOn || scale.status === "simulated" ? scaleStatusText(scale) : SCALE_OFF_STATUS;
   // The demo's simulator is not something to look at; a real shop's is.
   if (demo && scale.status === "simulated") status.tone = "neutral";
-  const needsConnect = scale.status === "idle" || scale.status === "error" || scale.status === "connecting";
+  const needsConnect = serialOn && (scale.status === "idle" || scale.status === "error" || scale.status === "connecting");
   const connecting = scale.status === "connecting";
   return (
     <div className="flex items-center gap-2">
@@ -58,7 +64,7 @@ export function ScaleControls({ controller, onOpenSettings, demo = false }: { co
           />
         </>
       )}
-      {scale.status === "unsupported" && (
+      {simulatorOn && scale.status !== "simulated" && (scale.status === "unsupported" || !serialOn) && (
         <>
           <Button icon={<SlidersHorizontal className="size-6" aria-hidden />} onClick={controller.enableSimulation} className="max-sm:hidden">
             Usar simulador

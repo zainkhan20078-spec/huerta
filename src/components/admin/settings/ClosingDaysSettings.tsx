@@ -4,8 +4,9 @@ import { getServiceClient } from "@/lib/supabase/server";
 import { ClosingDaysEditor } from "./ClosingDaysEditor";
 
 /**
- * Weekly closing days, self-contained (it loads what it shows) so that the settings menu can
- * place it. Owner screens only: the caller has checked the session.
+ * Weekly closing days, self-contained (it loads what it shows). In "Funciones", which can never be
+ * switched off, because the day close, the buying advice and the 04:30 message all use them.
+ * Owner screens only: the caller has checked the session.
  */
 export async function ClosingDaysSettings() {
   const shops = await loadClosingDays(getServiceClient());

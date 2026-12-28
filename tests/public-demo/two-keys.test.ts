@@ -381,7 +381,8 @@ describe("till routes", () => {
     expect(notification).toEqual({ delivered: false, channel: "none", error: "PUBLIC_DEMO" });
     expect(describeNotification(notification)).toContain("En la demo no se envía ningún aviso");
     expect(describeNotification({ delivered: false, channel: "none", error: "NOT_CONFIGURED" })).toContain("llámale");
-    expect(db.from).not.toHaveBeenCalled();
+    // Only the switch is read: an alert would load the transfer first.
+    expect(db.from.mock.calls).toEqual([["feature_settings"]]);
   });
 });
 
@@ -476,15 +477,17 @@ describe("what the demo switches off and on", () => {
     expect((await POST(request)).status).toBe(401);
   });
 
-  it("shows the demo PINs on the PIN screen with both keys only", async () => {
+  it("offers each door's demo PIN on the PIN screen with both keys only", async () => {
     const { default: LoginPage } = await import("@/app/login/page");
-    const shown = async () => JSON.stringify(await LoginPage({ searchParams: Promise.resolve({}) }));
+    const shown = async (next?: string) => JSON.stringify(await LoginPage({ searchParams: Promise.resolve({ next }) }));
     db.from.mockReturnValue({ select: () => ({ order: async () => ({ data: [], error: null }) }) });
     vi.stubEnv("PUBLIC_DEMO", "1");
     answer({});
     expect(await shown()).not.toContain(DEMO_PINS.ownerPin);
+    expect(await shown("/pos/1")).not.toContain(DEMO_PINS.staffPin);
     answer(marked);
-    expect(await shown()).toContain(`"ownerPin":"${DEMO_PINS.ownerPin}","staffPin":"${DEMO_PINS.staffPin}"`);
+    expect(await shown()).toContain(`"demoPin":"${DEMO_PINS.ownerPin}"`);
+    expect(await shown("/pos/1")).toContain(`"demoPin":"${DEMO_PINS.staffPin}"`);
     expect(await shown()).not.toContain("1111");
   });
 });

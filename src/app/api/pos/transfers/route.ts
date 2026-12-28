@@ -1,5 +1,6 @@
 import { assertShopAccess, requireSession } from "@/lib/auth/session";
 import { TransferRequestInputSchema, TransferRequestResponseSchema } from "@/lib/contracts";
+import { requireFeature } from "@/lib/features/server";
 import { jsonOk, parseBody, route } from "@/lib/http";
 import { notificationSummary, notifyTransferRequest, type NotificationSummary } from "@/lib/notifications/transfer";
 import { RequestTransferRpcResultSchema } from "@/lib/pos/schemas";
@@ -25,6 +26,7 @@ export const POST = route("pos/transfers", async (request) => {
   const session = await requireSession();
   const input = await parseBody(request, TransferRequestInputSchema, "Solicitud de traspaso no válida");
   assertShopAccess(session, input.to_shop_id);
+  await requireFeature("transfers", input.to_shop_id);
   const demo = await assertDemoTransfer(input.crates_requested, input.to_shop_id);
   const rpc = await callRpc(
     getServiceClient(),

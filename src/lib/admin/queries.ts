@@ -63,8 +63,11 @@ export async function loadDraftWorkspace(now: Date = new Date()): Promise<DraftW
   };
 }
 
-/** §S7: today's sales per shop, the last 7 Madrid days, today's price mismatches, pending transfers and draft count. */
-export async function loadDashboard(now: Date = new Date()): Promise<DashboardDto> {
+/**
+ * §S7: today's sales per shop, the last 7 Madrid days, today's price mismatches, pending transfers and draft count.
+ * `show` leaves out what is switched off in "Funciones": it is not even read.
+ */
+export async function loadDashboard(now: Date = new Date(), show: { transfers?: boolean; priceMismatches?: boolean } = {}): Promise<DashboardDto> {
   const db = getServiceClient();
   const today = madridToday(now);
   const from = addDays(today, -(DASHBOARD_DAYS - 1));
@@ -72,8 +75,10 @@ export async function loadDashboard(now: Date = new Date()): Promise<DashboardDt
   const [shops, sales, mismatches, transfers, drafts] = await Promise.all([
     loadShops(db),
     callRpc(db, "daily_shop_sales", { p_from: from, p_to: today }, DailySalesRowsSchema),
-    callRpc(db, "daily_price_mismatches", { p_day: today }, PriceMismatchRowsSchema),
-    db.from("stock_transfers").select(PENDING_TRANSFERS_SELECT).eq("status", "pending").order("requested_at", { ascending: true }).limit(MAX_PENDING_TRANSFERS),
+    show.priceMismatches === false ? Promise.resolve([]) : callRpc(db, "daily_price_mismatches", { p_day: today }, PriceMismatchRowsSchema),
+    show.transfers === false
+      ? Promise.resolve({ data: [], error: null })
+      : db.from("stock_transfers").select(PENDING_TRANSFERS_SELECT).eq("status", "pending").order("requested_at", { ascending: true }).limit(MAX_PENDING_TRANSFERS),
     db.from("invoice_lines").select("id", { count: "exact", head: true }).eq("status", "draft"),
   ]);
 

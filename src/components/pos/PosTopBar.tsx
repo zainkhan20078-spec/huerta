@@ -5,6 +5,7 @@ import { SegmentedControl, type SegmentOption } from "@/components/ui/SegmentedC
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import type { RequestError } from "@/lib/client/request";
 import type { ShopId } from "@/lib/contracts";
+import { useFeature } from "@/lib/features/client";
 import type { ScaleController } from "@/lib/scale/controller";
 import { ScaleControls } from "./ScaleControls";
 import { SyncStatus } from "./SyncStatus";
@@ -21,6 +22,7 @@ const SCREENS: SegmentOption<ScreenKey>[] = [
   { value: "stock", label: "Otras tiendas", icon: <Store className="size-6 max-sm:hidden" aria-hidden /> },
   { value: "merma", label: "Merma", icon: <Trash2 className="size-6 max-sm:hidden" aria-hidden />, tone: "danger" },
 ];
+
 
 /**
  * Row 1: "Caja Tienda 1" (with the demo tag in the public demo), the live weight and the
@@ -54,24 +56,31 @@ export function PosTopBar({
   catalogError: RequestError | null;
   neverLoaded: boolean;
 }) {
-  const screen: ScreenKey = tab === "stock" ? "stock" : spoilageActive ? "merma" : "venta";
+  const till = useFeature("till");
+  const otherShopStock = useFeature("other_shop_stock");
+  const waste = useFeature("waste");
+  const [venta, stock, merma] = SCREENS;
+  // With the till off the product screen is the merma, so it comes first and stays selected.
+  const keys = [...(till ? [venta] : waste ? [merma] : []), ...(otherShopStock ? [stock] : []), ...(till && waste ? [merma] : [])];
+  const screen: ScreenKey = tab === "stock" ? "stock" : spoilageActive || !till ? "merma" : "venta";
   // "Merma" turns the mode on (a second tap turns it off); any other key leaves it.
   const choose = (key: ScreenKey) => {
     if (key === "merma") {
       onTabChange("venta");
-      onToggleSpoilage();
+      if (till) onToggleSpoilage();
       return;
     }
-    if (spoilageActive) onToggleSpoilage();
+    if (till && spoilageActive) onToggleSpoilage();
     onTabChange(key);
   };
   return (
     <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1.5 max-sm:px-3 max-sm:py-1.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:flex-nowrap max-sm:gap-x-2">
-        {/* The demo tag sits beside the heading, never inside it (the h1 stays "Caja Tienda 1"). */}
+        {/* The demo tag sits beside the heading, never inside it (the h1 stays "Caja Tienda 1").
+            With the till off the shop's name alone says it. */}
         <div className="flex shrink-0 items-center gap-3 max-sm:w-16 max-sm:flex-col max-sm:items-start max-sm:gap-1">
           <h1 className="text-2xl leading-tight font-bold max-sm:line-clamp-2 max-sm:text-sm">
-            <span className="max-sm:sr-only">Caja </span>
+            {till && <span className="max-sm:sr-only">Caja </span>}
             {shopName}
           </h1>
           {demo && (
@@ -92,7 +101,7 @@ export function PosTopBar({
           size="lg"
           value={screen}
           onChange={choose}
-          options={SCREENS}
+          options={keys}
           className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight"
         />
         <SyncStatus queue={queue} shopId={shopId} catalogError={catalogError} neverLoaded={neverLoaded} />

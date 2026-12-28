@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/Badge";
 import type { Tone } from "@/components/ui/tones";
 import type { Product, ShopId, StockTransfer, TransferStatus } from "@/lib/contracts";
+import { useFeature } from "@/lib/features/client";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
 import { filterProducts, stockGrams, type InventoryGrams, type PosCategory } from "@/lib/pos/catalog";
 import type { CatalogMode } from "@/lib/pos/live-catalog-store";
@@ -88,14 +89,17 @@ export function StockHub({
 }) {
   const [category, setCategory] = useState<PosCategory>("Todo");
   const [transferTarget, setTransferTarget] = useState<TransferTarget | null>(null);
-  const visible = useMemo(() => filterProducts(products, category), [products, category]);
+  const offers = useFeature("offers");
+  const transfersOn = useFeature("transfers");
+  const shownCategory = offers || category !== "Ofertas" ? category : "Todo";
+  const visible = useMemo(() => filterProducts(products, shownCategory), [products, shownCategory]);
   const productNames = useMemo(() => new Map(products.map((p) => [p.id, p.name])), [products]);
   const here = shopName(shops, shopId);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <CategoryTabs value={category} onChange={setCategory} label="Categoría (stock)" />
+        <CategoryTabs value={shownCategory} onChange={setCategory} label="Categoría (stock)" />
         <p className="inline-flex items-center gap-2 text-sm font-semibold text-ink-muted">
           {mode === "live" ? <Radio className="size-4 text-primary" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
           {mode === "live" ? "En directo" : "Se actualiza cada pocos segundos"}
@@ -104,26 +108,30 @@ export function StockHub({
 
       <StockTable products={visible} inventory={inventory} shopId={shopId} shops={shops} onRequestTransfer={(product, fromShopId) => setTransferTarget({ product, fromShopId })} />
 
-      <TransferSection
-        id="mis-traspasos"
-        title={`Traspasos pedidos por ${here}`}
-        transfers={transfers.filter((t) => t.to_shop_id === shopId)}
-        productNames={productNames}
-        shops={shops}
-        direction="in"
-        empty="Sin solicitudes recientes. Toca el stock de otra tienda para pedir un traspaso."
-      />
-      <TransferSection
-        id="traspasos-salientes"
-        title={`Otras tiendas piden a ${here}`}
-        transfers={transfers.filter((t) => t.from_shop_id === shopId)}
-        productNames={productNames}
-        shops={shops}
-        direction="out"
-        empty={null}
-      />
+      {transfersOn && (
+        <>
+          <TransferSection
+            id="mis-traspasos"
+            title={`Traspasos pedidos por ${here}`}
+            transfers={transfers.filter((t) => t.to_shop_id === shopId)}
+            productNames={productNames}
+            shops={shops}
+            direction="in"
+            empty="Sin solicitudes recientes. Toca el stock de otra tienda para pedir un traspaso."
+          />
+          <TransferSection
+            id="traspasos-salientes"
+            title={`Otras tiendas piden a ${here}`}
+            transfers={transfers.filter((t) => t.from_shop_id === shopId)}
+            productNames={productNames}
+            shops={shops}
+            direction="out"
+            empty={null}
+          />
+        </>
+      )}
 
-      {transferTarget && (
+      {transfersOn && transferTarget && (
         <TransferRequestModal
           key={`${transferTarget.product.id}:${transferTarget.fromShopId}`}
           target={transferTarget}
