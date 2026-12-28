@@ -15,8 +15,6 @@ export interface StockCase {
   basis: "current" | "count" | "none";
   /** What the record holds. Where stock is not current, the most there can be. */
   record: number;
-  /** Crates in the shop whose price is not published yet. */
-  waiting?: number;
   amount: number;
   asks: boolean;
 }
@@ -30,18 +28,38 @@ export const WASTE_CASES: readonly StockCase[] = [
   { name: "more than two crates when nobody knows", basis: "count", record: 90_000, amount: 20_001, asks: true },
 ];
 
-export const COUNT_CASES: readonly StockCase[] = [
-  { name: "one crate off", basis: "current", record: 40_000, amount: 30_000, asks: false },
-  { name: "more than a crate off, but under half", basis: "current", record: 40_000, amount: 25_000, asks: false },
-  { name: "more than a crate off and more than half", basis: "current", record: 40_000, amount: 15_000, asks: true },
-  { name: "nothing where the record has four crates", basis: "current", record: 40_000, amount: 0, asks: true },
-  { name: "nothing where two crates or more should be left", basis: "count", record: 20_000, amount: 0, asks: true },
-  { name: "nothing where less than two crates can be left", basis: "count", record: 19_999, amount: 0, asks: false },
-  { name: "nothing, with unpriced crates on the shelf", basis: "none", record: 10_000, waiting: 10_000, amount: 0, asks: true },
-  { name: "more than there can be", basis: "count", record: 30_000, amount: 32_501, asks: true },
-  { name: "a quarter of a crate over, which is an estimate", basis: "count", record: 30_000, amount: 32_500, asks: false },
-  { name: "far less than there can be: it was sold on the scale", basis: "count", record: 90_000, amount: 5_000, asks: false },
-  { name: "the opening count of a product with nothing recorded", basis: "none", record: 0, amount: 45_000, asks: false },
+export interface CountCase extends StockCase {
+  tillOn: boolean;
+  countedBefore: boolean;
+  /** Crates in the shop whose price is not published yet. */
+  waiting?: number;
+}
+
+const TILL = { tillOn: true, basis: "current", countedBefore: true } as const;
+const TILL_NOT_KNOWN = { tillOn: true, basis: "count", countedBefore: true } as const;
+const SCALE = { tillOn: false, basis: "count", countedBefore: true } as const;
+
+export const COUNT_CASES: readonly CountCase[] = [
+  { name: "one crate off", ...TILL, record: 40_000, amount: 30_000, asks: false },
+  { name: "more than a crate off, but under half", ...TILL, record: 40_000, amount: 25_000, asks: false },
+  { name: "more than a crate off and more than half", ...TILL, record: 40_000, amount: 15_000, asks: true },
+  { name: "nothing where the record has four crates", ...TILL, record: 40_000, amount: 0, asks: true },
+  { name: "far more than the record", ...TILL, record: 20_000, amount: 45_000, asks: true },
+  { name: "a first count, far more than the record", ...TILL, countedBefore: false, record: 20_000, amount: 45_000, asks: false },
+  { name: "a first count, over ten crates more", ...TILL, countedBefore: false, record: 20_000, amount: 120_001, asks: true },
+  { name: "a first count of nothing where the record has four crates", ...TILL, countedBefore: false, record: 40_000, amount: 0, asks: true },
+  { name: "what the record and the unpriced crates make", ...TILL, countedBefore: false, record: 10_000, waiting: 30_000, amount: 40_000, asks: false },
+  { name: "not known: nothing where two crates or more can be left", ...TILL_NOT_KNOWN, record: 20_000, amount: 0, asks: true },
+  { name: "not known: nothing where less than two crates can be left", ...TILL_NOT_KNOWN, record: 19_999, amount: 0, asks: false },
+  { name: "not known: nothing, with unpriced crates on the shelf", ...TILL_NOT_KNOWN, basis: "none", countedBefore: false, record: 10_000, waiting: 10_000, amount: 0, asks: true },
+  { name: "not known: more than there can be", ...TILL_NOT_KNOWN, record: 30_000, amount: 32_501, asks: true },
+  { name: "not known: a quarter of a crate over, which is an estimate", ...TILL_NOT_KNOWN, record: 30_000, amount: 32_500, asks: false },
+  { name: "on a scale: nothing left", ...SCALE, record: 40_000, amount: 0, asks: false },
+  { name: "on a scale: a quarter of a crate over", ...SCALE, record: 40_000, amount: 42_500, asks: false },
+  { name: "on a scale: more than there can be", ...SCALE, record: 40_000, amount: 42_501, asks: true },
+  { name: "on a scale: a first count, ten crates over", ...SCALE, basis: "none", countedBefore: false, record: 20_000, amount: 120_000, asks: false },
+  { name: "on a scale: a first count, more than that", ...SCALE, basis: "none", countedBefore: false, record: 20_000, amount: 120_001, asks: true },
+  { name: "on a scale: the first count of what nobody recorded", ...SCALE, basis: "none", countedBefore: false, record: 0, amount: 45_000, asks: false },
 ];
 
 type ScaleSales = TillEventPayload<"scale_sales">;

@@ -1637,6 +1637,14 @@ export type Database = {
         Args: { p_event: Json };
         Returns: Json;
       };
+      day_counts: {
+        Args: { p_from: string; p_to: string };
+        Returns: Json;
+      };
+      void_stock_counts: {
+        Args: { p_count_ids: string[] };
+        Returns: Json;
+      };
     };
     Enums: {
       product_category: "Fruta" | "Verdura" | "Hortaliza" | "Frutos Secos" | "Otros" | "Envasados";

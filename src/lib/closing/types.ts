@@ -160,6 +160,36 @@ export const ClosingOverviewSchema = z.object({
 });
 export type ClosingOverview = z.infer<typeof ClosingOverviewSchema>;
 
+/**
+ * One row of rpc day_counts(from, to): a shelf count, for the owner. "Sin confirmar" is late, or doubtful and not
+ * asked; "Confirmado en la tienda" is doubtful and asked. Staff never receive any of the three.
+ */
+export const DayCountSchema = z.object({
+  count_id: DbId,
+  shop_id: DbInt,
+  product_id: DbId,
+  /** The closing's day, or the day it was counted. */
+  day: z.string(),
+  counted_at: z.string(),
+  received_at: z.string(),
+  grams: DbInt.nullable(),
+  units: DbInt.nullable(),
+  /** As it was tapped; null = in kilos or units. */
+  quarters: DbInt.nullable(),
+  /** Counted less recorded; null where that day's opening or sales are not known by product. Changes when sales arrive late. */
+  difference: DbInt.nullable(),
+  /** The most there could be then: the record plus crates without a price. */
+  most: DbInt,
+  /** The first count ever of this product in this shop. */
+  first: z.boolean(),
+  doubtful: z.boolean(),
+  asked: z.boolean(),
+  late: z.boolean(),
+  voided_at: z.string().nullable(),
+});
+export type DayCount = z.infer<typeof DayCountSchema>;
+export const DayCountsSchema = z.array(DayCountSchema);
+
 /** The steps of "Cerrar tienda", in order. */
 export const CLOSING_STEPS = ["waste", "counts", "scale_sales", "cash_count"] as const;
 export type ClosingStepId = (typeof CLOSING_STEPS)[number];

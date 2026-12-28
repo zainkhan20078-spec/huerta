@@ -22,8 +22,15 @@ export interface StockContext {
   row: StockRow | undefined;
   /** Grams of a crate, or units of a case. */
   caseSize: number;
+}
+
+export interface CountContext extends StockContext {
   /** On the shelf but not priced yet, so not in the stock (ClosingInfo.waiting). */
   waiting?: number;
+  /** ClosingInfo.counted_before. A first count is an opening balance: the shelf may hold what nobody ever recorded. */
+  countedBefore: boolean;
+  /** Whether the shop sells on the tablet. */
+  tillOn: boolean;
 }
 
 /** "¿Seguro?": more than half a crate above what there is, or more than 2 crates where nobody knows how much there is. */
@@ -34,19 +41,21 @@ export function wasteQuestion(amount: number, { row, caseSize }: StockContext): 
 }
 
 /**
- * "¿Seguro?" for a count. With current stock: off by more than one crate and more than half.
- * Without: "Nada" although two crates or more should be there, or more than could be there.
- * A first count with nothing recorded before it is an opening balance: never asked.
+ * "¿Seguro?" for a count (private.count_is_odd). Where a scale sells, only more than can be there is
+ * odd: "Nada" is an honest answer. With the till on and the stock known: off by more than one crate
+ * and more than half. With the till on and not known: also "Nada" although two crates or more can be left.
  */
-export function countQuestion(amount: number, { row, caseSize, waiting = 0 }: StockContext): Question | null {
-  if (row === undefined) return null;
-  const record = mostThereCanBe(row);
-  const off = Math.abs(amount - record);
-  const ceiling = record + waiting;
+export function countQuestion(amount: number, { row, caseSize, waiting = 0, countedBefore, tillOn }: CountContext): Question | null {
+  const most = (row === undefined ? 0 : mostThereCanBe(row)) + waiting;
+  const known = row !== undefined && row.basis === undefined;
+  const ceiling = Math.max(most, 0) + (countedBefore ? caseSize / 4 : 10 * caseSize);
+  const off = Math.abs(amount - most);
   const odd =
-    row.basis === undefined
-      ? off > caseSize && off * 2 > Math.abs(record)
-      : !(row.basis === "none" && ceiling === 0) && ((amount === 0 && ceiling >= 2 * caseSize) || amount > Math.max(ceiling, 0) + Math.floor(caseSize / 4));
+    !tillOn || !known
+      ? amount > ceiling || (tillOn && amount === 0 && most >= 2 * caseSize)
+      : amount > most && !countedBefore
+        ? amount > ceiling
+        : off > caseSize && off * 2 > Math.abs(most);
   return odd ? { question: "far_off", data: { nothing: amount === 0 } } : null;
 }
 

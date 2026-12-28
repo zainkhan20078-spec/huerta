@@ -40,12 +40,12 @@ describe("¿Seguro?", () => {
   });
 
   it.each(COUNT_CASES)("count: $name", (c) => {
-    expect(countQuestion(c.amount, { row: rowOf(c), caseSize: CASE_SIZE, waiting: c.waiting })?.question ?? null).toBe(c.asks ? "far_off" : null);
+    expect(countQuestion(c.amount, { ...c, row: rowOf(c), caseSize: CASE_SIZE })?.question ?? null).toBe(c.asks ? "far_off" : null);
   });
 
   it("never tells what the record holds, and asks nothing about a product the poll does not know", () => {
-    for (const c of COUNT_CASES.filter((x) => x.asks)) expect(countQuestion(c.amount, { row: rowOf(c), caseSize: CASE_SIZE, waiting: c.waiting })?.data).toEqual({ nothing: c.amount === 0 });
-    expect(countQuestion(0, { row: undefined, caseSize: CASE_SIZE })).toBeNull();
+    for (const c of COUNT_CASES.filter((x) => x.asks)) expect(countQuestion(c.amount, { ...c, row: rowOf(c), caseSize: CASE_SIZE })?.data).toEqual({ nothing: c.amount === 0 });
+    for (const tillOn of [true, false]) expect(countQuestion(45_000, { row: undefined, caseSize: CASE_SIZE, countedBefore: false, tillOn })).toBeNull();
   });
 });
 
