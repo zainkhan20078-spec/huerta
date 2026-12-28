@@ -4,8 +4,8 @@ import { nextPost, openTill, serverStock, TILL_SYNC_TIMEOUT } from "./support/ti
 
 /** Spec §S6 "Pedir Traspaso": a till asks another shop for crates; the owner approves; the stock moves. */
 
-/** A Tienda 3 stock cell the Tienda 1 till can ask from: "Pedir traspaso de {product} desde Tienda 3: {n} cajas disponibles". */
-const FROM_SHOP_3 = /^Pedir traspaso de (.+) desde Tienda 3: /;
+/** A Tienda 3 stock cell the Tienda 1 till can ask from: "{crates} {kg}: pedir traspaso de {product} desde Tienda 3, que tiene {n} cajas". */
+const FROM_SHOP_3 = /: pedir traspaso de (.+) desde Tienda 3, que tiene /;
 
 test("Tienda 1 asks Tienda 3 for a crate, the owner approves it and the crate's grams move between the shops", async ({ till, owner }) => {
   await openTill(till);

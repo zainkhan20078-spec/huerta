@@ -38,9 +38,9 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** A product card of the grid, named "{product}, {price} €/kg[, oferta], {stock}". */
+/** A product card of the grid, named as drawn: "[Oferta, ]{price} €/kg, {product}[, {stock}]". */
 export function productButton(page: Page, product: string): Locator {
-  return page.getByRole("button", { name: new RegExp(`^${escapeRegExp(product)}, [\\d.]+,\\d{2}\\s€/kg`) });
+  return page.getByRole("button", { name: new RegExp(`€/kg, ${escapeRegExp(product)}(,|$)`) });
 }
 
 /** The price the till charges for a product right now, in cents per kg, read from its card. */

@@ -42,12 +42,17 @@ const ProductCard = memo(function ProductCard({
   // Under 0,05 crates the count would read "0 cajas": say there is little instead.
   const stockText = level === "ok" ? null : out ? "Sin stock" : crate !== null && gramsToCrates(stock, crate) < 0.05 ? "Queda poco" : crates;
   const photo = NAME_BELOW_PHOTO && isSafeImageSrc(product.image_url);
+  // Read out in the order drawn (WCAG 2.5.3): a photo card starts at its price card, a card
+  // without a photo at the name above it. Then the stock, and the crates where no line shows them.
+  const drawn = photo
+    ? [product.is_promo ? "Oferta" : null, formatPricePerKg(price), product.name]
+    : [product.name, product.is_promo ? "oferta" : null, formatPricePerKg(price)];
   return (
     <button
       type="button"
       data-initial={initialOf(product.name)}
       onClick={() => onSelect(product)}
-      aria-label={`${product.name}, ${formatPricePerKg(price)}${product.is_promo ? ", oferta" : ""}${out ? ", sin stock" : crates === null ? "" : `, ${crates}`}`}
+      aria-label={[...drawn, stockText ?? crates].filter(Boolean).join(", ")}
       className={cn(
         "flex min-h-16 flex-col overflow-hidden rounded-card border bg-surface text-left shadow-key transition-transform duration-75 active:scale-[0.98] active:shadow-none",
         flashing ? "border-primary ring-4 ring-primary" : "border-line",
@@ -65,13 +70,14 @@ const ProductCard = memo(function ProductCard({
         nameElsewhere={photo}
         // Narrow phones and low windows: a little less picture, so the rows still fit.
         className="max-[24rem]:aspect-[3/2] low:aspect-[3/2]"
-      />
+      />{" "}
       {/* One 32 px line under the picture: the name of a photo tile, and the stock when short. */}
       <span className="flex h-8 w-full items-center gap-2 px-2">
         {photo && (
           // The padding keeps the tails of g and p inside the clamped box.
           <span className={cn("cartel -my-px line-clamp-2 min-w-0 flex-1 py-px hyphens-auto wrap-break-word", NAME_UNDER_PHOTO, out && "text-ink-muted")}>{product.name}</span>
         )}
+        {" "}
         {stockText !== null && <span className="num ml-auto shrink-0 text-sm text-ink-muted">{stockText}</span>}
       </span>
     </button>

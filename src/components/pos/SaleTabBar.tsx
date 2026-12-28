@@ -85,7 +85,8 @@ export function SaleTabBar({ value, onChange, letters, onJump, lead }: {
         {letters !== undefined && (
           <button
             type="button"
-            aria-label="Ir a una letra"
+            // What is seen first (WCAG 2.5.3).
+            aria-label="A–Z: ir a una letra"
             aria-haspopup="dialog"
             onClick={() => setChoosing(true)}
             className={cn(LETTER_KEY, "absolute right-0 bottom-0 w-[calc(25%-1px)] @[46rem]:static @[46rem]:w-18 low:static low:w-18 low:shrink-0", letters === null && "invisible low:hidden")}

@@ -27,6 +27,7 @@ function Figures({ grams, level, crates, here, arrows }: { grams: number; level:
         {arrows}
         {crates === null ? formatKg(grams) : CRATES.format(crates)}
       </span>
+      {" "}
       {crates !== null && <span className="num text-sm whitespace-nowrap text-ink-muted">{formatKg(grams)}</span>}
     </span>
   );
@@ -110,7 +111,8 @@ export function StockTable({
                       <button
                         type="button"
                         onClick={() => onRequestTransfer(p, id)}
-                        aria-label={`Pedir traspaso de ${p.name} desde ${shopName(shops, id)}: ${crates === null ? formatKg(grams) : formatCratesCount(crates)} disponibles`}
+                        // The two figures first, as the key shows them (WCAG 2.5.3), then what it does.
+                        aria-label={`${crates === null ? "" : `${CRATES.format(crates)} `}${formatKg(grams)}: pedir traspaso de ${p.name} desde ${shopName(shops, id)}${crates === null ? "" : `, que tiene ${formatCratesCount(crates)}`}`}
                         className="flex min-h-16 w-full items-center justify-end px-1 text-right transition-transform duration-75 active:scale-[0.98] active:bg-canvas sm:px-2"
                       >
                         <Figures

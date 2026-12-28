@@ -109,7 +109,7 @@ test("every till off: the open ticket is finished, waste and stock keep working,
 
     // Stock of the other shops and transfers.
     await till.getByRole("radio", { name: "Otras tiendas" }).click();
-    await till.getByRole("button", { name: /^Pedir traspaso de .+ desde Tienda 3: / }).first().click();
+    await till.getByRole("button", { name: /: pedir traspaso de .+ desde Tienda 3, / }).first().click();
     const request = till.getByRole("dialog", { name: "Pedir traspaso" });
     const requested = nextPost(till, "/api/pos/transfers");
     await request.getByRole("button", { name: "Pedir traspaso" }).click();

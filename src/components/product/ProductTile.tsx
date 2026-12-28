@@ -114,6 +114,7 @@ function CardFace({
       {/* One left edge: without a photo the name sits just above the price card. */}
       <div className="absolute inset-x-2 bottom-2 flex flex-col items-start gap-1">
         {!hasPhoto && !nameElsewhere && <p className={cn("cartel line-clamp-2 max-w-full hyphens-auto wrap-break-word", nameSize(name), soldOut && "text-ink-muted")}>{name}</p>}
+        {" "}
         {tagged && <PriceCard pricePerKg={pricePerKg} promo={promo} soldOut={soldOut} />}
       </div>
       {/* Bottom right, clear of the name. */}
@@ -127,10 +128,11 @@ function PriceCard({ pricePerKg, promo, soldOut }: { pricePerKg: number | undefi
   const colours = soldOut ? "bg-line text-ink-muted" : promo ? "bg-cartel text-on-cartel" : "bg-pizarra text-white";
   return (
     <p className={cn("num grid grid-cols-[auto_auto] items-baseline gap-x-1 rounded-tag px-2.5 py-1", colours)}>
-      {promo && <span className="col-span-2 text-sm font-bold tracking-wide">OFERTA</span>}
+      {/* The spaces take no room in the grid: they keep the words apart for those reading the card's text. */}
+      {promo && <span className="col-span-2 text-sm font-bold tracking-wide">OFERTA</span>}{" "}
       {pricePerKg !== undefined && (
         <>
-          <span className={PRICE_FIGURE}>{formatPriceNumber(pricePerKg)}</span>
+          <span className={PRICE_FIGURE}>{formatPriceNumber(pricePerKg)}</span>{" "}
           <span className={cn("text-sm font-semibold", !promo && !soldOut && "text-tiza")}>€/kg</span>
         </>
       )}
