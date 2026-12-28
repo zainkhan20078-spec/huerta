@@ -29,6 +29,6 @@ setup("OWNER_PIN opens the owner area", async ({ page }) => {
   await enterPin(page, e2eEnv().ownerPin);
 
   await expect(page).toHaveURL(/\/admin$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Encargado" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Secciones del encargado" })).toBeVisible();
   await page.context().storageState({ path: authFile("owner") });
 });

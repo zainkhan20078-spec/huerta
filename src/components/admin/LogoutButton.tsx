@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 export function LogoutButton() {
   return (
     <form action="/api/auth/logout" method="post">
-      <Button type="submit" variant="secondary" icon={<LogOut className="size-6" aria-hidden />}>
+      <Button type="submit" icon={<LogOut className="size-6" aria-hidden />}>
         Salir
       </Button>
     </form>

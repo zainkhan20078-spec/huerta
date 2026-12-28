@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { AdminNav } from "@/components/admin/AdminNav";
-import { LogoutButton } from "@/components/admin/LogoutButton";
-import { FeaturesProvider } from "@/lib/features/client";
+import { AdminHeader } from "@/components/admin/AdminHeader";
 import { pageFeatureOverrides } from "@/lib/features/server";
 
 export const metadata: Metadata = { title: "Encargado" };
@@ -10,26 +8,14 @@ export const metadata: Metadata = { title: "Encargado" };
 /**
  * Owner area shell. Authorization is enforced by every page and server action
  * (requireOwnerPage / action("owner")), not here: layouts do not re-render on client
- * navigation. Below lg: title and "Salir" on one row, the nav full width under them.
- * From lg up: title, then the nav and "Salir" on the right of the same row.
+ * navigation. One left edge for everything (16 px, 24 px from lg) and 1392 px of content at
+ * most; each page sets its own h1. The room at the bottom is for the key that phones keep fixed.
  */
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-dvh bg-canvas">
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-4 py-3">
-          <h1 className="text-2xl font-bold">Encargado</h1>
-          <div className="order-last w-full lg:order-none lg:ml-auto lg:w-auto">
-            <FeaturesProvider overrides={await pageFeatureOverrides()}>
-              <AdminNav />
-            </FeaturesProvider>
-          </div>
-          <div className="ml-auto lg:ml-0">
-            <LogoutButton />
-          </div>
-        </div>
-      </header>
-      <main className="mx-auto max-w-5xl px-4 py-4">{children}</main>
+    <div className="min-h-dvh bg-canvas print:min-h-0 print:bg-white">
+      <AdminHeader overrides={await pageFeatureOverrides()} />
+      <main className="max-w-[90rem] px-4 pt-4 pb-28 lg:px-6 lg:pt-6 lg:pb-16 print:max-w-none print:p-0">{children}</main>
     </div>
   );
 }
