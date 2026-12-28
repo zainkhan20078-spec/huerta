@@ -549,6 +549,7 @@ docs/               the documents below, the screenshots and the walkthroughs (d
 
 | Document | For |
 | --- | --- |
+| [docs/GUIDE.md](docs/GUIDE.md) | Whoever uses the app: every screen, step by step. |
 | [docs/SPEC.md](docs/SPEC.md) | The owner's brief, verbatim. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Maintainers: rules, request rhythm, API, auth, design system. |
 | [docs/DATABASE.md](docs/DATABASE.md) | Schema, ledger, RPCs, security model, migrations. |
