@@ -25,8 +25,8 @@ export interface DemoProduct {
   dailyGrams: number;
   basketGrams: number;
   isPromo: boolean;
-  /** The months it is in season. None: all year. */
-  months?: readonly number[] | null;
+  /** The months it is in season; null all year. */
+  months: readonly number[] | null;
 }
 
 export interface DemoEvent {

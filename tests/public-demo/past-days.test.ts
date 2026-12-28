@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadDayClose } from "@/lib/day-close/data";
 import type { DayCloseView } from "@/lib/day-close/types";
+import { loadPosInventory } from "@/lib/pos/queries";
 import type { DemoShop } from "@/lib/public-demo/engine";
 import { isClosed, tradeUpTo, type DemoShopData, type TradeRows } from "@/lib/public-demo/trade";
+import { loadPurchase } from "@/lib/purchase/data";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { addDays, madridParts, madridToday } from "@/lib/time";
 import { Browser, closeAll, open, read, sql } from "./harness";
@@ -166,8 +168,8 @@ async function closeOf(browser: Browser, shop: DemoShop, day: string, now: numbe
   return { ...view, review: review.filter((r) => r.kind !== "unpublished"), products: products.map((p) => ({ ...p, unpublishedCrates: [] })) };
 }
 
-/** An ordinary Tuesday, and the day before a holiday. */
-const SAMPLE = ["2027-03-09", "2027-10-11"];
+/** Ends of seasons and of the year, days before holidays, and an ordinary Tuesday. */
+const SAMPLE = ["2026-12-31", "2027-01-30", "2027-03-09", "2027-06-30", "2027-10-11"];
 
 describe("a visitor", () => {
   it.each(SAMPLE)("reads the same closing of %s in the evening, the next morning and a week later", async (day) => {
@@ -212,5 +214,33 @@ describe("a visitor", () => {
     expect(await answers(nobody)).toEqual([turnedDown, turnedDown]);
     const fresh = await waiting(nobody, later);
     expect([fresh.length, fresh.filter((id) => asked.includes(id))]).toEqual([2, []]);
+  });
+});
+
+describe("a product whose season is over", () => {
+  it.each([["2026-12-31", 12, 1], ["2027-01-30", 1, 2], ["2027-10-30", 10, 11]])("is on no screen of today after %s, and still in what was sold that day", async (last, before, after) => {
+    const months = new Map(data.products.map((p) => [p.id, p.months]));
+    const inSeason = (id: string, month: number) => months.get(id)?.includes(month) ?? true;
+    const gone = data.products.filter((p) => inSeason(p.id, before) && !inSeason(p.id, after));
+    expect(gone.length).toBeGreaterThan(1);
+
+    // The last day of trade of the month may be followed by a holiday or a day of the same month.
+    const lastDay = tradingDays(last, addDays(last, 3)).filter((d) => Number(d.slice(5, 7)) === before).at(-1)!;
+    const today = nextOpen(lastDay);
+    const now = at(today, "12:00");
+    const shop = await open(now);
+    const client = clientOf(new Browser(), shop);
+    const till = await loadPosInventory(client, { role: "owner" } as never, new Date(now));
+    const buying = await loadPurchase(client, addDays(today, 1), new Date(now));
+    const close = await loadDayClose(client, today);
+    const shown = [...till.products.map((p) => p.id), ...till.inventory.map((r) => r.product_id), ...till.transfers.map((t) => t.product_id), ...buying.rows.map((r) => r.id), ...close.products.map((p) => p.id)];
+    expect(shown.length).toBeGreaterThan(400);
+    expect(gone.filter((p) => shown.includes(p.id)).map((p) => p.name)).toEqual([]);
+
+    const past = await loadDayClose(client, lastDay);
+    const sold = (id: string) => past.products.find((p) => p.id === id)?.shops.reduce((sum, s) => sum + s.sold, 0) ?? 0;
+    for (const p of gone) expect([p.name, sold(p.id) > 0]).toEqual([p.name, true]);
+    // Nothing of it is left, in any shop.
+    for (const p of gone) expect([p.name, past.products.find((x) => x.id === p.id)?.shops.map((s) => s.closing)]).toEqual([p.name, [0, 0, 0]]);
   });
 });
