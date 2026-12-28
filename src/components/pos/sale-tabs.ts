@@ -62,6 +62,18 @@ export function productsFor(tab: SaleTab, products: readonly Product[], popular:
   }
 }
 
+/** Lower case without accents, so "nora" finds "Ñora" and "limon" finds "Limón". */
+const plain = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es");
+
+/** Products whose name holds every word typed, in the list's order. */
+export function searchProducts(products: readonly Product[], query: string): Product[] {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  return products.filter((p) => {
+    const name = plain(p.name);
+    return words.every((word) => name.includes(word));
+  });
+}
+
 /** The letter a product is found under: "Á" counts as A, "Ñ" is its own letter. */
 export function initialOf(name: string): string {
   const first = name.trim().charAt(0).toLocaleUpperCase("es");

@@ -1,17 +1,20 @@
 "use client";
 
-import { CircleCheck, CircleX, Clock, Radio, RefreshCw, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleX, Clock, Radio, RefreshCw, Search, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { TextField } from "@/components/ui/TextField";
 import type { Tone } from "@/components/ui/tones";
 import type { Product, ShopId, StockTransfer, TransferStatus } from "@/lib/contracts";
 import { useFeature } from "@/lib/features/client";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
-import { filterProducts, stockGrams, type InventoryGrams, type PosCategory } from "@/lib/pos/catalog";
+import { stockGrams, type InventoryGrams } from "@/lib/pos/catalog";
 import type { CatalogMode } from "@/lib/pos/live-catalog-store";
 import { shopName, type Shop } from "@/lib/shops";
 import { formatTimeMadrid } from "@/lib/time";
-import { CategoryTabs } from "./CategoryTabs";
+import { SaleTabBar } from "./SaleTabBar";
+import { productsFor, searchProducts, type SaleTab } from "./sale-tabs";
 import { StockTable } from "./StockTable";
 import { TransferRequestModal, type TransferTarget } from "./TransferRequestModal";
 
@@ -71,6 +74,7 @@ function TransferSection({ id, title, transfers, productNames, shops, direction,
 /** "Otras tiendas": live stock of every product in the 3 shops side by side, "Pedir traspaso" and the requests. */
 export function StockHub({
   products,
+  popular,
   inventory,
   transfers,
   shopId,
@@ -79,6 +83,8 @@ export function StockHub({
   onTransferRequested,
 }: {
   products: readonly Product[];
+  /** Ids for "Más vendidos", as on the till. */
+  popular: readonly string[];
   inventory: InventoryGrams;
   transfers: readonly StockTransfer[];
   shopId: ShopId;
@@ -87,26 +93,51 @@ export function StockHub({
   /** The request was stored and the owner alerted: the till shows this confirmation. */
   onTransferRequested: (message: string) => void;
 }) {
-  const [category, setCategory] = useState<PosCategory>("Todo");
+  const [category, setCategory] = useState<SaleTab>("Todo");
+  // A name typed looks through every product; choosing a tab clears it.
+  const [query, setQuery] = useState("");
   const [transferTarget, setTransferTarget] = useState<TransferTarget | null>(null);
   const offers = useFeature("offers");
   const transfersOn = useFeature("transfers");
   const shownCategory = offers || category !== "Ofertas" ? category : "Todo";
-  const visible = useMemo(() => filterProducts(products, shownCategory), [products, shownCategory]);
+  const searching = query.trim() !== "";
+  const visible = useMemo(() => (searching ? searchProducts(products, query) : productsFor(shownCategory, products, popular)), [searching, products, query, shownCategory, popular]);
   const productNames = useMemo(() => new Map(products.map((p) => [p.id, p.name])), [products]);
   const here = shopName(shops, shopId);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <CategoryTabs value={shownCategory} onChange={setCategory} label="Categoría (stock)" />
-        <p className="inline-flex items-center gap-2 text-sm font-semibold text-ink-muted">
+      <SaleTabBar
+        value={shownCategory}
+        onChange={(tab) => {
+          setQuery("");
+          setCategory(tab);
+        }}
+      />
+      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+        <TextField
+          id="stock-search"
+          label="Buscar producto"
+          type="search"
+          value={query}
+          onValueChange={setQuery}
+          leading={<Search className="size-6" aria-hidden />}
+          className="min-w-0 flex-1 sm:max-w-sm"
+          // The native × is too small to tap; "Borrar" beside the box does it.
+          inputClassName="[&::-webkit-search-cancel-button]:appearance-none"
+        />
+        {searching && (
+          <Button variant="ghost" onClick={() => setQuery("")}>
+            Borrar
+          </Button>
+        )}
+        <p className="ml-auto inline-flex items-center gap-2 text-sm font-semibold text-ink-muted max-sm:ml-0 max-sm:basis-full">
           {mode === "live" ? <Radio className="size-4 text-primary" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
           {mode === "live" ? "En directo" : "Se actualiza cada pocos segundos"}
         </p>
       </div>
 
-      <StockTable products={visible} inventory={inventory} shopId={shopId} shops={shops} onRequestTransfer={(product, fromShopId) => setTransferTarget({ product, fromShopId })} />
+      <StockTable products={visible} inventory={inventory} shopId={shopId} shops={shops} onRequestTransfer={(product, fromShopId) => setTransferTarget({ product, fromShopId })} empty={searching ? "Ningún producto con ese nombre." : "No hay productos en esta categoría."} />
 
       {transfersOn && (
         <>

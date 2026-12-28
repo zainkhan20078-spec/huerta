@@ -184,7 +184,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         catalogError={catalog.syncError}
         neverLoaded={initialLoadFailed && catalog.lastSyncAt === null}
       />
-      <ScaleSimulatorPanel controller={scale} demo={demo} />
+      {/* Nothing is weighed on "Otras tiendas": only the real shop's warning stays there. */}
+      <ScaleSimulatorPanel controller={scale} demo={demo} controls={shownTab === "venta"} />
       {/* On the product screen the merma banner says it (SaleView). */}
       {!tillOn && shownTab !== "venta" && (
         <div className="mx-3 mt-3">
@@ -231,6 +232,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
       ) : (
         <StockHub
           products={products}
+          popular={popular}
           inventory={catalog.inventory}
           transfers={catalog.transfers}
           shopId={shopId}

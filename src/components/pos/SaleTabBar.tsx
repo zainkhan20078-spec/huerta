@@ -21,7 +21,13 @@ const LETTER_KEY =
  * tab, so it also goes back to the top of the list. With a long list, "A–Z" (the eighth place)
  * opens the letters it has.
  */
-export function SaleTabBar({ value, onChange, letters, onJump }: { value: SaleTab; onChange: (tab: SaleTab) => void; letters: readonly string[] | null; onJump: (letter: string) => void }) {
+export function SaleTabBar({ value, onChange, letters, onJump }: {
+  value: SaleTab;
+  onChange: (tab: SaleTab) => void;
+  /** The letters of a long list, null for a short one (its place stays); leave out for no jump at all. */
+  letters?: readonly string[] | null;
+  onJump?: (letter: string) => void;
+}) {
   const [choosing, setChoosing] = useState(false);
   const group = useRef<HTMLDivElement>(null);
   const offers = useFeature("offers");
@@ -68,18 +74,20 @@ export function SaleTabBar({ value, onChange, letters, onJump }: { value: SaleTa
             <span key={i} aria-hidden className="bg-surface @[46rem]:hidden" />
           ))}
         </div>
-        <button
-          type="button"
-          aria-label="Ir a una letra"
-          aria-haspopup="dialog"
-          onClick={() => setChoosing(true)}
-          className={cn(LETTER_KEY, "absolute right-0 bottom-0 w-[calc(25%-1px)] @[46rem]:static @[46rem]:w-18", letters === null && "invisible")}
-        >
-          A–Z
-        </button>
+        {letters !== undefined && (
+          <button
+            type="button"
+            aria-label="Ir a una letra"
+            aria-haspopup="dialog"
+            onClick={() => setChoosing(true)}
+            className={cn(LETTER_KEY, "absolute right-0 bottom-0 w-[calc(25%-1px)] @[46rem]:static @[46rem]:w-18", letters === null && "invisible")}
+          >
+            A–Z
+          </button>
+        )}
       </div>
 
-      <Modal open={choosing && letters !== null} onClose={() => setChoosing(false)} title="Ir a una letra">
+      <Modal open={choosing && Boolean(letters)} onClose={() => setChoosing(false)} title="Ir a una letra">
         <div className="grid grid-cols-[repeat(auto-fill,minmax(4rem,1fr))] gap-2">
           {letters?.map((letter) => (
             <button
@@ -88,7 +96,7 @@ export function SaleTabBar({ value, onChange, letters, onJump }: { value: SaleTa
               className={LETTER_KEY}
               onClick={() => {
                 setChoosing(false);
-                onJump(letter);
+                onJump?.(letter);
               }}
             >
               {letter}
