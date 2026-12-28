@@ -1,3 +1,5 @@
+"use client";
+
 import { TriangleAlert } from "lucide-react";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { keepTogether } from "@/lib/admin/figures";
