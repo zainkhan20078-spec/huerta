@@ -2,6 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import { loadDayClose } from "@/lib/day-close/data";
 import { dayVerdict } from "@/lib/day-close/words";
+import { loadNightlyInputs } from "@/lib/reports/nightly-data";
 import { addDays, madridToday } from "@/lib/time";
 import { insertMovement, insertSale } from "../support/day-close-fixtures";
 import { supabaseOver } from "../support/pglite-supabase";
@@ -122,6 +123,25 @@ describe("an empty day and rule 2.2", () => {
       expect(currency.shops.map((s) => [s.shop_id, s.restart_day]).sort()).toEqual([[1, null], [2, today], [3, null]]);
       // Days before the restart keep what they said.
       expect((await shop2(db, VIEWED, new Date())).stock).toEqual({ opening: false, closing: false });
+    } finally {
+      await db.close();
+    }
+  });
+
+  it("tells the closing message the same about a till switched on halfway through the day", { timeout: 120_000 }, async () => {
+    const { db, product } = await shops();
+    try {
+      // Shop 2's till was off this morning and is on again since noon.
+      const today = madridToday();
+      await db.query(
+        "insert into public.feature_setting_changes (key, shop_id, old_enabled, new_enabled, changed_by, changed_at) values ('till', 2, false, true, 'owner', $1)",
+        [`${today}T12:00:00+01:00`],
+      );
+      await insertSale(db, { shop: 1, at: `${today}T12:30:00+01:00`, items: [{ product, grams: 100 }] });
+      const inputs = await loadNightlyInputs(supabaseOver(db), today);
+      expect(inputs.partDayShops).toEqual([2]);
+      expect(inputs.unknownShops).toEqual([2]);
+      expect(inputs.unknownStock).toEqual([{ shop_id: 2, product_id: product }]);
     } finally {
       await db.close();
     }

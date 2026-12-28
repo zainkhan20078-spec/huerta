@@ -7,8 +7,9 @@ import { isOn } from "@/lib/features/resolve";
 import { pageFeatureOverrides } from "@/lib/features/server";
 import { isPublicDemo } from "@/lib/public-demo/config";
 import { purchaseHref } from "@/lib/purchase/day";
-import { tillOffShops } from "@/lib/shop-facts";
-import { addDays } from "@/lib/time";
+import { loadPartDays, tillOffShops } from "@/lib/shop-facts";
+import { getServiceClient } from "@/lib/supabase/server";
+import { addDays, madridToday } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Resumen" };
 
@@ -21,7 +22,9 @@ export default async function AdminDashboardPage() {
   const overrides = await pageFeatureOverrides();
   const show = { transfers: isOn(overrides, "transfers"), priceMismatches: isOn(overrides, "price_mismatch") };
   const now = new Date();
-  const data = await loadDashboard(now, { ...show, tillOff: tillOffShops(overrides) });
+  // Today without a ticket is unknown where the till is off, or was for part of the day.
+  const partToday = (await loadPartDays(getServiceClient(), overrides)).filter((p) => p.day === madridToday(now)).map((p) => p.shop_id);
+  const data = await loadDashboard(now, { ...show, tillOff: [...tillOffShops(overrides), ...partToday] });
   return (
     <DashboardScreen
       data={data}

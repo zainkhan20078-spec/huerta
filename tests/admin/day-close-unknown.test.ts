@@ -5,7 +5,7 @@ import { DayCloseScreen } from "@/components/admin/day-close/DayCloseScreen";
 import { buildDayClose, type DayCloseRaw } from "@/lib/day-close/build";
 import { dayShopTable } from "@/lib/day-close/shop-table";
 import type { DayCloseView } from "@/lib/day-close/types";
-import { daySums, dayVerdict } from "@/lib/day-close/words";
+import { daySums, dayVerdict, smallPrint } from "@/lib/day-close/words";
 import { normalizeShops } from "@/lib/shops";
 import { A, B, raw, sale, stock } from "../support/day-close-view";
 
@@ -82,6 +82,33 @@ describe("a shop whose till is off", () => {
     expect(cells(build(tillOff, { openDay: true, now: at("05:30") }), "Queda")?.[2]).toBe("s/d");
     expect(build(tillOff, { openDay: true, now: at("05:30") }).products.find((p) => p.id === B)?.stock[2]).toEqual({ opening: true, closing: true });
     expect(build(tillOff, { openDay: true, now: at("06:00") }).products.find((p) => p.id === B)?.stock[2]).toEqual({ opening: true, closing: false });
+  });
+});
+
+describe("a till switched on halfway through today", () => {
+  // Shop 3 sold on its scale this morning; its till is on now.
+  const today = { partDays: [{ shop_id: 3, day: DAY }] };
+  const view = () => build(today, { openDay: true, now: at("15:00") });
+
+  it("is unknown until its first ticket, never nothing sold", () => {
+    expect(view().shops[2].state).toBe("missing");
+    expect(cells(view(), "Ventas")?.[2]).toBe("s/d");
+    expect(dayVerdict(view(), "15:00").text).not.toContain("vendido nada");
+  });
+
+  it("leaves its stock unknown today, and offers to count it afresh", () => {
+    expect(view().products.find((p) => p.id === B)?.stock[2]).toEqual({ opening: true, closing: false });
+    expect(view().stockFixes).toEqual([{ shopIndex: 2, day: DAY, canMarkClosed: false }]);
+    // Restarted, the stock is known; what the scale sold this morning still is not.
+    const restarted = build({ ...today, currency: { shops: [{ shop_id: 3, gap_before: null, gap_on_day: false, restarted: true, restart_day: DAY }], since: [{ shop_id: 3, product_id: B, day: DAY }] } }, { openDay: true, now: at("16:00") });
+    expect(restarted.products.find((p) => p.id === B)?.stock[2]?.closing).toBe(true);
+    expect(restarted.stockFixes).toEqual([]);
+    expect(restarted.shops[2].state).toBe("missing");
+  });
+
+  it("says that sales are missing from a shop that has some", () => {
+    const view = build({ partDays: [{ shop_id: 2, day: DAY }] }, { openDay: true, now: at("15:00") });
+    expect(smallPrint(view)).toContain("La caja de la 2 estuvo apagada parte del día: faltan ventas.");
   });
 });
 

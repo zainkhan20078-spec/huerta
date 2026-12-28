@@ -55,7 +55,7 @@ export interface DashboardInputs {
   closingDays: readonly ShopClosingDays[];
   /** Days of which a shop gave only the total. Nothing records one yet. */
   totals?: ReadonlyArray<{ day: string; shop_id: number; revenue: number }>;
-  /** Shops whose till is off now: today without a ticket, their sales are not known. */
+  /** Shops whose till is off now, or was for part of today: today without a ticket, their sales are not known. */
   tillOff?: readonly number[];
   /** Days the owner said a shop did not open. */
   notOpened?: ReadonlyArray<{ day: string; shop_id: number }>;

@@ -74,7 +74,7 @@ export async function loadDraftWorkspace(now: Date = new Date()): Promise<DraftW
 /**
  * §S7: today's sales per shop, the week before, today's price mismatches, pending transfers and draft count.
  * `show` leaves out what is switched off in "Funciones": it is not even read. `tillOff`: the shops
- * whose till is off now.
+ * whose till is off now, or was for part of today.
  */
 export async function loadDashboard(
   now: Date = new Date(),
