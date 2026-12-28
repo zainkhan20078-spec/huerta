@@ -1,9 +1,9 @@
-// Granada: leathery red skin running to gold, the pointed crown, and a piece broken
+// Granada: leathery red skin, the pointed crown, and a piece broken
 // out of it packed with garnet seeds in their cream pith.
 import { foliage, pointed } from "../lib/botany.mjs";
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
-import { dots, glint, oval, poly, smooth } from "../lib/shapes.mjs";
+import { dots, glint, poly, smooth } from "../lib/shapes.mjs";
 import { disc, mould, packed, pip, stroke } from "../lib/fruit.mjs";
 
 const BODY = [
@@ -20,9 +20,9 @@ const art = {
       foliage([[566, 62], [640, 6], [720, -4], [808, 34]], pointed(34, 0.9), { side: 1, width: 5 }),
       crown(),
       mould("granada", BODY, { at, shade: INK.granate, lit: INK.rojo, f: 0.92, dx: -18, dy: -16 }, [
-        ink(smooth(oval(478, 250, 74, 112, { count: 13, rot: 14, jitter: 0.1, r })), INK.coral),
-        ink(smooth(oval(456, 262, 40, 84, { count: 11, rot: 16, jitter: 0.12, r })), INK.oro, 'opacity="0.8"'),
-        ink(dots(r, 90, [430, 130, 590, 380], [2, 4.2], (x, y) => Math.max(0, 1 - Math.hypot(x - 490, (y - 256) * 0.7) / 104)), INK.coral),
+        // light on the leathery skin: one slim pale red crescent high on the lit side
+        stroke([[426, 250], [434, 182], [492, 128]], (t) => 4 + 26 * Math.sin(Math.PI * t), INK.coral),
+        ink(dots(r, 46, [410, 110, 530, 280], [1.8, 3.4], (x, y) => Math.max(0, 1 - Math.hypot(x - 450, y - 185) / 80)), INK.coral),
         ink(dots(r, 160, [360, 80, 760, 400], [1.8, 3.4]), INK.ladrillo),
         ink(glint(r, at[0], at[1], 190, 166, { from: 186, to: 260, at: 0.76, count: 64 }), INK.rosa),
       ].join("")),

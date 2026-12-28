@@ -1,5 +1,5 @@
-// Albahaca, sold growing: broad cupped leaves crowding out of a clay pot. The pot
-// is what no other herb in the shop has.
+// Albahaca, sold growing: a bush of small cupped leaves set in crossed pairs, filling a
+// clay pot. The pot is what no other herb in the shop has.
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, leaf, smooth, veins } from "../lib/shapes.mjs";
@@ -7,36 +7,51 @@ import { brush, dots, leaf, smooth, veins } from "../lib/shapes.mjs";
 const art = {
   ground: INK.cielo,
   draw(r) {
-    // [base x, base y, tip x, tip y, width, tone]  back to front
-    const leaves = [
-      [610, 250, 470, 66, 70, 0], [650, 230, 690, 10, 68, 0], [690, 260, 830, 120, 64, 0], [600, 330, 408, 248, 66, 0],
-      [690, 340, 834, 290, 62, 0], [628, 260, 560, 44, 70, 1], [668, 270, 780, 60, 66, 1], [612, 336, 470, 180, 74, 1],
-      [668, 340, 790, 212, 68, 1], [646, 320, 640, 130, 76, 2], [606, 380, 488, 336, 58, 2], [684, 372, 790, 362, 54, 2],
+    const back = [INK.verde, INK.bosque, INK.hoja];
+    const mid = [INK.hoja, INK.verde, INK.lima];
+    const front = [INK.hoja, INK.verde, INK.brote];
+    // [centre x, centre y, leaf length, turn of the lower pair, tones]  furthest first
+    const sprigs = [
+      [640, 150, 118, -12, back], [540, 232, 112, 26, back], [762, 214, 112, -30, back], [700, 310, 104, 8, back],
+      [596, 318, 104, -16, mid], [770, 326, 100, 24, mid], [512, 338, 92, -34, mid],
+      [622, 170, 98, 40, mid], [722, 138, 96, -40, mid], [666, 262, 108, -4, front], [566, 274, 90, 58, front], [744, 268, 92, -56, front],
     ];
-    const tones = [[INK.verde, INK.bosque], [INK.hoja, INK.verde], [INK.lima, INK.hoja]];
-    return [
-      ...[[650, 420, 560, 100], [652, 420, 690, 90], [650, 420, 480, 200], [654, 420, 800, 180]].map(([x0, y0, x1, y1]) => ink(brush([[x0, y0], [(x0 + x1) / 2, (y0 + y1) / 2 + 20], [x1, y1]], [20, 7]), INK.olivo)),
-      ...leaves.map((l, i) => basil(l, tones[l[5]], i)),
-      pot(r),
-    ].join("");
+    const stems = [[[640, 396], [636, 260], [640, 156]], [[610, 396], [556, 320], [544, 236]], [[690, 396], [748, 310], [760, 218]], [[656, 396], [700, 300], [722, 144]]]
+      .map((l) => ink(brush(l, [14, 7], 30), INK.olivo))
+      .join("");
+    // grown out from the middle of the pot so the bush fills the top of the picture
+    const bush = `<g transform="translate(652 396) scale(1.14) translate(-652 -396)">${stems + sprigs.map((s, i) => sprig(s, i)).join("")}</g>`;
+    return bush + pot(r);
   },
 };
 
 export default art;
 
-/** A basil leaf is broad, pointed and cupped, its side veins sweeping to the tip. */
-function basil([x0, y0, x1, y1, width], [fill, shade], i) {
+/** Basil grows in crossed pairs: two leaves opposite, two young ones across them. */
+function sprig([x, y, size, turn, tones], n) {
+  const leaves = [[turn, 1], [turn + 180, 1], [turn - 90, 0.66], [turn + 72, 0.5]];
+  return leaves
+    .map(([deg, f], k) => {
+      const a = (deg * Math.PI) / 180;
+      // seen a little from above, so the reach up and down is shortened
+      const tip = [x + Math.cos(a) * size * f, y + Math.sin(a) * size * f * 0.72 - size * f * 0.16];
+      return basil([x, y], tip, k > 1 ? [INK.lima, INK.hoja, INK.brote] : tones, `s${n}-${k}`, k % 2 ? -1 : 1);
+    })
+    .join("");
+}
+
+/** A basil leaf: broad at the shoulder, drawn to a point, and cupped about its midrib. */
+function basil([x0, y0], [x1, y1], [fill, shade, vein], id, side) {
   const [dx, dy] = [x1 - x0, y1 - y0];
   const len = Math.hypot(dx, dy);
-  const bow = (i % 2 ? 1 : -1) * 0.14;
-  const midrib = [[x0, y0], [x0 + dx * 0.5 - dy * bow, y0 + dy * 0.5 + dx * bow], [x1, y1]];
-  const half = (t) => Math.min(width, len * 0.42) * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(t, 0.74))), 0.8);
-  const blade = leaf(midrib, half, { steps: 60 });
+  const bow = side * 0.14;
+  const midrib = [[x0, y0], [x0 + dx * 0.5 + dy * bow, y0 + dy * 0.5 - dx * bow], [x1, y1]];
+  const half = (t) => len * 0.34 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(t, 0.72))), 0.82);
+  const blade = leaf(midrib, half, { steps: 48 });
   return [
     ink(blade.d, fill),
-    ink(blade.halfD(1), shade),
-    ink(brush(midrib, [10, 1.5]), INK.brote),
-    ink(veins(blade, half, { from: 0.14, to: 0.66, count: 3, width: 6, angle: 38, reach: 0.74, curve: 0.55 }), INK.brote, 'opacity="0.8"'),
+    inside(id, blade.d, ink(blade.halfD(x1 > x0 ? -1 : 1), shade)),
+    ink(brush(midrib.slice(0, 2).concat([[x0 + dx * 0.88, y0 + dy * 0.88]]), [7, 1.4]) + veins(blade, half, { from: 0.2, to: 0.62, count: 2, width: 5, angle: 40, reach: 0.72, curve: 0.55 }), vein, 'opacity="0.85"'),
   ].join("");
 }
 

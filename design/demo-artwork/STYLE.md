@@ -53,6 +53,8 @@ In this order, and never by colour alone:
 - A cluster of white glint dots on a tomato: a sprig of flowers. A sharp zig-zag where green turns red: a jester's collar.
 - Rhizome fingers spread evenly round a centre: a starfish. A lumpy tuber with a stalk stub and toes: a paw.
 - A clean yellow ring on a cut potato: a boiled egg.
+- An oval patch of yellow on a red fruit: a window cut into mango flesh. Light on a round fruit is a slim crescent.
+- Thin blades tied with a band: chives. Lines down a white bulb: garlic. Freckled beans with no dark edge: one speckled mass.
 
 ## Files and checks
 - One layout for the whole set: every picture is `art/<name>.mjs`, shared helpers are in `lib/`, and `build.mjs` draws them all.
@@ -60,6 +62,7 @@ In this order, and never by colour alone:
 - Name: the product in lower case, no accents, ñ as n, spaces as hyphens (`castana`, `aceituna-alinada`).
 - `node design/demo-artwork/build.mjs --only a,b` writes `public/demo/products/<name>.webp`, 800x600, under 60 kB.
 - `npx eslint --max-warnings 0 design/demo-artwork`.
+- Twelve of these also appear large on the start page: after changing one, run `node design/demo-artwork/entrance-pictures.mjs`.
 - Look at each picture at 175px wide, in greyscale, and with a price card on it. If it is not good enough, leave it out and say so.
 - `lib/` and `build.mjs` are shared: many pictures depend on each helper, so leave existing behaviour alone.
 - Any `NaN` in a picture means a shape is silently missing; `build.mjs` now fails on it. Spread only plain points from `place()` into `oval()`.
