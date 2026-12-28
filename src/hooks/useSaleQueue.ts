@@ -35,7 +35,7 @@ function getServerOnline(): boolean {
 }
 
 /** navigator.onLine, kept current (true while rendering on the server). */
-export function useOnline(): boolean {
+function useOnline(): boolean {
   return useSyncExternalStore(subscribeOnline, getOnline, getServerOnline);
 }
 

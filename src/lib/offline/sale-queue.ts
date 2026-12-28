@@ -57,6 +57,9 @@ export function compareQueuedSales(a: QueuedSale, b: QueuedSale): number {
   );
 }
 
+/** What became of a sale: still on this device, confirmed by the server, or refused by it for good. */
+export type SaleFate = "waiting" | "sent" | "rejected";
+
 export interface SaleQueueSnapshot {
   pendingCount: number;
   failedCount: number;
@@ -69,6 +72,8 @@ export interface SaleQueueSnapshot {
   offline: boolean;
   /** epoch ms of the scheduled backoff retry, if any. */
   nextRetryAt: number | null;
+  /** The sale this tab stored last. Null before the first, and once staff have discarded it. */
+  lastSale: { id: string; fate: SaleFate } | null;
   storage: SaleStoreKind | null;
 }
 
@@ -80,6 +85,7 @@ export const INITIAL_QUEUE_SNAPSHOT: SaleQueueSnapshot = Object.freeze({
   authError: false,
   offline: false,
   nextRetryAt: null,
+  lastSale: null,
   storage: null,
 });
 
@@ -178,7 +184,15 @@ export class SaleQueue {
   async refresh(): Promise<void> {
     const store = await this.store();
     const [pending, failed] = await Promise.all([store.list(), store.listFailed()]);
-    this.set({ pendingCount: pending.length, failedCount: failed.length });
+    this.set(this.counted(pending, failed));
+  }
+
+  /** What the two lists say, whichever tab changed them. The last sale is on neither once the server has it. */
+  private counted(pending: readonly QueuedSale[], failed: readonly FailedSale[]): Pick<SaleQueueSnapshot, "pendingCount" | "failedCount" | "lastSale"> {
+    const last = this.snapshot.lastSale;
+    const on = (sales: readonly QueuedSale[]) => sales.some((s) => s.sale_id === last?.id);
+    const fate = on(pending) ? "waiting" : on(failed) ? "rejected" : "sent";
+    return { pendingCount: pending.length, failedCount: failed.length, lastSale: last === null || last.fate === fate ? last : { ...last, fate } };
   }
 
   private notifyOtherTabs(): void {
@@ -206,7 +220,7 @@ export class SaleQueue {
       last_error: null,
     };
     await store.put(sale);
-    this.set({ pendingCount: this.snapshot.pendingCount + 1 });
+    this.set({ pendingCount: this.snapshot.pendingCount + 1, lastSale: { id: sale.sale_id, fate: "waiting" } });
     this.notifyOtherTabs();
     void this.refresh();
   }
@@ -226,6 +240,8 @@ export class SaleQueue {
   /** Staff confirmed discarding a sale the server permanently rejected. */
   async discardFailed(saleId: string): Promise<void> {
     await (await this.store()).removeFailed(saleId);
+    // On neither list now, but never sent.
+    if (this.snapshot.lastSale?.id === saleId) this.set({ lastSale: null });
     await this.refresh();
     this.notifyOtherTabs();
   }
@@ -327,8 +343,7 @@ export class SaleQueue {
 
     const [pending, failed] = await Promise.all([store.list(), store.listFailed()]);
     this.set({
-      pendingCount: pending.length,
-      failedCount: failed.length,
+      ...this.counted(pending, failed),
       ...(pending.length === 0 && result.stoppedBy === null ? { lastSyncedAt: this.now(), nextRetryAt: null } : {}),
     });
     if (result.sent > 0 || result.failed > 0) this.notifyOtherTabs();

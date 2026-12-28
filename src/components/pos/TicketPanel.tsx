@@ -8,7 +8,6 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Modal } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
-import { useOnline } from "@/hooks/useSaleQueue";
 import { cn } from "@/lib/cn";
 import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from "@/lib/contracts";
 import { useFeatures } from "@/lib/features/client";
@@ -68,6 +67,8 @@ export interface TicketPanelProps {
   checkingOut: boolean;
   /** Amount of the sale just charged (transient confirmation in the total row). */
   paidAmount: number | null;
+  /** What became of that sale (chargedText). */
+  savedText: string;
   /** Error that kept the ticket (e.g. the sale could not be stored on the device). */
   error: string | null;
   storageWarning: boolean;
@@ -81,10 +82,9 @@ export interface TicketPanelProps {
  * (a phone, or under 600 px high) shows only payment, the total ("4 líneas", which opens the lines)
  * and "Cobrar", so the products get the screen.
  */
-export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, onClear, onCheckout, checkingOut, paidAmount, error, storageWarning, className, toast }: TicketPanelProps) {
+export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, onClear, onCheckout, checkingOut, paidAmount, savedText, error, storageWarning, className, toast }: TicketPanelProps) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [linesOpen, setLinesOpen] = useState(false);
-  const online = useOnline();
   const on = useFeatures();
   const paymentOptions = PAYMENT_OPTIONS.filter((option) => on(PAYMENT_FEATURE[option.value]));
   const listRef = useRef<HTMLDivElement>(null);
@@ -96,7 +96,6 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
   // "Cobrado" until the next ticket has its first line.
   const paid = empty ? paidAmount : null;
   const lineCount = formatCount(lines.length, LINE_WORDS);
-  const savedText = online ? "Venta guardada." : "Se enviará cuando vuelva la conexión.";
   // The demo's how-to on an empty ticket. Compact, it stands where the total would (0,00 € says
   // nothing yet), so no product loses room.
   const howTo = process.env.PUBLIC_DEMO === "1" && empty && paid === null;

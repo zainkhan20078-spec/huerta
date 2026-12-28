@@ -20,6 +20,11 @@ export interface QueuePill {
   syncing: boolean;
 }
 
+/** What waits is not going out now: no network, or the last try failed and the next one is due later. */
+function onHold(s: SaleQueueSnapshot, browserOnline: boolean): boolean {
+  return !browserOnline || s.offline || (s.nextRetryAt !== null && !s.syncing);
+}
+
 export function queuePill(s: SaleQueueSnapshot, browserOnline: boolean): QueuePill {
   if (s.authError) {
     const label = s.pendingCount > 0 ? `Sesión caducada: ${formatCount(s.pendingCount, SALE_WORDS)} por enviar` : "Sesión caducada";
@@ -28,15 +33,29 @@ export function queuePill(s: SaleQueueSnapshot, browserOnline: boolean): QueuePi
   if (s.failedCount > 0) {
     return { tone: "error", label: `${formatCount(s.failedCount, SALE_WORDS)} sin enviar: revisar`, count: s.failedCount, action: "failed", syncing: false };
   }
-  const offline = !browserOnline || s.offline;
   if (s.pendingCount > 0) {
-    if (offline || (s.nextRetryAt !== null && !s.syncing)) {
+    if (onHold(s, browserOnline)) {
       return { tone: "warn", label: `Sin conexión: ${formatCount(s.pendingCount, SALE_WORDS)} por enviar`, count: s.pendingCount, action: "none", syncing: false };
     }
     return { tone: "ok", label: "Enviando ventas", count: s.pendingCount, action: "none", syncing: true };
   }
-  if (offline) return { tone: "warn", label: "Sin conexión, nada pendiente", count: null, action: "none", syncing: false };
+  if (!browserOnline || s.offline) return { tone: "warn", label: "Sin conexión, nada pendiente", count: null, action: "none", syncing: false };
   return { tone: "ok", label: "En línea y al día", count: null, action: "none", syncing: false };
+}
+
+/** Under "Cobrado": what became of the sale just charged. The network matters only to one that waits, and then this agrees with the pill. */
+export function chargedText(s: SaleQueueSnapshot, browserOnline: boolean): string {
+  switch (s.lastSale?.fate) {
+    case "sent":
+      return "Venta guardada.";
+    case "rejected":
+      return "El servidor la ha rechazado. Toca «revisar» arriba.";
+    case "waiting":
+      if (s.authError) return "Se enviará cuando introduzcas el PIN.";
+      return onHold(s, browserOnline) ? "Se enviará cuando vuelva la conexión." : "Venta guardada.";
+    default:
+      return ""; // discarded meanwhile
+  }
 }
 
 /** What a "Reintentar" in the failed-sales dialog achieved (that retry also sends any other pending sale). */

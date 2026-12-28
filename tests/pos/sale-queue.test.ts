@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { RecordSaleRequest } from "@/lib/contracts";
 import { backoffDelay, classifySyncResult, INITIAL_QUEUE_SNAPSHOT, SALE_QUEUE_LOCK, SALES_ENDPOINT, SaleQueue, type SaleQueueSnapshot } from "@/lib/offline/sale-queue";
 import { LocalStorageSaleStore, MemorySaleStore, type QueuedSale } from "@/lib/offline/sale-store";
-import { queuePill, retryReport } from "@/lib/offline/sync-status";
+import { chargedText, queuePill, retryReport } from "@/lib/offline/sync-status";
 
 const PRODUCT = "11111111-1111-4111-8111-111111111111";
 
@@ -328,6 +328,59 @@ describe("SaleQueue", () => {
     expect(await store.listFailed()).toEqual([]);
   });
 
+  it("knows what became of the last sale: waiting, then sent, and sent it stays when the network drops", async () => {
+    let up = false;
+    const { queue } = makeQueue((body) => {
+      if (!up) throw new TypeError("Failed to fetch");
+      return ack(body.sale_id);
+    });
+    expect(queue.getSnapshot().lastSale).toBeNull();
+    await queue.enqueue(sale(1, "2026-12-16T10:00:00.000Z"));
+    expect(queue.getSnapshot().lastSale).toEqual({ id: uuid(1), fate: "waiting" });
+    await queue.flush();
+    expect(queue.getSnapshot()).toMatchObject({ offline: true, lastSale: { fate: "waiting" } });
+    up = true;
+    await queue.flush({ force: true });
+    expect(queue.getSnapshot().lastSale).toEqual({ id: uuid(1), fate: "sent" });
+    up = false;
+    await queue.flush({ force: true });
+    await queue.refresh();
+    expect(queue.getSnapshot().lastSale).toEqual({ id: uuid(1), fate: "sent" });
+    // It is the last one's: an older sale that still waits does not change it, nor the other way round.
+    await queue.enqueue(sale(2, "2026-12-16T10:05:00.000Z"));
+    expect(queue.getSnapshot().lastSale).toEqual({ id: uuid(2), fate: "waiting" });
+  });
+
+  it("knows a sale the server refused, one that staff send again, and one they discard", async () => {
+    let status = 422;
+    const { queue } = makeQueue((body) => (status === 200 ? ack(body.sale_id) : json(status, { error: { code: "INVALID_PAYLOAD", message: "Venta no válida" } })));
+    await queue.enqueue(sale(1, "2026-12-16T10:00:00.000Z"));
+    await queue.flush();
+    expect(queue.getSnapshot().lastSale).toEqual({ id: uuid(1), fate: "rejected" });
+    status = 200;
+    await queue.retryFailed(uuid(1));
+    expect(queue.getSnapshot().lastSale).toEqual({ id: uuid(1), fate: "sent" });
+    status = 422;
+    await queue.enqueue(sale(2, "2026-12-16T10:05:00.000Z"));
+    await queue.flush();
+    await queue.discardFailed(uuid(2));
+    // It is on no list now, but nobody has it: never "sent".
+    expect(queue.getSnapshot().lastSale).toBeNull();
+  });
+
+  it("knows that another tab sent the last sale, or had it refused", async () => {
+    const { queue, store } = makeQueue(() => ack("never asked"));
+    await queue.enqueue(sale(1, "2026-12-16T10:00:00.000Z"));
+    const [queued] = await store.list();
+    await store.moveToFailed({ ...queued, failed_at: "2026-12-16T10:00:01.000Z", http_status: 422, error_code: "INVALID_PAYLOAD", error_message: "Venta no válida" });
+    await queue.refresh();
+    expect(queue.getSnapshot().lastSale).toEqual({ id: uuid(1), fate: "rejected" });
+    await queue.enqueue(sale(2, "2026-12-16T10:05:00.000Z"));
+    await store.remove(uuid(2));
+    await queue.refresh();
+    expect(queue.getSnapshot().lastSale).toEqual({ id: uuid(2), fate: "sent" });
+  });
+
   it("notifies subscribers on changes", async () => {
     const { queue } = makeQueue((b) => ack(b.sale_id));
     const listener = vi.fn();
@@ -395,6 +448,41 @@ describe("retryReport", () => {
     expect(retryReport({ ...result, stoppedBy: "retry" })).toEqual({ tone: "warn", text: "Sin conexión con el servidor: la venta queda pendiente y se enviará sola." });
     expect(retryReport({ ...result, stoppedBy: "auth" })).toEqual({ tone: "warn", text: "Sesión caducada: la venta se enviará cuando introduzcas el PIN." });
     expect(retryReport(result)).toEqual({ tone: "success", text: "No quedaba ninguna venta por enviar." });
+  });
+});
+
+describe("chargedText", () => {
+  const after = (fate: "waiting" | "sent" | "rejected", over: Partial<SaleQueueSnapshot> = {}) => ({ ...INITIAL_QUEUE_SNAPSHOT, pendingCount: fate === "waiting" ? 1 : 0, failedCount: fate === "rejected" ? 1 : 0, lastSale: { id: uuid(1), fate }, ...over });
+
+  it("follows the sale and not the network once the server has answered", () => {
+    for (const online of [true, false]) {
+      for (const over of [{}, { offline: true }, { nextRetryAt: NOW }, { authError: true }]) {
+        expect(chargedText(after("sent", over), online)).toBe("Venta guardada.");
+        expect(chargedText(after("rejected", over), online)).toBe("El servidor la ha rechazado. Toca «revisar» arriba.");
+      }
+    }
+  });
+
+  it("says of a sale that waits what the pill says of it", () => {
+    const later = "Se enviará cuando vuelva la conexión.";
+    expect(chargedText(after("waiting"), false)).toBe(later);
+    // The Wi-Fi is there, but not the server behind it.
+    expect(chargedText(after("waiting", { offline: true }), true)).toBe(later);
+    expect(chargedText(after("waiting", { nextRetryAt: NOW }), true)).toBe(later);
+    expect(chargedText(after("waiting", { authError: true }), true)).toBe("Se enviará cuando introduzcas el PIN.");
+    // On its way: it is on the tablet, and nobody has to do anything.
+    expect(chargedText(after("waiting"), true)).toBe("Venta guardada.");
+    expect(chargedText(after("waiting", { syncing: true, nextRetryAt: NOW }), true)).toBe("Venta guardada.");
+    for (const online of [true, false]) {
+      for (const over of [{}, { offline: true }, { nextRetryAt: NOW }, { syncing: true, nextRetryAt: NOW }]) {
+        const s = after("waiting", over);
+        expect(chargedText(s, online) === later).toBe(queuePill(s, online).label.startsWith("Sin conexión"));
+      }
+    }
+  });
+
+  it("claims nothing of a sale that staff discarded", () => {
+    expect(chargedText({ ...INITIAL_QUEUE_SNAPSHOT }, true)).toBe("");
   });
 });
 

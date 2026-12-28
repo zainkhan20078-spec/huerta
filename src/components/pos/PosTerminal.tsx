@@ -16,6 +16,7 @@ import { FeaturesProvider, useTillFeatures } from "@/lib/features/client";
 import type { FeatureKey } from "@/lib/features/registry";
 import { isOn, paymentMethodsOn } from "@/lib/features/resolve";
 import { withoutOffers } from "@/lib/features/till";
+import { chargedText } from "@/lib/offline/sync-status";
 import { randomUuid } from "@/lib/pos/device";
 import type { PosInventoryResponse, SpoilageResponse } from "@/lib/pos/schemas";
 import { spoilageLedgerEvent, spoilageRecordedMessage, type SpoilageTarget } from "@/lib/pos/spoilage-client";
@@ -250,6 +251,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
               onCheckout={() => void handleCheckout()}
               checkingOut={checkout.checkingOut}
               paidAmount={checkout.paidAmount}
+              savedText={chargedText(queue, queue.online)}
               error={checkout.error}
               storageWarning={queue.storage === "memory"}
               // Over the ticket header from lg, so no product tile sits under it and swallows a tap.
