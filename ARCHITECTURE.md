@@ -221,7 +221,7 @@ parks 4xx sales and retries 5xx ones.
 
 | Route | Auth | Request | Answer |
 |---|---|---|---|
-| `POST /api/pos/sales` | staff of the shop / owner | `RecordSaleRequest` | 200 `RecordSaleResponse` (`duplicate: true` on replays). 404 `SHOP_NOT_FOUND`/`UNKNOWN_PRODUCT`, 409 `SALE_ID_CONFLICT`, 422 `SALE_TOO_OLD`/`INVALID_PAYLOAD` |
+| `POST /api/pos/sales` | staff of the shop / owner | `RecordSaleRequest` | 200 `RecordSaleResponse` (`duplicate: true` on replays). 400 for a sale that comes to 0,00 € (`NewSaleSchema`). 404 `SHOP_NOT_FOUND`/`UNKNOWN_PRODUCT`, 409 `SALE_ID_CONFLICT`, 422 `SALE_TOO_OLD`/`INVALID_PAYLOAD` |
 | `POST /api/pos/spoilage` | staff of the shop / owner | `{ event_id uuid, shop_id, product_id uuid, grams int 1..100000, note? ≤ 200 }` | 201 `{ ledger_id, duplicate, remaining_grams }`; 200 when `duplicate`. 404 `SHOP_NOT_FOUND`/`UNKNOWN_PRODUCT`, 409 `SPOILAGE_ID_CONFLICT`, 422 `INVALID_PAYLOAD` |
 | `POST /api/pos/transfers` | staff of `to_shop_id` / owner | `TransferRequestInput` (1..`MAX_CRATES_PER_TRANSFER` = 50 crates) | 201 `{ transfer, duplicate: false, notification }`; 200 for a double-tap replay (not notified again). 404 `SHOP_NOT_FOUND`/`UNKNOWN_PRODUCT`, 422 `INVALID_PAYLOAD` |
 | `GET /api/pos/inventory` | any session | — | `{ products, inventory, max_ledger_id, transfers, features? }` (polling fallback and reconciliation; one `till_snapshot()`, which carries the switches) |

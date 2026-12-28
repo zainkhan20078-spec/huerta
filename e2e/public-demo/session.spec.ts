@@ -136,6 +136,31 @@ test("a visitor's changes follow them to another server, and no other visitor se
   await expect(pendingTransfers(page)).toHaveCount(2);
 });
 
+test("without a way to the server the till is not left: Inicio stays on it and says why", async ({ page, context }) => {
+  await openTill(page, 1);
+  const home = page.getByRole("link", { name: /^Inicio/ });
+  const why = page.getByRole("status").filter({ hasText: "Sin conexión: la caja se queda abierta." });
+  await context.setOffline(true);
+  await home.click();
+  await expect(why).toBeVisible();
+  await expect(page).toHaveURL(/\/pos\/1$/);
+  // Still the till, and it still sells.
+  await weighAndTap(page, "Naranja", 500);
+  await expect(ticket(page).getByRole("listitem")).toHaveCount(1);
+  await context.setOffline(false);
+
+  // A Wi-Fi with no way out: the browser still says it is online.
+  await why.getByRole("button").click();
+  await page.route("**/*", (route) => route.abort("internetdisconnected"));
+  await home.click();
+  await expect(why).toBeVisible();
+  await expect(page).toHaveURL(/\/pos\/1$/);
+  await page.unroute("**/*");
+
+  await home.click();
+  await expect(page.getByRole("heading", { level: 1, name: "¿Dónde trabajas hoy?" })).toBeVisible();
+});
+
 test("on a phone the demo says in English that its data is simulated, and the till keeps two full rows of products", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");

@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { Notice } from "@/components/ui/Notice";
-import { Toast, TOAST_MS } from "@/components/ui/Toast";
+import { Toast, TOAST_MS, type ToastLine } from "@/components/ui/Toast";
 import { useCheckout } from "@/hooks/useCheckout";
+import { STAYS_OFFLINE } from "@/hooks/useLeaveTill";
 import { useLiveCatalog } from "@/hooks/useLiveCatalog";
 import { useSaleQueue } from "@/hooks/useSaleQueue";
 import { useSerialScale } from "@/hooks/useSerialScale";
@@ -59,9 +60,10 @@ const TICKET_PANEL_CLASS =
 /** Long enough to read why a second tap was ignored and to add it anyway. */
 const REPEAT_NOTICE_MS = 6_000;
 
-/** "Esperando peso estable" and "Pon el producto" pass by themselves; the rest needs the cashier. */
+/** "Esperando peso estable", "Pon el producto" and "Muy poco peso" pass with the weight; the rest needs the cashier. */
 function weighingNotice(check: Extract<WeighingCheck, { ok: false }>): TapNotice {
-  return { tone: check.problem === "unstable" || check.problem === "no-weight" ? "warn" : "error", text: check.message };
+  const passing = check.problem === "unstable" || check.problem === "no-weight" || check.problem === "no-amount";
+  return { tone: passing ? "warn" : "error", text: check.message };
 }
 
 /**
@@ -84,12 +86,14 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   /** A merma waiting for a typed weight (no live scale). */
   const [typedFor, setTypedFor] = useState<Product | null>(null);
   const [notice, showNotice, clearNotice] = useTransient<TapNotice>(3_500);
-  const [toast, showToast, clearToast] = useTransient<string>(TOAST_MS);
+  const [toast, showToast, clearToast] = useTransient<ToastLine>(TOAST_MS);
+  const sayStays = useCallback(() => showToast({ offline: STAYS_OFFLINE }), [showToast]);
   const [flashProductId, flashProduct] = useTransient<string>(700);
   // One line per weighing: a double tap on the same product is ignored (see Weighing).
   const [weighing] = useState(() => new Weighing());
   useEffect(() => scale.subscribe(() => weighing.observe(scale.getSnapshot().grams)), [scale, weighing]);
-  const lineCount = ticket.lines.length;
+  const lines = ticket.lines;
+  const lineCount = lines.length;
   const { confirm: confirmSpoilage } = spoilage;
   const { clearError: clearCheckoutError } = checkout;
 
@@ -112,7 +116,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   // A layout effect, so it applies before the scale's start effect reconnects.
   useLayoutEffect(() => scale.allowSources({ serial: serialOn, simulator: simulatorOn }), [scale, serialOn, simulatorOn]);
 
-  // Stable between taps, so the memoised grid re-renders only when the mode or the line count changes.
+  // Stable between taps, so the memoised grid re-renders only when the mode or the ticket changes.
   const handleProductTap = useCallback(
     (product: Product, again = false) => {
       unlockAudio();
@@ -143,7 +147,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         showNotice({ tone: "error", text: `Máximo ${MAX_TICKET_LINES} líneas por ticket. Cobra y empieza otro.` });
         return;
       }
-      if (!again && weighing.has(product.id)) {
+      if (!again && weighing.has(product.id, lines)) {
         playErrorTone();
         const text = `${product.name} ya está en el ticket con este peso. No se ha añadido otra vez.`;
         showNotice({ tone: "warn", text, again: product }, REPEAT_NOTICE_MS);
@@ -156,8 +160,11 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
       flashProduct(product.id);
       clearCheckoutError();
     },
-    [scale, weighing, spoilageActive, tillOn, simulatorOn, confirmSpoilage, lineCount, showNotice, clearNotice, flashProduct, clearCheckoutError],
+    [scale, weighing, spoilageActive, tillOn, simulatorOn, confirmSpoilage, lines, lineCount, showNotice, clearNotice, flashProduct, clearCheckoutError],
   );
+  // "Añadir otra vez" goes with its line: once charged, emptied or removed there is nothing to repeat.
+  const repeated = notice?.again?.id;
+  const tapNotice = repeated !== undefined && !lines.some((l) => l.product_id === repeated) ? null : notice;
 
   const handleCheckout = async () => {
     unlockAudio();
@@ -182,7 +189,14 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   };
 
   // Nothing left for this tablet: it says so, and keeps sending the sales charged before.
-  if (!tillOn && !wasteOn && !stockOn) return <TillOff shopId={shopId} shopName={displayShopName(shops, shopId)} queue={queue} />;
+  if (!tillOn && !wasteOn && !stockOn) {
+    return (
+      <>
+        <TillOff shopId={shopId} shopName={displayShopName(shops, shopId)} queue={queue} onStay={sayStays} />
+        <Toast text={toast} onDismiss={clearToast} placement="bottom" />
+      </>
+    );
+  }
 
   const screen = (
     // Under 600 px high the page scrolls: a fixed frame would leave no room for the products.
@@ -200,6 +214,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         demo={demo}
         catalogError={catalog.syncError}
         neverLoaded={initialLoadFailed && catalog.lastSyncAt === null}
+        onStay={sayStays}
       />
       {/* Nothing is weighed on "Otras tiendas": only the real shop's warning stays there. */}
       <ScaleSimulatorPanel controller={scale} demo={demo} controls={shownTab === "venta"} />
@@ -225,7 +240,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
             spoilageActive={spoilageActive}
             tillOff={!tillOn}
             onExitSpoilage={tillOn ? toggleSpoilage : undefined}
-            notice={notice}
+            notice={tapNotice}
             flashProductId={flashProductId}
             onSelect={handleProductTap}
             onAddAgain={(product) => handleProductTap(product, true)}

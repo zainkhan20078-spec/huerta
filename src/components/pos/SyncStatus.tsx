@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { buttonClass } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { useLeaveTill } from "@/hooks/useLeaveTill";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import { loginHref } from "@/lib/auth/login-href";
 import { isSessionError, type RequestError } from "@/lib/client/request";
@@ -38,8 +39,9 @@ function PhoneCount({ count }: { count: number | null }) {
  * (opens the list), offline, stock not refreshing, and otherwise all is well, said quietly (and
  * hidden on phones). Each key's name says what the tap does.
  */
-export function SyncStatus({ queue, shopId, catalogError = null, neverLoaded = false }: { queue: SaleQueueApi; shopId: ShopId; catalogError?: RequestError | null; neverLoaded?: boolean }) {
+export function SyncStatus({ queue, shopId, catalogError = null, neverLoaded = false, onStay }: { queue: SaleQueueApi; shopId: ShopId; catalogError?: RequestError | null; neverLoaded?: boolean; onStay: () => void }) {
   const [open, setOpen] = useState(false);
+  const leave = useLeaveTill(onStay);
   const pill = queue.pill;
   const sessionEnded = pill.action === "login" || (catalogError !== null && isSessionError(catalogError));
   const failed = !sessionEnded && pill.action === "failed";
@@ -66,7 +68,7 @@ export function SyncStatus({ queue, shopId, catalogError = null, neverLoaded = f
         </div>
       )}
       {sessionEnded && (
-        <Link href={loginHref(`/pos/${shopId}`)} aria-label={`${sessionLabel}. Introducir el PIN`} className={ALARM}>
+        <Link href={loginHref(`/pos/${shopId}`)} onNavigate={leave(loginHref(`/pos/${shopId}`))} aria-label={`${sessionLabel}. Introducir el PIN`} className={ALARM}>
           <LogIn className="size-6 shrink-0" aria-hidden />
           <span className="max-sm:sr-only low:sr-only">{sessionLabel}</span>
           <PhoneCount count={pill.action === "login" ? pill.count : null} />

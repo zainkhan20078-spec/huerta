@@ -37,6 +37,46 @@ test("a double tap on a weighed product charges it once, and adding it on purpos
   await expect(ticket(till).getByRole("listitem")).toHaveCount(3);
 });
 
+test("after Cobrar or Vaciar, the same bag on the pan is a new sale and not a double tap", async ({ till }) => {
+  await openTill(till);
+  await enableScaleSimulator(till);
+  await till.getByRole("slider", { name: "Peso simulado" }).fill("500");
+  const lines = ticket(till).getByRole("listitem");
+  await productButton(till, "Naranja").click();
+  // A second tap is still taken for one.
+  await productButton(till, "Naranja").click();
+  const ignored = till.getByText("No se ha añadido otra vez");
+  await expect(ignored).toBeVisible();
+  await expect(lines).toHaveCount(1);
+  const charged = nextPost(till, "/api/pos/sales");
+  await ticket(till).getByRole("button", { name: "Cobrar" }).click();
+  expect((await charged).status()).toBe(200);
+  await expect(lines).toHaveCount(0);
+  // Its line has gone, and so has the offer to repeat it.
+  await expect(ignored).toHaveCount(0);
+
+  // The next customer: the same product, and the scale reads the same.
+  await productButton(till, "Naranja").click();
+  await expect(lines).toHaveCount(1);
+  await ticket(till).getByRole("button", { name: "Vaciar" }).click();
+  await till.getByRole("button", { name: "Vaciar ticket" }).click();
+  await expect(lines).toHaveCount(0);
+  await productButton(till, "Naranja").click();
+  await expect(lines).toHaveCount(1);
+  await expect(ignored).toHaveCount(0);
+});
+
+test("a weight that would come to 0,00 € makes no line, and there is nothing to charge", async ({ till }) => {
+  await openTill(till);
+  await enableScaleSimulator(till);
+  expect(lineTotalCents(5, await centsPerKg(till, "Patata")), "5 g of Patata come to nothing").toBe(0);
+  await till.getByRole("slider", { name: "Peso simulado" }).fill("5");
+  await productButton(till, "Patata").click();
+  await expect(till.getByRole("status").filter({ hasText: "Muy poco peso: saldría a 0,00 €" })).toBeVisible();
+  await expect(ticket(till).getByRole("listitem")).toHaveCount(0);
+  await expect(ticket(till).getByRole("button", { name: "Cobrar" })).toBeDisabled();
+});
+
 test("a window 390 px high shows a full row of products with Cobrar", async ({ till }) => {
   await openTill(till);
   await enableScaleSimulator(till);

@@ -163,6 +163,13 @@ describe("checkWeighing", () => {
     const r = checkWeighing(ok, 0);
     expect(r.ok ? null : r.problem).toBe("no-price");
   });
+
+  it("refuses a weight so small that the line would come to 0,00 €", () => {
+    expect(checkWeighing({ ...ok, grams: 5 }, 0.99)).toEqual({ ok: false, problem: "no-amount", message: "Muy poco peso: saldría a 0,00 €" });
+    expect(checkWeighing({ ...ok, grams: 6 }, 0.99)).toEqual({ ok: true, grams: 6 });
+    // Waste has no price: any gram counts.
+    expect(checkScaleWeight({ ...ok, grams: 1 })).toEqual({ ok: true, grams: 1 });
+  });
 });
 
 describe("checkScaleWeight (merma)", () => {

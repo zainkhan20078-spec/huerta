@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { playErrorTone } from "@/lib/audio/chime";
-import { RecordSaleRequestSchema, type PaymentMethod, type ShopId } from "@/lib/contracts";
+import { NewSaleSchema, type PaymentMethod, type ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
 import { getDeviceId, randomUuid } from "@/lib/pos/device";
 import { ticketTotal, toRecordSaleRequest, type TicketLine } from "@/lib/pos/ticket";
@@ -35,7 +35,7 @@ export function useCheckout(queue: Pick<SaleQueueApi, "enqueue" | "flush">, shop
   const charge = async (lines: readonly TicketLine[], payment: PaymentMethod): Promise<CheckoutResult> => {
     if (inFlight.current || lines.length === 0) return { charged: false };
     const request = toRecordSaleRequest({ lines, shopId, paymentMethod: payment, saleId: randomUuid(), soldAt: new Date().toISOString(), deviceId: getDeviceId() });
-    const parsed = RecordSaleRequestSchema.safeParse(request);
+    const parsed = NewSaleSchema.safeParse(request);
     if (!parsed.success) {
       playErrorTone();
       setError("El ticket no es válido. Revisa las líneas.");

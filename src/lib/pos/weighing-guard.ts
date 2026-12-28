@@ -1,7 +1,8 @@
 /**
  * A weighed product goes on the ticket once per weighing: a double tap with the same produce
  * still on the pan would charge it twice. The till shows the ignored tap and offers to add it
- * anyway. Only weighed sales come here.
+ * anyway. Only weighed sales come here. The open ticket has the last word: a line that was
+ * charged, emptied or removed is no second tap, whatever the pan still reads.
  */
 
 /** Readings this close are the same weighing: two 5 g divisions of a counter scale. */
@@ -17,8 +18,9 @@ export class Weighing {
     if (this.grams !== null && (grams <= 0 || Math.abs(grams - this.grams) > SAME_WEIGHING_GRAMS)) this.reset();
   }
 
-  has(productId: string): boolean {
-    return this.products.has(productId);
+  /** Whether the open ticket already has this product from this weighing. */
+  has(productId: string, ticket: readonly { product_id: string }[]): boolean {
+    return this.products.has(productId) && ticket.some((line) => line.product_id === productId);
   }
 
   add(productId: string, grams: number): void {
