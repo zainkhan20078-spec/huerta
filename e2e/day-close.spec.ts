@@ -93,7 +93,7 @@ test("a past day is shown as closed, and the day after today is not offered", as
 
   // Before the demo's history: no sales, so no verdict and no zeros.
   await owner.goto(`/admin/cierre?dia=${addDays(madridToday(), -40)}`);
-  await expect(owner.getByText("No se puede comprobar: sin datos de ventas por producto")).toBeVisible();
+  await expect(owner.getByText("No se puede comprobar: sin datos de ventas por producto", { exact: true })).toBeVisible();
   await expect(owner.getByRole("region", { name: "Caja del día" }).getByText("Sin datos de ventas").first()).toBeVisible();
   await expect(owner.getByText("El día cuadra, según lo registrado")).toHaveCount(0);
 });

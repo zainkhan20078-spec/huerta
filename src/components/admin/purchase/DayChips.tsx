@@ -2,11 +2,9 @@
 
 import Link from "next/link";
 import { segmentClass, segmentGroupClass } from "@/components/ui/SegmentedControl";
-import { purchaseDays } from "@/lib/purchase/day";
+import { PURCHASE_PATH, purchaseDays } from "@/lib/purchase/day";
 import { shortDay } from "@/lib/purchase/reasons";
 import type { CalendarDay } from "@/lib/purchase/types";
-
-export const PURCHASE_PATH = "/admin/compra";
 
 /** The days that can be bought for, with their closures and fiestas, as links. */
 export function DayChips({ day, today, calendar }: { day: string; today: string; calendar: readonly CalendarDay[] }) {
