@@ -401,7 +401,7 @@ Measured on 28 December 2026 on the development laptop (Windows).
 | Measure | Value |
 | --- | --- |
 | Application code | 32,242 non-blank lines of TypeScript in 350 files (215 `.ts`, 135 `.tsx`) |
-| Test code | 24,999 non-blank lines in 177 files, and 2,604 in 18 for the simulations in `tests/load/`, which are started by hand |
+| Test code | 25,002 non-blank lines in 177 files, and 2,604 in 18 for the simulations in `tests/load/`, which are started by hand |
 | SQL | 4,299 non-blank lines: migrations 3,672, local demo seed 281, public demo 268, local stubs 78 |
 | App routes | 9 pages and 14 API route handlers (one of them serves only the local demo) |
 | React component files | 110 |

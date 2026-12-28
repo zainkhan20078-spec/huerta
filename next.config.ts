@@ -28,6 +28,12 @@ const inlinedEnv: Record<string, string> = isPublicDemo
     }
   : { PUBLIC_DEMO: "" };
 
+/**
+ * Vercel packs each function itself. Anywhere else the demo's packed files become a folder that
+ * runs on its own, which is what the demo's tests run (playwright.demo.config.ts).
+ */
+const isPackedDemo = isPublicDemo && !process.env.VERCEL;
+
 /** PGlite's files as the public demo runs them: the engine, not its extensions. */
 const PGLITE_FILES = "node_modules/@electric-sql/pglite/dist/*.{js,wasm,data}";
 
@@ -87,9 +93,7 @@ function contentSecurityPolicy(): string {
 
 const nextConfig: NextConfig = {
   env: inlinedEnv,
-  // Vercel packs each function itself. Anywhere else the demo's packed files become a folder that
-  // runs on its own, which is what the demo's tests run (playwright.demo.config.ts).
-  ...(isPublicDemo && !process.env.VERCEL ? { output: "standalone" as const } : {}),
+  ...(isPackedDemo ? { output: "standalone" as const } : {}),
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ["sharp", "@electric-sql/pglite"],
@@ -110,6 +114,9 @@ const nextConfig: NextConfig = {
       // Manual-item and publish payloads are small JSON; images never go through actions.
       bodySizeLimit: "1mb",
     },
+    // A saved switch renews every page (src/app/admin/ajustes/actions.ts), the few prerendered ones too, and
+    // Next keeps their new copies on disk. On Vercel it does not: there the disk is read-only.
+    ...(isPackedDemo ? { isrFlushToDisk: false } : {}),
   },
   images: {
     // /_next/image is public, so only OUR project's public product-images bucket is allowed
