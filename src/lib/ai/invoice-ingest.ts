@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AiCategoryBracketSchema, CostPerKgSchema, MarkupPercentSchema, PricePerKgSchema, UuidSchema } from "../contracts";
+import { AiCategoryBracketSchema, CostPerKgSchema, MarkupPercentSchema, ParsedInvoiceLineSchema, PricePerKgSchema, UuidSchema } from "../contracts";
 import {
   INGEST_MAX_CRATES_PER_LINE,
   INGEST_MAX_LINE_WEIGHT_GRAMS,
@@ -28,6 +28,8 @@ export const IngestLineSchema = z.object({
   markup_percent: MarkupPercentSchema,
   final_retail_price_per_kg: PricePerKgSchema,
   needs_review: z.boolean(),
+  iva_percent: ParsedInvoiceLineSchema.shape.iva_percent,
+  iva_printed: ParsedInvoiceLineSchema.shape.iva_printed,
 });
 
 export const IngestPayloadSchema = z.object({

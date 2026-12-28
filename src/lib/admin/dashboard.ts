@@ -1,5 +1,6 @@
 import { closedPhrase, closureReason } from "@/lib/calendar-names";
 import { closesWeekly, NOT_OPENED_NAME, WEEKLY_CLOSURE_NAME, type ShopClosingDays } from "@/lib/closing-days";
+import type { ShopId, TransferStatus } from "@/lib/contracts";
 import { addMarginBases, marginPercent } from "@/lib/margin";
 import { formatCount, roundHalfUp, toCents } from "@/lib/money";
 import { shopDayState } from "@/lib/shop-day";
@@ -8,7 +9,6 @@ import { addDays, formatLongDayEs, formatTimeMadrid, weekdayOf, WEEKDAY_NAMES_ES
 import { eur, figure, int, NOTHING, UNKNOWN } from "./figures";
 import { totalOf } from "./shop-words";
 import type { Sum } from "./sum";
-import type { DailyShopSalesDto } from "./types";
 
 /**
  * §S7: today's sales per shop, and the week. What nobody can know (a shop that gives only its
@@ -20,6 +20,53 @@ import type { DailyShopSalesDto } from "./types";
 export const DASHBOARD_DAYS = 8;
 /** How many of them the week's table lists. */
 const WEEK_DAYS = 7;
+
+// What dashboard-data.ts reads and the page gets. Plain JSON only.
+
+export interface DailyShopSalesDto {
+  day: string;
+  shop_id: ShopId;
+  tickets: number;
+  revenue: number;
+  avg_basket: number;
+  /** Over the lines that have a cost; null when none has one. */
+  gross_margin_eur: number | null;
+}
+
+/** A transfer on the dashboard: one that waits for the owner, or that was decided a moment ago. */
+export interface TransferDto {
+  id: string;
+  from_shop_id: ShopId;
+  to_shop_id: ShopId;
+  product_id: string;
+  product_name: string;
+  crates_requested: number;
+  grams_amount: number;
+  requested_at: string;
+  requested_by: string | null;
+  status: TransferStatus;
+}
+
+/** Today's lines of one shop × product charged at another price than the list price. */
+export interface PriceMismatchDto {
+  shop_id: number;
+  product_id: string;
+  product_name: string;
+  sold_price_per_kg: number;
+  list_price_per_kg: number;
+  lines: number;
+}
+
+export interface DashboardDto {
+  today: string;
+  /** ISO time of the figures. */
+  asOf: string;
+  shops: Shop[];
+  /** Newest first: today and the seven days before it, every shop in each. */
+  days: DashboardDay[];
+  priceMismatches: PriceMismatchDto[];
+  draftCount: number;
+}
 
 export interface DayFigures {
   revenueCents: number | null;

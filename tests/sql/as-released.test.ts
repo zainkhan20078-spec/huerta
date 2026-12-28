@@ -140,11 +140,14 @@ class Weeks {
     const { r } = this;
     const lines = [...new Set([r.pick(this.products), r.pick(this.products), r.pick(this.products)])];
     const names = await rows<{ id: string; name: string; crate: number }>(this.released, "select id::text, name, default_crate_weight_grams as crate from public.products where id = any ($1::uuid[]) order by name", [lines]);
+    // Now and then something new, also of the kinds whose IVA the next version will ask about.
+    if (r.chance(0.3)) names.push({ id: "", name: `Novedad ${this.calls}`, crate: 3000 });
+    const category = () => r.pick(["Fruta", "Verdura", "Frutos Secos", "Otros"]);
     const payload = {
       supplier: { name: "Frutas de Prueba", tax_id: null }, invoice_number: `F-${this.calls}`, invoice_date: madridToday(new Date(this.now)), source_image_paths: [],
       lines: names.map((p) => {
         const crates = r.int(2, 14);
-        return { product_name: p.name, category_bracket: "Fruta", crates_bought: crates, total_weight_grams: crates * p.crate + r.int(-40, 40), cost_per_kg: r.int(50, 200) / 100, markup_percent: 35, final_retail_price_per_kg: Number(r.pick(PRICES)), needs_review: false, raw_product_name: p.name, brand_name: null };
+        return { product_name: p.name, category_bracket: category(), crates_bought: crates, total_weight_grams: crates * p.crate + r.int(-40, 40), cost_per_kg: r.int(50, 200) / 100, markup_percent: 35, final_retail_price_per_kg: Number(r.pick(PRICES)), needs_review: false, raw_product_name: p.name, brand_name: null };
       }),
     };
     const made = await this.both<{ lines: Array<{ invoice_line_id: string; crates_bought: number }> }>("public.ingest_parsed_invoice($1::jsonb)", [JSON.stringify(payload)]);

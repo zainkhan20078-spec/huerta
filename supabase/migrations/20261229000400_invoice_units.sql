@@ -5,6 +5,19 @@
 -- Publishing now locks its shops in id order before it posts anything. Re-runnable.
 -- =============================================================================
 
+-- A product whose IVA only the owner can say: never published, and not fruit, vegetables or greens.
+create or replace function private.iva_unknown(p_product public.products)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select not p_product.is_active
+     and p_product.category_bracket::text not in ('Fruta', 'Verdura', 'Hortaliza')
+     and not exists (select 1 from public.invoice_lines l where l.product_id = p_product.id and l.status = 'published')
+$$;
+
 create or replace function public.publish_invoice_lines(p_items jsonb)
 returns jsonb
 language plpgsql
@@ -71,7 +84,7 @@ begin
    where not exists (select 1 from public.invoice_lines l where l.id = x.id);
 
   for v_line in
-    select l.id, l.product_id, l.status, l.sold_by, l.units_per_case, l.line_amount, l.crates_bought, l.cost_per_unit
+    select l.id, l.product_id, l.status, l.sold_by, l.units_per_case, l.line_amount, l.crates_bought, l.cost_per_unit, l.iva_percent
       from public.invoice_lines l where l.id = any (v_ids) order by l.id
   loop
     if v_line.status <> 'draft' then
@@ -86,6 +99,11 @@ begin
     -- A case size nobody gave is never guessed: the line stays a draft.
     if v_line.sold_by = 'unit' and (coalesce(v_cases[v_pos], v_line.units_per_case) is null or coalesce(v_line.line_amount, v_line.cost_per_unit) is null) then
       v_skipped := v_skipped || jsonb_build_object('invoice_line_id', v_line.id, 'reason', 'CASE_SIZE_MISSING');
+      continue;
+    end if;
+    -- Nor is a rate.
+    if coalesce(v_ivas[v_pos], v_line.iva_percent) is null then
+      v_skipped := v_skipped || jsonb_build_object('invoice_line_id', v_line.id, 'reason', 'IVA_MISSING');
       continue;
     end if;
     update public.invoice_lines
@@ -188,6 +206,8 @@ declare
   v_prices numeric[] := '{}';
   v_reviews boolean[] := '{}';
   v_ivas integer[] := '{}';
+  v_asked boolean[] := '{}';
+  v_printed numeric[] := '{}';
   v_cases integer[] := '{}';
   v_amounts numeric[] := '{}';
   v_unit_prices numeric[] := '{}';
@@ -226,8 +246,11 @@ begin
     v_cases := array_append(v_cases, private.jsonb_int(v_line -> 'units_per_case', v_label || '.units_per_case', 1, 10000, false)::integer);
     v_amounts := array_append(v_amounts, private.jsonb_num(v_line -> 'line_amount', v_label || '.line_amount', 0, 99999999.99, 2, v_weights[v_idx] is null));
     v_unit_prices := array_append(v_unit_prices, private.jsonb_num(v_line -> 'final_unit_price', v_label || '.final_unit_price', 0.01, 999.99, 2, false));
-    -- The rate printed on the line, if any.
+    -- The rate printed on the line, if it is one of the three. Null = the caller asked and there is none, and then a new
+    -- product may have no rate until the owner says. A caller that knows nothing of rates leaves the key out.
     v_ivas := array_append(v_ivas, private.jsonb_int(v_line -> 'iva_percent', v_label || '.iva_percent', 4, 21, false)::integer);
+    v_asked := v_asked || (v_line ? 'iva_percent');
+    v_printed := array_append(v_printed, private.jsonb_num(v_line -> 'iva_printed', v_label || '.iva_printed', 0, 99.9, 1, false));
     v_markups := v_markups || coalesce(
       private.jsonb_num(v_line -> 'markup_percent', v_label || '.markup_percent', -99.99, 999.99, 2, false), 35.00);
     v_prices := array_append(v_prices, private.jsonb_num(
@@ -288,10 +311,9 @@ begin
        where id = v_product_id and not is_active;
     end if;
     select p.* into v_product from public.products p where p.id = v_product_id;
-    -- "Revisar" only when it matters: another rate than the product's, or a new product, not fruit or greens,
-    -- whose rate nobody printed; and a case size that is missing or not the usual one.
+    -- "Revisar" only when it matters: a case size that is missing or not the usual one, or a line that contradicts how
+    -- the product is sold. A doubtful rate is not in it: iva_printed and iva_percent say that, and it ends with the answer.
     v_reviews[v_idx] := v_reviews[v_idx]
-      or coalesce(v_ivas[v_idx] <> v_product.iva_percent, v_new and v_product.category_bracket::text not in ('Fruta', 'Verdura', 'Hortaliza'))
       or (v_product.sold_by = 'unit' and (v_weights[v_idx] is not null or coalesce(v_cases[v_idx], v_product.units_per_case) is null or coalesce(v_cases[v_idx] <> v_product.units_per_case, false)))
       or (v_product.sold_by = 'weight' and v_weights[v_idx] is null);
     if v_product.sold_by = 'weight' and v_weights[v_idx] is null then
@@ -306,13 +328,15 @@ begin
     insert into public.invoice_lines (
       invoice_id, supplier_id, product_id, raw_product_name, brand_name, crates_bought, total_weight_grams,
       cost_per_kg, markup_percent, final_retail_price_per_kg, needs_review, created_at, updated_at,
-      sold_by, iva_percent, units_per_case, line_amount, cost_per_unit, final_unit_price
+      sold_by, iva_percent, iva_printed, units_per_case, line_amount, cost_per_unit, final_unit_price
     )
     values (
       v_invoice_id, v_supplier_id, v_product_id, v_raw[v_idx], v_brands[v_idx], v_crates[v_idx], case when v_product.sold_by = 'weight' then v_weights[v_idx] end,
       case when v_product.sold_by = 'weight' then v_costs[v_idx] end, v_markups[v_idx],
       case when v_product.sold_by = 'weight' then v_prices[v_idx] end, v_reviews[v_idx], v_ts, v_ts,
-      v_product.sold_by, coalesce(v_ivas[v_idx]::smallint, v_product.iva_percent),
+      v_product.sold_by,
+      coalesce(v_ivas[v_idx]::smallint, case when v_asked[v_idx] and private.iva_unknown(v_product) then null else v_product.iva_percent end),
+      v_printed[v_idx],
       case when v_product.sold_by = 'unit' then coalesce(v_cases[v_idx], v_product.units_per_case) end,
       case when v_product.sold_by = 'unit' then v_amounts[v_idx] end,
       case when v_product.sold_by = 'unit' then round(v_amounts[v_idx] / (v_crates[v_idx] * coalesce(v_cases[v_idx], v_product.units_per_case)), 4) end,
@@ -357,6 +381,7 @@ declare
   v_case integer;
   v_unit_cost numeric;
   v_unit_price numeric;
+  v_product public.products;
   v_unit boolean := coalesce(p_payload ->> 'sold_by', 'weight') = 'unit';
 begin
   perform private.jsonb_require_object(p_payload, 'p_payload');
@@ -419,6 +444,7 @@ begin
    where id = v_product_id
      and not v_unit
      and (default_crate_weight_grams <> v_crate_weight or category_bracket <> v_category);
+  select p.* into v_product from public.products p where p.id = v_product_id;
 
   insert into public.invoices (supplier_id, source, invoice_date)
   values (v_supplier_id, 'manual', (now() at time zone 'Europe/Madrid')::date)
@@ -432,7 +458,9 @@ begin
   values (
     v_invoice_id, v_supplier_id, v_product_id, v_name, v_total_crates, v_total_weight,
     v_cost, v_markup, v_price, v_is_promo,
-    case when v_unit then 'unit' else 'weight' end, coalesce(v_iva, (select p.iva_percent from public.products p where p.id = v_product_id)),
+    case when v_unit then 'unit' else 'weight' end,
+    -- As in ingest_parsed_invoice: null for "he was asked and has not said", absent for a form that does not ask.
+    coalesce(v_iva, case when p_payload ? 'iva_percent' and private.iva_unknown(v_product) then null else v_product.iva_percent end),
     v_case, v_unit_cost, v_unit_price
   )
   returning id into v_line_id;
@@ -470,7 +498,7 @@ end;
 $$;
 
 -- Changes a published price without an invoice. Never touches stock; product_prices keeps the old one.
--- p_price: {price_per_kg} | {unit_price} | {offer: {units, price} | null}
+-- p_price: {price_per_kg} | {unit_price} | {offer: {units, price} | null}, and is_promo ("OFERTA") with any of them or alone.
 create or replace function public.set_product_price(p_product_id uuid, p_price jsonb)
 returns jsonb
 language plpgsql
@@ -482,6 +510,7 @@ declare
   v_product public.products;
   v_kg numeric;
   v_unit numeric;
+  v_promo boolean := null;
 begin
   perform private.jsonb_require_object(p_price, 'p_price');
   select p.* into v_product from public.products p where p.id = p_product_id for no key update;
@@ -490,9 +519,12 @@ begin
   end if;
   v_kg := private.jsonb_num(p_price -> 'price_per_kg', 'price_per_kg', 0.01, 999.99, 2, false);
   v_unit := private.jsonb_num(p_price -> 'unit_price', 'unit_price', 0.01, 999.99, 2, false);
+  if p_price ? 'is_promo' then
+    v_promo := private.jsonb_bool(p_price -> 'is_promo', 'is_promo');
+  end if;
   if (v_kg is not null and v_product.sold_by <> 'weight') or (v_unit is not null and v_product.sold_by <> 'unit')
      or (p_price ? 'offer' and v_product.sold_by <> 'unit')
-     or (v_kg is null and v_unit is null and not p_price ? 'offer') then
+     or (v_kg is null and v_unit is null and v_promo is null and not p_price ? 'offer') then
     perform private.invalid_payload('El precio no corresponde a cómo se vende el producto');
   end if;
   if p_price ? 'offer' then
@@ -506,15 +538,59 @@ begin
   perform set_config('huerta.price_source', case when v_kg is null and v_unit is null then 'offer' else 'direct' end, true);
   update public.products
      set current_retail_price_per_kg = coalesce(v_kg, current_retail_price_per_kg),
-         unit_price = v_product.unit_price, offer_units = v_product.offer_units, offer_price = v_product.offer_price
+         unit_price = v_product.unit_price, offer_units = v_product.offer_units, offer_price = v_product.offer_price,
+         is_promo = coalesce(v_promo, is_promo)
    where id = p_product_id;
   perform set_config('huerta.price_source', '', true);
   return (select to_jsonb(x) - 'id' from public.product_prices x where x.product_id = p_product_id order by x.id desc limit 1);
 end;
 $$;
 
+-- The owner's prices and costs in one read: every product, its price and since when, the price before it, and its
+-- last published purchase, which is the one record_sale takes the cost from. Printed costs, without tax.
+create or replace function public.price_book()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'product_id', p.id, 'name', p.name, 'category_bracket', p.category_bracket, 'sold_by', p.sold_by,
+           'is_active', p.is_active, 'is_promo', p.is_promo,
+           -- Null = nobody has said it yet.
+           'iva_percent', case when not private.iva_unknown(p) then p.iva_percent end,
+           'units_per_case', p.units_per_case, 'min_units', p.min_units,
+           'price_per_kg', nullif(p.current_retail_price_per_kg, 0), 'unit_price', p.unit_price,
+           'offer_units', p.offer_units, 'offer_price', p.offer_price,
+           'price_since', (select min(x.valid_from) from public.product_prices x where x.product_id = p.id and (b.id is null or (x.valid_from, x.id) > (b.valid_from, b.id))),
+           'before', case when b.id is not null then jsonb_build_object('price_per_kg', b.price_per_kg, 'unit_price', b.unit_price) end,
+           'last_purchase', case when l.id is not null then jsonb_build_object(
+             'invoice_line_id', l.id, 'cost_per_kg', l.cost_per_kg, 'cost_per_unit', l.cost_per_unit, 'iva_percent', l.iva_percent,
+             'supplier_name', s.name, 'invoice_date', i.invoice_date, 'published_at', l.published_at) end
+         ) order by p.name, p.id), '[]'::jsonb)
+    from public.products p
+    -- The last price that was not today's: an offer or a second delivery at the same price is no change.
+    left join lateral (
+      select x.* from public.product_prices x
+       where x.product_id = p.id and (x.price_per_kg, x.unit_price) is distinct from (nullif(p.current_retail_price_per_kg, 0), p.unit_price)
+       order by x.valid_from desc, x.id desc limit 1) b on true
+    left join lateral (
+      select il.* from public.invoice_lines il
+       where il.product_id = p.id and il.status = 'published'
+       order by il.published_at desc, il.created_at desc, il.id desc limit 1) l on true
+    left join public.invoices i on i.id = l.invoice_id
+    left join public.suppliers s on s.id = l.supplier_id
+$$;
+
+comment on function public.price_book() is
+  'Every product with its price, since when, the price before it, its rate and its last published purchase (cost as printed, '
+  'rate, supplier, invoice date). For the owner only: it holds costs.';
+
 revoke all on all functions in schema private from public;
 revoke all on function public.close_leftover_line(uuid, text) from public, anon, authenticated;
 revoke all on function public.set_product_price(uuid, jsonb) from public, anon, authenticated;
+revoke all on function public.price_book() from public, anon, authenticated;
+grant execute on function public.price_book() to service_role;
 grant execute on function public.close_leftover_line(uuid, text) to service_role;
 grant execute on function public.set_product_price(uuid, jsonb) to service_role;

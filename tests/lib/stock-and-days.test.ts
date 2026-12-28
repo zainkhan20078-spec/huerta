@@ -65,6 +65,14 @@ describe("adding up shops", () => {
     expect(totalShopDays([])).toEqual({ revenue: null, revenueWithout: [], tickets: null, ticketsWithout: [], grossMargin: null, marginWithout: [] });
   });
 
+  it("misses a shop whose total stands on a day that is not added up, or cannot be worked out", () => {
+    const saturday = shop(3, { day: "2026-12-26", state: "total", revenue: null, tickets: null, booking_id: ID, covers_from: "2026-12-26", covers_to: "2026-12-28" });
+    const monday = { ...saturday, day: "2026-12-28", revenue: 1204.8 };
+    expect(totalShopDays([shop(1, { revenue: 812.4 }), saturday])).toMatchObject({ revenue: 812.4, revenueWithout: [3] });
+    expect(totalShopDays([saturday, monday])).toMatchObject({ revenue: 1204.8, revenueWithout: [] });
+    expect(totalShopDays([{ ...monday, revenue: null }])).toMatchObject({ revenue: null, revenueWithout: [3] });
+  });
+
   it("says in words what a day without figures is", () => {
     const note = (state: ShopDay["state"], { today = false, part_day = false, typed = true } = {}) => shopDayNote({ state, today, part_day }, typed);
     expect(note("detail")).toBeNull();

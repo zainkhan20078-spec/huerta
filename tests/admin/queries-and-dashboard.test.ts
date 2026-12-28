@@ -1,16 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { OPEN_PUBLISHED_WINDOW_DAYS } from "@/lib/admin/drafts";
-import {
-  DailySalesRowSchema,
-  DraftRowSchema,
-  mapDailySalesRows,
-  mapDraftRow,
-  mapTransferRows,
-  openPublishedLines,
-  openPublishedSince,
-  TransferRowSchema,
-} from "@/lib/admin/query-parsers";
+import { DailySalesRowSchema, mapDailySalesRows, mapTransferRows, TransferRowSchema } from "@/lib/admin/dashboard-data";
+import { DraftRowSchema, mapDraftRow, openPublishedLines, openPublishedSince } from "@/lib/admin/query-parsers";
 import { uuid } from "./fixtures";
 
 describe("draft row parsing", () => {

@@ -61,7 +61,9 @@ describe("requireFeatureAt", () => {
 });
 
 describe("features agreed and not built", () => {
-  const PENDING: readonly FeatureKey[] = ["scale_sales", "cash_count", "scale_price_list", "shelf_count", "packaged_goods", "purchase_check", "buy_budget"];
+  const PENDING: readonly FeatureKey[] = [
+    "scale_sales", "cash_count", "scale_price_list", "shelf_count", "packaged_goods", "purchase_check", "product_tax", "direct_price", "buy_order", "buy_budget",
+  ];
 
   it("have their switch, stay out of the owner's menu and are off until somebody finishes them", () => {
     const pending = PENDING.filter((key) => FEATURES[key].pending);
@@ -72,7 +74,8 @@ describe("features agreed and not built", () => {
     }
     for (const key of PENDING) {
       expect(isFeatureKey(key)).toBe(true);
-      expect(FEATURES[key].defaultOn, key).toBe(true);
+      // Counting the drawer waits for the labour adviser; everything else is on once it is finished.
+      expect(FEATURES[key].defaultOn, key).toBe(key !== "cash_count");
       // Card and Bizum in the drawer, the scale total and the counts are for shops without a till too.
       expect(FEATURES[key].requires ?? [], key).not.toContain("till");
     }

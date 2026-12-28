@@ -1,4 +1,5 @@
 import type { CategoryBracket, InventoryRow, Product, ShopId, StockTransfer } from "@/lib/contracts";
+import { shownStock, type ShownStock } from "@/lib/stock";
 import type { LedgerEvent, PosInventoryResponse } from "./schemas";
 
 /**
@@ -24,10 +25,19 @@ import type { LedgerEvent, PosInventoryResponse } from "./schemas";
 /** grams remaining keyed by `${shopId}:${productId}` */
 export type InventoryGrams = Readonly<Record<string, number>>;
 
+/** What a row says when its stock is not current: show the last count and its date, or nothing. */
+export type StockBasis = Pick<InventoryRow, "basis" | "counted_at" | "counted_grams" | "counted_units" | "arrived_since">;
+/**
+ * The pairs of shop and product whose recorded stock is not current, keyed as InventoryGrams. A pair that
+ * is not here is current. The grams of one that is are "at most this": show shownStockOf(), never them.
+ */
+export type NotCurrentStock = Readonly<Record<string, StockBasis>>;
+
 export interface CatalogState {
   /** Active products only, sorted by name (es). */
   products: readonly Product[];
   inventory: InventoryGrams;
+  notCurrent: NotCurrentStock;
   maxLedgerId: number;
   appliedIds: ReadonlySet<number>;
   /** Ledger events applied on top of the current snapshot (all have id > maxLedgerId). */
@@ -49,8 +59,26 @@ export function inventoryFromRows(rows: readonly InventoryRow[]): InventoryGrams
   return out;
 }
 
+export function notCurrentFromRows(rows: readonly InventoryRow[]): NotCurrentStock {
+  const out: Record<string, StockBasis> = {};
+  for (const { shop_id, product_id, basis, counted_at, counted_grams, counted_units, arrived_since } of rows) {
+    if (basis !== undefined) out[inventoryKey(shop_id, product_id)] = { basis, counted_at, counted_grams, counted_units, arrived_since };
+  }
+  return out;
+}
+
+/** The recorded grams. On a screen use shownStockOf(): where stock is not current they would pass for stock. */
 export function stockGrams(inventory: InventoryGrams, shopId: ShopId, productId: string): number {
   return inventory[inventoryKey(shopId, productId)] ?? 0;
+}
+
+/**
+ * What to show as the stock of a product in a shop: the quantity, the last count, or that nothing is known.
+ *   stockLabel(shownStockOf(catalog, 3, product.id), product.default_crate_weight_grams)   // "contado ayer: 2,5 cajas"
+ */
+export function shownStockOf(state: Pick<CatalogState, "inventory" | "notCurrent">, shopId: ShopId, productId: string): ShownStock {
+  const remaining_grams = stockGrams(state.inventory, shopId, productId);
+  return shownStock({ shop_id: shopId, product_id: productId, remaining_grams, remaining_crates: 0, ...state.notCurrent[inventoryKey(shopId, productId)] });
 }
 
 export type StockLevel = "out" | "low" | "ok";
@@ -109,6 +137,7 @@ export function catalogFromSnapshot(
   let state: CatalogState = {
     products: sortProducts(snapshot.products.filter((p) => p.is_active)),
     inventory: inventoryFromRows(snapshot.inventory),
+    notCurrent: notCurrentFromRows(snapshot.inventory),
     maxLedgerId: snapshot.max_ledger_id,
     appliedIds: new Set<number>(),
     recentEvents: [],

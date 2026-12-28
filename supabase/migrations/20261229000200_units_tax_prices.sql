@@ -126,6 +126,17 @@ create or replace trigger products_log_price
   after insert or update of current_retail_price_per_kg, unit_price, offer_units, offer_price, is_active on public.products
   for each row execute function private.products_log_price();
 
+-- The price in force at a moment.
+create or replace function private.price_at(p_product_id uuid, p_at timestamptz)
+returns public.product_prices
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select x from public.product_prices x where x.product_id = p_product_id and x.valid_from <= p_at order by x.valid_from desc, x.id desc limit 1
+$$;
+
 insert into public.product_prices (product_id, valid_from, price_per_kg, unit_price, offer_units, offer_price, source)
 select p.id, p.updated_at, nullif(p.current_retail_price_per_kg, 0), p.unit_price, p.offer_units, p.offer_price, 'start'
   from public.products p
@@ -150,20 +161,30 @@ $$;
 -- 5. Invoice lines -----------------------------------------------------------------------
 alter table public.invoice_lines
   add column if not exists sold_by text not null default 'weight',
-  add column if not exists iva_percent smallint not null default 4,
+  add column if not exists iva_percent smallint default 4,
+  add column if not exists iva_printed numeric(4, 1),
   add column if not exists units_per_case integer,
   add column if not exists line_amount numeric(10, 2),
   add column if not exists cost_per_unit numeric(10, 4),
   add column if not exists final_unit_price numeric(10, 2),
   add column if not exists leftover_closed_at timestamptz,
-  add column if not exists leftover_closed_reason text;
+  add column if not exists leftover_closed_reason text,
+  -- PostgREST cannot compare two columns.
+  add column if not exists crates_left integer generated always as (crates_bought - crates_unloaded) stored;
+comment on column public.invoice_lines.iva_percent is
+  'The rate its cost is worked out with. Null on a draft = nobody has said: a product never published, not fruit, vegetables or greens. Such a line is not published.';
+comment on column public.invoice_lines.iva_printed is 'What the paper says, whatever it is; null = nothing. Kept to ask about it: it never changes iva_percent.';
+comment on column public.invoice_lines.crates_left is 'Crates bought and not left at any shop.';
 alter table public.invoice_lines alter column total_weight_grams drop not null;
 alter table public.invoice_lines alter column weight_per_crate_grams drop not null;
 alter table public.invoice_lines alter column cost_per_kg drop not null;
 alter table public.invoice_lines alter column final_retail_price_per_kg drop not null;
 
 alter table public.invoice_lines drop constraint if exists invoice_lines_iva_percent_check;
-alter table public.invoice_lines add constraint invoice_lines_iva_percent_check check (iva_percent in (4, 10, 21));
+alter table public.invoice_lines add constraint invoice_lines_iva_percent_check check (
+  iva_percent in (4, 10, 21) and (status <> 'published' or iva_percent is not null));
+alter table public.invoice_lines drop constraint if exists invoice_lines_iva_printed_check;
+alter table public.invoice_lines add constraint invoice_lines_iva_printed_check check (iva_printed >= 0);
 alter table public.invoice_lines drop constraint if exists invoice_lines_kind_check;
 alter table public.invoice_lines add constraint invoice_lines_kind_check check (
   case sold_by
@@ -184,6 +205,26 @@ alter table public.invoice_lines add constraint invoice_lines_leftover_check che
 create index if not exists invoice_lines_leftover_idx on public.invoice_lines (published_at desc)
   where status = 'published' and crates_unloaded < crates_bought and leftover_closed_at is null;
 
+-- "A published line is final" (invoice_lines_guard, the baseline) also for what makes its cost and its units.
+create or replace function private.invoice_lines_guard_cost()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if old.status = 'published' and (new.sold_by, new.iva_percent, new.units_per_case, new.line_amount, new.cost_per_unit)
+       is distinct from (old.sold_by, old.iva_percent, old.units_per_case, old.line_amount, old.cost_per_unit) then
+    raise exception 'INVOICE_LINE_PUBLISHED'
+      using detail = format('La línea %s ya está publicada: unidades, IVA y coste son definitivos', old.id), errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+create or replace trigger invoice_lines_guard_cost
+  before update of sold_by, iva_percent, units_per_case, line_amount, cost_per_unit on public.invoice_lines
+  for each row execute function private.invoice_lines_guard_cost();
+
 -- 6. Sale lines ----------------------------------------------------------------------------
 alter table public.sale_items
   add column if not exists units_sold integer,
@@ -201,22 +242,42 @@ alter table public.sale_items add constraint sale_items_kind_check check (
   or (num_nonnulls(grams_sold, price_per_kg_snapshot, cost_per_kg_snapshot, list_price_per_kg) = 0
       and units_sold > 0 and unit_price_snapshot >= 0 and num_nonnulls(offer_units, offer_price) in (0, 2)));
 comment on column public.sale_items.offer_units is 'The offer as charged, saved with the ticket: a later change of the offer never touches it.';
-comment on column public.sale_items.list_line_total is 'What the units would have cost at the price and offer in force when the line reached the server.';
+comment on column public.sale_items.list_line_total is 'What the units would have cost at the list price and offer (private.sale_items_snapshot).';
 
 -- The list price only. record_sale stores the cost with its own tax (the rate of the
 -- invoice line it comes from), so nothing is taxed twice.
+-- The list price is the one in force when the line reaches the server, as it always was; but a price the owner
+-- has changed directly since the sale was made (set_product_price, in the middle of a day) does not count
+-- against a ticket that was waiting for Wi-Fi: then it is the one in force at the sale.
 create or replace function private.sale_items_snapshot()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_kg numeric;
+  v_unit numeric;
+  v_offer_units integer;
+  v_offer_price numeric;
+  v_then public.product_prices;
 begin
+  select nullif(p.current_retail_price_per_kg, 0), p.unit_price, p.offer_units, p.offer_price
+    into v_kg, v_unit, v_offer_units, v_offer_price
+    from public.products p where p.id = new.product_id;
+  if (select bool_and(x.source in ('direct', 'offer')) from public.product_prices x where x.product_id = new.product_id and x.valid_from > new.created_at) then
+    v_then := private.price_at(new.product_id, new.created_at);
+    if v_then.id is not null then
+      v_kg := v_then.price_per_kg;
+      v_unit := v_then.unit_price;
+      v_offer_units := v_then.offer_units;
+      v_offer_price := v_then.offer_price;
+    end if;
+  end if;
   if new.units_sold is null then
-    select nullif(p.current_retail_price_per_kg, 0) into new.list_price_per_kg from public.products p where p.id = new.product_id;
+    new.list_price_per_kg := v_kg;
   else
-    select private.offer_total(new.units_sold, p.unit_price, p.offer_units, p.offer_price)
-      into new.list_line_total from public.products p where p.id = new.product_id;
+    new.list_line_total := private.offer_total(new.units_sold, v_unit, v_offer_units, v_offer_price);
   end if;
   return new;
 end;

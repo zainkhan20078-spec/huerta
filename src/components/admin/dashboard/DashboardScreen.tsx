@@ -1,5 +1,5 @@
 import { sold, todayState } from "@/lib/admin/dashboard";
-import type { DashboardDto } from "@/lib/admin/types";
+import type { DashboardDto } from "@/lib/admin/dashboard";
 import { PriceMismatches } from "./PriceMismatches";
 import { TodaySales, type NextSteps } from "./TodaySales";
 import { UnloadingLink } from "./UnloadingLink";

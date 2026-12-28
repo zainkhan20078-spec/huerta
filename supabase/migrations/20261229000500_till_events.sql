@@ -5,8 +5,8 @@
 -- adds its function; nothing here changes. Re-runnable.
 --
 -- Days are judged by when the entry was MADE, never by when it arrived: staff write for
--- their shop's current day and the opening day before it, and an entry may be up to
--- 7 days on its way. The owner goes back 30 days.
+-- their shop's current day and the opening day before it, the owner goes back 30 days. An
+-- entry may be up to 30 days on its way, as a ticket may; after 7 it is marked (till_events.late).
 -- =============================================================================
 
 create or replace function private.madrid_day(p_at timestamptz)
@@ -123,7 +123,7 @@ begin
   end if;
 
   v_made_on := private.madrid_day(v_event.occurred_at);
-  if v_event.occurred_at < now() - (case when v_event.actor = 'owner' then interval '30 days' else interval '7 days' end) then
+  if v_event.occurred_at < now() - interval '30 days' then
     raise exception 'ENTRY_TOO_OLD' using detail = format('Se hizo el %s', v_made_on), errcode = 'P0001';
   end if;
   if v_event.day > v_made_on

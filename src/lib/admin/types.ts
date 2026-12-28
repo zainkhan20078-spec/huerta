@@ -1,10 +1,9 @@
-import type { CategoryBracket, InvoiceStatus, ShopId, TransferStatus } from "@/lib/contracts";
+import type { CategoryBracket, InvoiceStatus, ShopId } from "@/lib/contracts";
 import type { Shop } from "@/lib/shops";
-import type { DashboardDay } from "./dashboard";
 
 /**
- * Serializable DTOs passed from the admin server components (queries.ts) to the
- * client components. Plain JSON only: no Dates, no Maps, no class instances.
+ * Serializable DTOs passed from the unloading page (queries.ts) to its client components.
+ * The dashboard's are in dashboard.ts. Plain JSON only: no Dates, no Maps, no class instances.
  */
 
 export type CratesByShop = Record<ShopId, number>;
@@ -67,49 +66,4 @@ export interface DraftWorkspaceDto {
    */
   openPublished: DraftLineDto[];
   shops: Shop[];
-}
-
-export interface DailyShopSalesDto {
-  day: string;
-  shop_id: ShopId;
-  tickets: number;
-  revenue: number;
-  avg_basket: number;
-  /** Over the lines that have a cost; null when none has one. */
-  gross_margin_eur: number | null;
-}
-
-/** A transfer on the dashboard: one that waits for the owner, or that was decided a moment ago. */
-export interface TransferDto {
-  id: string;
-  from_shop_id: ShopId;
-  to_shop_id: ShopId;
-  product_id: string;
-  product_name: string;
-  crates_requested: number;
-  grams_amount: number;
-  requested_at: string;
-  requested_by: string | null;
-  status: TransferStatus;
-}
-
-/** Today's lines of one shop × product charged at another price than the list price. */
-export interface PriceMismatchDto {
-  shop_id: number;
-  product_id: string;
-  product_name: string;
-  sold_price_per_kg: number;
-  list_price_per_kg: number;
-  lines: number;
-}
-
-export interface DashboardDto {
-  today: string;
-  /** ISO time of the figures. */
-  asOf: string;
-  shops: Shop[];
-  /** Newest first: today and the seven days before it, every shop in each. */
-  days: DashboardDay[];
-  priceMismatches: PriceMismatchDto[];
-  draftCount: number;
 }

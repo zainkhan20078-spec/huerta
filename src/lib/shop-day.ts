@@ -122,7 +122,10 @@ export function shopDayNote(day: Pick<ShopDay, "state" | "today" | "part_day">, 
 export interface ShopDaysTotal {
   /** null when no shop's money is known. */
   revenue: number | null;
-  /** Shops whose money is not in it. A closed shop is not missing. */
+  /**
+   * Shops whose money is not in it, or not all of it. A closed shop is not missing. Nor is a day whose total stands on
+   * another of the days added up; on its own it is.
+   */
   revenueWithout: number[];
   tickets: number | null;
   /** Shops whose tickets are not in it: the scale does not say how many. */
@@ -139,10 +142,10 @@ export function totalShopDays(days: readonly ShopDay[]): ShopDaysTotal {
   const known = open.flatMap((d) => (d.revenue === null ? [] : [d.revenue]));
   const tickets = open.flatMap((d) => (d.tickets === null ? [] : [d.tickets]));
   const margins = open.flatMap((d) => (d.gross_margin_eur === null ? [] : [d.gross_margin_eur]));
+  const bookedElsewhere = (d: ShopDay) => d.booking_id !== null && open.some((other) => other.booking_id === d.booking_id && other.revenue !== null);
   return {
     revenue: known.length === 0 ? null : sumEur(known),
-    // A day inside a total that covers two days has its money on the other one.
-    revenueWithout: shops(open.filter((d) => d.revenue === null && d.booking_id === null)),
+    revenueWithout: shops(open.filter((d) => d.revenue === null && !bookedElsewhere(d))),
     tickets: tickets.length === 0 ? null : tickets.reduce((sum, n) => sum + n, 0),
     ticketsWithout: shops(open.filter((d) => d.tickets === null)),
     grossMargin: margins.length === 0 ? null : sumEur(margins),

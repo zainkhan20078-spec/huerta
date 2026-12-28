@@ -40,6 +40,8 @@ create table if not exists public.till_events (
   clock_offset interval not null default '0',
   payload jsonb not null,
   result jsonb,
+  -- An evening without a network is not late; more than a week on its way is.
+  late boolean not null generated always as (received_at - occurred_at > interval '7 days') stored,
   constraint till_events_kind_format check (kind ~ '^[a-z][a-z_]{0,40}$'),
   constraint till_events_actor_check check (actor in ('staff', 'owner')),
   constraint till_events_unsent_check check (unsent_sales >= 0)

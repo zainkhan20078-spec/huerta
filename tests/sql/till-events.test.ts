@@ -86,10 +86,14 @@ describe("which day, judged by when it was made and never by when it arrives", (
     await expectRpcError(submit(body({ ...(await made(-2, "08:00")), day: day(-7) })), "ENTRY_DAY_NOT_ALLOWED");
   });
 
-  it("takes an entry up to 7 days on its way from staff; the owner goes back 30 days", async () => {
-    const old = { ...(await made(-9, "21:00")), day: day(-9) };
-    await expectRpcError(submit(body(old)), "ENTRY_TOO_OLD");
-    await submit(body({ ...old, actor: "owner" }));
+  it("takes an entry up to 30 days on its way, and marks it as late after a week; the owner goes back 30 days", async () => {
+    const late = async (n: number) => {
+      const event = body({ ...(await made(n, "12:00")), day: day(n) });
+      await submit(event);
+      return value<boolean>(db, "(select late from public.till_events where event_id = $1)", [event.event_id]);
+    };
+    expect([await late(-1), await late(-6), await late(-9), await late(-28)]).toEqual([false, false, true, true]);
+    await expectRpcError(submit(body({ ...(await made(-32, "12:00")), day: day(-32) })), "ENTRY_TOO_OLD");
     await submit(body({ actor: "owner", day: day(-30) }));
     await expectRpcError(submit(body({ actor: "owner", day: day(-31) })), "ENTRY_DAY_NOT_ALLOWED");
   });

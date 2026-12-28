@@ -1,6 +1,6 @@
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { keepTogether } from "@/lib/admin/figures";
-import type { PriceMismatchDto } from "@/lib/admin/types";
+import type { PriceMismatchDto } from "@/lib/admin/dashboard";
 import { offListReason } from "@/lib/day-close/review";
 import { toCents } from "@/lib/money";
 import type { Shop } from "@/lib/shops";

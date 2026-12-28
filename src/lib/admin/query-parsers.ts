@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { CategoryBracketSchema, INVOICE_STATUSES, isShopId, TRANSFER_STATUSES, type ShopId } from "@/lib/contracts";
-import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
+import { CategoryBracketSchema, INVOICE_STATUSES, isShopId, type ShopId } from "@/lib/contracts";
+import { DbId, DbInt, DbNum, firstIfArray } from "@/lib/supabase/values";
 import { OPEN_PUBLISHED_WINDOW_DAYS, remainingCrates, sumCratesByShop } from "./drafts";
-import type { DailyShopSalesDto, DraftLineDto, TransferDto } from "./types";
+import type { DraftLineDto } from "./types";
 
 /**
  * Zod schemas + mappers for the PostgREST rows read by queries.ts. Pure (no I/O) so
@@ -11,11 +11,6 @@ import type { DailyShopSalesDto, DraftLineDto, TransferDto } from "./types";
 
 /** shops.id of an unloading event: the foreign key only allows shops 1..3. */
 const DbShopId = DbInt.pipe(z.custom<ShopId>((n) => isShopId(n), "shop_id must be 1, 2 or 3"));
-
-/** Many-to-one embeds arrive as an object; tolerate a one-element array too. */
-function firstIfArray(v: unknown): unknown {
-  return Array.isArray(v) ? (v[0] ?? null) : v;
-}
 
 const ProductEmbed = z.object({
   name: z.string(),
@@ -127,73 +122,4 @@ export function openPublishedSince(now: Date): string {
  */
 export function openPublishedLines(lines: readonly DraftLineDto[]): DraftLineDto[] {
   return lines.filter((l) => l.status === "published" && remainingCrates(l) > 0);
-}
-
-/** Rows of daily_shop_sales() (§S7). */
-export const DailySalesRowSchema = z.object({
-  day: z.string(),
-  shop_id: DbInt,
-  tickets: DbInt,
-  revenue: DbNum,
-  avg_basket: DbNum,
-  /** null when none of the day's lines had a cost snapshot (product never costed). */
-  gross_margin_eur: DbNum.nullable(),
-});
-
-/**
- * Rows of daily_shop_sales(); shops outside 1..3 are ignored. The margin is summed over the
- * lines that have a cost: of a day without any, it is not known (null), never 0 €.
- */
-export function mapDailySalesRows(rows: ReadonlyArray<z.infer<typeof DailySalesRowSchema>>): DailyShopSalesDto[] {
-  const out: DailyShopSalesDto[] = [];
-  for (const r of rows) {
-    if (!isShopId(r.shop_id)) continue;
-    out.push({
-      day: r.day.slice(0, 10),
-      shop_id: r.shop_id,
-      tickets: r.tickets,
-      revenue: r.revenue,
-      avg_basket: r.avg_basket,
-      gross_margin_eur: r.gross_margin_eur,
-    });
-  }
-  return out;
-}
-
-export const TRANSFERS_SELECT = "id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, status, requested_at, requested_by, products(name)";
-
-export const TransferRowSchema = z.object({
-  id: DbId,
-  from_shop_id: DbInt,
-  to_shop_id: DbInt,
-  product_id: DbId,
-  crates_requested: DbInt,
-  grams_amount: DbInt,
-  status: z.enum(TRANSFER_STATUSES),
-  requested_at: z.string(),
-  requested_by: z.string().nullable(),
-  products: z.preprocess(firstIfArray, z.object({ name: z.string() }).nullable()).optional(),
-});
-
-/** Transfer requests; rows naming a shop outside 1..3 are ignored. */
-export function mapTransferRows(rows: ReadonlyArray<z.infer<typeof TransferRowSchema>>): TransferDto[] {
-  const out: TransferDto[] = [];
-  for (const r of rows) {
-    const from = r.from_shop_id;
-    const to = r.to_shop_id;
-    if (!isShopId(from) || !isShopId(to)) continue;
-    out.push({
-      id: r.id,
-      from_shop_id: from,
-      to_shop_id: to,
-      product_id: r.product_id,
-      product_name: r.products?.name ?? "Producto",
-      crates_requested: r.crates_requested,
-      grams_amount: r.grams_amount,
-      requested_at: r.requested_at,
-      requested_by: r.requested_by,
-      status: r.status,
-    });
-  }
-  return out;
 }

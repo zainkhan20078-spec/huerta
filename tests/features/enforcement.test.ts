@@ -13,7 +13,7 @@ import { GET as inventory } from "@/app/api/pos/inventory/route";
 import { POST as sales } from "@/app/api/pos/sales/route";
 import { POST as spoilage } from "@/app/api/pos/spoilage/route";
 import { POST as transfers } from "@/app/api/pos/transfers/route";
-import { loadDashboard } from "@/lib/admin/queries";
+import { loadDashboard } from "@/lib/admin/dashboard-data";
 import type { RecordSaleRequest, ShopId } from "@/lib/contracts";
 import { DEMO_SERVICE_ROLE_KEY } from "@/lib/demo/config";
 import type { FeatureKey } from "@/lib/features/registry";

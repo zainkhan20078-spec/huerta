@@ -193,13 +193,15 @@ export type Database = {
           updated_at: string;
           published_at: string | null;
           sold_by: string;
-          iva_percent: number;
+          iva_percent: number | null;
+          iva_printed: number | null;
           units_per_case: number | null;
           line_amount: number | null;
           cost_per_unit: number | null;
           final_unit_price: number | null;
           leftover_closed_at: string | null;
           leftover_closed_reason: string | null;
+          crates_left: number | null;
         };
         Insert: {
           id?: string;
@@ -223,13 +225,15 @@ export type Database = {
           updated_at?: string;
           published_at?: string | null;
           sold_by?: string;
-          iva_percent?: number;
+          iva_percent?: number | null;
+          iva_printed?: number | null;
           units_per_case?: number | null;
           line_amount?: number | null;
           cost_per_unit?: number | null;
           final_unit_price?: number | null;
           leftover_closed_at?: string | null;
           leftover_closed_reason?: string | null;
+          crates_left?: never;
         };
         Update: {
           id?: string;
@@ -253,13 +257,15 @@ export type Database = {
           updated_at?: string;
           published_at?: string | null;
           sold_by?: string;
-          iva_percent?: number;
+          iva_percent?: number | null;
+          iva_printed?: number | null;
           units_per_case?: number | null;
           line_amount?: number | null;
           cost_per_unit?: number | null;
           final_unit_price?: number | null;
           leftover_closed_at?: string | null;
           leftover_closed_reason?: string | null;
+          crates_left?: never;
         };
         Relationships: [
           {
@@ -1055,6 +1061,7 @@ export type Database = {
           clock_offset: string;
           payload: Json;
           result: Json | null;
+          late: boolean;
         };
         Insert: {
           event_id: string;
@@ -1069,6 +1076,7 @@ export type Database = {
           clock_offset?: string;
           payload: Json;
           result?: Json | null;
+          late?: never;
         };
         Update: {
           event_id?: string;
@@ -1083,6 +1091,7 @@ export type Database = {
           clock_offset?: string;
           payload?: Json;
           result?: Json | null;
+          late?: never;
         };
         Relationships: [
           {
@@ -1585,6 +1594,10 @@ export type Database = {
       };
       set_product_price: {
         Args: { p_product_id: string; p_price: Json };
+        Returns: Json;
+      };
+      price_book: {
+        Args: Record<PropertyKey, never>;
         Returns: Json;
       };
       submit_till_event: {

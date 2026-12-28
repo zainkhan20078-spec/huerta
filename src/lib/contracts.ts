@@ -45,6 +45,16 @@ export const IVA_RATES = [4, 10, 21] as const;
 export type IvaRate = (typeof IVA_RATES)[number];
 export const IvaRateSchema = z.union([z.literal(4), z.literal(10), z.literal(21)]);
 
+/**
+ * The rate of a line that is sent to the database. The key left out = this screen does not ask about rates, and the
+ * product keeps its own. null = it asked, and nobody has said: a new product that is not fruit, vegetables or greens
+ * then has no rate, and publish_invoice_lines skips it (IVA_MISSING) until somebody does.
+ */
+const AskedIvaSchema = IvaRateSchema.nullable().optional();
+
+/** What the paper says, whatever it is ("5 %"): kept beside the rate to ask about it. */
+export const PrintedIvaSchema = z.number().min(0).max(99.9).nullable().optional();
+
 /** Categories the AI invoice parser may emit (per spec). Subset of CATEGORY_BRACKETS. */
 export const AI_CATEGORY_BRACKETS = ["Fruta", "Verdura", "Hortaliza", "Otros"] as const;
 export const AiCategoryBracketSchema = z.enum(AI_CATEGORY_BRACKETS);
@@ -314,6 +324,8 @@ export const ParsedInvoiceLineSchema = z.object({
   cost_per_kg: z.number(),
   /** 35 % markup on the cost with IVA + recargo (applyMarkup); cost_per_kg stays as printed. */
   suggested_retail_price: z.number(),
+  iva_percent: AskedIvaSchema,
+  iva_printed: PrintedIvaSchema,
 });
 export type ParsedInvoiceLine = z.infer<typeof ParsedInvoiceLineSchema>;
 
@@ -390,6 +402,8 @@ export const PublishItemSchema = z.object({
   markup_percent: MarkupPercentSchema,
   final_retail_price_per_kg: PricePerKgSchema,
   is_promo: z.boolean(),
+  /** The rate chosen on the card; the product has it from then on. Left out = the line's own. */
+  iva_percent: IvaRateSchema.optional(),
 });
 export const PublishDraftsInputSchema = z.object({
   items: z.array(PublishItemSchema).min(1).max(500),
@@ -408,5 +422,6 @@ export const ManualItemInputSchema = z.object({
   final_retail_price_per_kg: PricePerKgSchema,
   is_promo: z.boolean(),
   supplier_name: z.string().trim().max(120).nullable(),
+  iva_percent: AskedIvaSchema,
 });
 export type ManualItemInput = z.infer<typeof ManualItemInputSchema>;

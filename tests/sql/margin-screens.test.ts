@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { dayMeasures, type DashboardSales } from "@/lib/admin/dashboard";
-import { loadDashboard } from "@/lib/admin/queries";
+import { loadDashboard } from "@/lib/admin/dashboard-data";
 import { loadDayClose } from "@/lib/day-close/data";
 import { dayShopTable } from "@/lib/day-close/shop-table";
 import { lineTotal } from "@/lib/money";
