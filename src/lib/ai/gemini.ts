@@ -3,6 +3,7 @@ import { GoogleGenAI, type GenerateContentParameters, type Part } from "@google/
 import type { z } from "zod";
 import { demoStructuredOutput } from "../demo/ai-responder";
 import { isDemoAi } from "../demo/config";
+import { publicDemoStructuredOutput } from "../public-demo/scan";
 import { isPublicDemo } from "../public-demo/state";
 import { ConfigError, getGeminiEnv } from "../env";
 import { log, zodSummary } from "../log";
@@ -237,7 +238,8 @@ async function callOnce<S extends z.ZodType>(
  */
 export async function generateStructured<S extends z.ZodType>(opts: GenerateStructuredOptions<S>, deps: GenerateStructuredDeps = {}): Promise<z.infer<S>> {
   // Public demo: canned answers even if a key is set, so visitors never reach Gemini.
-  if (deps.client === undefined && (isDemoAi() || (await isPublicDemo()))) return validateOutput(demoStructuredOutput(opts), opts.zodSchema, opts.label);
+  if (deps.client === undefined && (await isPublicDemo())) return validateOutput(await publicDemoStructuredOutput(opts), opts.zodSchema, opts.label);
+  if (deps.client === undefined && isDemoAi()) return validateOutput(demoStructuredOutput(opts), opts.zodSchema, opts.label);
   const client = deps.client ?? getGenAI();
   const model = deps.model ?? readGeminiEnv().model;
   const sleep = deps.sleep ?? defaultSleep;

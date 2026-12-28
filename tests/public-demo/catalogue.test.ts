@@ -1,0 +1,286 @@
+import { existsSync, readFileSync } from "node:fs";
+import type { PGlite } from "@electric-sql/pglite";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { computeForecast } from "@/lib/forecast/advisor";
+import { demoImageSlugs } from "@/lib/public-demo/image-files";
+import { loadForecastInputs } from "@/lib/forecast/data";
+import type { ServiceClient } from "@/lib/supabase/server";
+import { one, readSql, rows } from "../sql/helpers";
+import { clientFor, markedProject, scalar } from "./harness";
+
+/**
+ * The demo's catalogue and its trade: invented prices, a calendar it follows, days that add
+ * up to the gram and something to act on when closing them. The clock is faked, so the
+ * database's now() is whatever date a test needs.
+ */
+
+/** Sets the clock of both JavaScript and PGlite. */
+const clockAt = (iso: string) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(iso));
+};
+
+/** Simulates up to the faked now, as visits would. */
+async function catchUp(pg: PGlite): Promise<void> {
+  for (let i = 0; i < 80; i++) {
+    await pg.exec("update public.public_demo_state set last_tick_at = null where id");
+    const result = await scalar<{ status: string; caught_up?: boolean }>(pg, "public.public_demo_tick(300)");
+    expect(result.status).toBe("ok");
+    if (result.caught_up) return;
+  }
+  throw new Error("never caught up");
+}
+
+/** The simulator draws from a secret salt: pinned, so every run trades the same. */
+const salt = process.env.DEMO_SALT ?? "5f0c2a1e-7b4d-4c3a-9e11-2d6a8b9c0f13";
+
+async function demoAt(iso: string): Promise<PGlite> {
+  clockAt(iso);
+  const pg = await markedProject();
+  await pg.exec(`update public.public_demo_state set id_salt = '${salt}' where id`);
+  await catchUp(pg);
+  return pg;
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const DAY = (column: string) => `(${column} at time zone 'Europe/Madrid')::date`;
+
+describe("catalogue", () => {
+  let pg: PGlite;
+  beforeAll(async () => {
+    pg = await demoAt("2027-03-10T12:00:00Z");
+  }, 300_000);
+  afterAll(async () => {
+    await pg.close();
+  });
+
+  it("has about 120 products on sale at any time of year, sold by weight, some only in season", async () => {
+    const all = await one<{ total: number; active: number }>(pg, "select count(*)::int as total, count(*) filter (where is_active)::int as active from public.products");
+    expect(all.total).toBeGreaterThanOrEqual(135);
+    expect(all.active).toBeGreaterThanOrEqual(100);
+    expect(all.active).toBeLessThan(all.total);
+  });
+
+  it("charges and pays nothing that supabase/seed.sql or the local fixtures say for that product", async () => {
+    const seed = readSql("supabase/seed.sql");
+    const fixtures = readFileSync("src/lib/demo/ai-fixtures.ts", "utf8");
+    const theirs = new Map<string, number[]>();
+    const add = (name: string, ...values: number[]) => theirs.set(name.toLowerCase(), [...(theirs.get(name.toLowerCase()) ?? []), ...values]);
+    // products: (id, name, category, crate, price, active); published lines: (name, raw, brand, crates, grams, cost, price, …)
+    for (const m of seed.matchAll(/\('b1[0-9a-f-]+',\s*'([^']+)',\s*'[^']+',\s*\d+,\s*([\d.]+)/g)) add(m[1], Number(m[2]));
+    for (const m of seed.matchAll(/\('([^']+)',\s*'[^']+',\s*(?:null|'[^']*'),\s*\d+,\s*\d+,\s*([\d.]+),\s*([\d.]+)/g)) add(m[1], Number(m[2]), Number(m[3]));
+    for (const m of seed.matchAll(/'normalized_product_name', '([^']+)',[\s\S]*?'cost_per_kg', ([\d.]+), 'final_retail_price_per_kg', ([\d.]+)/g)) add(m[1], Number(m[2]), Number(m[3]));
+    for (const m of fixtures.matchAll(/^\s+"?([^":{]+?)"?: \{ category: "[^"]+", crateKg: \d+, costPerKg: ([\d.]+)/gm)) add(m[1], Number(m[2]));
+    expect(theirs.size).toBeGreaterThan(20);
+
+    const ours = await rows<{ name: string; price: string; cost: string }>(
+      pg,
+      "select p.name, p.current_retail_price_per_kg::text as price, d.cost_per_kg::text as cost from public.products p join public.public_demo_products d on d.product_id = p.id",
+    );
+    let compared = 0;
+    for (const p of ours) {
+      const values = theirs.get(p.name.toLowerCase());
+      if (!values) continue;
+      compared++;
+      expect([p.name, values.includes(Number(p.price)), values.includes(Number(p.cost))]).toEqual([p.name, false, false]);
+      expect(Number(p.cost)).toBeLessThan(Number(p.price));
+    }
+    expect(compared).toBeGreaterThan(20);
+    for (const { name } of await rows<{ name: string }>(pg, "select name from public.suppliers")) expect(seed).not.toContain(name);
+  });
+
+  it("has a few strong sellers and a long tail, and the usual order for most products", async () => {
+    const sold = await rows<{ g: number }>(pg, "select sum(grams_sold)::int as g from public.sale_items group by product_id order by 1 desc");
+    const total = sold.reduce((a, r) => a + r.g, 0);
+    const top = sold.slice(0, 12).reduce((a, r) => a + r.g, 0);
+    expect(top / total).toBeGreaterThan(0.3);
+    expect(sold.filter((r) => r.g < sold[0].g / 20).length).toBeGreaterThan(30);
+    expect(
+      await scalar<number>(pg, "(select (count(distinct b.product_id) * 100 / count(distinct p.id))::int from public.products p left join public.purchase_baselines b on b.product_id = p.id where p.is_active)"),
+    ).toBeGreaterThanOrEqual(75);
+  });
+
+  it("gives a product a picture only when its file is there, and after a reset too", async () => {
+    const paths = () => rows<{ name: string; image_url: string }>(pg, "select name, image_url from public.products where image_url is not null order by name");
+    expect(await paths()).toEqual([]);
+    const slugs = "array['brocoli','platano-de-canarias','pimiento-de-padron','judia-de-embun','nispero','no-such-product']";
+    await pg.exec("update public.public_demo_state set last_tick_at = now(), simulated_until = now() where id");
+    await pg.exec(`select public.public_demo_tick(1, ${slugs})`);
+    const expected = [
+      ["Brócoli", "brocoli"],
+      ["Judía de Embún", "judia-de-embun"],
+      ["Níspero", "nispero"],
+      ["Pimiento de Padrón", "pimiento-de-padron"],
+      ["Plátano de Canarias", "platano-de-canarias"],
+    ].map(([name, slug]) => ({ name, image_url: `/demo/products/${slug}.webp` }));
+    expect(await paths()).toEqual(expected);
+    await pg.exec("update public.public_demo_state set last_tick_at = null where id; select public.public_demo_tick(1)");
+    expect(await paths()).toEqual(expected);
+    await pg.exec("select public.public_demo_reset()");
+    expect(await paths()).toEqual(expected);
+    // With the files of this checkout: every path has one, and every file has a product.
+    const files = demoImageSlugs();
+    await pg.exec(`update public.public_demo_state set last_tick_at = null where id`);
+    await pg.query("select public.public_demo_tick(1, $1::text[])", [files]);
+    const set = await paths();
+    for (const p of set) expect([p.name, existsSync(`public${p.image_url}`)]).toEqual([p.name, true]);
+    expect(set.map((p) => p.image_url.slice("/demo/products/".length, -".webp".length)).sort()).toEqual(files);
+  }, 300_000);
+
+  it("stays well inside the API's 1000-row answers", async () => {
+    // What the till, the dashboard and the advisor read in one go: products, then products by shop.
+    expect(await scalar<number>(pg, "(select count(*)::int from public.products)")).toBeLessThan(500);
+    expect(await scalar<number>(pg, "(select count(*)::int from public.v_shop_live_inventory where is_active)")).toBeLessThan(1000);
+    expect(await scalar<number>(pg, "(select count(*)::int from public.report_sales_by_product_shop((now() at time zone 'Europe/Madrid')::date - 1))")).toBeLessThan(1000);
+  });
+
+  it("sells in multiples of 5 g, in basket weights that depend on the product", async () => {
+    expect(await scalar<number>(pg, "(select count(*)::int from public.inventory_ledger where grams_delta % 5 <> 0 and movement_type <> 'unloading')")).toBe(0);
+    const average = (name: string) =>
+      scalar<number>(pg, `(select avg(i.grams_sold)::int from public.sale_items i join public.products p on p.id = i.product_id where p.name = '${name}' and i.grams_sold <= 6000)`);
+    expect(await average("Patata")).toBeGreaterThan(3 * (await average("Ajo")));
+  });
+});
+
+describe("several weeks of trade", () => {
+  let pg: PGlite;
+  // Around the new year: closed days (25 December, 1 and 6 January) and the Nochevieja rush.
+  beforeAll(async () => {
+    pg = await demoAt("2026-12-23T23:00:00Z");
+    for (const day of ["2026-12-30", "2027-01-06", "2027-01-13"]) {
+      clockAt(`${day}T23:00:00Z`);
+      await catchUp(pg);
+    }
+  }, 600_000);
+  afterAll(async () => {
+    await pg.close();
+  });
+
+  it("reconciles every day, product and shop to the gram, from the records of each movement", async () => {
+    const wrong = await rows(
+      pg,
+      `with moves as (
+         select ${DAY("e.created_at")} as day, e.shop_id, l.product_id,
+                (e.confirmed_crates::bigint * l.total_weight_grams / l.crates_bought) as grams
+           from public.unloading_events e join public.invoice_lines l on l.id = e.invoice_line_id
+          where e.posted_to_ledger_at is not null
+         union all select ${DAY("s.created_at")}, s.shop_id, i.product_id, -i.grams_sold
+           from public.sale_items i join public.sales s on s.id = i.sale_id
+         union all select ${DAY("t.resolved_at")}, t.to_shop_id, t.product_id, t.grams_amount from public.stock_transfers t where t.status = 'approved'
+         union all select ${DAY("t.resolved_at")}, t.from_shop_id, t.product_id, -t.grams_amount from public.stock_transfers t where t.status = 'approved'
+         union all select ${DAY("w.created_at")}, w.shop_id, w.product_id, w.grams_delta from public.inventory_ledger w where w.movement_type = 'spoilage'
+       ),
+       expected as (select day, shop_id, product_id, sum(grams) as grams from moves group by 1, 2, 3),
+       ledger as (select ${DAY("created_at")} as day, shop_id, product_id, sum(grams_delta) as grams from public.inventory_ledger group by 1, 2, 3)
+       select * from expected e full join ledger l using (day, shop_id, product_id) where e.grams is distinct from l.grams limit 5`,
+    );
+    expect(wrong).toEqual([]);
+    expect(await scalar<number>(pg, `(select count(distinct ${DAY("created_at")})::int from public.sales)`)).toBeGreaterThanOrEqual(24);
+  });
+
+  it("trades on every day the calendar leaves open, and on no other", async () => {
+    const days = await rows<{ day: string; closed: boolean; movements: number }>(
+      pg,
+      `select d::date::text as day, exists (select 1 from public.calendar_events c where c.event_date = d::date and c.shops_closed) as closed,
+              (select count(*)::int from public.inventory_ledger l where ${DAY("l.created_at")} = d::date) as movements
+         from generate_series(date '2026-12-17', date '2027-01-12', interval '1 day') as d`,
+    );
+    expect(days.filter((d) => d.closed).map((d) => d.day)).toEqual(["2026-12-25", "2027-01-01", "2027-01-06"]);
+    for (const d of days) expect([d.day, d.movements > 0]).toEqual([d.day, !d.closed]);
+  });
+
+  it("leaves something to act on when closing each open day, and not too much", async () => {
+    const days = await rows<{ day: string; negative: number; soldout: number; high: number; offlist: number; waste: number }>(
+      pg,
+      `with per as (
+         select ${DAY("l.created_at")} as day, l.shop_id, l.product_id, sum(l.grams_delta) as change,
+                coalesce(sum(l.grams_delta) filter (where l.grams_delta > 0), 0) as came_in,
+                coalesce(-sum(l.grams_delta) filter (where l.movement_type = 'spoilage'), 0) as waste,
+                bool_or(l.movement_type = 'sale') as sold
+           from public.inventory_ledger l group by 1, 2, 3
+       ),
+       closing as (
+         select *, sum(change) over (partition by shop_id, product_id order by day) as closing from per
+       )
+       select day::text,
+              count(*) filter (where closing < 0 and sold)::int as negative,
+              count(*) filter (where closing between 0 and 99 and sold)::int as soldout,
+              count(*) filter (where waste >= 500 and waste > 0.05 * (closing - change + came_in))::int as high,
+              (select coalesce(sum(m.lines), 0)::int from public.daily_price_mismatches(day) m) as offlist,
+              count(*) filter (where waste > 0)::int as waste
+         from closing where day < date '2027-01-13' group by day order by day`,
+    );
+    expect(days.length).toBeGreaterThanOrEqual(23);
+
+    const between = (values: number[], low: number, high: number) => {
+      // "Most days": at least 9 in 10 within the range, and never absurd.
+      expect(values.filter((v) => v >= low && v <= high).length).toBeGreaterThanOrEqual(Math.ceil(values.length * 0.9));
+      expect(Math.max(...values)).toBeLessThanOrEqual(high * 2);
+    };
+    between(days.map((d) => d.negative), 1, 6);
+    between(days.map((d) => d.soldout), 1, 22); // about 1 in 20 of the product and shop pairs
+    between(days.map((d) => d.high), 1, 6);
+    between(days.map((d) => d.offlist), 1, 12);
+    between(days.map((d) => d.waste), 4, 30);
+  });
+
+  it("sells more on Fridays than on Tuesdays, and far more grapes before Nochevieja", async () => {
+    const grams = (day: string, like = "%") =>
+      scalar<number>(
+        pg,
+        `(select coalesce(sum(i.grams_sold), 0)::int from public.sale_items i join public.products p on p.id = i.product_id
+           where p.name like '${like}' and ${DAY("i.created_at")} = date '${day}')`,
+      );
+    expect(await grams("2027-01-08")).toBeGreaterThan(1.25 * (await grams("2027-01-12")));
+    expect(await grams("2026-12-30", "Uva Blanca")).toBeGreaterThan(1.5 * (await grams("2027-01-12", "Uva Blanca")));
+  });
+});
+
+describe("the buying recommendation", () => {
+  async function recommendation(pg: PGlite, day: string) {
+    const { rows: inputs, events } = await loadForecastInputs(clientFor(pg) as unknown as ServiceClient, day);
+    return computeForecast(day, inputs, events);
+  }
+
+  it.each([
+    ["a normal weekday", "2027-03-10T05:00:00Z", "2027-03-10", 1],
+    ["a Friday", "2027-03-12T05:00:00Z", "2027-03-12", 1.3],
+    ["the days before Nochevieja", "2026-12-29T05:00:00Z", "2026-12-29", 0.85],
+    ["the days before Reyes", "2027-01-04T05:00:00Z", "2027-01-04", 0.85],
+  ])("is sensible for %s", async (_what, now, day, weekdayFactor) => {
+    const pg = await demoAt(now);
+    try {
+      // Right after the nightly reset.
+      expect(await scalar<string>(pg, "public.public_demo_reset()")).toBe("reset");
+      const forecast = await recommendation(pg, day);
+      expect(forecast.closed).toBeNull();
+      expect(forecast.day_of_week_factor).toBe(weekdayFactor);
+      expect(forecast.products.length).toBeGreaterThan(90);
+      // Something to order, differences with the usual order, but not everything out of line.
+      expect(forecast.products.filter((p) => p.recommended_crates > 0).length).toBeGreaterThan(8);
+      expect(forecast.alerts.length).toBeGreaterThan(5);
+      // (A fiesta alerts every product; differences with the usual order must not.)
+      expect(forecast.alerts.filter((p) => p.alert_reasons.includes("baseline_delta")).length).toBeLessThan(forecast.products.length * 0.7);
+      for (const p of forecast.products) expect([p.product_name, p.recommended_crates <= 60]).toEqual([p.product_name, true]);
+      if (day === "2026-12-29") {
+        const grapes = forecast.products.find((p) => p.product_name === "Uva Blanca")!;
+        expect(grapes.fiesta_multiplier).toBe(3.5);
+      }
+    } finally {
+      await pg.close();
+    }
+  }, 300_000);
+
+  it("says the shops are closed on a closed day", async () => {
+    const pg = await demoAt("2027-01-01T11:00:00Z");
+    try {
+      expect(await recommendation(pg, "2027-01-01")).toMatchObject({ closed: { event_name: "Año Nuevo" }, products: [] });
+      expect(await scalar<number>(pg, `(select count(*)::int from public.sales where ${DAY("created_at")} = date '2027-01-01')`)).toBe(0);
+    } finally {
+      await pg.close();
+    }
+  }, 300_000);
+});

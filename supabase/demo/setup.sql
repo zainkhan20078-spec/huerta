@@ -49,7 +49,9 @@ create table if not exists public.public_demo_state (
   last_reset_at timestamptz,
   -- Set once the database holds something the demo did not create. From then on
   -- nothing is simulated or wiped, and the demo PINs stop working.
-  reset_blocked_at timestamptz
+  reset_blocked_at timestamptz,
+  -- Picture files the website has (public/demo/products), so a nightly reset keeps them.
+  images text[] not null default '{}'
 );
 insert into public.public_demo_state (id) values (true) on conflict do nothing;
 
@@ -64,10 +66,21 @@ create index if not exists public_demo_writes_created_at on public.public_demo_w
 -- The products and suppliers the seed created (public_demo_seed fills it).
 create table if not exists public.public_demo_own (id uuid primary key);
 
+-- What the simulator knows about each product: invented cost, how much a shop sells
+-- on an ordinary day, what a customer takes, and its season (null = all year).
+create table if not exists public.public_demo_products (
+  product_id uuid primary key references public.products (id) on delete cascade,
+  cost_per_kg numeric(10, 4) not null,
+  daily_grams integer not null,
+  basket_grams integer not null,
+  months integer[]
+);
+
 alter table public.public_demo_state enable row level security;
 alter table public.public_demo_writes enable row level security;
 alter table public.public_demo_own enable row level security;
-revoke all on public.public_demo_state, public.public_demo_writes, public.public_demo_own
+alter table public.public_demo_products enable row level security;
+revoke all on public.public_demo_state, public.public_demo_writes, public.public_demo_own, public.public_demo_products
   from public, anon, authenticated, service_role;
 
 -- public_demo_foreign_data -----------------------------------------------------
@@ -266,11 +279,99 @@ create or replace trigger public_demo_trim_logins
   after update of succeeded on public.auth_pin_attempts
   for each row when (new.succeeded) execute function public.public_demo_trim_logins();
 
+-- The simulated clock ------------------------------------------------------------
+-- record_sale and friends stamp "now". While the simulator fills in past days it
+-- sets huerta.demo_clock, so that the ledger, the deliveries and the transfers
+-- carry the simulated time and every day adds up. No request can set it.
+create or replace function public.public_demo_stamp()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_clock timestamptz := nullif(current_setting('huerta.demo_clock', true), '')::timestamptz;
+begin
+  if v_clock is null then
+    return new;
+  end if;
+  if tg_table_name in ('inventory_ledger', 'unloading_events') then
+    new.created_at := v_clock;
+  elsif tg_table_name = 'invoices' then
+    new.invoice_date := (v_clock at time zone 'Europe/Madrid')::date;
+  elsif tg_op = 'INSERT' then
+    new.requested_at := v_clock;
+  else
+    new.resolved_at := v_clock;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace trigger public_demo_stamp
+  before insert on public.inventory_ledger
+  for each row execute function public.public_demo_stamp();
+create or replace trigger public_demo_stamp
+  before insert on public.invoices
+  for each row execute function public.public_demo_stamp();
+create or replace trigger public_demo_stamp
+  before insert on public.unloading_events
+  for each row execute function public.public_demo_stamp();
+create or replace trigger public_demo_stamp
+  before insert or update of resolved_at on public.stock_transfers
+  for each row execute function public.public_demo_stamp();
+
+-- How busy a day is for a product, the way the buying advisor expects it: Friday
+-- and Saturday +30 %, Monday and Tuesday -15 %, and the strongest fiesta of the next
+-- 4 days, felt more the closer it is.
+create or replace function public.public_demo_day_factor(p_day date, p_product uuid, p_category public.product_category)
+returns numeric
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case extract(dow from p_day)::integer when 5 then 1.3 when 6 then 1.3 when 1 then 0.85 when 2 then 0.85 else 1.0 end
+         * greatest(1.0, coalesce((
+             select max(1 + (e.demand_multiplier - 1) * (1 - 0.12 * (e.event_date - p_day)))
+               from public.v_calendar_events e
+              where e.event_date between p_day and p_day + 4
+                and (p_product = any (e.affected_product_ids)
+                     or p_category::text = any (e.affected_categories)
+                     or (cardinality(e.affected_product_ids) = 0 and cardinality(e.affected_categories) = 0))
+           ), 1.0))
+$$;
+
+-- A repeatable "random" number from 0 to p_below - 1.
+create or replace function public.public_demo_dice(p_key text, p_below integer)
+returns integer
+language sql
+immutable
+security definer
+set search_path = ''
+as $$
+  select ((hashtextextended(p_key, 0) & 9223372036854775807) % p_below)::integer
+$$;
+
+-- The same text gives the same id, in the shape the app's validation expects.
+create or replace function public.public_demo_uuid(p_key text)
+returns uuid
+language sql
+immutable
+security definer
+set search_path = ''
+as $$
+  select (substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-4' || substr(h, 14, 3) || '-8' || substr(h, 18, 3) || '-' || substr(h, 21, 12))::uuid
+    from md5(p_key) as h
+$$;
+
 -- public_demo_simulate ---------------------------------------------------------
--- One batch of fake trade up to now: at most p_max_sales tickets and 7 days back.
--- Every day, 09:00-14:00 and 17:00-20:30. A ticket's id comes from the secret
--- salt, the shop and the time slot, and a slot already recorded is skipped.
--- Everything goes through the same RPCs as the app, so the ledger rules hold.
+-- One batch of fake trade up to now: at most about p_max_sales tickets, from 7 days
+-- back. Trade follows the real calendar (closed days have nothing), 09:00-14:00 and
+-- 17:00-20:30. Each open morning the shops restock; at midday and at closing there
+-- is waste, a sell-out or two, one count below zero and a sale at an old price, so
+-- that there is something to look at when closing the day. Everything goes through
+-- the same RPCs as the app, and weights are multiples of 5 g.
 -- Internal: the app calls public_demo_tick, the reset calls this.
 create or replace function public.public_demo_simulate(p_max_sales integer)
 returns jsonb
@@ -280,133 +381,217 @@ security definer
 set search_path = ''
 as $$
 declare
-  c_slot_seconds constant integer := 240;          -- one possible ticket per shop every 4 minutes
+  c_slot_seconds constant integer := 240;
+  c_slots_per_day constant integer := 127;         -- 4-minute slots in the opening hours
   v_state record;
   v_now timestamptz := now();
-  v_today date := (now() at time zone 'Europe/Madrid')::date;
-  v_max_sales integer := least(greatest(coalesce(p_max_sales, 150), 1), 300);
+  v_max_sales integer := least(greatest(coalesce(p_max_sales, 200), 1), 300);
   v_from timestamptz;
   v_slot timestamptz;
   v_local timestamp;
+  v_time time;
+  v_date date;
+  v_closed boolean;
+  v_key text;
+  v_shops smallint[];
+  v_ns integer;
+  -- The catalogue on sale, one entry per product.
   v_ids uuid[];
   v_prices numeric[];
+  v_crates integer[];
+  v_daily integer[];
+  v_baskets integer[];
   v_n integer;
-  v_shop record;
-  v_hash bigint;
-  v_items jsonb;
-  v_line integer;
-  v_pick integer;
+  -- Grams in each shop: index (shop - 1) * v_n + product.
+  v_stock bigint[];
+  -- Today's expected grams per product and shop, and the running weight of its tickets.
+  v_demand numeric[];
+  v_cum numeric[];
+  v_tickets numeric;
+  -- Today's problem cases: 1 sells out at midday, 2 goes below zero, 3 and 4 sell out at closing.
+  v_pick_at integer[];
+  v_pick_shop integer[];
   v_sales integer := 0;
   v_deliveries integer := 0;
-  v_caught_up boolean;
-  v_product record;
-  v_crates_by_shop jsonb;
-  v_total_crates integer;
+  v_shop integer;
+  v_i integer;
+  v_k integer;
+  v_ticket integer;
+  v_line integer;
+  v_items jsonb;
+  v_grams bigint;
+  v_at integer;
+  v_price numeric;
+  v_need integer;
+  v_order jsonb;
+  v_total integer;
   v_cost numeric;
   v_markup numeric;
   v_result jsonb;
-  v_publish jsonb := '[]';
-  v_target bigint;
-  v_stock bigint;
-  v_crates integer;
-  v_count integer;
-  v_transfer record;
+  v_publish jsonb;
+  v_base bigint;
   v_sale_id uuid;
+  v_other integer;
 begin
   perform set_config('huerta.demo_own_write', 'on', true);
   select * into strict v_state from public.public_demo_state;
+  select array_agg(s.id order by s.id) into v_shops from public.shops s where s.is_active;
+  v_ns := cardinality(v_shops);
 
-  select array_agg(p.id order by p.name, p.id), array_agg(p.current_retail_price_per_kg order by p.name, p.id)
-    into v_ids, v_prices
+  select array_agg(p.id order by p.id), array_agg(p.current_retail_price_per_kg order by p.id),
+         array_agg(p.default_crate_weight_grams order by p.id), array_agg(d.daily_grams order by p.id),
+         array_agg(d.basket_grams order by p.id)
+    into v_ids, v_prices, v_crates, v_daily, v_baskets
     from public.products p
+    join public.public_demo_products d on d.product_id = p.id
    where p.is_active and p.current_retail_price_per_kg > 0;
   v_n := coalesce(cardinality(v_ids), 0);
   -- Nothing to sell: leave the cursor alone, so the history is still backfilled later.
-  if v_n = 0 then
+  if v_n = 0 or v_ns is null then
     return jsonb_build_object('status', 'empty');
   end if;
 
-  -- 1. Restock, before selling so that every sale finds a cost: a manual delivery, published at once, for whatever is running low.
-  for v_product in
-    select p.id, p.name, p.category_bracket, p.default_crate_weight_grams as crate, p.current_retail_price_per_kg as price, p.is_promo
-      from public.products p
-     where p.is_active and p.current_retail_price_per_kg > 0
-     order by p.name, p.id
-  loop
-    v_crates_by_shop := '{}';
-    v_total_crates := 0;
-    v_target := greatest(6::bigint * v_product.crate, 40000);
-    for v_shop in select s.id from public.shops s where s.is_active order by s.id loop
-      select coalesce(sum(l.grams_delta), 0) into v_stock
-        from public.inventory_ledger l
-       where l.shop_id = v_shop.id and l.product_id = v_product.id;
-      if v_stock < greatest(2::bigint * v_product.crate, 15000) then
-        v_crates := least(ceil((v_target - v_stock)::numeric / v_product.crate)::integer, 500);
-        v_crates_by_shop := v_crates_by_shop || jsonb_build_object(v_shop.id::text, v_crates);
-        v_total_crates := v_total_crates + v_crates;
-      end if;
-    end loop;
-    continue when v_total_crates = 0;
+  select array_agg(coalesce(l.grams, 0) order by s.ord, c.ord)
+    into v_stock
+    from unnest(v_shops) with ordinality as s (id, ord)
+   cross join unnest(v_ids) with ordinality as c (id, ord)
+    left join (select shop_id, product_id, sum(grams_delta)::bigint as grams from public.inventory_ledger group by 1, 2) l
+      on l.shop_id = s.id and l.product_id = c.id;
 
-    select l.cost_per_kg into v_cost
-      from public.invoice_lines l
-     where l.product_id = v_product.id and l.status = 'published'
-     order by l.published_at desc, l.created_at desc, l.id desc
-     limit 1;
-    -- A cost a visitor typed must not stick: keep it between 30 % and 75 % of the price.
-    v_cost := round(least(greatest(coalesce(v_cost, v_product.price * 0.6), v_product.price * 0.3), v_product.price * 0.75), 4);
-
-    v_markup := least(greatest(round((v_product.price / private.true_cost_per_kg(v_cost) - 1) * 100, 2), -99.99), 999.99);
-
-    v_result := public.create_manual_item(jsonb_build_object(
-      'product_name', v_product.name,
-      'category_bracket', v_product.category_bracket,
-      'cost_per_kg', v_cost,
-      'total_weight_grams', v_total_crates::bigint * v_product.crate,
-      'crate_weight_grams', v_product.crate,
-      'crates_by_shop', v_crates_by_shop,
-      'markup_percent', v_markup,
-      'final_retail_price_per_kg', v_product.price,
-      'is_promo', v_product.is_promo,
-      'supplier_name', 'Frutas Demo del Ebro S.L.'
-    ));
-    v_publish := v_publish || jsonb_build_object(
-      'invoice_line_id', v_result ->> 'invoice_line_id',
-      'markup_percent', v_markup,
-      'final_retail_price_per_kg', v_product.price,
-      'is_promo', v_product.is_promo
-    );
-    v_deliveries := v_deliveries + 1;
-  end loop;
-
-  if v_deliveries > 0 then
-    perform public.publish_invoice_lines(v_publish);
-  end if;
-
-  -- 2. Sales: every day, Sundays and holidays included, so the demo never looks closed.
-  v_from := greatest(coalesce(v_state.simulated_until, v_now - interval '7 days'), v_now - interval '7 days');
+  -- From 00:00, 7 days ago.
+  v_from := ((v_now at time zone 'Europe/Madrid')::date - 7)::timestamp at time zone 'Europe/Madrid';
+  v_from := greatest(coalesce(v_state.simulated_until, v_from), v_from);
   v_slot := to_timestamp(ceil(extract(epoch from v_from) / c_slot_seconds) * c_slot_seconds);
+
   while v_slot <= v_now and v_sales < v_max_sales loop
     v_local := v_slot at time zone 'Europe/Madrid';
-    if (v_local::time >= '09:00' and v_local::time < '14:00') or (v_local::time >= '17:00' and v_local::time < '20:30') then
-      for v_shop in select s.id from public.shops s where s.is_active order by s.id loop
-        v_hash := hashtextextended(format('%s:%s', v_shop.id, extract(epoch from v_slot)::bigint), 0) & 9223372036854775807;
-        -- About 7 slots in 10 bring a customer.
-        continue when v_hash % 100 >= 70;
-        v_sale_id := md5(format('%s:%s:%s', v_state.id_salt, v_shop.id, extract(epoch from v_slot)::bigint))::uuid;
+    v_time := v_local::time;
+    if not ((v_time >= '09:00' and v_time < '14:00') or (v_time >= '17:00' and v_time < '20:30')) then
+      v_slot := v_slot + make_interval(secs => c_slot_seconds);
+      continue;
+    end if;
+
+    if v_date is distinct from v_local::date then
+      v_date := v_local::date;
+      v_key := v_state.id_salt::text || v_date::text;
+      v_closed := exists (select 1 from public.calendar_events e where e.event_date = v_date and e.shops_closed);
+      select array_agg(x.demand order by x.ord), array_agg(x.cum order by x.ord)
+        into v_demand, v_cum
+        from (select y.ord, y.demand,
+                     sum(y.demand / y.basket * (70 + public.public_demo_dice(v_key || y.id::text, 61)) / 100.0) over (order by y.ord) as cum
+                from (select c.ord, c.id, c.basket,
+                             c.daily * public.public_demo_day_factor(v_date, c.id, p.category_bracket) as demand
+                        from unnest(v_ids, v_daily, v_baskets) with ordinality as c (id, daily, basket, ord)
+                        join public.products p on p.id = c.id) y) x;
+      v_tickets := v_cum[v_n] / 3;
+      for v_k in 1 .. 4 loop
+        v_pick_at[v_k] := 1 + public.public_demo_dice(v_key || 'pick' || v_k, v_n);
+        v_pick_shop[v_k] := 1 + public.public_demo_dice(v_key || 'shop' || v_k, v_ns);
+      end loop;
+    end if;
+    if v_closed then
+      v_slot := v_slot + make_interval(secs => c_slot_seconds);
+      continue;
+    end if;
+
+    -- 1. The morning: deliveries for what is short, and crates moved between shops.
+    if v_time = '09:00' then
+      perform set_config('huerta.demo_clock', (v_slot - interval '30 minutes')::text, true);
+      v_publish := '[]';
+      for v_i in 1 .. v_n loop
+        v_order := '{}';
+        v_total := 0;
+        for v_shop in 1 .. v_ns loop
+          v_at := (v_shop - 1) * v_n + v_i;
+          -- Today's problem cases get no delivery.
+          continue when exists (select 1 from generate_series(1, 4) k where v_pick_at[k] = v_i and v_pick_shop[k] = v_shop);
+          if v_stock[v_at] < v_demand[v_i] * 1.45 then
+            -- Now and then the order falls short, and the product runs out.
+            v_need := ceil((v_demand[v_i] * case when public.public_demo_dice(v_key || 'short' || v_at, 100) < 1 then 0.5 else 1.65 end
+                            - v_stock[v_at]) / v_crates[v_i]);
+            v_need := least(greatest(v_need, 1), 100);
+            v_order := v_order || jsonb_build_object(v_shops[v_shop]::text, v_need);
+            v_total := v_total + v_need;
+            v_stock[v_at] := v_stock[v_at] + v_need::bigint * v_crates[v_i];
+          end if;
+        end loop;
+        continue when v_total = 0;
+
+        select d.cost_per_kg into strict v_cost from public.public_demo_products d where d.product_id = v_ids[v_i];
+        v_markup := least(greatest(round((v_prices[v_i] / private.true_cost_per_kg(v_cost) - 1) * 100, 2), -99.99), 999.99);
+        v_result := public.create_manual_item(jsonb_build_object(
+          'product_name', (select p.name from public.products p where p.id = v_ids[v_i]),
+          'category_bracket', (select p.category_bracket from public.products p where p.id = v_ids[v_i]),
+          'cost_per_kg', v_cost,
+          'total_weight_grams', v_total::bigint * v_crates[v_i],
+          'crate_weight_grams', v_crates[v_i],
+          'crates_by_shop', v_order,
+          'markup_percent', v_markup,
+          'final_retail_price_per_kg', v_prices[v_i],
+          'is_promo', (select p.is_promo from public.products p where p.id = v_ids[v_i]),
+          'supplier_name', 'Hortofrutícola El Cierzo Imaginario S.L.'
+        ));
+        v_publish := v_publish || jsonb_build_object(
+          'invoice_line_id', v_result ->> 'invoice_line_id',
+          'markup_percent', v_markup,
+          'final_retail_price_per_kg', v_prices[v_i],
+          'is_promo', (select p.is_promo from public.products p where p.id = v_ids[v_i])
+        );
+        v_deliveries := v_deliveries + 1;
+        -- publish_invoice_lines takes at most 500 lines.
+        if jsonb_array_length(v_publish) >= 500 then
+          perform public.publish_invoice_lines(v_publish);
+          v_publish := '[]';
+        end if;
+      end loop;
+      if jsonb_array_length(v_publish) > 0 then
+        perform public.publish_invoice_lines(v_publish);
+      end if;
+
+      -- What the problem cases have over goes to another shop, in whole crates.
+      for v_k in 1 .. 4 loop
+        v_at := (v_pick_shop[v_k] - 1) * v_n + v_pick_at[v_k];
+        v_need := floor((v_stock[v_at] - v_demand[v_pick_at[v_k]] * 0.6) / v_crates[v_pick_at[v_k]]);
+        continue when v_need < 1 or v_ns < 2;
+        v_other := 1 + (v_pick_shop[v_k] + public.public_demo_dice(v_key || 'to' || v_k, v_ns - 1)) % v_ns;
+        continue when exists (select 1 from public.stock_transfers t
+                               where t.requested_at = v_slot - interval '30 minutes'
+                                 and t.from_shop_id = v_shops[v_pick_shop[v_k]] and t.product_id = v_ids[v_pick_at[v_k]]);
+        v_result := public.request_stock_transfer(v_shops[v_pick_shop[v_k]], v_shops[v_other], v_ids[v_pick_at[v_k]],
+          least(v_need, 1000), 'Demo · Caja ' || v_shops[v_other]);
+        perform public.approve_stock_transfer((v_result -> 'transfer' ->> 'id')::uuid);
+        v_stock[v_at] := v_stock[v_at] - least(v_need, 1000)::bigint * v_crates[v_pick_at[v_k]];
+        v_at := (v_other - 1) * v_n + v_pick_at[v_k];
+        v_stock[v_at] := v_stock[v_at] + least(v_need, 1000)::bigint * v_crates[v_pick_at[v_k]];
+      end loop;
+    end if;
+
+    -- 2. Customers.
+    perform set_config('huerta.demo_clock', v_slot::text, true);
+    for v_shop in 1 .. v_ns loop
+      v_k := floor(v_tickets / c_slots_per_day)
+             + case when public.public_demo_dice(v_key || 'n' || v_shop || v_time::text, 1000)
+                         < (v_tickets / c_slots_per_day % 1) * 1000 then 1 else 0 end;
+      for v_ticket in 1 .. v_k loop
+        v_sale_id := public.public_demo_uuid(format('%s:%s:%s:%s', v_state.id_salt, v_shops[v_shop], extract(epoch from v_slot)::bigint, v_ticket));
         continue when exists (select 1 from public.sales s where s.id = v_sale_id);
         v_items := '[]';
-        for v_line in 1 .. 1 + ((v_hash / 100) % 4)::integer loop
-          v_pick := 1 + ((v_hash / (1000 * v_line) + v_line * 7) % v_n)::integer;
-          v_items := v_items || jsonb_build_object(
-            'product_id', v_ids[v_pick],
-            'grams_sold', 150 + ((v_hash / (37 * v_line)) % 320) * 5,
-            'price_per_kg', v_prices[v_pick]
-          );
+        for v_line in 1 .. 1 + public.public_demo_dice(v_sale_id::text, 5) loop
+          -- A product, drawn in proportion to how often it is bought today.
+          v_i := least(v_n, 1 + width_bucket(
+            (public.public_demo_dice(v_sale_id::text || v_line, 1000000) / 1000000.0 * v_cum[v_n])::numeric, v_cum));
+          v_at := (v_shop - 1) * v_n + v_i;
+          v_grams := 5 * round(v_baskets[v_i] * (50 + public.public_demo_dice(v_sale_id::text || 'g' || v_line, 111)) / 500.0);
+          v_grams := least(greatest(v_grams, 5), v_stock[v_at]);
+          continue when v_grams < 5;
+          v_price := v_prices[v_i];
+          v_items := v_items || jsonb_build_object('product_id', v_ids[v_i], 'grams_sold', v_grams, 'price_per_kg', v_price);
+          v_stock[v_at] := v_stock[v_at] - v_grams;
         end loop;
+        continue when jsonb_array_length(v_items) = 0;
         perform public.record_sale(
-          p_shop_id => v_shop.id,
-          p_payment_method => (array['cash', 'cash', 'card', 'card', 'bizum'])[1 + (v_hash / 13) % 5]::public.payment_method,
+          p_shop_id => v_shops[v_shop],
+          p_payment_method => (array['cash', 'cash', 'card', 'card', 'bizum'])[1 + public.public_demo_dice(v_sale_id::text || 'pay', 5)]::public.payment_method,
           p_items => v_items,
           p_sale_id => v_sale_id,
           p_sold_at => v_slot,
@@ -414,30 +599,109 @@ begin
         );
         v_sales := v_sales + 1;
       end loop;
+    end loop;
+
+    -- 3. Midday and closing. Skipped if this slot was already closed once.
+    if v_time in ('13:56', '20:24')
+       and not exists (select 1 from public.inventory_ledger l where l.movement_type = 'spoilage' and l.created_at = v_slot)
+    then
+      -- Sell-outs leave 0 to 95 g; the second case is sold 200 g or more past zero.
+      for v_k in 1 .. 4 loop
+        continue when (v_time = '13:56') <> (v_k <= 2);
+        v_at := (v_pick_shop[v_k] - 1) * v_n + v_pick_at[v_k];
+        if v_k = 2 then
+          v_grams := greatest(v_stock[v_at], 0) + 200 + 5 * public.public_demo_dice(v_key || 'over', 140);
+        else
+          v_grams := v_stock[v_at] - 5 * public.public_demo_dice(v_key || 'left' || v_k, 20);
+        end if;
+        continue when v_grams < 5 or v_grams > 100000;
+        perform public.record_sale(
+          p_shop_id => v_shops[v_pick_shop[v_k]],
+          p_payment_method => 'card',
+          p_items => jsonb_build_array(jsonb_build_object('product_id', v_ids[v_pick_at[v_k]], 'grams_sold', v_grams, 'price_per_kg', v_prices[v_pick_at[v_k]])),
+          p_sale_id => public.public_demo_uuid(v_key || 'case' || v_k),
+          p_sold_at => v_slot,
+          p_device_id => 'public-demo-sim'
+        );
+        v_stock[v_at] := v_stock[v_at] - v_grams;
+        v_sales := v_sales + 1;
+      end loop;
+
+      -- A till that still has yesterday's price.
+      v_i := 1 + public.public_demo_dice(v_key || 'old' || v_time::text, v_n);
+      v_shop := 1 + public.public_demo_dice(v_key || 'oldshop' || v_time::text, v_ns);
+      v_at := (v_shop - 1) * v_n + v_i;
+      for v_k in 0 .. v_n - 1 loop
+        v_i := 1 + (v_i + v_k) % v_n;
+        v_at := (v_shop - 1) * v_n + v_i;
+        exit when v_stock[v_at] >= v_baskets[v_i];
+      end loop;
+      if v_stock[v_at] >= v_baskets[v_i] then
+        v_grams := 5 * (v_baskets[v_i] / 5);
+        perform public.record_sale(
+          p_shop_id => v_shops[v_shop],
+          p_payment_method => 'cash',
+          p_items => jsonb_build_array(jsonb_build_object('product_id', v_ids[v_i], 'grams_sold', v_grams, 'price_per_kg', v_prices[v_i] + 0.10)),
+          p_sale_id => public.public_demo_uuid(v_key || 'oldprice' || v_time::text),
+          p_sold_at => v_slot,
+          p_device_id => 'public-demo-sim'
+        );
+        v_stock[v_at] := v_stock[v_at] - v_grams;
+        v_sales := v_sales + 1;
+      end if;
+
+      -- Waste: a little of a few things in every shop (always under 500 g), and one bad case.
+      for v_shop in 1 .. v_ns loop
+        for v_k in 1 .. 3 loop
+          v_i := 1 + public.public_demo_dice(v_key || v_time::text || 'w' || v_shop || v_k, v_n);
+          v_at := (v_shop - 1) * v_n + v_i;
+          v_grams := 50 + 5 * public.public_demo_dice(v_key || v_time::text || 'wg' || v_shop || v_k, 70);
+          continue when v_stock[v_at] < v_grams + 100;
+          perform public.record_spoilage(public.public_demo_uuid(v_key || v_time::text || 'w' || v_shop || v_k), v_shops[v_shop], v_ids[v_i], v_grams::integer, 'Demo: merma simulada');
+          v_stock[v_at] := v_stock[v_at] - v_grams;
+        end loop;
+      end loop;
+      v_shop := 1 + public.public_demo_dice(v_key || v_time::text || 'bad', v_ns);
+      v_other := public.public_demo_dice(v_key || v_time::text || 'badp', v_n);
+      for v_k in 0 .. v_n - 1 loop
+        v_i := 1 + (v_other + v_k) % v_n;
+        v_at := (v_shop - 1) * v_n + v_i;
+        continue when v_stock[v_at] < 500 or exists (select 1 from generate_series(1, 4) k where v_pick_at[k] = v_i and v_pick_shop[k] = v_shop);
+        -- Opening + received + transfers in of the day = what is left plus what went out.
+        select v_stock[v_at] - coalesce(sum(l.grams_delta) filter (where l.grams_delta < 0), 0)
+          into v_base
+          from public.inventory_ledger l
+         where l.shop_id = v_shops[v_shop] and l.product_id = v_ids[v_i]
+           and l.created_at >= (v_date::timestamp at time zone 'Europe/Madrid');
+        v_grams := 5 * ceil(greatest(500, v_base * (6 + public.public_demo_dice(v_key || 'badg' || v_time::text, 5)) / 100.0) / 5);
+        continue when v_stock[v_at] < v_grams or v_grams > 100000;
+        perform public.record_spoilage(public.public_demo_uuid(v_key || v_time::text || 'bad'), v_shops[v_shop], v_ids[v_i], v_grams::integer, 'Demo: merma simulada');
+        v_stock[v_at] := v_stock[v_at] - v_grams;
+        exit;
+      end loop;
     end if;
     v_slot := v_slot + make_interval(secs => c_slot_seconds);
   end loop;
-  v_caught_up := v_slot > v_now;
+  perform set_config('huerta.demo_clock', '', true);
 
   -- The rest is about "now": only once the history is up to date.
-  if v_caught_up then
-    -- 3. A delivery waiting on the unloading screen.
+  if v_slot > v_now then
+    -- 4. A delivery waiting on the unloading screen.
     if not exists (select 1 from public.invoice_lines l where l.status = 'draft') then
       perform public.ingest_parsed_invoice(jsonb_build_object(
-        'supplier_name', 'Frutas Ficticias del Moncayo S.L.',
-        'supplier_tax_id', 'B00000002',
+        'supplier_name', 'Mayorista La Huerta Inventada S.A.',
         'invoice_number', 'DEMO-SIM-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint,
         'lines', (
           select jsonb_agg(jsonb_build_object(
                    'raw_product_name', upper(x.name), 'normalized_product_name', x.name,
                    'category_bracket', x.category_bracket, 'crates_bought', 6,
                    'total_weight_grams', 6 * x.default_crate_weight_grams,
-                   'cost_per_kg', round(x.current_retail_price_per_kg * 0.6, 4),
-                   'markup_percent', round((x.current_retail_price_per_kg
-                     / private.true_cost_per_kg(round(x.current_retail_price_per_kg * 0.6, 4)) - 1) * 100, 2),
+                   'cost_per_kg', x.cost_per_kg,
+                   'markup_percent', round((x.current_retail_price_per_kg / private.true_cost_per_kg(x.cost_per_kg) - 1) * 100, 2),
                    'final_retail_price_per_kg', x.current_retail_price_per_kg))
-            from (select p.name, p.category_bracket, p.default_crate_weight_grams, p.current_retail_price_per_kg
+            from (select p.name, p.category_bracket, p.default_crate_weight_grams, p.current_retail_price_per_kg, d.cost_per_kg
                     from public.products p
+                    join public.public_demo_products d on d.product_id = p.id
                    where p.is_active and p.current_retail_price_per_kg > 0 and p.category_bracket <> 'Frutos Secos'
                    order by random()
                    limit 4) x
@@ -445,27 +709,14 @@ begin
       ));
     end if;
 
-    -- 4. Waste: up to 5 entries a day, one per tick.
-    select count(*) into v_count
-      from public.inventory_ledger l
-     where l.movement_type = 'spoilage' and l.note = 'Demo: merma simulada'
-       and (l.created_at at time zone 'Europe/Madrid')::date = v_today;
-    if v_count < 5 then
-      select s.id into v_shop from public.shops s where s.is_active order by random() limit 1;
-      perform public.record_spoilage(
-        gen_random_uuid(), v_shop.id, v_ids[1 + floor(random() * v_n)::integer],
-        150 + floor(random() * 150)::integer * 5, 'Demo: merma simulada');
-    end if;
-
     -- 5. Keep 2 transfer requests waiting for the owner.
-    select count(*) into v_count from public.stock_transfers t where t.status = 'pending';
-    for v_line in 1 .. greatest(2 - v_count, 0) loop
-      v_pick := 1 + floor(random() * v_n)::integer;
-      select array_agg(s.id order by random()) as ids into v_transfer from public.shops s where s.is_active;
-      if cardinality(v_transfer.ids) >= 2 then
-        perform public.request_stock_transfer(v_transfer.ids[1], v_transfer.ids[2], v_ids[v_pick], 1 + v_line,
-          (select 'Demo · Caja ' || s.name from public.shops s where s.id = v_transfer.ids[2]));
-      end if;
+    for v_k in 1 .. greatest(2 - (select count(*)::integer from public.stock_transfers t where t.status = 'pending'), 0) loop
+      continue when v_ns < 2;
+      v_i := 1 + floor(random() * v_n)::integer;
+      v_shop := 1 + floor(random() * v_ns)::integer;
+      v_other := 1 + (v_shop + floor(random() * (v_ns - 1))::integer) % v_ns;
+      perform public.request_stock_transfer(v_shops[v_shop], v_shops[v_other], v_ids[v_i], 1 + v_k,
+        'Demo · Caja ' || v_shops[v_other]);
     end loop;
   end if;
 
@@ -474,8 +725,29 @@ begin
          last_tick_at = v_now
    where id;
 
-  return jsonb_build_object('status', 'ok', 'sales', v_sales, 'deliveries', v_deliveries, 'caught_up', v_caught_up);
+  return jsonb_build_object('status', 'ok', 'sales', v_sales, 'deliveries', v_deliveries, 'caught_up', v_slot > v_now);
 end;
+$$;
+
+-- public_demo_apply_images -------------------------------------------------------
+-- image_url = /demo/products/<name>.webp for the products whose file exists, and
+-- nothing for the others. "Plátano de Canarias" -> platano-de-canarias.
+create or replace function public.public_demo_apply_images()
+returns void
+language sql
+volatile
+security definer
+set search_path = ''
+as $$
+  update public.products p
+     set image_url = x.url
+    from (select q.id,
+                 case when q.slug = any (s.images) then '/demo/products/' || q.slug || '.webp' end as url
+            from (select p2.id, trim(both '-' from regexp_replace(translate(lower(p2.name), 'áéíóúüñ', 'aeiouun'), '[^a-z0-9]+', '-', 'g')) as slug
+                    from public.products p2
+                    join public.public_demo_own o on o.id = p2.id) q
+           cross join public.public_demo_state s) x
+   where p.id = x.id and p.image_url is distinct from x.url
 $$;
 
 -- public_demo_tick -------------------------------------------------------------
@@ -483,7 +755,7 @@ $$;
 --   * one at a time (advisory lock; the others return 'busy');
 --   * once caught up, at most one batch a minute ('throttled');
 --   * the very first one, on an empty database, loads the invented catalogue.
-create or replace function public.public_demo_tick(p_max_sales integer default 150)
+create or replace function public.public_demo_tick(p_max_sales integer default 200, p_images text[] default null)
 returns jsonb
 language plpgsql
 volatile
@@ -509,6 +781,10 @@ begin
   then
     perform public.public_demo_seed();
   end if;
+  if p_images is not null then
+    update public.public_demo_state set images = p_images where id;
+    perform public.public_demo_apply_images();
+  end if;
   if v_state.last_tick_at > now() - interval '60 seconds'
      and v_state.simulated_until >= now() - interval '15 minutes' then
     return jsonb_build_object('status', 'throttled');
@@ -518,8 +794,8 @@ end;
 $$;
 
 -- public_demo_seed -------------------------------------------------------------
--- supabase/seed.sql, kept word for word (tests/public-demo compares them). Run by
--- the first tick on an empty database, and by the reset.
+-- The demo's catalogue: every product sold by weight, every price and cost invented.
+-- Run by the first tick on an empty database, and by the reset.
 create or replace function public.public_demo_seed()
 returns void
 language plpgsql
@@ -527,268 +803,209 @@ volatile
 security definer
 set search_path = ''
 as $seed$
-begin
-perform set_config('huerta.demo_own_write', 'on', true);
--- seed.sql: start
--- -----------------------------------------------------------------------------
--- Suppliers (fictional)
--- -----------------------------------------------------------------------------
-insert into public.suppliers (id, name, tax_id) values
-  ('a1000000-0000-4000-8000-000000000001', 'Frutas Demo del Ebro S.L.', 'B00000001'),
-  ('a1000000-0000-4000-8000-000000000002', 'Frutas Ficticias del Moncayo S.L.', 'B00000002'),
-  ('a1000000-0000-4000-8000-000000000003', 'Secos Demo de Aragón S.A.', 'A00000003')
-on conflict do nothing;
-
--- -----------------------------------------------------------------------------
--- Products: name, category, crate weight (g), retail €/kg
--- -----------------------------------------------------------------------------
-insert into public.products (id, name, category_bracket, default_crate_weight_grams, current_retail_price_per_kg, is_active)
-values
-  ('b1000000-0000-4000-8000-000000000001', 'Naranja',                  'Fruta',        15000,  1.79, true),
-  ('b1000000-0000-4000-8000-000000000002', 'Mandarina',                'Fruta',        10000,  2.49, true),
-  ('b1000000-0000-4000-8000-000000000003', 'Manzana Golden',           'Fruta',        13000,  2.29, true),
-  ('b1000000-0000-4000-8000-000000000004', 'Pera Conferencia',         'Fruta',        12000,  2.49, true),
-  ('b1000000-0000-4000-8000-000000000005', 'Plátano de Canarias',      'Fruta',        18000,  2.79, true),
-  ('b1000000-0000-4000-8000-000000000006', 'Uva Blanca',               'Fruta',         5000,  3.49, true),
-  ('b1000000-0000-4000-8000-000000000007', 'Kiwi',                     'Fruta',        10000,  3.99, true),
-  ('b1000000-0000-4000-8000-000000000008', 'Fresa',                    'Fruta',         2000,  4.99, true),
-  ('b1000000-0000-4000-8000-000000000009', 'Limón',                    'Fruta',        15000,  2.19, true),
-  ('b1000000-0000-4000-8000-000000000010', 'Lechuga',                  'Verdura',       8000,  1.99, true),
-  ('b1000000-0000-4000-8000-000000000011', 'Espinaca',                 'Verdura',       4000,  3.49, true),
-  ('b1000000-0000-4000-8000-000000000012', 'Acelga',                   'Verdura',       8000,  1.89, true),
-  ('b1000000-0000-4000-8000-000000000013', 'Brócoli',                  'Verdura',       6000,  2.99, true),
-  ('b1000000-0000-4000-8000-000000000014', 'Tomate Daniela',           'Hortaliza',     6000,  2.39, true),
-  -- Summer tomato from Huesca: out of season in winter, hence inactive.
-  ('b1000000-0000-4000-8000-000000000015', 'Tomate Rosa de Barbastro', 'Hortaliza',     5000,  4.50, false),
-  ('b1000000-0000-4000-8000-000000000016', 'Pimiento Rojo',            'Hortaliza',     5000,  2.99, true),
-  ('b1000000-0000-4000-8000-000000000017', 'Cebolla',                  'Hortaliza',    20000,  1.29, true),
-  ('b1000000-0000-4000-8000-000000000018', 'Patata',                   'Hortaliza',    25000,  0.99, true),
-  ('b1000000-0000-4000-8000-000000000019', 'Calabacín',                'Hortaliza',     8000,  1.79, true),
-  ('b1000000-0000-4000-8000-000000000020', 'Zanahoria',                'Hortaliza',    10000,  1.19, true),
-  ('b1000000-0000-4000-8000-000000000021', 'Almendra Marcona',         'Frutos Secos',  5000, 14.90, true),
-  ('b1000000-0000-4000-8000-000000000022', 'Nuez',                     'Frutos Secos',  5000,  7.90, true),
-  ('b1000000-0000-4000-8000-000000000023', 'Aceituna Empeltre',        'Otros',         5000,  6.50, true),
-  -- New product of the draft factura: stays inactive until the owner publishes it.
-  ('b1000000-0000-4000-8000-000000000024', 'Caqui Persimon',           'Fruta',         5000,  2.03, false)
-on conflict do nothing;
-
--- -----------------------------------------------------------------------------
--- PUBLISHED factura (8 days ago), unloaded across the 3 shops, then published.
--- -----------------------------------------------------------------------------
-create temp table demo_published_lines (
-  product text primary key,
-  raw_name text not null,
-  brand text,
-  crates integer not null,
-  total_grams bigint not null,
-  cost numeric not null,
-  price numeric not null,
-  promo boolean not null,
-  shop1 integer not null,
-  shop2 integer not null,
-  shop3 integer not null
-) on commit drop;
-
-insert into demo_published_lines values
-  ('Naranja',             'NARANJA NAVELINA CAL.4 CAT.I', 'Cítricos Demo',     12, 180240,  1.10,  1.79, false, 5, 4, 3),
-  ('Mandarina',           'MANDARINA CLEMENULES CAT.I',   'Cítricos Demo',     10, 100000,  1.45,  1.99, true,  4, 3, 3),
-  ('Manzana Golden',      'MANZANA GOLDEN 75/80',         null,                 8, 104000,  1.30,  2.29, false, 3, 3, 2),
-  ('Pera Conferencia',    'PERA CONFERENCIA 60+',         null,                 6,  72000,  1.40,  2.49, false, 2, 2, 2),
-  ('Plátano de Canarias', 'PLATANO CANARIAS EXTRA',       'Plátano Demo IGP',   8, 143850,  1.75,  2.79, false, 3, 3, 2),
-  ('Uva Blanca',          'UVA BLANCA ALEDO',             null,                 6,  30000,  2.10,  3.49, false, 2, 2, 2),
-  ('Kiwi',                'KIWI HAYWARD 27',              null,                 5,  50000,  2.30,  3.99, false, 2, 2, 1),
-  ('Limón',               'LIMON FINO PRIMOFIORI',        'Cítricos Demo',      4,  60000,  1.20,  2.19, false, 2, 1, 1),
-  ('Tomate Daniela',      'TOMATE DANIELA G',             null,                10,  60000,  1.35,  2.39, false, 3, 3, 4),
-  ('Pimiento Rojo',       'PIMIENTO ROJO CALIFORNIA',     null,                 6,  30000,  1.70,  2.99, false, 2, 2, 2),
-  ('Cebolla',             'CEBOLLA SACO 20KG',            null,                 4,  80000,  0.65,  1.29, false, 2, 1, 1),
-  ('Patata',              'PATATA AGRIA LAVADA',          null,                 6, 150300,  0.48,  0.99, false, 2, 2, 2),
-  ('Zanahoria',           'ZANAHORIA CAJA 10KG',          null,                 3,  30000,  0.62,  1.19, false, 1, 1, 1),
-  ('Brócoli',             'BROCOLI CAT.I',                null,                 4,  24000,  1.60,  2.99, false, 2, 1, 1),
-  ('Espinaca',            'ESPINACA HOJA',                null,                 6,  24000,  1.90,  3.49, false, 2, 2, 2),
-  ('Almendra Marcona',    'ALMENDRA MARCONA PELADA',      'Secos Demo',         3,  15000,  9.50, 14.90, false, 1, 1, 1);
-
-do $$
 declare
-  v_today date := (now() at time zone 'Europe/Madrid')::date;
+  v_month integer := extract(month from now() at time zone 'Europe/Madrid');
   v_result jsonb;
   v_line jsonb;
-  v_demo record;
-  v_publish jsonb := '[]';
 begin
+  perform set_config('huerta.demo_own_write', 'on', true);
+
+  insert into public.suppliers (name, tax_id) values
+    ('Hortofrutícola El Cierzo Imaginario S.L.', 'B00000011'),
+    ('Mayorista La Huerta Inventada S.A.', 'A00000012'),
+    ('Secos y Legumbres Ficticios del Jalón S.L.', 'B00000013')
+  on conflict do nothing;
+
+  create temp table demo_catalogue (
+    name text, category public.product_category, crate_grams integer, price numeric,
+    cost numeric, daily_grams integer, basket_grams integer, months integer[]
+  ) on commit drop;
+  insert into demo_catalogue values
+    ('Naranja', 'Fruta', 15000, 1.45, 0.83, 19000, 2000, null),
+    ('Naranja de zumo', 'Fruta', 15000, 1.15, 0.63, 12000, 3000, '{10,11,12,1,2,3,4,5}'),
+    ('Mandarina', 'Fruta', 10000, 2.25, 1.37, 13000, 1200, '{10,11,12,1,2,3}'),
+    ('Manzana Golden', 'Fruta', 13000, 1.95, 1.13, 8000, 1000, null),
+    ('Manzana Fuji', 'Fruta', 13000, 2.35, 1.43, 4000, 1000, null),
+    ('Manzana Reineta', 'Fruta', 13000, 2.85, 1.73, 1500, 800, '{9,10,11,12,1,2,3}'),
+    ('Manzana Granny Smith', 'Fruta', 13000, 2.15, 1.27, 2000, 800, null),
+    ('Manzana Royal Gala', 'Fruta', 13000, 2.05, 1.23, 3500, 1000, null),
+    ('Pera Conferencia', 'Fruta', 12000, 2.15, 1.33, 5000, 900, null),
+    ('Pera Blanquilla', 'Fruta', 10000, 2.45, 1.47, 1200, 700, '{7,8,9,10,11,12}'),
+    ('Pera Ercolina', 'Fruta', 10000, 2.65, 1.57, 900, 600, '{7,8,9}'),
+    ('Pera Rocha', 'Fruta', 12000, 2.25, 1.37, 500, 700, null),
+    ('Plátano de Canarias', 'Fruta', 18000, 2.55, 1.63, 17000, 900, null),
+    ('Banana', 'Fruta', 18000, 1.55, 0.97, 5000, 900, null),
+    ('Plátano macho', 'Fruta', 18000, 2.35, 1.37, 900, 700, null),
+    ('Uva Blanca', 'Fruta', 5000, 3.25, 1.93, 3500, 600, '{8,9,10,11,12,1}'),
+    ('Uva Negra', 'Fruta', 5000, 3.35, 2.03, 1500, 600, '{8,9,10,11,12}'),
+    ('Kiwi', 'Fruta', 10000, 3.65, 2.17, 4500, 600, null),
+    ('Kiwi amarillo', 'Fruta', 6000, 5.45, 3.33, 900, 500, null),
+    ('Fresa', 'Fruta', 2000, 4.65, 2.87, 3000, 500, '{1,2,3,4,5,6}'),
+    ('Frambuesa', 'Fruta', 2000, 11.45, 7.23, 250, 200, null),
+    ('Arándano', 'Fruta', 2000, 9.85, 6.13, 500, 250, null),
+    ('Mora', 'Fruta', 2000, 10.25, 6.47, 150, 200, null),
+    ('Limón', 'Fruta', 15000, 1.85, 1.07, 3500, 500, null),
+    ('Lima', 'Fruta', 5000, 4.25, 2.53, 500, 250, null),
+    ('Pomelo', 'Fruta', 12000, 1.75, 1.03, 600, 700, null),
+    ('Granada', 'Fruta', 8000, 2.75, 1.63, 900, 700, '{9,10,11,12,1}'),
+    ('Caqui', 'Fruta', 8000, 2.45, 1.43, 1800, 800, '{10,11,12}'),
+    ('Chirimoya', 'Fruta', 6000, 3.85, 2.33, 900, 600, '{10,11,12,1,2}'),
+    ('Níspero', 'Fruta', 6000, 3.95, 2.37, 1500, 600, '{4,5,6}'),
+    ('Cereza', 'Fruta', 5000, 6.45, 4.13, 3500, 500, '{5,6,7}'),
+    ('Picota', 'Fruta', 5000, 7.25, 4.57, 1500, 500, '{6,7}'),
+    ('Albaricoque', 'Fruta', 7000, 3.45, 2.07, 2500, 700, '{5,6,7,8}'),
+    ('Melocotón', 'Fruta', 10000, 2.85, 1.73, 7000, 1000, '{6,7,8,9}'),
+    ('Nectarina', 'Fruta', 10000, 2.95, 1.77, 4000, 900, '{6,7,8,9}'),
+    ('Paraguayo', 'Fruta', 8000, 3.15, 1.87, 4000, 800, '{6,7,8,9}'),
+    ('Ciruela', 'Fruta', 8000, 2.65, 1.57, 2500, 700, '{6,7,8,9}'),
+    ('Higo', 'Fruta', 3000, 5.25, 3.23, 900, 400, '{7,8,9,10}'),
+    ('Breva', 'Fruta', 3000, 5.65, 3.47, 500, 400, '{6,7}'),
+    ('Melón Piel de Sapo', 'Fruta', 18000, 1.35, 0.73, 16000, 2800, '{6,7,8,9,10}'),
+    ('Melón Cantalupo', 'Fruta', 12000, 1.95, 1.13, 1500, 1200, '{6,7,8}'),
+    ('Sandía', 'Fruta', 20000, 1.05, 0.57, 20000, 3500, '{6,7,8,9}'),
+    ('Membrillo', 'Fruta', 10000, 2.05, 1.17, 500, 900, '{9,10,11,12}'),
+    ('Piña', 'Fruta', 12000, 1.95, 1.17, 3000, 1600, null),
+    ('Mango', 'Fruta', 6000, 3.45, 2.13, 1800, 600, null),
+    ('Aguacate', 'Fruta', 6000, 4.85, 3.07, 4000, 500, null),
+    ('Papaya', 'Fruta', 8000, 3.65, 2.23, 700, 900, null),
+    ('Maracuyá', 'Fruta', 3000, 7.85, 4.93, 250, 250, null),
+    ('Pitahaya', 'Fruta', 3000, 8.45, 5.33, 150, 350, null),
+    ('Guayaba', 'Fruta', 5000, 5.95, 3.67, 200, 400, null),
+    ('Coco', 'Fruta', 12000, 2.35, 1.37, 400, 800, null),
+    ('Tomate Daniela', 'Hortaliza', 6000, 2.15, 1.27, 14000, 1000, null),
+    ('Tomate Rama', 'Hortaliza', 6000, 2.45, 1.47, 5000, 800, null),
+    ('Tomate Pera', 'Hortaliza', 8000, 1.95, 1.13, 4500, 1000, null),
+    ('Tomate Cherry', 'Hortaliza', 3000, 4.35, 2.63, 1200, 350, null),
+    ('Tomate Rosa de Barbastro', 'Hortaliza', 5000, 4.15, 2.57, 3000, 800, '{7,8,9,10}'),
+    ('Tomate Raf', 'Hortaliza', 5000, 5.85, 3.63, 900, 600, '{12,1,2,3,4}'),
+    ('Pimiento Rojo', 'Hortaliza', 5000, 2.75, 1.67, 4000, 600, null),
+    ('Pimiento Verde', 'Hortaliza', 5000, 2.45, 1.47, 3500, 500, null),
+    ('Pimiento de Padrón', 'Hortaliza', 3000, 6.25, 3.93, 500, 250, '{5,6,7,8,9}'),
+    ('Pimiento Choricero', 'Hortaliza', 3000, 7.45, 4.67, 100, 200, null),
+    ('Ají amarillo', 'Hortaliza', 3000, 8.95, 5.57, 200, 200, null),
+    ('Jalapeño', 'Hortaliza', 3000, 6.85, 4.23, 150, 200, null),
+    ('Guindilla', 'Hortaliza', 2000, 7.65, 4.77, 150, 150, null),
+    ('Cebolla', 'Hortaliza', 20000, 1.15, 0.57, 10000, 1200, null),
+    ('Cebolla morada', 'Hortaliza', 10000, 1.85, 1.07, 2000, 700, null),
+    ('Cebolla dulce de Fuentes', 'Hortaliza', 10000, 2.35, 1.43, 2500, 1000, '{7,8,9,10,11,12}'),
+    ('Cebolleta', 'Hortaliza', 5000, 2.65, 1.57, 900, 400, null),
+    ('Ajo', 'Hortaliza', 5000, 5.75, 3.57, 700, 150, null),
+    ('Chalota', 'Hortaliza', 3000, 5.35, 3.27, 150, 200, null),
+    ('Patata', 'Hortaliza', 25000, 0.95, 0.47, 24000, 3000, null),
+    ('Patata roja', 'Hortaliza', 25000, 1.25, 0.67, 5000, 2500, null),
+    ('Patata agria', 'Hortaliza', 25000, 1.35, 0.77, 4000, 2500, null),
+    ('Boniato', 'Hortaliza', 10000, 2.05, 1.23, 2500, 900, null),
+    ('Yuca', 'Hortaliza', 10000, 2.65, 1.53, 800, 900, null),
+    ('Ñame', 'Hortaliza', 10000, 3.45, 2.07, 200, 800, null),
+    ('Jengibre', 'Hortaliza', 5000, 4.95, 3.03, 300, 120, null),
+    ('Cúrcuma fresca', 'Hortaliza', 3000, 6.95, 4.33, 100, 100, null),
+    ('Zanahoria', 'Hortaliza', 10000, 1.05, 0.57, 6000, 800, null),
+    ('Remolacha', 'Hortaliza', 8000, 1.85, 1.07, 500, 600, null),
+    ('Nabo', 'Hortaliza', 10000, 1.65, 0.97, 600, 500, '{10,11,12,1,2,3}'),
+    ('Chirivía', 'Hortaliza', 6000, 3.25, 1.93, 300, 400, '{10,11,12,1,2,3}'),
+    ('Rábano', 'Hortaliza', 4000, 2.95, 1.73, 250, 300, null),
+    ('Calabacín', 'Hortaliza', 8000, 1.65, 0.93, 5000, 700, null),
+    ('Calabaza', 'Hortaliza', 20000, 1.45, 0.83, 4000, 1500, '{9,10,11,12,1,2,3}'),
+    ('Berenjena', 'Hortaliza', 6000, 2.05, 1.23, 2500, 700, null),
+    ('Pepino', 'Hortaliza', 8000, 1.75, 1.03, 3500, 600, null),
+    ('Chayote', 'Hortaliza', 8000, 3.15, 1.87, 150, 500, null),
+    ('Champiñón', 'Hortaliza', 3000, 3.85, 2.33, 2500, 350, null),
+    ('Seta de ostra', 'Hortaliza', 3000, 6.65, 4.17, 500, 250, null),
+    ('Níscalo', 'Hortaliza', 3000, 14.45, 9.23, 250, 300, '{10,11}'),
+    ('Alcachofa', 'Verdura', 8000, 3.25, 1.97, 3500, 800, '{11,12,1,2,3,4}'),
+    ('Borraja', 'Verdura', 8000, 2.45, 1.47, 2000, 1000, '{10,11,12,1,2,3,4}'),
+    ('Cardo', 'Verdura', 10000, 2.25, 1.33, 1800, 1300, '{11,12,1}'),
+    ('Acelga', 'Verdura', 8000, 1.75, 1.03, 3000, 800, null),
+    ('Espinaca', 'Verdura', 4000, 3.35, 2.03, 1200, 350, null),
+    ('Lechuga', 'Verdura', 8000, 2.15, 1.27, 5000, 450, null),
+    ('Escarola', 'Verdura', 8000, 2.55, 1.53, 900, 450, '{10,11,12,1,2,3}'),
+    ('Endibia', 'Verdura', 5000, 3.95, 2.37, 500, 300, null),
+    ('Rúcula', 'Verdura', 2000, 8.25, 5.17, 200, 150, null),
+    ('Canónigos', 'Verdura', 2000, 9.45, 5.93, 150, 150, null),
+    ('Col', 'Verdura', 12000, 1.25, 0.67, 2500, 1300, null),
+    ('Col lombarda', 'Verdura', 12000, 1.45, 0.83, 900, 1100, null),
+    ('Coles de Bruselas', 'Verdura', 5000, 3.55, 2.17, 500, 500, '{10,11,12,1,2}'),
+    ('Coliflor', 'Verdura', 10000, 2.15, 1.27, 3000, 1100, null),
+    ('Brócoli', 'Verdura', 6000, 2.75, 1.67, 2500, 600, null),
+    ('Romanesco', 'Verdura', 6000, 3.15, 1.93, 300, 700, '{10,11,12,1,2}'),
+    ('Puerro', 'Verdura', 8000, 2.55, 1.53, 2000, 600, null),
+    ('Apio', 'Verdura', 8000, 1.95, 1.17, 900, 600, null),
+    ('Hinojo', 'Verdura', 6000, 3.45, 2.07, 200, 400, null),
+    ('Judía verde', 'Verdura', 5000, 4.45, 2.73, 2500, 500, null),
+    ('Judía perona', 'Verdura', 5000, 5.15, 3.17, 1000, 500, '{5,6,7,8,9,10}'),
+    ('Haba', 'Verdura', 8000, 3.05, 1.83, 1200, 900, '{3,4,5}'),
+    ('Guisante en vaina', 'Verdura', 5000, 5.45, 3.33, 500, 500, '{3,4,5,6}'),
+    ('Espárrago verde', 'Verdura', 4000, 6.15, 3.83, 1200, 400, '{3,4,5,6}'),
+    ('Perejil', 'Verdura', 2000, 6.05, 3.57, 200, 60, null),
+    ('Cilantro', 'Verdura', 2000, 7.15, 4.43, 200, 70, null),
+    ('Albahaca', 'Verdura', 2000, 12.45, 7.83, 100, 60, '{5,6,7,8,9}'),
+    ('Almendra Marcona', 'Frutos Secos', 5000, 15.45, 10.23, 900, 250, null),
+    ('Almendra largueta tostada', 'Frutos Secos', 5000, 12.85, 8.37, 600, 250, null),
+    ('Nuez', 'Frutos Secos', 5000, 7.45, 4.73, 2000, 400, null),
+    ('Nuez pelada', 'Frutos Secos', 5000, 13.95, 9.17, 500, 200, null),
+    ('Avellana tostada', 'Frutos Secos', 5000, 11.65, 7.43, 300, 200, null),
+    ('Pistacho tostado', 'Frutos Secos', 5000, 16.25, 10.93, 600, 200, null),
+    ('Anacardo', 'Frutos Secos', 5000, 14.35, 9.57, 400, 200, null),
+    ('Cacahuete', 'Frutos Secos', 5000, 5.25, 3.17, 600, 300, null),
+    ('Pipa de calabaza', 'Frutos Secos', 5000, 10.45, 6.73, 200, 150, null),
+    ('Castaña', 'Frutos Secos', 10000, 5.95, 3.77, 2500, 800, '{10,11,12,1}'),
+    ('Higo seco', 'Frutos Secos', 5000, 8.65, 5.43, 300, 300, '{10,11,12,1,2}'),
+    ('Dátil Medjool', 'Frutos Secos', 5000, 12.25, 7.93, 500, 300, null),
+    ('Orejón', 'Frutos Secos', 5000, 11.25, 7.17, 250, 200, null),
+    ('Uva pasa', 'Frutos Secos', 5000, 7.85, 4.93, 250, 200, null),
+    ('Ciruela pasa', 'Frutos Secos', 5000, 8.15, 5.17, 200, 250, null),
+    ('Aceituna Empeltre', 'Otros', 5000, 6.15, 3.87, 900, 300, null),
+    ('Aceituna gordal', 'Otros', 5000, 6.85, 4.33, 600, 300, null),
+    ('Aceituna aliñada', 'Otros', 5000, 5.45, 3.37, 700, 300, null),
+    ('Garbanzo', 'Otros', 10000, 3.75, 2.23, 900, 800, null),
+    ('Lenteja pardina', 'Otros', 10000, 3.95, 2.37, 900, 800, null),
+    ('Alubia blanca', 'Otros', 10000, 4.65, 2.83, 500, 700, null),
+    ('Judía pinta', 'Otros', 10000, 4.35, 2.63, 300, 700, null),
+    ('Judía de Embún', 'Otros', 10000, 8.45, 5.37, 300, 500, '{9,10,11,12,1,2,3}');
+
+  insert into public.products (id, name, category_bracket, default_crate_weight_grams, current_retail_price_per_kg, is_promo, is_active)
+  select public.public_demo_uuid('huerta-demo:' || c.name), c.name, c.category, c.crate_grams, c.price,
+         c.name in ('Mandarina', 'Borraja', 'Aguacate', 'Calabaza', 'Castaña'),
+         c.months is null or v_month = any (c.months)
+    from demo_catalogue c;
+  insert into public.public_demo_products (product_id, cost_per_kg, daily_grams, basket_grams, months)
+  select public.public_demo_uuid('huerta-demo:' || c.name), c.cost, c.daily_grams, c.basket_grams, c.months
+    from demo_catalogue c;
+
+  -- The usual order (crates, all shops) for 9 products in 10, deliberately a bit off.
+  insert into public.purchase_baselines (product_id, weekday, baseline_crates)
+  select public.public_demo_uuid('huerta-demo:' || c.name), w.day,
+         greatest(1, round(c.daily_grams * 3 * case w.day when 5 then 1.3 when 6 then 1.3 when 1 then 0.85 when 2 then 0.85 else 1.0 end
+                           * (70 + public.public_demo_dice(c.name || w.day, 71)) / 100.0 / c.crate_grams))
+    from demo_catalogue c
+   cross join generate_series(0, 6) as w (day)
+   where public.public_demo_dice(c.name, 10) < 9;
+
+  -- A delivery waiting to be unloaded and priced, with one product that is new.
   v_result := public.ingest_parsed_invoice(jsonb_build_object(
-    'supplier_name', 'Frutas Demo del Ebro S.L.',
-    'supplier_tax_id', 'B-00000001',
-    'invoice_number', 'DEMO-2026-0001',
-    'invoice_date', to_char(v_today - 8, 'YYYY-MM-DD'),
+    'supplier_name', 'Mayorista La Huerta Inventada S.A.',
+    'invoice_number', 'DEMO-ALBARAN-7',
     'lines', (
       select jsonb_agg(jsonb_build_object(
-               'raw_product_name', d.raw_name,
-               'normalized_product_name', d.product,
-               'category_bracket', p.category_bracket,
-               'brand_on_invoice', d.brand,
-               'crates_bought', d.crates,
-               'total_weight_grams', d.total_grams,
-               'cost_per_kg', d.cost,
-               'final_retail_price_per_kg', round(d.cost * 1.35, 2)
-             ) order by p.category_bracket, d.product)
-        from demo_published_lines d
-        join public.products p on lower(p.name) = lower(d.product)
+               'raw_product_name', upper(x.name), 'normalized_product_name', x.name,
+               'category_bracket', x.category, 'crates_bought', x.crates,
+               'total_weight_grams', x.crates * x.crate_grams, 'cost_per_kg', x.cost,
+               'markup_percent', round((x.price / private.true_cost_per_kg(x.cost) - 1) * 100, 2),
+               'final_retail_price_per_kg', x.price, 'needs_review', x.is_new))
+        from (select c.name, c.category, c.crate_grams, c.price, c.cost, 8 as crates, false as is_new
+                from demo_catalogue c
+               where c.name in ('Lechuga', 'Acelga', 'Calabacín', 'Uva Blanca')
+              union all
+              select 'Kumquat', 'Fruta', 3000, 6.35, 3.93, 5, true) x
     )
   ));
-
-  if (v_result ->> 'duplicate')::boolean then
-    raise notice 'Demo: la factura DEMO-2026-0001 ya existe, se omite.';
-    return;
-  end if;
-
-  for v_line in select value from jsonb_array_elements(v_result -> 'lines') loop
-    select * into strict v_demo from demo_published_lines d where lower(d.product) = lower(v_line ->> 'product_name');
-
-    if v_demo.shop1 > 0 then
-      perform public.record_unloading_event((v_line ->> 'invoice_line_id')::uuid, 1::smallint, v_demo.shop1, v_demo.shop1);
-    end if;
-    if v_demo.shop2 > 0 then
-      perform public.record_unloading_event((v_line ->> 'invoice_line_id')::uuid, 2::smallint, v_demo.shop2, v_demo.shop2);
-    end if;
-    if v_demo.shop3 > 0 then
-      perform public.record_unloading_event((v_line ->> 'invoice_line_id')::uuid, 3::smallint, v_demo.shop3, v_demo.shop3);
-    end if;
-
-    v_publish := v_publish || jsonb_build_object(
-      'invoice_line_id', v_line ->> 'invoice_line_id',
-      'markup_percent', round((v_demo.price / private.true_cost_per_kg(v_demo.cost) - 1) * 100, 2),
-      'final_retail_price_per_kg', v_demo.price,
-      'is_promo', v_demo.promo
-    );
-  end loop;
-
-  perform public.publish_invoice_lines(v_publish);
-end;
-$$;
-
--- -----------------------------------------------------------------------------
--- DRAFT factura (today) for the unloading / price review demo, partly unloaded.
--- -----------------------------------------------------------------------------
-do $$
-declare
-  v_result jsonb;
-  v_line jsonb;
-begin
-  v_result := public.ingest_parsed_invoice(jsonb_build_object(
-    'supplier_name', 'Frutas Ficticias del Moncayo S.L.',
-    'supplier_tax_id', 'B00000002',
-    'invoice_number', 'DEMO-2026-0002',
-    'lines', jsonb_build_array(
-      jsonb_build_object('raw_product_name', 'UVA BLANCA ALEDO EMBOLSADA', 'normalized_product_name', 'Uva Blanca',
-        'category_bracket', 'Fruta', 'brand_on_invoice', 'Uvas Demo', 'crates_bought', 20,
-        'total_weight_grams', 100000, 'cost_per_kg', 2.20, 'final_retail_price_per_kg', 3.10),
-      jsonb_build_object('raw_product_name', 'LECHUGA ROMANA', 'normalized_product_name', 'Lechuga',
-        'category_bracket', 'Verdura', 'crates_bought', 10,
-        'total_weight_grams', 80000, 'cost_per_kg', 0.95, 'final_retail_price_per_kg', 1.34),
-      jsonb_build_object('raw_product_name', 'ACELGA MANOJO', 'normalized_product_name', 'Acelga',
-        'category_bracket', 'Verdura', 'crates_bought', 5,
-        'total_weight_grams', 40000, 'cost_per_kg', 0.80, 'final_retail_price_per_kg', 1.13),
-      jsonb_build_object('raw_product_name', 'CALABACIN VERDE', 'normalized_product_name', 'Calabacín',
-        'category_bracket', 'Hortaliza', 'crates_bought', 8,
-        'total_weight_grams', 64000, 'cost_per_kg', 0.90, 'final_retail_price_per_kg', 1.27),
-      jsonb_build_object('raw_product_name', 'CAQUI PERSIMON RIBERA', 'normalized_product_name', 'Caqui Persimon',
-        'category_bracket', 'Fruta', 'crates_bought', 6,
-        'total_weight_grams', 30000, 'cost_per_kg', 1.50, 'final_retail_price_per_kg', 2.12, 'needs_review', true)
-    )
-  ));
-
-  if (v_result ->> 'duplicate')::boolean then
-    raise notice 'Demo: la factura DEMO-2026-0002 ya existe, se omite.';
-    return;
-  end if;
-
-  -- 8 of the 20 crates of grapes already left at Shop 1.
   select value into v_line from jsonb_array_elements(v_result -> 'lines') where value ->> 'product_name' = 'Uva Blanca';
-  perform public.record_unloading_event((v_line ->> 'invoice_line_id')::uuid, 1::smallint, 8, 8);
-end;
-$$;
+  perform public.record_unloading_event((v_line ->> 'invoice_line_id')::uuid, 1::smallint, 3, 3);
 
--- -----------------------------------------------------------------------------
--- Sales: 2 tickets per shop per day over the previous 7 days (fixed sale ids).
--- -----------------------------------------------------------------------------
-do $$
-declare
-  v_today date := (now() at time zone 'Europe/Madrid')::date;
-  v_products uuid[];
-  v_prices numeric[];
-  v_items jsonb;
-  v_day integer;
-  v_shop integer;
-  v_ticket integer;
-  v_item integer;
-  v_pick integer;
-begin
-  select array_agg(p.id order by p.name), array_agg(p.current_retail_price_per_kg order by p.name)
-    into v_products, v_prices
-    from public.products p
-   where p.name in (select product from demo_published_lines);
-
-  for v_day in 1 .. 7 loop
-    for v_shop in 1 .. 3 loop
-      for v_ticket in 1 .. 2 loop
-        v_items := '[]';
-        for v_item in 1 .. 1 + (v_day + v_shop + v_ticket) % 3 loop
-          v_pick := 1 + (v_day * 7 + v_shop * 5 + v_ticket * 3 + v_item * 11) % cardinality(v_products);
-          v_items := v_items || jsonb_build_object(
-            'product_id', v_products[v_pick],
-            'grams_sold', 250 + (v_day * 137 + v_shop * 61 + v_ticket * 29 + v_item * 47) % 1250,
-            'price_per_kg', v_prices[v_pick]
-          );
-        end loop;
-
-        perform public.record_sale(
-          p_shop_id => v_shop::smallint,
-          p_payment_method => (array['cash', 'card', 'bizum'])[1 + (v_day + v_shop + v_ticket) % 3]::public.payment_method,
-          p_items => v_items,
-          p_sale_id => format('c1%s%s%s000-0000-4000-8000-000000000000', v_day, v_shop, v_ticket)::uuid,
-          p_sold_at => ((v_today - v_day)::timestamp
-                        + make_interval(hours => 9 + (v_ticket - 1) * 6 + v_shop, mins => (v_day * 13 + v_shop * 7) % 60))
-                       at time zone 'Europe/Madrid',
-          p_device_id => format('demo-tablet-%s', v_shop)
-        );
-      end loop;
-    end loop;
-  end loop;
-end;
-$$;
-
--- -----------------------------------------------------------------------------
--- Pending transfer: Shop 1 asks Shop 3 for 2 crates of Tomate Daniela.
--- -----------------------------------------------------------------------------
-insert into public.stock_transfers (id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, requested_at, requested_by)
-select 'e1000000-0000-4000-8000-000000000001', 3, 1, p.id, 2, 2 * p.default_crate_weight_grams::bigint,
-       now() - interval '20 minutes', 'Demo · Caja Shop 1'
-  from public.products p
- where p.id = 'b1000000-0000-4000-8000-000000000014'
-on conflict do nothing;
-
--- -----------------------------------------------------------------------------
--- Owner's usual order (crates) per weekday, Monday (1) .. Saturday (6).
--- -----------------------------------------------------------------------------
-insert into public.purchase_baselines (product_id, weekday, baseline_crates)
-select b.product_id::uuid, w.weekday, b.crates[w.weekday]
-  from (values
-          ('b1000000-0000-4000-8000-000000000001', array[8, 8, 9, 10, 13, 14]),  -- Naranja
-          ('b1000000-0000-4000-8000-000000000005', array[6, 6, 7, 7, 9, 10]),    -- Plátano de Canarias
-          ('b1000000-0000-4000-8000-000000000006', array[3, 3, 3, 4, 6, 7]),     -- Uva Blanca
-          ('b1000000-0000-4000-8000-000000000014', array[7, 7, 8, 9, 11, 12]),   -- Tomate Daniela
-          ('b1000000-0000-4000-8000-000000000018', array[4, 4, 4, 5, 6, 6])      -- Patata
-       ) as b (product_id, crates)
- cross join generate_series(1, 6) as w (weekday)
-on conflict do nothing;
-
--- The holiday calendar is NOT demo data: it ships in the production migration
--- supabase/migrations/20261216000100_calendar.sql (applied before this seed). Its
--- 'Nochevieja – uvas' rows target 'uva%blanca%', i.e. the demo 'Uva Blanca' above.
--- seed.sql: end
-insert into public.public_demo_own (id)
-select p.id from public.products p union all select x.id from public.suppliers x
-on conflict do nothing;
+  insert into public.public_demo_own (id)
+  select p.id from public.products p union all select x.id from public.suppliers x
+  on conflict do nothing;
+  perform public.public_demo_apply_images();
 end;
 $seed$;
 
@@ -847,7 +1064,8 @@ begin
     public.cron_runs,
     public.auth_pin_attempts,
     public.public_demo_writes,
-    public.public_demo_own
+    public.public_demo_own,
+    public.public_demo_products
   restart identity;
   alter table public.inventory_ledger enable trigger inventory_ledger_no_truncate;
 
@@ -866,6 +1084,10 @@ $$;
 
 -- Supabase grants EXECUTE on new functions to the API roles: undo it. The app
 -- may mark, limit and simulate; only the database owner may seed or reset.
+revoke all on function public.public_demo_stamp() from public, anon, authenticated, service_role;
+revoke all on function public.public_demo_day_factor(date, uuid, public.product_category) from public, anon, authenticated, service_role;
+revoke all on function public.public_demo_dice(text, integer) from public, anon, authenticated, service_role;
+revoke all on function public.public_demo_uuid(text) from public, anon, authenticated, service_role;
 revoke all on function public.public_demo_foreign_data() from public, anon, authenticated, service_role;
 revoke all on function public.public_demo_cap_transfers() from public, anon, authenticated, service_role;
 revoke all on function public.public_demo_cap_drafts() from public, anon, authenticated, service_role;
@@ -873,14 +1095,15 @@ revoke all on function public.public_demo_trim_logins() from public, anon, authe
 revoke all on function public.public_demo_marker() from public, anon, authenticated;
 revoke all on function public.public_demo_installed() from public, anon, authenticated;
 revoke all on function public.public_demo_allow_write(text, smallint, boolean, integer) from public, anon, authenticated;
-revoke all on function public.public_demo_tick(integer) from public, anon, authenticated;
+revoke all on function public.public_demo_apply_images() from public, anon, authenticated, service_role;
+revoke all on function public.public_demo_tick(integer, text[]) from public, anon, authenticated;
 revoke all on function public.public_demo_simulate(integer) from public, anon, authenticated, service_role;
 revoke all on function public.public_demo_seed() from public, anon, authenticated, service_role;
 revoke all on function public.public_demo_reset() from public, anon, authenticated, service_role;
 grant execute on function public.public_demo_marker() to service_role;
 grant execute on function public.public_demo_installed() to service_role;
 grant execute on function public.public_demo_allow_write(text, smallint, boolean, integer) to service_role;
-grant execute on function public.public_demo_tick(integer) to service_role;
+grant execute on function public.public_demo_tick(integer, text[]) to service_role;
 
 -- Daily reset at 02:00 UTC, the night in Zaragoza.
 do $$

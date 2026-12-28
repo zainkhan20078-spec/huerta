@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { demoImageSlugs } from "./src/lib/public-demo/image-files";
 
 /**
  * Cache Components / Partial Prefetching are intentionally OFF: every screen in
@@ -60,6 +61,8 @@ function contentSecurityPolicy(): string {
 }
 
 const nextConfig: NextConfig = {
+  // Public demo only (docs/PUBLIC_DEMO.md): which product pictures were built into this deployment.
+  ...(process.env.PUBLIC_DEMO === "1" ? { env: { DEMO_PRODUCT_IMAGES: demoImageSlugs().join(",") } } : {}),
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ["sharp", "@electric-sql/pglite"],

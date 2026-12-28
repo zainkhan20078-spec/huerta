@@ -310,8 +310,8 @@ The end-to-end tests read as a day in the shops, for example:
    [record_sale](supabase/migrations/20261216000000_init.sql#L1227))
 
 10. **A scale driver with no React in it, tested without a device.** It reads the Web Serial byte
-    stream, splits it into frames, and parses CAS/Dibal/Epelsa-style (`ST,GS,+001.230kg`) and
-    Mettler MT-SICS frames. It can poll the scale (`W` or ENQ), marks the reading stale after 2 s of
+    stream, splits it into frames, and parses the common `ST,GS,+001.230kg` frame format and
+    Mettler MT-SICS frames (neither was tested with a Dibal scale). It can poll the scale (`W` or ENQ), marks the reading stale after 2 s of
     silence, runs port operations one at a time and reconnects to the last USB adapter. A product tap
     is accepted only for a stable, positive, fresh reading of at most 100 kg.
     ([controller.ts](src/lib/scale/controller.ts), [parse.ts](src/lib/scale/parse.ts),

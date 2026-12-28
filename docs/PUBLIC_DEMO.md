@@ -158,9 +158,14 @@ Run `select public.public_demo_reset();`: if it answers `blocked`, replace the d
 
 ## Using it
 
-- Sales happen in the 3 shops every day, during shop hours (09:00–14:00 and 17:00–20:30 Madrid
-  time). Before 09:00 "today" is still empty. The last 7 days are full.
-- Every night (02:00 UTC) everything goes back to the start.
+- About 140 products sold by weight (some only in season), with invented suppliers, prices and costs.
+- Sales in the 3 shops during shop hours (09:00–14:00 and 17:00–20:30 Madrid time), following the
+  real holiday calendar: more on Fridays, Saturdays and before fiestas, nothing when the shops are
+  closed (the owner screen then says "Cerrado hoy" and shows the last day of trade). Before 09:00,
+  "today" is still empty.
+- Each open day has something to look at when closing it: waste, products that ran out, one count
+  below zero and a few sales at an old price.
+- Every night (02:00 UTC) everything goes back to the start, with a week of history.
 - Visitors share the data until then: one can see what another did.
 - **A free Supabase project pauses after about a week without use.** The site then shows errors. In
   Supabase open the project and press **Resume project**. Open the demo before sending the link.

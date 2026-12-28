@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ScaleController, type PortLike, type SerialLike } from "@/lib/scale/controller";
+import { checkScaleWeight } from "@/lib/pos/weighing";
+import { ScaleController, SIMULATOR_SETTLE_MS, type PortLike, type ScaleControllerDeps, type SerialLike } from "@/lib/scale/controller";
 import type { SavedPortInfo } from "@/lib/scale/settings";
 
 const enc = new TextEncoder();
@@ -120,13 +121,16 @@ afterEach(() => {
 
 describe("ScaleController", () => {
   it("reports unsupported browsers and still allows the simulator", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
     const { ctl } = setup({ serial: null });
     ctl.start();
     expect(ctl.getSnapshot().status).toBe("unsupported");
     ctl.enableSimulation();
-    ctl.setSimulatedGrams(20_000);
-    expect(ctl.getSnapshot()).toMatchObject({ status: "simulated", grams: 15_000, stable: true });
+    ctl.setSimulatedGrams(1_234);
+    vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
+    expect(ctl.getSnapshot()).toMatchObject({ status: "simulated", grams: 1_235, stable: true });
     ctl.setSimulatedGrams(-5);
+    vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
     expect(ctl.getSnapshot().grams).toBe(0);
     ctl.disableSimulation();
     expect(ctl.getSnapshot().status).toBe("unsupported");
@@ -304,5 +308,92 @@ describe("ScaleController", () => {
     expect(port.opened.map((o) => o.baudRate)).toEqual([9600, 2400]);
     expect(ctl.getSnapshot().status).toBe("connected");
     ctl.stop();
+  });
+});
+
+describe("the simulated scale", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+  });
+
+  function simulated(deps: ScaleControllerDeps = {}) {
+    const ctl = new ScaleController({ getSerial: () => null, reducedMotion: () => false, ...deps });
+    ctl.start();
+    ctl.enableSimulation();
+    return ctl;
+  }
+  const reading = (ctl: ScaleController) => {
+    const { grams, stable, overload } = ctl.getSnapshot();
+    return { grams, stable, overload };
+  };
+
+  it("moves as unstable for a moment, then settles on 5 g divisions", () => {
+    const ctl = simulated();
+    ctl.setSimulatedGrams(1_003);
+    const seen = [reading(ctl)];
+    for (let ms = 100; ms < SIMULATOR_SETTLE_MS; ms += 100) {
+      vi.advanceTimersByTime(100);
+      seen.push(reading(ctl));
+    }
+    expect(seen.every((r) => !r.stable && r.grams % 5 === 0)).toBe(true);
+    expect(new Set(seen.map((r) => r.grams)).size).toBeGreaterThan(2);
+    vi.advanceTimersByTime(100);
+    expect(reading(ctl)).toEqual({ grams: 1_005, stable: true, overload: false });
+  });
+
+  it("refuses a tap while moving, as with a real scale, and takes it once still", () => {
+    const ctl = simulated();
+    ctl.setSimulatedGrams(500);
+    expect(checkScaleWeight(ctl.getSnapshot())).toMatchObject({ ok: false, problem: "unstable" });
+    vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
+    expect(checkScaleWeight(ctl.getSnapshot())).toEqual({ ok: true, grams: 500 });
+  });
+
+  it("returns to zero when the goods are lifted off", () => {
+    const ctl = simulated();
+    ctl.setSimulatedGrams(2_000);
+    vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
+    ctl.setSimulatedGrams(0);
+    expect(reading(ctl)).toMatchObject({ stable: false });
+    vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
+    expect(reading(ctl)).toEqual({ grams: 0, stable: true, overload: false });
+  });
+
+  it("shows overload above 15 kg", () => {
+    const ctl = simulated();
+    ctl.setSimulatedGrams(15_000);
+    vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
+    expect(reading(ctl)).toEqual({ grams: 15_000, stable: true, overload: false });
+    ctl.setSimulatedGrams(20_000);
+    vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
+    expect(reading(ctl)).toEqual({ grams: 15_500, stable: false, overload: true });
+    expect(checkScaleWeight(ctl.getSnapshot())).toMatchObject({ ok: false });
+  });
+
+  it("settles at once with reduced motion", () => {
+    const ctl = simulated({ reducedMotion: () => true });
+    ctl.setSimulatedGrams(750);
+    expect(reading(ctl)).toEqual({ grams: 750, stable: true, overload: false });
+  });
+
+  it("weighs uneven amounts in the public demo, the same every run", () => {
+    const amounts = () => {
+      const ctl = simulated({ reducedMotion: () => true });
+      ctl.varySimulatedWeights();
+      return [500, 1_000, 500, 2_000].map((grams) => {
+        ctl.setSimulatedGrams(grams);
+        return reading(ctl).grams;
+      });
+    };
+    expect(amounts()).toEqual([510, 995, 525, 2_000]);
+    expect(amounts()).toEqual([510, 995, 525, 2_000]);
+  });
+
+  it("stops moving when switched off", () => {
+    const ctl = simulated();
+    ctl.setSimulatedGrams(500);
+    ctl.disableSimulation();
+    vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
+    expect(ctl.getSnapshot()).toMatchObject({ status: "unsupported", grams: 0, stable: false });
   });
 });

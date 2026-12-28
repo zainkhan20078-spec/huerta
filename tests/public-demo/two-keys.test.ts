@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signDeviceToken, verifyDeviceToken } from "@/lib/auth/device-token";
 import { signSessionToken, verifySessionToken } from "@/lib/auth/session-token";
 import { describeNotification } from "@/lib/pos/transfer-client";
-import { DEMO_PINS, visitorNetwork } from "@/lib/public-demo/config";
+import { DEMO_PINS, DEMO_SUPPLIER_NAME, visitorNetwork } from "@/lib/public-demo/config";
 import { approveTransfer, rejectTransfer } from "@/app/admin/actions";
 import { undoUnloading } from "@/app/admin/unloading/actions";
 import { DEVICE_COOKIE } from "@/lib/auth/device-token";
@@ -220,7 +220,7 @@ describe("both keys", () => {
       is_promo: false,
       supplier_name: "texto de un visitante",
     };
-    expect(await demoManualItem(base)).toMatchObject({ product_name: "Naranja", category_bracket: "Fruta", crate_weight_kg: 15, supplier_name: "Frutas Demo del Ebro S.L." });
+    expect(await demoManualItem(base)).toMatchObject({ product_name: "Naranja", category_bracket: "Fruta", crate_weight_kg: 15, supplier_name: DEMO_SUPPLIER_NAME });
     await expect(demoManualItem({ ...base, product_name: "Algo ofensivo" })).rejects.toMatchObject({ code: "DEMO_LIMIT" });
     await expect(demoManualItem({ ...base, cost_per_kg: 999.9999 })).rejects.toMatchObject({ code: "DEMO_LIMIT", message: expect.stringContaining("coste") });
     await expect(demoManualItem({ ...base, cost_per_kg: 2.01 })).rejects.toMatchObject({ code: "DEMO_LIMIT" });
@@ -451,6 +451,16 @@ describe("what the demo switches off and on", () => {
     expect(await response.json()).toEqual({ sent: false, skipped: "PUBLIC_DEMO" });
   });
 
+  it("says why the demo is closed today, and only in the demo", async () => {
+    const chain = { select: () => chain, eq: () => chain, order: () => chain, limit: async () => ({ data: [{ event_name: "Año Nuevo" }], error: null }) };
+    db.from.mockReturnValue(chain);
+    const { demoClosure } = await import("@/lib/public-demo/closed-day");
+    expect(await demoClosure("2027-01-01")).toBeNull();
+    vi.stubEnv("PUBLIC_DEMO", "1");
+    answer(marked);
+    expect(await demoClosure("2027-01-01")).toBe("Año Nuevo");
+  });
+
   it("closes the bot webhook, even to a correct secret", async () => {
     vi.stubEnv("PUBLIC_DEMO", "1");
     vi.stubEnv("TELEGRAM_BOT_TOKEN", "1:t");
@@ -498,6 +508,12 @@ describe("call sites", () => {
     const line = "a1000000-0000-4000-8000-000000000009";
     const upload = vi.fn();
     answer(marked);
+    // What the demo's canned scan reads: its own prices and suppliers.
+    db.from.mockImplementation((table: string) => {
+      const data = table === "suppliers" ? [{ name: "Proveedor Inventado", tax_id: "B00000011" }] : [{ name: "Uva Blanca", current_retail_price_per_kg: 3.25, default_crate_weight_grams: 5000 }];
+      const result = Promise.resolve({ data, error: null });
+      return { select: () => Object.assign(result, { order: () => result }) };
+    });
     db.getServiceClient.mockReturnValue({ rpc: db.rpc, from: db.from, storage: { from: () => ({ upload }) } });
     vi.doMock("@/lib/ai/repository", () => ({
       loadExistingProductNames: async () => ["Uva Blanca"],
@@ -519,7 +535,9 @@ describe("call sites", () => {
     const deadlineAt = Date.now() + 30_000;
 
     const parsed = await parseInvoiceFiles([jpeg()], { deadlineAt });
-    expect(parsed.invoices.length).toBeGreaterThan(0);
+    // Invented here: supplier and cost come from the demo's catalogue, not from the local fixtures.
+    expect(parsed.invoices[0]).toMatchObject({ supplier_name: "Proveedor Inventado" });
+    for (const l of parsed.invoices[0].lines) expect([1.93, 2.43]).toContain(l.cost_per_kg);
     const photo = await analyzeCratePhoto(jpeg(), null, { deadlineAt });
     expect(photo).toMatchObject({ photo_url: null, product_image_url: null });
     expect(upload).not.toHaveBeenCalled();

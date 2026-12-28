@@ -16,7 +16,25 @@ import { DEFAULT_SCALE_SETTINGS, type PollCommand, type ScaleSettings, type Scal
 
 export const STALE_AFTER_MS = 2_000;
 export const POLL_INTERVAL_MS = 200;
-export const SIMULATOR_MAX_GRAMS = 15_000;
+// The simulated counter scale: 15 kg in 5 g divisions, and a little past that to show overload.
+export const SIMULATOR_CAPACITY_GRAMS = 15_000;
+export const SIMULATOR_DIVISION_GRAMS = 5;
+export const SIMULATOR_MAX_GRAMS = 15_500;
+/** How long the simulated reading moves before it settles, and how often it changes meanwhile. */
+export const SIMULATOR_SETTLE_MS = 500;
+const SIMULATOR_STEP_MS = 100;
+/** Fractions of the placed weight shown while the pan is still moving. */
+const SETTLE_CURVE = [0.6, 1.12, 0.94, 1.02] as const;
+/** What produce put on the pan "weighs" around the chosen amount, in turn (grams). */
+const VARIATION_GRAMS = [10, -5, 25, 0, -15, 5, 20] as const;
+
+function toDivision(grams: number): number {
+  return Math.round(grams / SIMULATOR_DIVISION_GRAMS) * SIMULATOR_DIVISION_GRAMS;
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 /** Structural subset of SerialPort we rely on (keeps the controller testable with fakes). */
 export interface PortLike {
@@ -42,6 +60,8 @@ export interface ScaleControllerDeps {
   pollIntervalMs?: number;
   loadSavedPort?: () => SavedPortInfo | null;
   savePort?: (info: SavedPortInfo) => void;
+  /** Simulator only: settle at once instead of moving. */
+  reducedMotion?: () => boolean;
 }
 
 export const SERVER_SCALE_SNAPSHOT: ScaleSnapshot = Object.freeze({
@@ -106,6 +126,11 @@ export class ScaleController {
   private started = false;
   private simulated = false;
   private simulatedGrams = 0;
+  /** What the simulated pan reads once still (the chosen grams, or a little off with variation). */
+  private settledGrams = 0;
+  private varyWeights = false;
+  private placements = 0;
+  private motion: ReturnType<typeof setTimeout>[] = [];
   /** Set by an explicit "Desconectar": suppresses auto-reconnect until the next manual connect. */
   private userDisconnected = false;
 
@@ -129,6 +154,7 @@ export class ScaleController {
       pollIntervalMs: deps.pollIntervalMs ?? POLL_INTERVAL_MS,
       loadSavedPort: deps.loadSavedPort ?? readSavedPort,
       savePort: deps.savePort ?? writeSavedPort,
+      reducedMotion: deps.reducedMotion ?? prefersReducedMotion,
     };
   }
 
@@ -186,6 +212,7 @@ export class ScaleController {
     this.serial?.removeEventListener("disconnect", this.onSerialDisconnect);
     if (this.staleTimer) clearInterval(this.staleTimer);
     this.staleTimer = null;
+    this.stopMotion();
     void this.runOp(() => this.closePort());
   };
 
@@ -201,6 +228,7 @@ export class ScaleController {
     this.serial = serial;
     this.userDisconnected = false;
     this.simulated = false;
+    this.stopMotion();
     const previous = this.snap.status;
     this.set({ status: "connecting", error: null });
     // Called synchronously, before any await, to keep the user activation.
@@ -252,14 +280,29 @@ export class ScaleController {
   readonly disableSimulation = (): void => {
     if (!this.simulated) return;
     this.simulated = false;
+    this.stopMotion();
     this.set({ ...this.zeroReading(), status: this.serial ? "idle" : "unsupported", portLabel: null, error: null });
     if (this.serial && this.started && !this.userDisconnected) void this.runOp(() => this.autoReconnect());
   };
 
+  /** Puts `grams` on the simulated pan (0 takes everything off). */
   readonly setSimulatedGrams = (grams: number): void => {
-    const g = Math.min(SIMULATOR_MAX_GRAMS, Math.max(0, Math.round(Number.isFinite(grams) ? grams : 0)));
+    const g = toDivision(Math.min(SIMULATOR_MAX_GRAMS, Math.max(0, Number.isFinite(grams) ? grams : 0)));
     this.simulatedGrams = g;
-    if (this.simulated) this.set({ grams: g, kg: g / 1000, stable: true, overload: false, stale: false });
+    let settled = g;
+    if (g > 0 && this.varyWeights) {
+      settled = Math.max(SIMULATOR_DIVISION_GRAMS, g + VARIATION_GRAMS[this.placements % VARIATION_GRAMS.length]);
+      this.placements += 1;
+    }
+    const moved = settled !== this.settledGrams;
+    this.settledGrams = settled;
+    if (!this.simulated || !moved) return;
+    this.settle();
+  };
+
+  /** Public demo: the pan reads a little more or less than the chosen amount, as real produce does. */
+  readonly varySimulatedWeights = (): void => {
+    this.varyWeights = true;
   };
 
   get simulatorGrams(): number {
@@ -289,16 +332,40 @@ export class ScaleController {
   }
 
   private enterSimulation(): void {
-    this.set({
-      status: "simulated",
-      grams: this.simulatedGrams,
-      kg: this.simulatedGrams / 1000,
-      stable: true,
-      overload: false,
-      stale: false,
-      error: null,
-      portLabel: null,
-    });
+    this.set({ status: "simulated", stale: false, error: null, portLabel: null });
+    // A weight still settling keeps moving.
+    if (this.motion.length === 0) this.showSimulated(this.settledGrams, true);
+  }
+
+  private showSimulated(grams: number, still: boolean): void {
+    const overload = grams > SIMULATOR_CAPACITY_GRAMS;
+    this.set({ grams, kg: grams / 1000, stable: still && !overload, overload, stale: false });
+  }
+
+  private stopMotion(): void {
+    for (const timer of this.motion) clearTimeout(timer);
+    this.motion = [];
+  }
+
+  /** The reading swings, unstable, then settles (at once with reduced motion). */
+  private settle(): void {
+    this.stopMotion();
+    const target = this.settledGrams;
+    if (this.deps.reducedMotion()) {
+      this.showSimulated(target, true);
+      return;
+    }
+    // Lifting the goods off: a swing down from what was there.
+    const from = target === 0 ? this.snap.grams : target;
+    const curve = target === 0 ? [0.4, 0.1] : SETTLE_CURVE;
+    this.showSimulated(toDivision(from * curve[0]), false);
+    this.motion = curve.slice(1).map((factor, i) => setTimeout(() => this.showSimulated(toDivision(from * factor), false), (i + 1) * SIMULATOR_STEP_MS));
+    this.motion.push(
+      setTimeout(() => {
+        this.motion = [];
+        this.showSimulated(target, true);
+      }, SIMULATOR_SETTLE_MS),
+    );
   }
 
   private async autoReconnect(): Promise<void> {

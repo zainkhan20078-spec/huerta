@@ -6,8 +6,6 @@ import { CONFIRMED_SETUP as confirmed, count, FAKE_CRON, SHIPPED_SETUP as asShip
 
 /** supabase/demo/setup.sql: the database half of the public demo (docs/PUBLIC_DEMO.md). */
 
-const SEED = "supabase/seed.sql";
-
 /** Would this migration statement empty a table? (`before truncate on …` triggers do not.) */
 const wipes = (sql: string) => /\btruncate\s+(table\s+)?(only\s+)?(public\.|%)|public_demo|demo_tick|cron\.schedule/i.test(sql);
 
@@ -48,26 +46,21 @@ async function catchUp(db: PGlite): Promise<void> {
   throw new Error("the simulation never caught up");
 }
 
-/** Simulated tickets of each shop on each of the 6 full days before today. */
-function daysOfTrade(db: PGlite) {
-  return rows<{ day: string; shop_id: number; n: number }>(
+/** Each of the 6 full days before today that the calendar leaves open has trade in every shop. */
+async function expectFullWeek(db: PGlite) {
+  const days = await rows<{ day: string; closed: boolean; shops: number; tickets: number }>(
     db,
-    `select (created_at at time zone 'Europe/Madrid')::date::text as day, shop_id, count(*)::int as n
-       from public.sales
-      where device_id = 'public-demo-sim'
-        and (created_at at time zone 'Europe/Madrid')::date between (now() at time zone 'Europe/Madrid')::date - 6
-                                                               and (now() at time zone 'Europe/Madrid')::date - 1
+    `select d::date::text as day,
+            exists (select 1 from public.calendar_events c where c.event_date = d::date and c.shops_closed) as closed,
+            count(distinct s.shop_id)::int as shops, count(s.id)::int as tickets
+       from generate_series((now() at time zone 'Europe/Madrid')::date - 6, (now() at time zone 'Europe/Madrid')::date - 1, interval '1 day') as d
+       left join public.sales s on (s.created_at at time zone 'Europe/Madrid')::date = d::date
       group by 1, 2`,
   );
-}
-
-async function expectFullWeek(db: PGlite) {
-  const trade = await daysOfTrade(db);
-  // Every day for every shop, Sundays and holidays included, at a steady volume.
-  expect(trade).toHaveLength(18);
-  for (const day of trade) {
-    expect(day.n).toBeGreaterThan(60);
-    expect(day.n).toBeLessThan(130);
+  expect(days).toHaveLength(6);
+  for (const day of days) {
+    if (day.closed) expect([day.day, day.tickets]).toEqual([day.day, 0]);
+    else expect([day.day, day.shops, day.tickets > 200, day.tickets < 900]).toEqual([day.day, 3, true, true]);
   }
 }
 
@@ -165,37 +158,27 @@ describe("on the demo database", () => {
     expect(await value<string>(db, "public.public_demo_allow_write('early')")).toBe("starting");
   });
 
-  it("loads seed.sql, word for word, on the app's first call", async () => {
-    const lf = (sql: string) => sql.replace(/\r\n/g, "\n");
-    const between = (text: string, from: string, to: string) => text.slice(text.indexOf(from) + from.length, text.indexOf(to)).trim();
-    // If this fails, copy the new supabase/seed.sql into public_demo_seed().
-    expect(between(lf(asShipped), "-- seed.sql: start\n", "-- seed.sql: end")).toBe(between(lf(readSql(SEED)), "\nbegin;\n", "\ncommit;"));
-
+  it("loads its own catalogue on the app's first call", async () => {
     const first = await tick(db, 40);
     expect(first).toMatchObject({ status: "ok", caught_up: false });
-    expect(await count(db, "products")).toBe(24);
-    // The limit is checked per time slot: at most one extra ticket per other shop.
+    expect(await count(db, "products")).toBeGreaterThan(135);
+    // The limit is checked per time slot, so a tick may run a little over.
     expect(first.sales).toBeGreaterThanOrEqual(40);
-    expect(first.sales).toBeLessThanOrEqual(42);
+    expect(first.sales).toBeLessThan(60);
   });
 
   it("catches up to a week of daily trade", async () => {
     await catchUp(db);
     await expectFullWeek(db);
     const sim = "device_id = 'public-demo-sim'";
-    // All 7 weekdays, whatever day the test runs: the partial first day and today add up to one.
-    expect(await value<number>(db, `(select count(distinct extract(isodow from created_at at time zone 'Europe/Madrid'))::int from public.sales where ${sim})`)).toBe(7);
-    expect(await count(db, "sales", `${sim} and (created_at < now() - interval '7 days' or created_at > now())`)).toBe(0);
+    expect(await count(db, "sales", `${sim} and (created_at < now() - interval '8 days' or created_at > now())`)).toBe(0);
   });
 
-  it("keeps stock positive with deliveries through the ledger, plus waste, drafts and transfers", async () => {
-    const low = await rows(
-      db,
-      `select s.id, p.name from public.shops s cross join public.products p
-        where p.is_active and coalesce((select sum(l.grams_delta) from public.inventory_ledger l
-                                         where l.shop_id = s.id and l.product_id = p.id), 0) <= 0`,
-    );
-    expect(low).toEqual([]);
+  it("keeps the shelves filled through the ledger, plus waste, drafts and transfers", async () => {
+    // Only the odd product is below zero (the planned miscounts, one a day).
+    expect(
+      await value<number>(db, "(select count(*)::int from (select 1 from public.inventory_ledger group by shop_id, product_id having sum(grams_delta) < 0) x)"),
+    ).toBeLessThanOrEqual(10);
     expect(await count(db, "inventory_ledger", "movement_type = 'unloading'")).toBeGreaterThan(48);
     expect(await count(db, "inventory_ledger", "movement_type = 'spoilage'")).toBeGreaterThan(0);
     // The seed's draft, once published, is replaced by one of the simulator's.
@@ -218,8 +201,9 @@ describe("on the demo database", () => {
     await db.exec("update public.public_demo_state set simulated_until = now() - interval '400 days' where id");
     const before = await count(db, "sales");
     await catchUp(db);
-    // Only slots that opened since the last tick may be new.
-    expect((await count(db, "sales")) - before).toBeLessThanOrEqual(3);
+    // A replay records no ticket twice: only new slots, and the odd ticket that found an
+    // empty shelf the first time.
+    expect((await count(db, "sales")) - before).toBeLessThanOrEqual(30);
   });
 
   it("cannot be frozen by someone who takes ticket ids first", async () => {
@@ -227,14 +211,17 @@ describe("on the demo database", () => {
     try {
       await other.exec("select public.public_demo_seed()");
       // Even knowing the salt (no visitor can read it), an id already taken is only skipped.
-      // Every slot of the last day for shop 1 is taken by a sale in shop 2.
+      // The first ticket of every slot of the last day for shop 1 is taken by a sale in shop 2.
       await other.exec(`select public.record_sale(2::smallint, 'cash', jsonb_build_array(jsonb_build_object('product_id', p.id, 'grams_sold', 100, 'price_per_kg', 1)),
-          md5(format('%s:1:%s', (select id_salt from public.public_demo_state), slot))::uuid, now(), 'public-demo-till')
+          public.public_demo_uuid(format('%s:1:%s:1', (select id_salt from public.public_demo_state), slot)), now(), 'public-demo-till')
         from (select id from public.products where is_active limit 1) p,
              generate_series((ceil(extract(epoch from now() - interval '1 day') / 240) * 240)::bigint, extract(epoch from now())::bigint, 240) as slot`);
       await other.exec("update public.public_demo_state set simulated_until = now() - interval '1 day' where id");
       await catchUp(other);
-      expect(await count(other, "sales", "device_id = 'public-demo-sim' and shop_id = 1 and created_at > now() - interval '23 hours'")).toBe(0);
+      const taken = `id in (select public.public_demo_uuid(format('%s:1:%s:1', (select id_salt from public.public_demo_state), slot))
+        from generate_series((ceil(extract(epoch from now() - interval '1 day') / 240) * 240)::bigint, extract(epoch from now())::bigint, 240) as slot)`;
+      expect(await count(other, "sales", `${taken} and shop_id = 1`)).toBe(0);
+      expect(await count(other, "sales", `${taken} and shop_id = 2`)).toBeGreaterThan(300);
     } finally {
       await other.close();
     }
@@ -362,8 +349,8 @@ describe("on the demo database", () => {
     // No tick after the reset: the morning's first visitor already sees everything.
     await expectFullWeek(db);
     expect(await value<boolean>(db, "(select simulated_until > now() - interval '5 minutes' from public.public_demo_state)")).toBe(true);
-    expect(await value<string>(db, "(select current_retail_price_per_kg::text from public.products where name = 'Naranja')")).toBe("1.79");
-    expect(await count(db, "products")).toBe(24);
+    expect(await value<string>(db, "(select current_retail_price_per_kg::text from public.products where name = 'Naranja')")).toBe("1.45");
+    expect(await count(db, "products")).toBeGreaterThan(135);
     expect(await count(db, "sales", "device_id = 'public-demo-till'")).toBe(0);
     expect(await count(db, "shops")).toBe(3);
     expect(await count(db, "calendar_events")).toBe(calendar);

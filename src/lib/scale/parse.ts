@@ -2,7 +2,7 @@
  * Pure parsing of the ASCII output of RS-232 / USB commercial scales (spec §S4.1).
  *
  * Supported frame shapes (one reading per line):
- *   "ST,GS,+001.230kg"   status, weight type, signed weight + unit (CAS / Dibal / Epelsa style)
+ *   "ST,GS,+001.230kg"   status, weight type, signed weight + unit (the common format; not tested with a Dibal scale)
  *   "US,GS,+000.450kg"   US = unstable (in motion)
  *   "OL,GS,+999.999kg"   OL = overload (never sellable)
  *   "ST,NT,+0001.23 kg"  NT = net weight; short decimals are right-padded

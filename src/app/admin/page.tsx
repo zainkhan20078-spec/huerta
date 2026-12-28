@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/Badge";
 import { loadDashboard } from "@/lib/admin/queries";
 import { requireOwnerPage } from "@/lib/auth/page-auth";
 import { formatInt } from "@/lib/money";
+import { demoClosure } from "@/lib/public-demo/closed-day";
 import { formatDateMadrid } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Resumen" };
@@ -21,6 +22,9 @@ export const metadata: Metadata = { title: "Resumen" };
 export default async function AdminDashboardPage() {
   await requireOwnerPage("/admin");
   const { today, shops, days, priceMismatches, pendingTransfers, draftCount } = await loadDashboard();
+  // Public demo only: on a holiday, show the last day of trade instead of an empty today.
+  const closure = await demoClosure(today);
+  const shown = (closure && days.find((d) => d.total.tickets > 0)) || days[0];
 
   return (
     <div className="flex flex-col gap-8 pb-8">
@@ -41,9 +45,9 @@ export default async function AdminDashboardPage() {
 
       <section aria-labelledby="today-heading" className="flex flex-col gap-3">
         <h2 id="today-heading" className="text-xl font-bold">
-          Hoy · <span className="num">{formatDateMadrid(`${today}T12:00:00Z`)}</span>
+          {closure ? `Cerrado hoy: ${closure}. Último día de venta` : "Hoy"} · <span className="num">{formatDateMadrid(`${shown.day}T12:00:00Z`)}</span>
         </h2>
-        <TodayShopCards day={days[0]} shops={shops} />
+        <TodayShopCards day={shown} shops={shops} />
       </section>
 
       <section aria-labelledby="mismatch-heading" className="flex flex-col gap-3">

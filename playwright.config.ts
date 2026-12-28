@@ -33,6 +33,8 @@ export default defineConfig({
     locale: "es-ES",
     timezoneId: "Europe/Madrid",
     trace: "retain-on-failure",
+    // The simulated scale then reads a weight at once (its movement is unit-tested).
+    contextOptions: { reducedMotion: "reduce" },
   },
   projects: [
     { name: "setup", testMatch: /auth\.setup\.ts/, use: browserUse },

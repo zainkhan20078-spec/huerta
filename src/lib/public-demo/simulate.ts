@@ -30,7 +30,9 @@ export function resetSimulationThrottle(): void {
 }
 
 async function tick(): Promise<TickResult> {
-  return readRows("rpc:public_demo_tick", TickResultSchema, await demoDb().rpc("public_demo_tick"));
+  // Set by next.config.ts from the files in public/demo/products (./image-files.ts).
+  const images = (process.env.DEMO_PRODUCT_IMAGES ?? "").split(",").filter(Boolean);
+  return readRows("rpc:public_demo_tick", TickResultSchema, await demoDb().rpc("public_demo_tick", { p_images: images }));
 }
 
 /** Never throws: a page visit must not fail because the simulation did. */

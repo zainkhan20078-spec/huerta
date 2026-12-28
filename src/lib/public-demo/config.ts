@@ -21,7 +21,7 @@ export const DEMO_PINS = { ownerPin: "1234", staffPin: "5678" } as const;
 export const DEMO_TILL_DEVICE_ID = "public-demo-till";
 
 /** Who the demo's invoices, waste entries and transfer requests are signed by. Anything unsigned counts as real data. */
-export const DEMO_SUPPLIER_NAME = "Frutas Demo del Ebro S.L.";
+export const DEMO_SUPPLIER_NAME = "Hortofrutícola El Cierzo Imaginario S.L.";
 export const DEMO_SPOILAGE_NOTE = "Demo: merma de visitante";
 export const demoRequestedBy = (requestedBy: string): string => `Demo · ${requestedBy}`;
 
