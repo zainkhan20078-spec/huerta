@@ -10,7 +10,7 @@ const CLUSTERS = [
 ];
 
 const art = {
-  ground: INK.cielo,
+  ground: INK.lila,
   draw(r) {
     return [stalk(r), ...CLUSTERS.map((c, i) => cluster(r, i, c)), cluster(r, "low", [586, 324, 66])].join("");
   },

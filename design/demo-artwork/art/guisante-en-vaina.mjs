@@ -6,7 +6,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, oval, smooth } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.cobalto,
+  ground: INK.lavanda,
   draw(r) {
     const open = [[392, 124], [516, 254], [650, 326], [830, 308]];
     const back = podShape(open.map(([x, y]) => [x, y - 6]), 222, { tipStart: 0.18, tipEnd: 0.24 });

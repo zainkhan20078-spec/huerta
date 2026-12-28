@@ -4,7 +4,10 @@ import { EXTRA_DAYS } from "./types";
 
 /** ?dia= of /admin/compra: the day to buy for, from today to the end of the forecast's window. */
 
-/** Here, not in a "use client" file: the server page would get a function that throws, not the text. */
+/**
+ * Here and not in a component: a server component that imports a value from a "use client"
+ * file gets a stub instead of the string, and its links break.
+ */
 export const PURCHASE_PATH = "/admin/compra";
 
 export interface PurchaseDayChoice {

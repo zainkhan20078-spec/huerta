@@ -19,6 +19,7 @@ import {
   type PricingState,
 } from "@/lib/admin/pricing";
 import { cn } from "@/lib/cn";
+import { useFeature } from "@/lib/features/client";
 import { COST_SURCHARGE_PERCENT, formatPercent, formatPercentWhole, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS } from "@/lib/money";
 
 export interface PricingFieldsProps {
@@ -48,6 +49,7 @@ function issueText(issues: readonly PricingIssue[], prefix: "MARKUP" | "PRICE"):
  * src/lib/admin/pricing.ts.
  */
 export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChange, disabled, showIssues = true }: PricingFieldsProps) {
+  const offers = useFeature("offers");
   const low = isLowMarkup(state);
   const margin = pricingGrossMargin(state);
   const issues = showIssues ? validatePricing(state) : [];
@@ -115,7 +117,7 @@ export function PricingFields({ idPrefix, state, onChange, isPromo, onPromoChang
             proveedor.
           </p>
         </div>
-        <Toggle label="OFERTA" checked={isPromo} disabled={disabled} onChange={onPromoChange} />
+        {offers && <Toggle label="OFERTA" checked={isPromo} disabled={disabled} onChange={onPromoChange} />}
       </div>
     </div>
   );

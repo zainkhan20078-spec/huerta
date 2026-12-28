@@ -7,7 +7,7 @@ import { brush, leaf, oval, smooth, veins } from "../lib/shapes.mjs";
 const CROWN = [648, 560];
 
 const art = {
-  ground: INK.lila,
+  ground: INK.coral,
   draw(r) {
     // [leaf base, leaf tip, lean, half width, ink, shade]
     const leaves = [

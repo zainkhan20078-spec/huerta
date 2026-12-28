@@ -6,6 +6,7 @@ import { Badge, PromoBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { draftImageUrl, draftLineSubtitle, type ResolvedDraft } from "@/lib/admin/drafts";
+import { useFeature } from "@/lib/features/client";
 import { validatePricing, type PricingState } from "@/lib/admin/pricing";
 import { formatCostPerKg, formatInt, formatPricePerKg, formatStockKg } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
@@ -27,7 +28,9 @@ export interface DraftProductCardProps {
  * sits beside the name so the price fields come first.
  */
 export function DraftProductCard({ draft, shops, onPricingChange, onPromoChange, onCorrect }: DraftProductCardProps) {
-  const { line, pricing, isPromo, edited } = draft;
+  const { line, pricing, edited } = draft;
+  const offers = useFeature("offers");
+  const isPromo = offers && draft.isPromo;
   const id = line.invoice_line_id;
   const invalid = validatePricing(pricing).length > 0;
   const tile = { name: line.product_name, category: line.category_bracket, imageUrl: draftImageUrl(line) };

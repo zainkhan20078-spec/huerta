@@ -6,7 +6,7 @@ import { chickpea } from "../lib/pulses.mjs";
 import { smooth } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.bosque,
+  ground: INK.verde,
   draw(r) {
     const sack = smooth([[398, 312, 1], [520, 292], [660, 312], [780, 298], [850, 262, 1], [880, 660, 1], [452, 660, 1], [420, 560], [446, 470], [406, 392]]);
     const heap = [

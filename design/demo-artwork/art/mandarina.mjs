@@ -11,7 +11,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.bosque,
+  ground: INK.lavanda,
   draw(r) {
     return [whole(r, [404, 164], 0.68), peeled(r, 624, 300, 1.22)].join("");
   },

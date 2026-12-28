@@ -1,7 +1,10 @@
 import { LayoutDashboard, ShoppingBasket, Truck } from "lucide-react";
 import { connection } from "next/server";
+import { Badge } from "@/components/ui/Badge";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { ButtonLink } from "@/components/ui/ButtonLink";
+import { isOn } from "@/lib/features/resolve";
+import { loadFeatureOverrides } from "@/lib/features/server";
 import { loadShopsOrLabels } from "@/lib/supabase/shops";
 import { getServiceClient } from "@/lib/supabase/server";
 
@@ -12,6 +15,7 @@ import { getServiceClient } from "@/lib/supabase/server";
 export default async function Home() {
   await connection();
   const shops = await loadShopsOrLabels(getServiceClient(), "launcher");
+  const overrides = await loadFeatureOverrides();
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-3xl flex-col justify-center gap-8 p-6">
@@ -28,6 +32,7 @@ export default async function Home() {
           {shops.map((shop) => (
             <ButtonLink key={shop.id} href={`/pos/${shop.id}`} size="xl" icon={<ShoppingBasket className="size-8 text-primary" aria-hidden />}>
               {shop.name}
+              {!isOn(overrides, "till", shop.id) && <Badge tone="neutral">Sin caja</Badge>}
             </ButtonLink>
           ))}
         </div>

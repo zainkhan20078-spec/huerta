@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+// Feature switches have their own tests (tests/features/): here everything is on.
+vi.mock("@/lib/features/server", () => ({ requireFeature: vi.fn(async () => undefined) }));
 vi.mock("next/headers", async () => (await import("../support/session")).nextHeadersMock());
 
 /** db.from("shops").select(...).order(...) resolves to mocks.shops. */

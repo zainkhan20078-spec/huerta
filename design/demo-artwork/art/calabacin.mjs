@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, smooth, star } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.coral,
+  ground: INK.ladrillo,
   draw(r) {
     const spineLine = [[414, 134], [508, 204], [600, 300], [668, 410], [742, 520]];
     // narrow and rounded where the flower sits, swelling towards the stalk end

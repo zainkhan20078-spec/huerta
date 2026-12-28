@@ -162,6 +162,41 @@ describe("LiveCatalogStore reconciliation vs Realtime", () => {
   });
 });
 
+describe("LiveCatalogStore feature switches", () => {
+  const off = (key: string, shop_id: number | null) => ({ key, shop_id, enabled: false });
+  const full: PosInventoryResponse = { ...BASE, inventory: [...BASE.inventory, { shop_id: 2, product_id: A, remaining_grams: 5_000, remaining_crates: 0.5 }], features: [] };
+
+  function storeWith(initial: PosInventoryResponse, answers: PosInventoryResponse[]) {
+    const store = new LiveCatalogStore(initial, { getClient: () => null, fetchImpl: async () => new Response(JSON.stringify(answers.shift()), { status: 200 }), now: () => 1, shopId: 1 });
+    stores.push(store);
+    store.start();
+    return store;
+  }
+
+  it("carries them with the stock and keeps the same object while they do not change", async () => {
+    const changed = { ...full, features: [off("waste", 1)] };
+    const store = storeWith(full, [full, changed, { ...BASE }]);
+    const first = store.getSnapshot().features;
+    await store.reconcile();
+    expect(store.getSnapshot().features).toBe(first);
+    await store.reconcile();
+    expect(store.getSnapshot().features).toEqual([off("waste", 1)]);
+    // A poll without them (the database could not say) changes nothing.
+    await store.reconcile();
+    expect(store.getSnapshot().features).toEqual([off("waste", 1)]);
+  });
+
+  it("keeps what a switch withholds on screen until the till applies it", async () => {
+    const withheld: PosInventoryResponse = { ...BASE, transfers: [], features: [off("other_shop_stock", 1)] };
+    const store = storeWith(full, [withheld]);
+    await store.reconcile();
+    const after = store.getSnapshot();
+    expect(stockGrams(after.inventory, 2, A)).toBe(5_000);
+    expect(after.transfers).toHaveLength(1);
+    expect(after.features).toEqual([off("other_shop_stock", 1)]);
+  });
+});
+
 describe("LiveCatalogStore reconciliation failures", () => {
   function storeWith(fetchImpl: (url: string) => Promise<Response>) {
     const store = new LiveCatalogStore(BASE, { getClient: () => null, fetchImpl, now: () => 1 });

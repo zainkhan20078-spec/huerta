@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, oval, place, smooth } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.cielo,
+  ground: INK.coral,
   draw(r) {
     return [whole(r, [516, 262], -16), half(r, [696, 436], 14)].join("");
   },

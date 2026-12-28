@@ -5,6 +5,8 @@ import { matchesBearer } from "@/lib/auth/bearer";
 import { getBotLocale, renderOwnerText, sendOwnerMessage, type OwnerMessage, type OwnerSendResult } from "@/lib/bot";
 import { getCronSecret, getInternalApiSecret, type BotLocale } from "@/lib/env";
 import { AppError, parseInput } from "@/lib/errors";
+import type { FeatureKey } from "@/lib/features/registry";
+import { featureOn } from "@/lib/features/server";
 import { jsonOk } from "@/lib/http";
 import { log } from "@/lib/log";
 import type { Json } from "@/lib/supabase/database.types";
@@ -130,6 +132,8 @@ export interface CronComputation {
 
 export interface CronJobDefinition {
   name: CronJobName;
+  /** The switch in "Funciones" that turns the job off. */
+  feature?: FeatureKey;
   /** Loads data and builds the message for `date`. Throws on data errors. */
   compute(date: string): Promise<CronComputation>;
 }
@@ -140,6 +144,8 @@ export interface CronDeps {
   store: () => CronRunStore;
   send: (message: OwnerMessage) => Promise<OwnerSendResult>;
   locale: () => BotLocale;
+  /** Feature switches; absent = everything on. */
+  isOn?: (feature: FeatureKey) => Promise<boolean>;
 }
 
 /** Production wiring (env, service client, configured bot channel). Evaluated lazily per request. */
@@ -150,6 +156,7 @@ export function defaultCronDeps(): CronDeps {
     store: () => createCronRunStore(getServiceClient()),
     send: (message) => sendOwnerMessage(message),
     locale: getBotLocale,
+    isOn: (feature) => featureOn(feature),
   };
 }
 
@@ -168,6 +175,10 @@ export async function runCronJob(request: Request, job: CronJobDefinition, deps:
   if (!force && !dryRun && !isWithinRunWindow(job.name, now)) {
     return jsonOk({ ...base, sent: false, skipped: "OUTSIDE_WINDOW", madrid_hour: madridParts(now).hour, expected_hour: CRON_JOB_HOURS[job.name] });
   }
+
+  // Off means off, forced and dry runs too. Nothing is claimed, so switching it back on the
+  // same day still lets the job run.
+  if (job.feature && deps.isOn && !(await deps.isOn(job.feature))) return jsonOk({ ...base, sent: false, skipped: "FEATURE_OFF" });
 
   const store = !force && !dryRun ? deps.store() : null;
   if (store && !(await store.tryStart(job.name, date))) return jsonOk({ ...base, sent: false, skipped: "ALREADY_RAN" });

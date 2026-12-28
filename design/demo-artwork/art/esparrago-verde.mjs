@@ -5,7 +5,7 @@ import { ink, inside } from "../lib/print.mjs";
 import { brush, smooth } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.rosa,
+  ground: INK.cielo,
   draw(r) {
     const spears = [
       [[590, 640], [400, 156]], [[748, 640], [806, 150]], [[622, 640], [468, 78]], [[718, 640], [724, 46]], [[656, 640], [556, 40]], [[690, 640], [636, 12]], [[614, 646], [506, 196]], [[708, 646], [768, 214]], [[668, 650], [662, 152]],

@@ -381,7 +381,8 @@ describe("till routes", () => {
     expect(notification).toEqual({ delivered: false, channel: "none", error: "PUBLIC_DEMO" });
     expect(describeNotification(notification)).toContain("En la demo no se envía ningún aviso");
     expect(describeNotification({ delivered: false, channel: "none", error: "NOT_CONFIGURED" })).toContain("llámale");
-    expect(db.from).not.toHaveBeenCalled();
+    // Only the switch is read: an alert would load the transfer first.
+    expect(db.from.mock.calls).toEqual([["feature_settings"]]);
   });
 });
 
