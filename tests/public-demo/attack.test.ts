@@ -114,6 +114,21 @@ describe("a server that runs for long", () => {
 });
 
 // A slow machine may tell some of them that it is busy, so these count and compare; they do not time.
+describe("a night without customers", () => {
+  it("does not let the memory of one open transaction grow with every request", async () => {
+    // The shops are closed, so nothing new comes in that would end it. 8 KB for each request filled 2 GB in a quarter of an hour.
+    const shop = await open(Date.parse("2027-01-23T23:00:00Z"));
+    const held = async () => (await sql<{ mb: number }>(shop, "select coalesce(sum(total_bytes), 0)::float8 / 1048576 as mb from pg_backend_memory_contexts where name = 'CurTransactionContext'"))[0].mb;
+    const visitor = new Browser();
+    let most = 0;
+    for (let i = 0; i < 3_000; i++) {
+      await look(visitor, shop);
+      if (i % 250 === 0) most = Math.max(most, await held());
+    }
+    expect(most).toBeLessThan(10);
+  });
+});
+
 describe("many visitors at once", () => {
   it("lets a visitor with little to apply go before those with a lot", async () => {
     let clock = NOON;

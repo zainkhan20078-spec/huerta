@@ -67,10 +67,12 @@ const OUTDATED = "outdated";
  * hears at once that the demo is busy. (Not a time: that would turn visitors away from a slow server.)
  */
 const MAX_WAITING = 300;
-/** How long one visitor is served in a row while others wait. */
+/** How long one address is served in a row while others wait. */
 const TURN_MS = 150;
 /** How long a visitor lets others at the same address go first, for each unit of cost. */
 const YIELD_MS = 10;
+/** Postgres keeps some 8 KB for each request until the transaction ends: after this many, a visitor's is started afresh. */
+const MAX_IN_A_TRANSACTION = 1_000;
 /** The web server gets the thread at least this often. */
 const BREATHE_MS = 20;
 /** What visitors' undone changes leave in the tables and in the log is cleared away each time the log has grown by this. */
@@ -89,6 +91,8 @@ const ProductsSchema = z.array(
 
 export class DemoShop {
   private mounted: string | null = null;
+  /** Requests served in the transaction that is open. */
+  private served = 0;
   private failed = false;
   private readonly openedAt = performance.now();
   /** The end of the database's log when it was last cleared. */
@@ -99,7 +103,7 @@ export class DemoShop {
   private readonly lastServed = new Map<string, number>();
   private breathedAt = 0;
   private keep = false;
-  private next: IteratorResult<TradeSlot, void>;
+  private nextTrade: IteratorResult<TradeSlot, void>;
   private lastVisitor: Visitor = { key: "", changes: [], cost: 0 };
   private readonly db: DemoDb;
 
@@ -114,7 +118,7 @@ export class DemoShop {
     private readonly sequences: readonly string[],
     private readonly now: () => number,
   ) {
-    this.next = trade.next();
+    this.nextTrade = trade.next();
     this.db = {
       dataDir: "",
       query: async <T>(sql: string, params: readonly unknown[] = []) => (await pg.query<T>(sql, [...params])).rows,
@@ -296,8 +300,9 @@ export class DemoShop {
 
   /** Opens the visitor's own version of the shop, unless it is the one already open. */
   private async mount(visitor: Visitor): Promise<void> {
-    if (this.mounted === visitor.key) return;
+    if (this.mounted === visitor.key && ++this.served < MAX_IN_A_TRANSACTION) return;
     await this.unmount();
+    this.served = 0;
     // Nobody's until every change is in: if one breaks, the next visitor must not get the rest.
     this.mounted = OUTDATED;
     await this.pg.exec("begin");
@@ -368,11 +373,11 @@ export class DemoShop {
   /** Loads the invented trade up to this minute. Does nothing until the next customers are due. */
   private async catchUp(): Promise<void> {
     const now = this.now();
-    if (this.next.done || this.next.value.at > now) return;
+    if (this.nextTrade.done || this.nextTrade.value.at > now) return;
     await this.unmount();
     const rows = emptyRows();
-    for (; !this.next.done && this.next.value.at <= now; this.next = this.trade.next()) {
-      for (const table of Object.keys(rows) as TradeTable[]) rows[table].push(...this.next.value.rows[table]);
+    for (; !this.nextTrade.done && this.nextTrade.value.at <= now; this.nextTrade = this.trade.next()) {
+      for (const table of Object.keys(rows) as TradeTable[]) rows[table].push(...this.nextTrade.value.rows[table]);
     }
     await this.pg.exec("begin; set local session_replication_role = replica");
     for (const [table, columns] of Object.entries(TRADE_COLUMNS) as [TradeTable, string][]) {
@@ -388,31 +393,32 @@ export class DemoShop {
     this.waiting.splice(this.waiting.findLastIndex(({ from }) => count.get(from) === most), 1)[0].refuse();
   }
 
-  /** One request at a time. */
+  /** One request at a time. Whoever has the turn goes on until it ends, with the copy of the shop that is open. */
   private async work(): Promise<void> {
     this.working = true;
-    let turnEnds = 0;
-    for (let job = this.nextJob(turnEnds); job; job = this.nextJob(turnEnds)) {
-      const another = job.key !== this.mounted;
+    let turn = { from: "", ends: 0 };
+    for (;;) {
+      const goesOn = performance.now() < turn.ends ? this.next((job) => job.from === turn.from && job.key === this.mounted) : undefined;
+      const job = goesOn ?? this.next(() => true);
+      if (!job) break;
       await job.run();
-      if (another) turnEnds = performance.now() + TURN_MS;
+      if (!goesOn) turn = { from: job.from, ends: performance.now() + TURN_MS };
       await this.breathe();
     }
     this.lastServed.clear();
     this.working = false;
   }
 
-  /** The visitor whose copy is open goes on until the end of the turn; then the address that was not served for longest. */
-  private nextJob(turnEnds: number): Job | undefined {
-    const now = performance.now();
-    const goingOn = now < turnEnds ? this.waiting.filter((job) => job.key === this.mounted) : [];
+  /** Takes a request out of the queue: of the address that was not served for longest, the one that is due first. */
+  private next(eligible: (job: Job) => boolean): Job | undefined {
+    const servedAt = (job: Job) => this.lastServed.get(job.from) ?? 0;
     let next: Job | undefined;
-    for (const job of goingOn.length > 0 ? goingOn : this.waiting) {
-      if (!next || ((this.lastServed.get(job.from) ?? 0) - (this.lastServed.get(next.from) ?? 0) || job.due - next.due) < 0) next = job;
+    for (const job of this.waiting) {
+      if (eligible(job) && (!next || (servedAt(job) - servedAt(next) || job.due - next.due) < 0)) next = job;
     }
     if (!next) return undefined;
     this.waiting.splice(this.waiting.indexOf(next), 1);
-    this.lastServed.set(next.from, now);
+    this.lastServed.set(next.from, performance.now());
     return next;
   }
 
