@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyEventAnswer, dependsOn, TillEventRequestSchema, TillEventSchema, type TillEvent } from "@/lib/closing/events";
+import { classifyEventAnswer, dependsOn, eventFeature, TillEventRequestSchema, TillEventSchema, type TillEvent } from "@/lib/closing/events";
 import { clockOffsetMs, correctedTime } from "@/lib/closing/clock";
 
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -41,6 +41,20 @@ describe("what a tablet may queue", () => {
     expect(accepts("cash_movement", { cancels: OTHER })).toBe(true);
   });
 
+  it("belongs to a switch, except «Terminar»; a count in the middle of the day to the packaged goods", () => {
+    const items = [{ id: ID, product_id: ID, counted_at: "2026-12-28T20:45:00+01:00", grams: 0 }];
+    const of = (kind: string, payload: object) => eventFeature(TillEventSchema.parse(event(kind, payload)));
+    expect([
+      of("waste", { product_id: ID, grams: 350, entry: "scale" }),
+      of("counts", { context: "closing", items }),
+      of("counts", { context: "anytime", items }),
+      of("scale_sales", { day_from: "2026-12-28", scales: [{ scale_no: 1, unused: true }] }),
+      of("cash_movement", { cancels: OTHER }),
+      of("prices_set", { prices: [{ product_id: ID, price_per_kg: 1.99 }] }),
+      of("day_finish", { waste_done: true }),
+    ]).toEqual(["waste", "shelf_count", "packaged_goods", "scale_sales", "cash_count", "scale_price_list", null]);
+  });
+
   it("adds the moment and the unsent sales only when sending", () => {
     const stored = event("day_finish", { waste_done: true });
     expect(TillEventSchema.safeParse(stored).success).toBe(true);
@@ -58,7 +72,7 @@ describe("what to do with an answer", () => {
     [409, "ANSWER_NEEDED", "question"],
     [409, "EVENT_ID_CONFLICT", "refused"],
     [403, "FEATURE_OFF", "refused"],
-    [422, "DAY_NOT_ALLOWED", "refused"],
+    [422, "ENTRY_DAY_NOT_ALLOWED", "refused"],
     [408, null, "retry"],
     [429, null, "retry"],
     [500, null, "retry"],

@@ -6,8 +6,10 @@ import type { ClosingInfo, ScaleTotal } from "./types";
 
 /**
  * What the tablet asks before it queues an entry, while the person is still there. The server
- * applies the same rules when the entry arrives (private.apply_*) and asks again only what was
- * not answered; tests/fixtures/question-cases.ts holds the cases both must agree on.
+ * applies the same rules when the entry arrives (private.apply_*). Of a scale total it asks again
+ * what was not answered. Waste and counts it never holds back: it stores them and marks the odd
+ * ones (doubtful), and the owner reads "Sin confirmar". tests/fixtures/question-cases.ts holds
+ * the cases both must agree on.
  *
  * Each function returns the first question still open, or null. Put the answer into the
  * payload's `answers` and ask again. The tablet may ask once more than the server (it cannot
@@ -24,11 +26,15 @@ export interface StockContext {
   waiting?: number;
 }
 
-/** "¿Seguro?": more than there is, or more than 2 crates where nobody knows how much there is. */
-export function wasteQuestion(amount: number, { row, caseSize }: StockContext): Question | null {
+/**
+ * "¿Seguro?": more than half a crate above what there is, or more than 2 crates where nobody knows
+ * how much there is. Kilos typed by hand also above half a crate, whatever the record says: 3,500
+ * for 0,350. That last one only the tablet asks, and it is no mark.
+ */
+export function wasteQuestion(amount: number, entry: TillEventPayload<"waste">["entry"], { row, caseSize }: StockContext): Question | null {
   const known = row !== undefined && row.basis === undefined;
-  const most = known ? Math.max(mostThereCanBe(row), 0) : 2 * caseSize;
-  return amount > most ? { question: "over_stock", data: {} } : null;
+  const most = known ? Math.max(mostThereCanBe(row), 0) + caseSize / 2 : 2 * caseSize;
+  return amount > most || (entry === "typed" && amount > caseSize / 2) ? { question: "over_stock", data: {} } : null;
 }
 
 /**

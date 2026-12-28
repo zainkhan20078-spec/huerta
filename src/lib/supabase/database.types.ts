@@ -1061,6 +1061,7 @@ export type Database = {
           clock_offset: string;
           payload: Json;
           result: Json | null;
+          doubtful: boolean;
           late: boolean;
         };
         Insert: {
@@ -1076,6 +1077,7 @@ export type Database = {
           clock_offset?: string;
           payload: Json;
           result?: Json | null;
+          doubtful?: boolean;
           late?: never;
         };
         Update: {
@@ -1091,6 +1093,7 @@ export type Database = {
           clock_offset?: string;
           payload?: Json;
           result?: Json | null;
+          doubtful?: boolean;
           late?: never;
         };
         Relationships: [

@@ -40,6 +40,7 @@ create table if not exists public.till_events (
   clock_offset interval not null default '0',
   payload jsonb not null,
   result jsonb,
+  doubtful boolean not null default false,
   -- An evening without a network is not late; more than a week on its way is.
   late boolean not null generated always as (received_at - occurred_at > interval '7 days') stored,
   constraint till_events_kind_format check (kind ~ '^[a-z][a-z_]{0,40}$'),
@@ -49,7 +50,8 @@ create table if not exists public.till_events (
 comment on table public.till_events is
   'Everything a tablet''s outbox delivered, once each: the first answer is kept and repeated on a retry. occurred_at = when '
   'it was done, received_at = when it arrived. actor is the PIN used, never a person. clock_offset: how far the tablet''s '
-  'clock was off, already added to occurred_at.';
+  'clock was off, already added to occurred_at. doubtful: stored although it looks odd (private.apply_* sets it): staff are '
+  'never held back, and the owner reads "Sin confirmar", or "Confirmado en la tienda" when the payload has the answer.';
 create index if not exists till_events_shop_day_idx on public.till_events (shop_id, day, kind);
 create index if not exists till_events_received_at_idx on public.till_events (received_at);
 

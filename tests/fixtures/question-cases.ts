@@ -2,8 +2,9 @@ import type { QuestionId, TillEventPayload } from "@/lib/closing/events";
 
 /**
  * What must be asked before something is stored, and what must not. The tablet asks
- * (src/lib/closing/questions.ts) and the server asks again (private.apply_*): both run these.
- * Quantities are grams; a crate is 10 kg.
+ * (src/lib/closing/questions.ts); the server asks a scale total again, and marks waste and counts
+ * as doubtful in the same cases (private.apply_*): both run these. Quantities are grams; a crate
+ * is 10 kg.
  */
 
 export const CASE_SIZE = 10_000;
@@ -20,12 +21,21 @@ export interface StockCase {
   asks: boolean;
 }
 
-export const WASTE_CASES: readonly StockCase[] = [
-  { name: "up to all there is", basis: "current", record: 20_000, amount: 20_000, asks: false },
-  { name: "more than there is", basis: "current", record: 20_000, amount: 20_001, asks: true },
-  { name: "anything when the record is below zero", basis: "current", record: -500, amount: 1, asks: true },
-  { name: "two crates when nobody knows", basis: "none", record: 90_000, amount: 20_000, asks: false },
-  { name: "more than two crates when nobody knows", basis: "count", record: 90_000, amount: 20_001, asks: true },
+export interface WasteCase extends StockCase {
+  entry: "scale" | "typed" | "crates";
+  /** The tablet asks, but the server does not mark it. */
+  tabletOnly?: true;
+}
+
+export const WASTE_CASES: readonly WasteCase[] = [
+  { name: "half a crate above what there is", entry: "scale", basis: "current", record: 20_000, amount: 25_000, asks: false },
+  { name: "more than half a crate above what there is", entry: "scale", basis: "current", record: 20_000, amount: 25_001, asks: true },
+  { name: "half a crate when the record is below zero", entry: "crates", basis: "current", record: -500, amount: 5_000, asks: false },
+  { name: "more than half a crate when the record is below zero", entry: "crates", basis: "current", record: -500, amount: 5_001, asks: true },
+  { name: "two crates when nobody knows", entry: "scale", basis: "none", record: 90_000, amount: 20_000, asks: false },
+  { name: "more than two crates when nobody knows", entry: "scale", basis: "count", record: 90_000, amount: 20_001, asks: true },
+  { name: "half a crate typed by hand", entry: "typed", basis: "current", record: 90_000, amount: 5_000, asks: false },
+  { name: "more than half a crate typed by hand", entry: "typed", basis: "current", record: 90_000, amount: 5_001, asks: true, tabletOnly: true },
 ];
 
 export const COUNT_CASES: readonly StockCase[] = [

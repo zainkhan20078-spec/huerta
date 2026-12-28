@@ -107,7 +107,7 @@ Triggers: AFTER INSERT → `invoice_lines.crates_unloaded += confirmed_crates` (
 
 **feature_setting_changes** — who switched what and when; nothing updates or deletes it. `id bigint identity PK` (the highest id is the settings revision), `key`, `shop_id`, `old_enabled` / `new_enabled` (null = the default), `changed_by text not null`, `changed_from text null` (short id of the device), `changed_at`.
 
-**till_events** — everything a tablet's queue delivered, once each: `event_id uuid PK`, `kind`, `shop_id`, `day` (the business day it is about), `occurred_at` (when it was done), `received_at`, `actor` (`staff` | `owner`: the PIN used, never a person), `device_id`, `unsent_sales`, `clock_offset` (how far the tablet's clock was off, already added to `occurred_at`), `payload`, `result` (the first answer, repeated on a retry), `late` (generated: more than 7 days on its way).
+**till_events** — everything a tablet's queue delivered, once each: `event_id uuid PK`, `kind`, `shop_id`, `day` (the business day it is about), `occurred_at` (when it was done), `received_at`, `actor` (`staff` | `owner`: the PIN used, never a person), `device_id`, `unsent_sales`, `clock_offset` (how far the tablet's clock was off, already added to `occurred_at`), `payload`, `result` (the first answer, repeated on a retry), `late` (generated: more than 7 days on its way), `doubtful` (stored although it looks odd: staff are never held back over waste or a count, the owner sees it).
 
 **shop_closings** — PK `(shop_id, day)`: `count_list uuid[]` (fixed by the first count of the closing), `waste_done`, `finished_at` (when "Terminar" was pressed), `finish_received_at` (when that arrived).
 

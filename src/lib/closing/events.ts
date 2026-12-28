@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AnsweredEurSchema, EurSchema, GramsSchema, PricePerKgSchema, ShopIdSchema, UnitsSchema, UuidSchema } from "@/lib/contracts";
+import type { FeatureKey } from "@/lib/features/registry";
 
 /**
  * Everything a tablet queues, except sales: waste, counts, scale totals, the drawer, prices put
@@ -203,6 +204,31 @@ export const TillEventRequestSchema = z.discriminatedUnion("kind", [
   dayFinishEvent.extend(attempt),
 ]);
 export type TillEventRequest = z.infer<typeof TillEventRequestSchema>;
+
+/**
+ * The switch an entry belongs to; null = "Terminar", which has none. For the route:
+ *   const feature = eventFeature(event);
+ *   if (feature) await requireFeatureAt(feature, event.shop_id, occurredAt);
+ * with the time put right (correctedTime), so what was noted before the switch went off arrives.
+ */
+export function eventFeature(event: Pick<TillEvent, "kind" | "payload">): FeatureKey | null {
+  switch (event.kind) {
+    case "waste":
+      return "waste";
+    case "counts":
+      // "Contar envasados", at any time of the day, comes with the packaged goods.
+      return "context" in event.payload && event.payload.context === "anytime" ? "packaged_goods" : "shelf_count";
+    case "scale_sales":
+      return "scale_sales";
+    case "cash_count":
+    case "cash_movement":
+      return "cash_count";
+    case "prices_set":
+      return "scale_price_list";
+    case "day_finish":
+      return null;
+  }
+}
 
 /** 200: jsonb of submit_till_event(). `result` depends on the kind. */
 export const TillEventAnswerSchema = z.object({ event_id: UuidSchema, duplicate: z.boolean(), result: z.unknown() });
