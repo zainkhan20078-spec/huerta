@@ -56,6 +56,9 @@ describe("migration", () => {
       "supabase/migrations/20261229000600_waste_entries.sql",
       "supabase/migrations/20261230000000_stock_rule.sql",
       "supabase/migrations/20261230200000_shelf_counts.sql",
+      "supabase/migrations/20261230300000_scale_totals.sql",
+      "supabase/migrations/20261230400000_cash.sql",
+      "supabase/migrations/20261230700000_closing.sql",
     ]);
   });
 

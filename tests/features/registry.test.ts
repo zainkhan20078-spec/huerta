@@ -50,7 +50,8 @@ describe("feature registry", () => {
   });
 
   it("uses every group and no name twice", () => {
-    expect(new Set(FEATURE_KEYS.map((k) => FEATURES[k].group))).toEqual(new Set(FEATURE_GROUPS.map((g) => g.id)));
+    // Those nobody has finished yet, too: the menu leaves out a group that has nothing to show.
+    expect(new Set(Object.values(FEATURES).map((f) => f.group))).toEqual(new Set(FEATURE_GROUPS.map((g) => g.id)));
     expect(new Set(FEATURE_KEYS.map((k) => FEATURES[k].name)).size).toBe(FEATURE_KEYS.length);
   });
 

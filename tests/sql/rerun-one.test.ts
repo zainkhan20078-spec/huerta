@@ -15,6 +15,8 @@ const REPLACED_LATER: Readonly<Record<string, readonly string[]>> = {
     // Their arguments changed: the old ones come back beside the new.
     "private.spoilage_replay", "public.record_spoilage",
   ],
+  // Its poll knew no shop: the old one comes back beside the new.
+  "20261228200000_feature_switches.sql": ["public.till_snapshot"],
   "20261227000000_cost_surcharge_price_check.sql": ["private.sale_items_snapshot"],
   "20261228100200_closing_days_and_current_stock.sql": ["private.shop_closed_on", "public.restart_shop_stock", "public.stock_currency"],
   "20261228220000_till_fixes.sql": ["private.stock_transfers_stock_check"],
