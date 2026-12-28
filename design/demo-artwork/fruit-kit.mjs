@@ -76,3 +76,31 @@ export function stripes(r, P, { count, rx, top, bottom, width, span = [0.4, 0.95
   }
   return d;
 }
+
+/** Centres of a loose hexagonal packing inside `keep(x, y)`, those furthest from the middle first. */
+export function packed(r, keep, [x0, y0, x1, y1], step) {
+  const points = [];
+  let row = 0;
+  for (let y = y0; y <= y1; y += step * 0.86, row++) {
+    for (let x = x0 + (row % 2) * (step / 2); x <= x1; x += step) {
+      const p = [x + (r() - 0.5) * step * 0.2, y + (r() - 0.5) * step * 0.2];
+      if (keep(p[0], p[1])) points.push(p);
+    }
+  }
+  return points.sort((a, b) => Math.hypot(b[0], b[1]) - Math.hypot(a[0], a[1]));
+}
+
+/**
+ * Drupelets: the little beads a raspberry or blackberry is made of. Each is two flat
+ * plates and a fleck of light, so the berry bulges bead by bead.
+ */
+export function drupes(r, centres, radius, { shade, lit, spot }) {
+  return centres
+    .map(
+      ([x, y]) =>
+        ink(disc(r, x, y, radius, radius, { jitter: 0.04 }), shade) +
+        ink(disc(r, x - radius * 0.14, y - radius * 0.18, radius * 0.78), lit) +
+        ink(disc(r, x - radius * 0.36, y - radius * 0.4, radius * 0.22, radius * 0.18, { rot: -35 }), spot),
+    )
+    .join("");
+}
