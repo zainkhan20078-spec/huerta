@@ -30,7 +30,7 @@ const BESIDE = "(min-width: 64rem)";
  * How much to buy of each product. From sm up a table with the order as a sum over it; on a
  * phone the list to take to the market; on paper one A4 page.
  */
-export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView; problem: string | null; demo: boolean }) {
+export function PurchaseWorkspace({ view, problem, demo, dayClose = null }: { view: PurchaseView; problem: string | null; demo: boolean; dayClose?: string | null }) {
   const { rows } = view;
   const [list, setList] = useState<PurchaseList>("order");
   const [query, setQuery] = useState("");
@@ -45,7 +45,7 @@ export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView;
   const searching = query.trim() !== "";
   const emptyText =
     rows.length === 0 ? NOTHING_TO_GO_BY : searching ? "Ningún producto con ese nombre." : list === "order" ? NOTHING_TO_BUY : "Ningún producto cambia.";
-  const warnings = [...(problem === null ? [] : [{ text: problem }]), ...purchaseWarnings(view)];
+  const warnings = [...(problem === null ? [] : [{ text: problem }]), ...purchaseWarnings(view, dayClose)];
   const status = statusSentence(view);
 
   const select = (row: PurchaseRow) => {

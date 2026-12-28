@@ -157,7 +157,9 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
       i === 0,
     ),
   );
+  // A holiday on which a shop sold is one of the days averaged.
   const closedLately = averaged.flatMap((d) => {
+    if (counted.some((s) => s.soldOn.has(d))) return [];
     const closure = calendar.find((e) => e.event_date === d && e.shops_closed && !isWeeklyClosure(e.affected_product_ids));
     return closure ? [{ date: d, name: closure.event_name }] : [];
   });
@@ -180,6 +182,7 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
     counted: named(counted),
     gaps,
     stockUnknownIn,
+    stockFixable: counted.some((s) => !s.stockKnown && s.tillOn),
     missingSales: counted.flatMap((s) => (s.soldDays < s.openDays ? [{ shop: s.name, days: s.openDays - s.soldDays, of: s.openDays }] : [])),
     closingDays: [...closingDays],
     closedThatDay: result.closed ? [] : shops.filter((s) => closedShop(s.id, day)).map((s) => s.name),

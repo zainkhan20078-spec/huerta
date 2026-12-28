@@ -20,14 +20,16 @@ export interface ShopFacts {
   name: string;
   /** It opens on the day bought for: only then does anything of it count. */
   opensThen: boolean;
+  tillOn: boolean;
   /** Today it sells, or will once it opens: what it has now is not what will be left tonight. */
   selling: boolean;
-  /** Of the last 7 whole days, how many it opened, and on how many every sale has its product. */
+  /** Of the last 7 whole days, how many it opened, and those on which every sale has its product. */
   openDays: number;
+  soldOn: ReadonlySet<string>;
   soldDays: number;
   /** Those are enough for an average. Otherwise its part of the usual order stands in. */
   salesKnown: boolean;
-  /** Grams per product: sold on the `soldDays`, sold so far today, received in 14 days. */
+  /** Grams per product: sold on those days, sold so far today, received in 14 days. */
   soldBefore: ReadonlyMap<string, number>;
   soldToday: ReadonlyMap<string, number>;
   received: ReadonlyMap<string, number>;
@@ -82,8 +84,10 @@ export function shopFacts({ day, now, shops, history, calendar, closingDays, not
       id,
       name,
       opensThen: !closesWeekly(closingDays, id, day),
+      tillOn: !tillsOff.includes(id),
       selling: stillSelling(now) && opens(today),
       openDays,
+      soldOn: whole,
       soldDays: whole.size,
       salesKnown: whole.size > 0 && (whole.size >= ENOUGH_DAYS || whole.size === openDays),
       soldBefore: perProduct(days.filter((d) => whole.has(d.day)), (d) => d.sold_grams),

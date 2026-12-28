@@ -10,7 +10,7 @@ export function PurchaseWarnings({ warnings, className }: { warnings: readonly P
   return (
     <div role="status" className={cn("num flex max-w-[40rem] gap-2 rounded-card border border-warn/40 bg-warn-soft px-4 py-3 text-warn-ink", className)}>
       <TriangleAlert className="size-6 shrink-0" aria-hidden />
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-3">
         {warnings.map((w) => (
           <li key={w.text}>
             {keepTogether(w.text)}

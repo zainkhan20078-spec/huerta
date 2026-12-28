@@ -89,7 +89,7 @@ const definitions = {
     affectsTills: true,
     onWarning: "Antes de cobrar en la tablet, confirma con metrología (género al peso) y con tu gestor (tickets).",
     offWarning:
-      "Quien esté cobrando termina su ticket antes. Lo que vendas en tus balanzas no queda en Huerta: el stock no baja con esas ventas, el informe de cierre no las verá y el consejo de compra pedirá de menos para esa tienda.",
+      "Quien esté cobrando termina su ticket antes. Lo que vendas en tus balanzas no queda en Huerta: el cierre no verá esas ventas, dejará de saberse el stock de la tienda y la compra irá para ella con tu pedido habitual.",
     keepsWorking: [
       "waste",
       "other_shop_stock",

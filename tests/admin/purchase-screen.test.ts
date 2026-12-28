@@ -147,6 +147,8 @@ describe("the order as a sum", () => {
     expect(statusSentence(view)).toBe("Faltan ventas por producto para calcular la compra: pide lo de siempre. Nochevieja en 2 días: tu pedido habitual no lo cuenta.");
     expect(countedCaption(view)).toBe("Tu pedido habitual no cuenta ninguna fiesta.");
     expect([view.categoryFiestas, purchaseWarnings(view)]).toEqual([[], []]);
+    // Nor does it matter to it on which days a shop rests.
+    expect(purchaseWarnings(purchaseView({ ...NO_TILLS, closingDays: SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: null })) }))).toEqual([]);
     expect(linesOf(view)).toEqual(["Un martes normal (tu pedido habitual, tal cual): 2 cajas"]);
   });
 });
@@ -273,6 +275,11 @@ describe("one product's sum", () => {
       "= Falta: unos 30 kg",
       "÷ 5 kg por caja (se redondea hacia arriba): 7 cajas",
     ]);
+  });
+
+  it("does not call a holiday closed on which a shop sold", () => {
+    const view = purchaseView({ history: { current: [], opening: plenty(GRAPE), days: [...tickets([...averagedDays(), "2026-12-25"]), ...averagedDays().map((d) => sale(1, GRAPE, d, 10_000)), sale(1, GRAPE, "2026-12-25", 10_000)], unpublished: [] } });
+    expect(linesOf(view).slice(0, 2)).toEqual(["Vendido en 7 días (hasta el domingo): 70,000 kg", "÷ 7 días: 10,000 kg"]);
   });
 
   describe("while today is still selling", () => {
