@@ -1,4 +1,4 @@
-import { kgToGrams, parseDecimalInput } from "@/lib/money";
+import { kgToGrams, lineTotal, parseDecimalInput } from "@/lib/money";
 import type { ScaleStatus } from "@/lib/scale/types";
 import { MAX_LINE_GRAMS } from "./ticket";
 
@@ -15,7 +15,7 @@ export interface WeighingInput {
   stale: boolean;
 }
 
-export type WeighingProblem = "no-scale" | "no-signal" | "simulator-off" | "overload" | "negative" | "no-weight" | "unstable" | "too-heavy" | "no-price";
+export type WeighingProblem = "no-scale" | "no-signal" | "simulator-off" | "overload" | "negative" | "no-weight" | "unstable" | "too-heavy" | "no-price" | "no-amount";
 
 export type WeighingCheck = { ok: true; grams: number } | { ok: false; problem: WeighingProblem; message: string };
 
@@ -29,6 +29,7 @@ export const WEIGHING_MESSAGES: Readonly<Record<WeighingProblem, string>> = {
   unstable: "Esperando peso estable",
   "too-heavy": "Máximo 100 kg por pesada",
   "no-price": "Producto sin precio: avisa al encargado",
+  "no-amount": "Muy poco peso: saldría a 0,00 €",
 };
 
 function fail(problem: WeighingProblem): WeighingCheck {
@@ -76,10 +77,11 @@ export function parseTypedWeight(raw: string): TypedWeight {
   return { ok: true, grams };
 }
 
-/** Selling also needs a price. */
+/** Selling also needs a price, and an amount: there is no line and no sale of 0,00 €. */
 export function checkWeighing(scale: WeighingInput, pricePerKg: number, options: WeighingOptions = {}): WeighingCheck {
   const weight = checkScaleWeight(scale, options);
   if (!weight.ok) return weight;
   if (!(pricePerKg > 0)) return fail("no-price");
+  if (lineTotal(weight.grams, pricePerKg) === 0) return fail("no-amount");
   return weight;
 }

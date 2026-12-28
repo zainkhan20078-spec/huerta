@@ -66,6 +66,18 @@ describe("POST /api/pos/sales", () => {
     expect(fake.rpcCalls).toEqual([]);
   });
 
+  it("400 for a sale that comes to 0,00 €, before the database", async () => {
+    await asStaff(1);
+    const nothing = { product_id: PRODUCT, grams_sold: 5, price_per_kg: 0.99 };
+    const res = await POST(post({ ...validSale, items: [nothing, { ...nothing, price_per_kg: 0 }] }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: "VALIDATION_ERROR", message: "Venta no válida" } });
+    expect(fake.rpcCalls).toEqual([]);
+
+    // A line that comes to nothing does not undo a sale with an amount: an offline ticket is still recorded.
+    expect((await POST(post({ ...validSale, items: [...validSale.items, nothing] }))).status).toBe(200);
+  });
+
   it("403 when a staff tablet records a sale for another shop", async () => {
     await asStaff(2);
     const res = await POST(post(validSale));

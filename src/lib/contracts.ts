@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_COST_PER_KG, MAX_MARKUP_PERCENT, MAX_PRICE_PER_KG, MIN_MARKUP_PERCENT } from "./money";
+import { lineTotal, MAX_COST_PER_KG, MAX_MARKUP_PERCENT, MAX_PRICE_PER_KG, MIN_MARKUP_PERCENT } from "./money";
 import { DbInt, DbNum } from "./supabase/values";
 
 /**
@@ -138,6 +138,15 @@ export const RecordSaleRequestSchema = z.object({
   device_id: z.string().trim().min(1).max(64).optional(),
 });
 export type RecordSaleRequest = z.infer<typeof RecordSaleRequestSchema>;
+
+/**
+ * A sale being made now: it has an amount. Apart from RecordSaleRequestSchema, which also reads the
+ * sales already stored on a tablet: one of those must stay in view, to be refused and discarded.
+ */
+export const NewSaleSchema = RecordSaleRequestSchema.refine((sale) => sale.items.some((item) => lineTotal(item.grams_sold, item.price_per_kg) > 0), {
+  message: "La venta no puede ser de 0,00 €",
+  path: ["items"],
+});
 
 export const RecordSaleResponseSchema = z.object({
   sale_id: UuidSchema,

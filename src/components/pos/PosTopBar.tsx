@@ -4,6 +4,7 @@ import { House, ShoppingCart, Store, Trash2 } from "lucide-react";
 import { InEnglish } from "@/components/demo/InEnglish";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { SegmentedControl, type SegmentOption } from "@/components/ui/SegmentedControl";
+import { useLeaveTill } from "@/hooks/useLeaveTill";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import type { RequestError } from "@/lib/client/request";
 import type { ShopId } from "@/lib/contracts";
@@ -43,6 +44,7 @@ export function PosTopBar({
   demo,
   catalogError,
   neverLoaded,
+  onStay,
 }: {
   shopId: ShopId;
   shopName: string;
@@ -57,7 +59,10 @@ export function PosTopBar({
   /** The stock could not be refreshed. */
   catalogError: RequestError | null;
   neverLoaded: boolean;
+  /** A way out of the till was tapped without a network. */
+  onStay: () => void;
 }) {
+  const leave = useLeaveTill(onStay);
   const till = useFeature("till");
   const otherShopStock = useFeature("other_shop_stock");
   const waste = useFeature("waste");
@@ -102,7 +107,7 @@ export function PosTopBar({
           <ScaleControls controller={scale} onOpenSettings={onOpenScaleSettings} demo={demo} />
           {/* The demo's way back to the start page; a shop's tablet stays on its till. */}
           {demo && (
-            <ButtonLink href="/" icon={<House className="size-6" aria-hidden />} className="shrink-0 max-lg:size-16 max-lg:px-0 low:size-16 low:min-w-16 low:px-0">
+            <ButtonLink href="/" onNavigate={leave("/")} icon={<House className="size-6" aria-hidden />} className="shrink-0 max-lg:size-16 max-lg:px-0 low:size-16 low:min-w-16 low:px-0">
               <span className="flex flex-col items-start leading-tight max-lg:sr-only low:sr-only">
                 Inicio
                 <InEnglish as="small" className="leading-tight">
@@ -122,7 +127,7 @@ export function PosTopBar({
           options={keys}
           className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight low:min-w-0 low:*:px-2.5 low:*:text-base low:*:leading-tight"
         />
-        <SyncStatus queue={queue} shopId={shopId} catalogError={catalogError} neverLoaded={neverLoaded} />
+        <SyncStatus queue={queue} shopId={shopId} catalogError={catalogError} neverLoaded={neverLoaded} onStay={onStay} />
       </div>
     </header>
   );
