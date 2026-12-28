@@ -88,7 +88,7 @@ const CatalogueSchema = z.object({
   events: z.array(z.object({ date: z.string(), multiplier: z.number(), categories: z.array(z.string()), productIds: z.array(z.string()), closed: z.boolean() })),
 });
 const ProductsSchema = z.array(
-  z.object({ id: z.string(), name: z.string(), category: z.string(), priceCents: z.number(), crateGrams: z.number(), cost: z.number(), dailyGrams: z.number(), basketGrams: z.number(), isPromo: z.boolean() }),
+  z.object({ id: z.string(), name: z.string(), category: z.string(), priceCents: z.number(), crateGrams: z.number(), cost: z.number(), dailyGrams: z.number(), basketGrams: z.number(), isPromo: z.boolean(), months: z.array(z.number()).nullable() }),
 );
 
 export class DemoShop {
@@ -170,8 +170,8 @@ export class DemoShop {
       (
         await pg.query(
           `select p.id, p.name, p.category_bracket as category, (p.current_retail_price_per_kg * 100)::int as "priceCents", p.default_crate_weight_grams as "crateGrams",
-                  d.cost::float8 as cost, d.daily_grams as "dailyGrams", d.basket_grams as "basketGrams", p.is_promo as "isPromo"
-             from public.products p join demo.products d on d.product_id = p.id where p.is_active order by p.name`,
+                  d.cost::float8 as cost, d.daily_grams as "dailyGrams", d.basket_grams as "basketGrams", p.is_promo as "isPromo", d.months
+             from public.products p join demo.products d on d.product_id = p.id order by p.name`,
         )
       ).rows,
     );
