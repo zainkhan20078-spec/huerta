@@ -28,6 +28,10 @@ export const CRATE_PLAIN = "border border-line bg-surface shadow-key";
 export const CRATE_CARD =
   "absolute left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-baseline gap-x-2.5 rounded-tag bg-surface px-3 py-1.5 sm:px-4 sm:py-2 lg:left-4";
 
+/** A real shop's key holds its name alone, across the whole key. */
+export const CRATE_PLAIN_CARD = "absolute inset-0 flex flex-wrap content-center items-baseline gap-x-2.5 px-5 lg:px-6";
+
 export const CRATE_CARD_NAME = "max-w-full truncate text-3xl";
 
-export const DESK_KEY = "flex min-h-20 items-center gap-3 rounded-key border border-line bg-surface px-3 py-2 shadow-key";
+/** A manager's key; the caller sets its height. */
+export const DESK_KEY = "flex items-center gap-3 rounded-key border border-line bg-surface px-3 py-2 shadow-key";

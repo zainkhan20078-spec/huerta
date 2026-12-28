@@ -1,4 +1,4 @@
-import { Boxes, LayoutDashboard, RotateCw, Scale, Truck, type LucideIcon } from "lucide-react";
+import { Boxes, LayoutDashboard, RefreshCw, Scale, Truck, type LucideIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -12,7 +12,7 @@ import { crateLabel } from "@/lib/public-demo/entrance";
 import { loadShopsOrLabels } from "@/lib/supabase/shops";
 import { getServiceClient } from "@/lib/supabase/server";
 import { madridToday } from "@/lib/time";
-import { CRATE, CRATE_CARD, CRATE_CARD_NAME, CRATE_EDGE, CRATE_PICTURE, CRATE_PLAIN, DESK_KEY, ENTRANCE_PAGE, MAST, PRESS } from "./entrance-styles";
+import { CRATE, CRATE_CARD, CRATE_CARD_NAME, CRATE_EDGE, CRATE_PICTURE, CRATE_PLAIN, CRATE_PLAIN_CARD, DESK_KEY, ENTRANCE_PAGE, MAST, PRESS } from "./entrance-styles";
 
 const DESK: ReadonlyArray<{ href: string; title: string; caption: string; en: string; enMore?: string; Icon: LucideIcon }> = [
   { href: "/admin/cierre", title: "Cierre del día", caption: "Qué se vendió y qué queda", en: "Close the day", Icon: Scale },
@@ -75,7 +75,7 @@ export default async function Home() {
           {/* A full load, not a client navigation: the page must ask the database again. */}
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a href="/" className={cn(DESK_KEY, PRESS, "min-h-16 justify-self-start px-5 text-lg font-semibold sm:justify-self-auto")}>
-            <RotateCw className="size-6 shrink-0" aria-hidden />
+            <RefreshCw className="size-6 shrink-0" aria-hidden />
             Recargar
           </a>
         </section>
@@ -101,7 +101,7 @@ export default async function Home() {
               style={label ? ({ "--ground": label.ground, "--y": label.y } as CSSProperties) : undefined}
             >
               {label && <Image src={label.src} alt="" width={1200} height={900} unoptimized loading="eager" fetchPriority="high" className={CRATE_PICTURE} />}
-              <span className={cn(CRATE_CARD, label ? "bottom-3 sm:max-lg:flex-col sm:max-lg:items-start lg:bottom-4" : "inset-0 max-w-none content-center bg-transparent px-5 lg:left-0 lg:px-6")}>
+              <span className={label ? cn(CRATE_CARD, "bottom-3 sm:max-lg:flex-col sm:max-lg:items-start lg:bottom-4") : cn(CRATE_PLAIN_CARD, "sm:max-lg:flex-col sm:max-lg:items-start sm:max-lg:justify-center")}>
                 <b className={cn("cartel", CRATE_CARD_NAME, label ? "sm:text-4xl" : "lg:text-4xl")}>{name}</b>
                 {TILL_OFF.has(shop.id) && (
                   <small className="shrink-0 text-sm font-semibold text-ink-muted">
@@ -124,7 +124,7 @@ export default async function Home() {
       </h2>
       <nav aria-labelledby="encargado" className="mt-2 grid grid-cols-2 gap-2.5 lg:mt-3 lg:grid-cols-4 lg:gap-4">
         {DESK.map(({ href, title, caption, en, enMore, Icon }) => (
-          <Link key={href} href={href} className={cn(DESK_KEY, PRESS, "lg:min-h-22 lg:gap-4 lg:px-5")}>
+          <Link key={href} href={href} className={cn(DESK_KEY, PRESS, "min-h-20 lg:min-h-22 lg:gap-4 lg:px-5")}>
             <Icon className="size-7 shrink-0" aria-hidden />
             <span>
               <b className="block text-base leading-5 font-semibold text-balance lg:text-lg">{title}</b>
