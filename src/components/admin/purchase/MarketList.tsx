@@ -2,6 +2,7 @@
 
 import { ArrowLeft, Check } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { InEnglish } from "@/components/demo/InEnglish";
 import { Button } from "@/components/ui/Button";
 import { int, keepTogether, NOTHING, UNKNOWN } from "@/lib/admin/figures";
 import { cn } from "@/lib/cn";
@@ -58,7 +59,21 @@ function Progress({ bought, total }: { bought: number; total: number }) {
 const LIST = "divide-y divide-line border-y border-line bg-surface";
 
 /** Under sm: what to buy, ticked off as it is bought; a tap on a name opens its sum. `tools`: what is not needed at the stalls. */
-export function MarketList({ view, rows, notices, tools, onOpen }: { view: PurchaseView; rows: readonly PurchaseRow[]; notices: ReactNode; tools: ReactNode; onOpen: (row: PurchaseRow) => void }) {
+export function MarketList({
+  view,
+  rows,
+  english,
+  notices,
+  tools,
+  onOpen,
+}: {
+  view: PurchaseView;
+  rows: readonly PurchaseRow[];
+  english: string;
+  notices: ReactNode;
+  tools: ReactNode;
+  onOpen: (row: PurchaseRow) => void;
+}) {
   const { ticked, toggle } = useTicks(view.day);
   const [query, setQuery] = useState("");
   const [showRest, setShowRest] = useState(false);
@@ -98,6 +113,7 @@ export function MarketList({ view, rows, notices, tools, onOpen }: { view: Purch
         {total > 0 && <Progress bought={bought} total={total} />}
       </header>
       <div className="flex flex-col gap-3 px-4 py-3">
+        <InEnglish>{english}</InEnglish>
         <CountedDays days={view.countedDays} bought={view.day} today={view.today} caption={countedCaption(view)} />
         {notices}
         <SearchField label="Buscar producto" value={query} onValueChange={setQuery} />

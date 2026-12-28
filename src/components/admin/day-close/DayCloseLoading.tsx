@@ -1,4 +1,6 @@
+import { InEnglish } from "@/components/demo/InEnglish";
 import { Blank } from "@/components/ui/Blank";
+import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 
 /** The frame of the day close at its final size: title, sentence, slate and both tables. */
 export function DayCloseLoading() {
@@ -13,6 +15,7 @@ export function DayCloseLoading() {
             <div className="col-span-full h-12 lg:mt-1 lg:h-14 min-[82.5rem]:h-7">
               <Blank className="h-6 max-w-[34rem]" />
             </div>
+            <InEnglish className="col-span-full lg:mt-1">{SCREENS_IN_ENGLISH.dayClose}</InEnglish>
           </div>
           <div className="col-start-2 row-start-1 flex gap-2">
             <Blank className="size-16 rounded-key" />

@@ -6,6 +6,7 @@ import type { PurchaseView } from "@/lib/purchase/types";
 import { dateLine, purchaseTitle, shortDate } from "@/lib/purchase/words";
 import { daysBetween, formatLongDayEs } from "@/lib/time";
 import { ScreenHead } from "../ScreenHead";
+import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 import { CountedDays } from "./CountedDays";
 import { PurchaseDayKey } from "./PurchaseDayKey";
 import { PurchaseWarnings } from "./PurchaseWarnings";
@@ -19,7 +20,7 @@ export function ClosedPurchase({ view, problem }: { view: PurchaseView; problem:
   const within = next !== null && purchaseDays(view.today).includes(next);
   return (
     <>
-      <ScreenHead title={purchaseTitle(view.day, view.today)} lead={<p className="num text-ink-muted">{dateLine(view.day)}</p>} keys={<PurchaseDayKey view={view} />} />
+      <ScreenHead title={purchaseTitle(view.day, view.today)} lead={<p className="num text-ink-muted">{dateLine(view.day)}</p>} english={SCREENS_IN_ENGLISH.purchaseClosed} keys={<PurchaseDayKey view={view} />} />
       <PurchaseWarnings warnings={problem === null ? [] : [{ text: problem }]} className="mt-3" />
       <div className="mt-5 flex flex-col items-start gap-4">
         <div>

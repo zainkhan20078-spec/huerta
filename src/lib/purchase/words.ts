@@ -47,11 +47,13 @@ export interface PurchaseWarning {
   link?: { href: string; label: string };
 }
 
-/** What the figures cannot count on, each with what to do about it. */
-export function purchaseWarnings(view: PurchaseView): PurchaseWarning[] {
+/** What the figures cannot count on, each with what to do about it. `dayClose`: that screen, while it is on. */
+export function purchaseWarnings(view: PurchaseView, dayClose: string | null = null): PurchaseWarning[] {
   const out: PurchaseWarning[] = [];
-  // In the words of the 04:30 message. When nothing is known the line under the title says it.
-  if (!view.gaps.nothingKnown) for (const text of forecastGapNotes("es", view.gaps, true)) out.push({ text });
+  // In the words of the 04:30 message, the stock last. When nothing is known the line under the title says it.
+  const notes = view.gaps.nothingKnown ? [] : forecastGapNotes("es", view.gaps, true);
+  const fix = view.stockFixable && dayClose !== null ? { href: dayClose, label: "Arreglarlo en el cierre" } : null;
+  notes.forEach((text, i) => out.push(fix !== null && view.gaps.stockUnknown.length > 0 && i === notes.length - 1 ? { text, link: fix } : { text }));
   const next = view.countedDays.find((d) => d.date === addDays(view.day, 1));
   if (next?.closed != null && next.closed !== WEEKLY_CLOSURE_NAME) {
     out.push({
@@ -62,7 +64,8 @@ export function purchaseWarnings(view: PurchaseView): PurchaseWarning[] {
   if (unsold > 0) {
     out.push({ text: `${unsold === 1 ? "Falta 1 día" : `Faltan ${unsold} días`} por vender antes del ${weekdayName(view.day)}: las cifras salen bajas. Vuelve a mirarlo la víspera.` });
   }
-  if (closingDaysUnset(view.closingDays)) {
+  // A usual order says itself what a day off changes.
+  if (closingDaysUnset(view.closingDays) && !view.gaps.nothingKnown) {
     out.push({
       text: "Di qué días cierra cada tienda: sin eso, la compra cuenta con que abren todos los días.",
       link: { href: CLOSING_DAYS_HREF, label: "Elegir los días" },

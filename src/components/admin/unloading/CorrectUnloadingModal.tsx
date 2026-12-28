@@ -78,7 +78,7 @@ export function CorrectUnloadingModal({ line, shops, onClose }: CorrectUnloading
                   </p>
                 </div>
                 {ev.posted ? (
-                  <p className="flex min-h-16 items-center text-ink-muted">Ya en el inventario</p>
+                  <p className="flex min-h-16 items-center text-ink-muted">Ya en el stock</p>
                 ) : armedId === ev.id ? (
                   <div className="grid grid-cols-2 gap-2">
                     <Button variant="secondary" disabled={undo.pending} onClick={() => setArmedId(null)}>

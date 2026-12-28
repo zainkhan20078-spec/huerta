@@ -57,7 +57,7 @@ export const RPC_ERRORS = {
   INVOICE_LINE_NOT_FOUND: { status: 404, message: "Esa línea de factura ya no existe. Actualiza la pantalla." },
   INVOICE_LINE_NOT_PUBLISHED: { status: 409, message: "Esa línea todavía no está publicada." },
   INVOICE_LINE_PUBLISHED: { status: 409, message: "Esa línea ya está publicada y no se puede cambiar." },
-  LEDGER_APPEND_ONLY: { status: 409, message: "Los movimientos de inventario no se pueden cambiar ni borrar." },
+  LEDGER_APPEND_ONLY: { status: 409, message: "Los movimientos de stock no se pueden cambiar ni borrar." },
   PIN_ATTEMPT_NOT_FOUND: { status: 404, message: "Ese intento de PIN ya no existe. Vuelve a introducir el PIN." },
   SALE_ID_CONFLICT: { status: 409, message: "Este identificador de venta ya existe en otra tienda." },
   SALE_TOO_OLD: { status: 422, message: "La venta tiene más de 30 días y no se puede registrar." },
@@ -69,7 +69,7 @@ export const RPC_ERRORS = {
   TRANSFER_ALREADY_RESOLVED: { status: 409, message: "Ese traspaso ya está resuelto." },
   TRANSFER_NOT_FOUND: { status: 404, message: "Esa solicitud de traspaso ya no existe." },
   UNKNOWN_PRODUCT: { status: 404, message: "El producto ya no existe. Actualiza la pantalla." },
-  UNLOADING_ALREADY_POSTED: { status: 409, message: "Esa descarga ya está en el inventario y no se puede deshacer." },
+  UNLOADING_ALREADY_POSTED: { status: 409, message: "Esa descarga ya está en el stock y no se puede deshacer." },
   UNLOADING_EVENT_IMMUTABLE: { status: 409, message: "Esa descarga ya no se puede modificar." },
   UNLOADING_EVENT_NOT_FOUND: { status: 404, message: "Esa descarga ya no existe. Actualiza la pantalla." },
 } as const satisfies Record<RpcErrorCode, RpcErrorEntry>;

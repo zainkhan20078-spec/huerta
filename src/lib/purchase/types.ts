@@ -132,6 +132,8 @@ export interface PurchaseView {
   gaps: ForecastGaps;
   /** Shops whose stock is not known for most of what they carry: said once, not on every row. */
   stockUnknownIn: string[];
+  /** The day close can put that right for a shop counted here: with its till off nothing would, for long. */
+  stockFixable: boolean;
   /** Opening days of the 7 without every sale of a counted shop: its average is of the others. */
   missingSales: Array<{ shop: string; days: number; of: number }>;
   closingDays: ShopClosingDays[];

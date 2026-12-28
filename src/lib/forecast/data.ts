@@ -2,13 +2,14 @@ import "server-only";
 import { z } from "zod";
 import { isWeeklyClosure, weeklyClosures } from "@/lib/closing-days";
 import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
+import type { FeatureOverride } from "@/lib/features/resolve";
 import { loadFeatureOverrides } from "@/lib/features/server";
 import type { StockHistory } from "@/lib/purchase/stock-outs";
 import { loadPartDays, loadStockCurrency, tillOffShops } from "@/lib/shop-facts";
+import { normalizeShops } from "@/lib/shops";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc, callRpcAllRows } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
-import { loadShops } from "@/lib/supabase/shops";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
 import { addDays, madridToday } from "@/lib/time";
 import type { AdviceInputs } from "./advice";
@@ -82,14 +83,16 @@ export async function loadEvents(client: ServiceClient, from: string, to: string
   return readRows("v_calendar_events", EventRowsSchema, events).filter((e) => !isWeeklyClosure(e.affected_product_ids));
 }
 
-/** `day` may be past (the job's ?date=): its history ends the day before, with the stock of now. */
-export async function readAdvice(client: ServiceClient, day: string, now: Date): Promise<AdviceInputs> {
+/**
+ * `day` may be past (the job's ?date=): its history ends the day before, with the stock of now.
+ * `switches`: those of the request, when they have been asked for already.
+ */
+export async function readAdvice(client: ServiceClient, day: string, now: Date, switches: Promise<readonly FeatureOverride[]> = loadFeatureOverrides(client)): Promise<AdviceInputs> {
   const today = madridToday(now);
   const past = day < today;
   const from = addDays(past ? day : today, -HISTORY_DAYS);
   const to = addDays(day, CALENDAR_SEARCH_DAYS);
-  const switches = loadFeatureOverrides(client);
-  const [products, events, history, currency, closingDays, notOpened, overrides, partDays, shops] = await Promise.all([
+  const [products, events, history, currency, closingDays, notOpened, overrides, partDays] = await Promise.all([
     loadProducts(client, day),
     loadEvents(client, from, to),
     callRpc(client, "stock_history", { p_from: from, p_to: past ? addDays(day, -1) : today }, HistorySchema),
@@ -98,12 +101,11 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date):
     loadNotOpened(client, from, today),
     switches,
     switches.then((overrides) => loadPartDays(client, overrides)),
-    loadShops(client),
   ]);
   return {
     day,
     now,
-    shops,
+    shops: normalizeShops(closingDays),
     products,
     // A holiday on the shops' day off is still the holiday.
     calendar: [...events, ...weeklyClosures(closingDays, from, to).filter((w) => !events.some((e) => e.shops_closed && e.event_date === w.event_date))],

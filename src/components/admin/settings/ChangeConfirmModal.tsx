@@ -97,11 +97,11 @@ export function RestoreDefaultsModal({
       open
       dismissible={!pending}
       onClose={onCancel}
-      title="¿Restaurar los valores por defecto?"
+      title="¿Volver a los ajustes iniciales?"
       footer={
         <Footer pending={pending} onCancel={onCancel}>
           <Button size="lg" variant="primary" loading={pending} icon={<RotateCcw className="size-6" aria-hidden />} onClick={onConfirm}>
-            Restaurar
+            Cambiar
           </Button>
         </Footer>
       }

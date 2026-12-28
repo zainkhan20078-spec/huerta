@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
+import { InEnglish } from "@/components/demo/InEnglish";
 import { cn } from "@/lib/cn";
 
 /**
- * The top of an owner screen: the h1, the sentence under it and its keys. From lg they share a
+ * The top of an owner screen: the h1, the sentence under it, the public demo's line in English and its keys. From lg they share a
  * row. On phones the square keys (`keys`) stay beside the title, those with words (`wideKeys`) go
  * under the sentence, or where the screen puts them (`wideKeysClassName`), and `next`, the one
  * green key, is kept at the bottom of the screen.
@@ -11,6 +12,7 @@ export function ScreenHead({
   title,
   titleId,
   lead,
+  english,
   keys,
   wideKeys,
   wideKeysClassName,
@@ -20,6 +22,8 @@ export function ScreenHead({
   title: ReactNode;
   titleId?: string;
   lead?: ReactNode;
+  /** What the screen is for (SCREENS_IN_ENGLISH): only the public demo shows it. */
+  english?: string;
   keys?: ReactNode;
   wideKeys?: ReactNode;
   wideKeysClassName?: string;
@@ -33,6 +37,7 @@ export function ScreenHead({
           {title}
         </h1>
         {lead && <div className="col-span-full lg:mt-1">{lead}</div>}
+        {english && <InEnglish className="col-span-full lg:mt-1 print:hidden">{english}</InEnglish>}
       </div>
       {keys && <div className="col-start-2 row-start-1 flex gap-2 print:hidden">{keys}</div>}
       {wideKeys && <div className={cn("col-span-full print:hidden", wideKeysClassName)}>{wideKeys}</div>}

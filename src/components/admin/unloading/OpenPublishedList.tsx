@@ -18,7 +18,7 @@ export function OpenPublishedList({ lines, shops }: { lines: readonly DraftLineD
         Cajas por descargar de productos ya publicados
       </h2>
       <p className="num mb-3 text-ink-muted">
-        Ya tienen precio en las tiendas. Descárgalas con «Escanear cajas»: entran al momento en el inventario de la tienda.
+        Ya tienen precio en las tiendas. Descárgalas con «Escanear cajas»: entran al momento en el stock de la tienda.
         {!several && ` ${[...deliveries][0]}.`}
       </p>
       <table className="num w-full border-separate border-spacing-0 rounded-card border border-line bg-surface">

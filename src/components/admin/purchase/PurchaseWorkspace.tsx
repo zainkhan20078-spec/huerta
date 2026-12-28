@@ -11,8 +11,10 @@ import { purchaseCsv, purchaseFileName } from "@/lib/purchase/csv";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { countOf, purchaseGroups, type PurchaseList } from "@/lib/purchase/view";
 import { basisSentence, countedCaption, coverSentences, dateLine, NOTHING_TO_BUY, NOTHING_TO_GO_BY, orderSum, purchaseTitle, purchaseWarnings, statusSentence } from "@/lib/purchase/words";
+import { addDays } from "@/lib/time";
 import { RefreshButton } from "../RefreshButton";
 import { ScreenHead } from "../ScreenHead";
+import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 import { SearchField } from "../SearchField";
 import { CountedDays } from "./CountedDays";
 import { MarketList } from "./MarketList";
@@ -30,7 +32,7 @@ const BESIDE = "(min-width: 64rem)";
  * How much to buy of each product. From sm up a table with the order as a sum over it; on a
  * phone the list to take to the market; on paper one A4 page.
  */
-export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView; problem: string | null; demo: boolean }) {
+export function PurchaseWorkspace({ view, problem, demo, dayClose = null }: { view: PurchaseView; problem: string | null; demo: boolean; dayClose?: string | null }) {
   const { rows } = view;
   const [list, setList] = useState<PurchaseList>("order");
   const [query, setQuery] = useState("");
@@ -45,8 +47,9 @@ export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView;
   const searching = query.trim() !== "";
   const emptyText =
     rows.length === 0 ? NOTHING_TO_GO_BY : searching ? "Ningún producto con ese nombre." : list === "order" ? NOTHING_TO_BUY : "Ningún producto cambia.";
-  const warnings = [...(problem === null ? [] : [{ text: problem }]), ...purchaseWarnings(view)];
+  const warnings = [...(problem === null ? [] : [{ text: problem }]), ...purchaseWarnings(view, dayClose)];
   const status = statusSentence(view);
+  const english = view.day === addDays(view.today, 1) ? SCREENS_IN_ENGLISH.purchase : SCREENS_IN_ENGLISH.purchaseOtherDay;
 
   const select = (row: PurchaseRow) => {
     setChosen(row.id);
@@ -80,6 +83,7 @@ export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView;
               {status !== null && <span className="block">{keepTogether(status)}</span>}
             </p>
           }
+          english={english}
           keys={
             <>
               <PurchaseDayKey view={view} />
@@ -131,6 +135,7 @@ export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView;
       <MarketList
         view={view}
         rows={rows}
+        english={english}
         notices={
           <>
             {view.gaps.nothingKnown && <p>{status}</p>}

@@ -5,18 +5,26 @@ import { Toggle } from "@/components/ui/Toggle";
 import { shopsObject } from "@/lib/admin/shop-words";
 import { cn } from "@/lib/cn";
 import type { ShopId } from "@/lib/contracts";
-import { blockedReason, type ShopNames } from "@/lib/features/menu";
+import { blockedReason, waitingFor, type ShopNames } from "@/lib/features/menu";
 import { FEATURES, type FeatureKey } from "@/lib/features/registry";
-import { defaultOf, isOn, missingRequirements, scopesOf, switchValue, type FeatureOverride } from "@/lib/features/resolve";
+import { defaultOf, scopesOf, switchValue, type FeatureOverride } from "@/lib/features/resolve";
 import { TOGGLE_IN_COLUMN } from "../toggle-in-column";
 
-/** What it does, then a column per shop; a feature that is the same everywhere has its switch in the last one. */
-export const FEATURE_GRID = "md:grid md:grid-cols-[minmax(0,1fr)_repeat(3,6rem)] md:items-center md:gap-x-2 md:px-4";
+/** What it does, then a column per shop; a feature that is the same everywhere has its switch across the three. */
+const GRID = "md:grid md:grid-cols-[minmax(0,1fr)_repeat(3,6rem)] md:items-center md:gap-x-2 md:px-4";
 
-/** "Siempre activo: sin PIN cualquiera podría cobrar" -> "Sin PIN cualquiera podría cobrar": its column already says that it is always on. */
-function whyLocked(locked: string): string {
-  const reason = locked.replace(/^Siempre activo: /, "");
-  return reason.charAt(0).toUpperCase() + reason.slice(1);
+/** From md up, what the switches under it are for: each shop, or all of them at once. A screen reader hears it from each switch. */
+export function SwitchHeads({ names }: { names: readonly string[] }) {
+  return (
+    <div aria-hidden className={cn("h-9 border-line text-center text-sm font-semibold text-ink-muted not-first:border-t max-md:hidden", GRID)}>
+      <span />
+      {names.map((name) => (
+        <span key={name} className={cn("truncate", names.length === 1 && "md:col-span-3")}>
+          {name}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 /** One feature: what it does, its switch (or one per shop) and why anything is held. */
@@ -40,41 +48,28 @@ export function FeatureRow({
     return { shopId, checked, blocked: blockedReason(overrides, featureKey, shopId) };
   });
   const changed = switches.some((s) => s.checked !== defaultOf(overrides, featureKey, s.shopId));
-  // On, but something it needs is off: one line per thing needed, naming the shops.
-  const waiting = new Map<string, ShopId[]>();
-  for (const s of switches.filter((s) => s.checked && !isOn(overrides, featureKey, s.shopId))) {
-    const missing = missingRequirements(overrides, featureKey, s.shopId)
-      .map((d) => `«${FEATURES[d.key].name}»`)
-      .join(" y ");
-    waiting.set(missing, [...(waiting.get(missing) ?? []), ...(s.shopId === null ? [] : [s.shopId])]);
-  }
   const notes = [
-    ...(spec.locked === undefined ? [] : [whyLocked(spec.locked)]),
-    ...(spec.requires ? [`Necesita: ${spec.requires.map((key) => `«${FEATURES[key].name}»`).join(", ")}.`] : []),
+    ...(spec.locked === undefined ? [] : [spec.locked]),
     ...switches.flatMap((s) => (s.blocked === null ? [] : [`${s.shopId === null ? "" : `En ${shopsObject([shopName(s.shopId)])}: `}${s.blocked}`])),
-    ...[...waiting].map(([missing, shops]) =>
-      shops.length === 0 || shops.length === switches.length
-        ? `No funciona mientras ${missing} esté apagado.`
-        : `En ${shopsObject(shops.map(shopName))} no funciona mientras ${missing} esté apagado.`,
-    ),
+    ...waitingFor(overrides, featureKey, shopName),
   ];
   const everywhere = switches.length === 1;
 
   return (
-    <article aria-labelledby={headingId} className={cn("grid items-center gap-x-3 border-t border-line px-3 py-2 first:border-t-0 md:min-h-20", everywhere ? "grid-cols-[minmax(0,1fr)_4rem]" : "grid-cols-3", FEATURE_GRID)}>
+    <article aria-labelledby={headingId} className={cn("grid items-center gap-x-3 border-t border-line px-3 py-2 first:border-t-0 md:min-h-20", everywhere ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-3", GRID)}>
       <div className={cn("min-w-0 py-1", !everywhere && "max-md:col-span-3")}>
         <div className="flex flex-wrap items-center gap-x-2">
           <h3 id={headingId} className="leading-6 font-semibold">
             {spec.name}
           </h3>
-          {changed && <Badge tone="neutral">Cambiada</Badge>}
+          {changed && <Badge tone="neutral">Con cambios</Badge>}
         </div>
         <p className="text-sm text-ink-muted">
           {spec.description} {notes.join(" ")}
         </p>
       </div>
       {spec.locked !== undefined ? (
-        <p className="text-right text-sm text-ink-muted md:col-span-3">Siempre activa</p>
+        <p className="text-right text-sm text-ink-muted max-md:max-w-20 md:col-span-3 md:text-center">No se puede apagar</p>
       ) : (
         switches.map(({ shopId, checked, blocked }) => (
           <Toggle
@@ -85,7 +80,7 @@ export function FeatureRow({
             checked={checked}
             disabled={disabled || blocked !== null}
             onChange={(enabled) => onToggle(featureKey, shopId, enabled)}
-            className={shopId === null ? "justify-self-end px-0 md:col-start-4 md:justify-self-center" : TOGGLE_IN_COLUMN}
+            className={shopId === null ? "max-md:px-0 md:col-span-3 md:justify-self-center md:px-0" : TOGGLE_IN_COLUMN}
           />
         ))
       )}
