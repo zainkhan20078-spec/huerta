@@ -39,9 +39,9 @@ describe("stock_currency on a year of sales", () => {
       const elapsed = performance.now() - started;
 
       expect([...answer.shops].sort((a, b) => a.shop_id - b.shop_id)).toEqual([
-        { shop_id: 1, gap_before: null, gap_on_day: false },
-        { shop_id: 2, gap_before: "2027-06-15", gap_on_day: false },
-        { shop_id: 3, gap_before: "2027-12-26", gap_on_day: false },
+        { shop_id: 1, gap_before: null, gap_on_day: false, restarted: false, restart_day: null },
+        { shop_id: 2, gap_before: "2027-06-15", gap_on_day: false, restarted: false, restart_day: null },
+        { shop_id: 3, gap_before: "2027-12-26", gap_on_day: false, restarted: false, restart_day: null },
       ]);
       expect(elapsed, `stock_currency took ${Math.round(elapsed)} ms`).toBeLessThan(LIMIT_MS);
     } finally {

@@ -1,7 +1,8 @@
 import { eur, figure, kg } from "@/lib/admin/figures";
-import { shopsObject, theOthers, theShops, totalOf } from "@/lib/admin/shop-words";
+import { shopsObject, shortShops, theOthers, theShops, totalOf } from "@/lib/admin/shop-words";
 import { signedTerm, type Sum, type SumTerm } from "@/lib/admin/sum";
 import { closureReason } from "@/lib/calendar-names";
+import { NOT_OPENED_NAME } from "@/lib/closing-days";
 import { formatCount, formatPercentWhole } from "@/lib/money";
 import { REPORT_TIME, type DayCloseShop, type DayCloseView, type Source } from "./types";
 
@@ -31,8 +32,20 @@ export function isQuietClosedDay(view: DayCloseView): boolean {
 
 /** "Cerrado por Navidad." */
 export function closedSentence(shops: readonly DayCloseShop[]): string {
-  const name = shops.find((s) => s.closure !== null)?.closure ?? null;
-  return name === null ? "Cerrado." : `Cerrado por ${closureReason(name)}.`;
+  const names = shops.flatMap((s) => (s.closure === null ? [] : [s.closure]));
+  const calendar = names.find((name) => name !== NOT_OPENED_NAME);
+  if (calendar !== undefined) return `Cerrado por ${closureReason(calendar)}.`;
+  return names.length === 0 ? "Cerrado." : "Ninguna tienda abrió.";
+}
+
+/** "La 2 no abrió." and "La 3 estaba cerrada.": why each shop that was shut was. */
+function closedParts(closed: readonly DayCloseShop[]): string[] {
+  const marked = closed.filter((s) => s.closure === NOT_OPENED_NAME);
+  const off = closed.filter((s) => !marked.includes(s));
+  return [
+    ...(off.length > 0 ? [`${theOthers(named(off))} ${off.length === 1 ? "estaba cerrada" : "estaban cerradas"}.`] : []),
+    ...(marked.length > 0 ? [`${theOthers(named(marked))} no ${marked.length === 1 ? "abrió" : "abrieron"}.`] : []),
+  ];
 }
 
 const SOURCE_SUBJECT: Record<Source | "sum", string> = {
@@ -75,15 +88,20 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   const { shops } = view;
   if (isQuietClosedDay(view)) return { tone: "none", text: `${closedSentence(shops)} No hay nada que cuadrar.` };
 
-  const waiting = view.openDay ? shops.filter((s) => s.state === "missing" && s.verdict === "unchecked") : [];
-  const unchecked = shops.filter((s) => s.verdict === "unchecked" && !waiting.includes(s));
-  const balanced = shops.filter((s) => s.verdict === "balanced" && s.state !== "closed");
+  const waiting = shops.filter((s) => s.state === "not_yet" && s.verdict !== "unbalanced");
+  const unchecked = shops.filter((s) => s.verdict === "unchecked");
+  // Records that add up say nothing about stock nobody knows: those shops are named apart.
+  const hidden = shops.filter((s, i) => s.verdict !== "unchecked" && view.kilos.shops[i].unknownStock > 0);
+  const restarted = hidden.filter((s) => s.restarted);
+  const unknown = hidden.filter((s) => !s.restarted);
+  const balanced = shops.filter((s) => s.verdict === "balanced" && s.state !== "closed" && s.state !== "not_yet" && !hidden.includes(s));
   const closed = shops.filter((s) => s.state === "closed");
   const parts = differenceSentences(view);
   const differs = parts.length > 0;
 
   if (balanced.length > 0) {
-    const everyOpenShop = balanced.length === shops.length - closed.length && !differs;
+    // The short form stands for every shop: not while one's stock is unknown.
+    const everyOpenShop = balanced.length === shops.length - closed.length && !differs && hidden.length === 0;
     const verb = balanced.length === 1 ? "cuadra" : "cuadran";
     parts.push(everyOpenShop ? "Cuadra al gramo, según lo registrado." : `${theShops(named(balanced))} ${verb} al gramo, según lo registrado.`);
   }
@@ -93,12 +111,16 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   if (waiting.length === shops.length) parts.push("Todavía no hay ventas hoy.");
   else if (waiting.length > 0) parts.push(`${theOthers(named(waiting))} todavía no ${waiting.length === 1 ? "ha" : "han"} vendido nada.`);
 
-  if (closed.length > 0) {
-    parts.push(closed.length === shops.length ? closedSentence(closed) : `${theOthers(named(closed))} ${closed.length === 1 ? "estaba cerrada" : "estaban cerradas"}.`);
+  if (closed.length > 0) parts.push(...(closed.length === shops.length ? [closedSentence(closed)] : closedParts(closed)));
+  if (unknown.length === shops.length) parts.push("No se sabe el stock de ninguna tienda.");
+  else if (unknown.length > 0) parts.push(`No se sabe el stock de ${parts.length > 0 ? shortShops(named(unknown)) : shopsObject(named(unknown))}.`);
+  if (restarted.length > 0) {
+    const stock = parts.length > 0 ? shortShops(named(restarted)) : shopsObject(named(restarted));
+    parts.push(`El stock de ${stock} se cuenta desde ${view.openDay ? "hoy" : "ese día"}.`);
   }
   if (view.openDay) parts.push(`Datos hasta las ${asOf}.`);
 
-  const tone = differs || unchecked.length > 0 ? "warn" : balanced.length > 0 ? "ok" : "none";
+  const tone = differs || unchecked.length > 0 || unknown.length > 0 ? "warn" : balanced.length > 0 ? "ok" : "none";
   return { tone, text: parts.join(" ") };
 }
 
@@ -139,8 +161,7 @@ export function daySums(view: DayCloseView): Sum[] {
   const withMoney = view.shops.filter((s) => s.state !== "missing");
   const { cashCents, cardCents, bizumCents, revenueCents } = view.summary.total;
   if (withMoney.length > 0 && revenueCents + cashCents + cardCents + bizumCents !== 0) {
-    // On a day still open, a shop without a ticket has sold nothing: every shop counts.
-    const covered = view.openDay ? names : named(withMoney);
+    const covered = named(withMoney);
     const same = kilos !== null && covered.join() === counted.join();
     const euros = (cents: number) => figure(cents, eur);
     const terms: SumTerm[] = [
@@ -176,6 +197,8 @@ export function smallPrint(view: DayCloseView): string[] {
     out.push("Comprobado con tickets, descargas publicadas y traspasos aprobados.");
     out.push(view.otherKinds.length > 0 ? "La merma y los otros movimientos no tienen otro registro y no se ha contado el género." : "La merma no tiene otro registro y no se ha contado el género.");
   }
+  const partDay = view.shops.filter((s) => s.partDay && s.state === "detail");
+  if (partDay.length > 0) out.push(`La caja de ${shortShops(named(partDay))} estuvo apagada parte del día: faltan ventas.`);
   const { lateSales, summary } = view;
   if (lateSales.tickets > 0) {
     const shops = lateSales.shopIndexes.map((i) => view.shops[i]);
@@ -188,7 +211,7 @@ export function smallPrint(view: DayCloseView): string[] {
   if (summary.total.linesWithoutCost > 0) {
     out.push(`El margen no cuenta ${formatCount(summary.total.linesWithoutCost, { one: "línea sin coste", other: "líneas sin coste" })}.`);
   }
-  if (view.products.some((p) => p.stock.some((s) => !s.opening || !s.closing)) || view.shops.some((s) => !s.salesKnown && !view.openDay)) {
+  if (view.products.some((p) => p.stock.some((s) => !s.opening || !s.closing)) || view.shops.some((s) => !s.salesKnown)) {
     out.push("«s/d» es sin datos: el stock solo se da cuando hay ventas de todos los días desde que llegó el género.");
   }
   return out;

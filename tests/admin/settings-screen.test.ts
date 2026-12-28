@@ -26,17 +26,27 @@ describe("Funciones", () => {
 
   it("offers no switch for what can never be switched off, and says why", () => {
     const pin = row(screen(), "pin_access");
-    expect(pin).toContain("Siempre activa");
+    expect(pin).toContain("No se puede apagar");
     expect(pin).toContain("Sin PIN cualquiera podría cobrar");
-    expect(pin).not.toContain("Siempre activo");
   });
 
   it("says in which shop something does not work, and what it waits for", () => {
     const tillsOn = (...ids: number[]) => row(screen({ overrides: ids.map((shop_id) => ({ key: "till", shop_id, enabled: true })) }), "payment_cash");
-    expect(tillsOn(1, 2)).toContain("En la Tienda 3 no funciona mientras «Caja de la tienda» esté apagado.");
-    expect(tillsOn(1)).toContain("En las tiendas 2 y 3 no funciona mientras");
-    expect(tillsOn()).toContain("Necesita: «Caja de la tienda». No funciona mientras «Caja de la tienda» esté apagado.");
-    expect(tillsOn(1, 2, 3)).not.toContain("no funciona");
+    expect(tillsOn(1, 2)).toContain("La caja ofrece «Efectivo». Necesita la caja, apagada en la Tienda 3.");
+    expect(tillsOn(1)).toContain("Necesita la caja, apagada en las tiendas 2 y 3.");
+    // With all it needs, there is nothing to say.
+    expect(tillsOn(1, 2, 3)).not.toContain("Necesita");
+    const report = row(screen({ overrides: [{ key: "owner_messages", shop_id: null, enabled: false }] }), "nightly_report");
+    expect(report).toContain("Necesita los avisos por mensaje, apagados ahora.");
+  });
+
+  it("heads the switches with the shops they are for, and never puts one for all under a shop's name", () => {
+    const [till, , buying] = screen().split("<section ").slice(1);
+    const heads = (group: string) => [...group.matchAll(/<div aria-hidden="true" class="h-9[^>]*>(.*?)<\/div>/g)].map((m) => m[1].replace(/<[^>]+>/g, "|").replace(/\|+/g, "|"));
+    expect(heads(till)).toEqual(["|Tienda 1|Tienda 2|Tienda 3|", "|Las 3 tiendas|"]);
+    expect(till.indexOf("Las 3 tiendas")).toBeGreaterThan(till.indexOf('id="feature-scale_simulator"'));
+    expect(till.indexOf("Las 3 tiendas")).toBeLessThan(till.indexOf('id="feature-offers"'));
+    expect(heads(buying)).toEqual(["|Las 3 tiendas|"]);
   });
 
   it("lists ten changes before the rest, without middle dots", () => {

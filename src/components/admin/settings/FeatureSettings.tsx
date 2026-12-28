@@ -2,7 +2,7 @@
 
 import { RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { changeFeatureSwitches, restoreFeatureDefaults } from "@/app/admin/ajustes/actions";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { Button } from "@/components/ui/Button";
@@ -11,21 +11,21 @@ import { Toast, TOAST_MS } from "@/components/ui/Toast";
 import { useMutation } from "@/hooks/useMutation";
 import { useTransient } from "@/hooks/useTransient";
 import { loginHref } from "@/lib/auth/login-href";
-import { cn } from "@/lib/cn";
 import type { ShopId } from "@/lib/contracts";
 import { defaultDifferences, matchesSearch, planChange, restoreWarnings, type ChangePlan } from "@/lib/features/menu";
 import { FEATURE_GROUPS, FEATURE_KEYS, FEATURES, type FeatureKey } from "@/lib/features/registry";
 import type { FeatureMenu } from "@/lib/features/server";
 import type { Shop } from "@/lib/shops";
 import { ScreenHead } from "../ScreenHead";
+import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 import { SearchField } from "../SearchField";
 import { ChangeConfirmModal, RestoreDefaultsModal } from "./ChangeConfirmModal";
-import { FEATURE_GRID, FeatureRow } from "./FeatureRow";
+import { FeatureRow, SwitchHeads } from "./FeatureRow";
 import { RecentChanges } from "./RecentChanges";
 
 const SIGN_IN = loginHref("/admin/ajustes");
 
-/** The menu: search, the grouped switches, "Restaurar valores por defecto" and the recent changes. */
+/** The menu: search, the grouped switches, the way back to the initial ones and the recent changes. */
 export function FeatureSettings({ menu, shops, thisDevice, today }: { menu: FeatureMenu; shops: readonly Shop[]; thisDevice: string | null; today: string }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -59,7 +59,7 @@ export function FeatureSettings({ menu, shops, thisDevice, today }: { menu: Feat
     change.reset();
     const outcome = await restore.run({ expected_revision: menu.revision });
     setRestoring(false);
-    if (outcome.ok) showToast("Valores por defecto restaurados");
+    if (outcome.ok) showToast("Ajustes iniciales puestos");
     else router.refresh();
   };
 
@@ -71,9 +71,10 @@ export function FeatureSettings({ menu, shops, thisDevice, today }: { menu: Feat
         <ScreenHead
           title="Funciones"
           lead={<p className="text-ink-muted">Apaga lo que no uses. No se borra nada: al volver a encenderlo, todo está como antes.</p>}
+          english={SCREENS_IN_ENGLISH.settings}
           wideKeys={
             <Button size="lg" icon={<RotateCcw className="size-6" aria-hidden />} disabled={busy || differences.length === 0} onClick={() => setRestoring(true)}>
-              Restaurar valores por defecto
+              Volver a los ajustes iniciales
             </Button>
           }
         />
@@ -88,28 +89,24 @@ export function FeatureSettings({ menu, shops, thisDevice, today }: { menu: Feat
       {FEATURE_GROUPS.map((group) => {
         const keys = matching.filter((key) => FEATURES[key].group === group.id);
         if (keys.length === 0) return null;
+        const parts = [
+          { heads: shops.map((s) => name(s.id)), keys: keys.filter((key) => FEATURES[key].perShop) },
+          { heads: [`Las ${shops.length} tiendas`], keys: keys.filter((key) => !FEATURES[key].perShop) },
+        ].filter((part) => part.keys.length > 0);
         return (
           <section key={group.id} aria-labelledby={`group-${group.id}`}>
             <h2 id={`group-${group.id}`} className="mb-3 text-xl font-bold">
               {group.label}
             </h2>
             <div className="rounded-card border border-line bg-surface">
-              {keys.some((key) => FEATURES[key].perShop) && (
-                // From md up the shops' names stand once, over their switches.
-                <div aria-hidden className={cn("h-9 border-b border-line text-center text-sm font-semibold text-ink-muted max-md:hidden", FEATURE_GRID)}>
-                  <span />
-                  {shops.map((s) => (
-                    <span key={s.id} className="truncate">
-                      {name(s.id)}
-                    </span>
+              {parts.map((part) => (
+                <Fragment key={part.heads.length}>
+                  <SwitchHeads names={part.heads} />
+                  {part.keys.map((key) => (
+                    <FeatureRow key={key} featureKey={key} overrides={menu.overrides} shopName={name} disabled={busy} onToggle={toggle} />
                   ))}
-                </div>
-              )}
-              <div>
-                {keys.map((key) => (
-                  <FeatureRow key={key} featureKey={key} overrides={menu.overrides} shopName={name} disabled={busy} onToggle={toggle} />
-                ))}
-              </div>
+                </Fragment>
+              ))}
             </div>
           </section>
         );

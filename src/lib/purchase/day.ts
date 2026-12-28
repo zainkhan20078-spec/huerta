@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { addDays, formatTimeMadrid, madridParts } from "@/lib/time";
-import { EXTRA_DAYS, REPORT_TIME } from "./types";
+import { addDays, madridParts } from "@/lib/time";
+import { EXTRA_DAYS } from "./types";
 
 /** ?dia= of /admin/compra: the day to buy for, from today to the end of the forecast's window. */
 
@@ -27,11 +27,6 @@ export const TODAY_UNTIL_HOUR = 9;
 export function defaultPurchaseDay(now: Date): string {
   const { date, hour } = madridParts(now);
   return hour < TODAY_UNTIL_HOUR ? date : addDays(date, 1);
-}
-
-/** Before the closing report goes out, today's sales are still coming in. */
-export function stillSelling(now: Date): boolean {
-  return formatTimeMadrid(now) < REPORT_TIME;
 }
 
 /** The address of a day's list: the plain one for the default day. */

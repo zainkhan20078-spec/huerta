@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { view } from "../support/day-close-view";
-import { purchaseView, SHOPS } from "../support/purchase-view";
+import { GRAPE, purchaseView, SHOPS } from "../support/purchase-view";
 import { asOwner, resetRequest } from "../support/session";
 
 /**
@@ -9,7 +9,7 @@ import { asOwner, resetRequest } from "../support/session";
  * (tests/features/guards.test.ts: the screens themselves).
  */
 
-const h = vi.hoisted(() => ({ off: [] as string[] }));
+const h = vi.hoisted(() => ({ off: [] as string[], tillsOff: [] as number[] }));
 
 vi.mock("next/headers", async () => (await import("../support/session")).nextHeadersMock());
 // connection() needs a real request scope.
@@ -21,7 +21,15 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 // A day whose shops have no closing days set and with something sold out: one notice leads to each screen.
 vi.mock("@/lib/day-close/data", () => ({ loadDayClose: async () => view({ closingDays: [{ id: 1, name: "Delicias", weekdays: null }] }) }));
-vi.mock("@/lib/purchase/data", () => ({ loadPurchase: async () => purchaseView({ closingDays: SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: null })) }) }));
+vi.mock("@/lib/purchase/data", () => ({
+  loadPurchase: async () =>
+    purchaseView({
+      closingDays: SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: null })),
+      // A day of the first shop is missing, and so is its stock.
+      currency: { shops: [{ shop_id: 1, gap_before: "2026-12-26", gap_on_day: false }], since: [{ shop_id: 1, product_id: GRAPE, day: "2026-12-01" }] },
+      tillsOff: h.tillsOff,
+    }),
+}));
 vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }) }));
 
 const { default: DayClosePage } = await import("@/app/admin/cierre/page");
@@ -39,6 +47,7 @@ beforeEach(async () => {
   resetRequest();
   await asOwner();
   h.off = [];
+  h.tillsOff = [];
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -49,6 +58,17 @@ describe("links between owner screens that can be switched off", () => {
     expect(buying(await dayClose())).toHaveLength(2);
     h.off = ["tomorrow_buying"];
     expect(buying(await dayClose())).toEqual([]);
+  });
+
+  it("leads from an unknown stock to the day close, where it is put right, while that one and the till are on", async () => {
+    const close = (all: string[]) => all.filter((href) => href.startsWith("/admin/cierre"));
+    // In the notice of the wide screen and of the phone.
+    expect(close(await purchase()).length).toBeGreaterThan(0);
+    h.off = ["day_close"];
+    expect(close(await purchase())).toEqual([]);
+    h.off = [];
+    h.tillsOff = [1];
+    expect(close(await purchase())).toEqual([]);
   });
 
   it("sends both screens to Funciones for the closing days, which is always there", async () => {

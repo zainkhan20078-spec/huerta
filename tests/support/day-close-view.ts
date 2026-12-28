@@ -46,6 +46,8 @@ export function raw(over: Partial<DayCloseRaw> = {}): DayCloseRaw {
       { shop_id: 1, tickets: 2, line_items: 2, revenue: 3, avg_basket: 1.5, gross_margin_eur: 0.67 },
       { shop_id: 2, tickets: 1, line_items: 1, revenue: 1, avg_basket: 1, gross_margin_eur: 0.33 },
     ],
+    // As a read that raced a late sale: margin % falls back to the rounded figures.
+    costed: [],
     spoilage: [],
     price_mismatches: [],
     payments: [

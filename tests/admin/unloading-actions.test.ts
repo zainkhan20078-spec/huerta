@@ -230,7 +230,7 @@ describe("undoUnloading", () => {
     mocks.rpc.mockResolvedValue({ data: null, error: { message: "UNLOADING_ALREADY_POSTED", code: "P0001" } });
     expect(await undoUnloading({ unloading_event_id: uuid() })).toEqual({
       ok: false,
-      error: { code: "UNLOADING_ALREADY_POSTED", message: "Esa descarga ya está en el inventario y no se puede deshacer." },
+      error: { code: "UNLOADING_ALREADY_POSTED", message: "Esa descarga ya está en el stock y no se puede deshacer." },
     });
   });
 

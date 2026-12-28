@@ -30,7 +30,7 @@ const { default: DashboardPage } = await import("@/app/admin/page");
 
 function dashboard(): DashboardDto {
   const sales = [1, 2, 3].map((shop_id) => ({ day: "2026-12-28", shop_id: shop_id as 1 | 2 | 3, tickets: 3, revenue: 30, avg_basket: 10, gross_margin_eur: 9 }));
-  return { today: "2026-12-28", asOf: "2026-12-28T12:42:00Z", shops: SHOPS, days: buildDashboardDays({ today: "2026-12-28", shops: SHOPS, sales, closures: new Map(), closingDays: [] }), priceMismatches: [], draftCount: 5 };
+  return { today: "2026-12-28", asOf: "2026-12-28T12:42:00Z", shops: SHOPS, days: buildDashboardDays({ today: "2026-12-28", shops: SHOPS, sales, costed: [], closures: new Map(), closingDays: [] }), priceMismatches: [], draftCount: 5 };
 }
 
 /** The page's HTML as it is sent: what comes first, and then the rest. */

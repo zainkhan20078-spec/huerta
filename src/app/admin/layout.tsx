@@ -4,7 +4,8 @@ import { AdminHeader } from "@/components/admin/AdminHeader";
 import { cn } from "@/lib/cn";
 import { pageFeatureOverrides } from "@/lib/features/server";
 
-export const metadata: Metadata = { title: "Encargado" };
+/** The template again: a plain title here would end the root layout's for every screen below. */
+export const metadata: Metadata = { title: { default: "Encargado", template: "%s · Huerta" } };
 
 /**
  * A control reached with Tab stops clear of what is fixed at the edges of the screen: the demo's

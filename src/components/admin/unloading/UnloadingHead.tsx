@@ -14,6 +14,7 @@ import { useFeatures } from "@/lib/features/client";
 import { COST_SURCHARGE_PERCENT, formatPercent } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
 import { ScreenHead } from "../ScreenHead";
+import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 import { AssignShopModal } from "./AssignShopModal";
 import { CrateScanNotice, InvoiceScanNotice } from "./ScanNotices";
 import { useCrateScan } from "./useCrateScan";
@@ -93,6 +94,7 @@ export function UnloadingHead({ lines, shops, hasDrafts, onAddManual, onDone }: 
             )}
           </p>
         }
+        english={SCREENS_IN_ENGLISH.unloading}
         wideKeys={
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3 lg:justify-end">
             {invoiceOn && (

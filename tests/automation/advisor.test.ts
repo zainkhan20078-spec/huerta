@@ -11,7 +11,7 @@ import {
   type CalendarEventRow,
   type ForecastInputRow,
 } from "@/lib/forecast/advisor";
-import { loadForecastInputs } from "@/lib/forecast/data";
+import { loadEvents, loadProducts, readAdvice } from "@/lib/forecast/data";
 import { forecastLineFor, formatForecastMessage } from "@/lib/forecast/format";
 import { DbError } from "@/lib/supabase/read";
 import { createFakeSupabase, opArgs } from "./support/fakes";
@@ -287,40 +287,62 @@ describe("upcoming closures (carry the buying ahead)", () => {
   });
 });
 
-describe("loadForecastInputs", () => {
-  it("queries forecast_inputs(D) and v_calendar_events in [D, D+4], Zod-parsing both", async () => {
+describe("the reads behind the advice", () => {
+  it("takes the products from forecast_inputs(D) and the events from v_calendar_events, Zod-parsing both", async () => {
     const fake = createFakeSupabase({
       rpc: { forecast_inputs: () => ({ data: [{ ...product(), grams_sold_7d: "70000", historical_baseline_crates: "6.50" }], error: null }) },
       // View columns are all nullable in the generated types; null arrays read as empty.
       from: { v_calendar_events: () => ({ data: [{ ...event(), demand_multiplier: "3.50", affected_categories: null, affected_product_ids: null }], error: null }) },
     });
-    const { rows, events } = await loadForecastInputs(fake.client, WED);
+    const rows = await loadProducts(fake.client, WED);
+    const events = await loadEvents(fake.client, WED, "2026-12-20");
     expect(fake.rpcCalls).toEqual([{ name: "forecast_inputs", args: { p_day: WED } }]);
     // The table itself is never read: only the view resolves affected_product_patterns.
     expect(fake.queries.map((q) => q.table)).toEqual(["v_calendar_events"]);
     expect(opArgs(fake.queries[0], "gte")).toEqual(["event_date", WED]);
     expect(opArgs(fake.queries[0], "lte")).toEqual(["event_date", "2026-12-20"]);
-    expect(rows[0]).toMatchObject({ grams_sold_7d: 70000, historical_baseline_crates: 6.5 });
+    expect(rows[0]).toMatchObject({ default_crate_weight_grams: 10000, historical_baseline_crates: 6.5 });
+    // Its sums are not used: they cannot tell a shop that sold nothing from one whose sales nobody wrote down.
+    expect(rows[0]).not.toHaveProperty("grams_sold_7d");
     expect(events[0]).toMatchObject({ demand_multiplier: 3.5, affected_categories: [], affected_product_ids: [] });
   });
 
   it("throws on database errors and on null required event fields", async () => {
     const fake = createFakeSupabase({
       rpc: { forecast_inputs: () => ({ data: null, error: { message: "boom" } }) },
-      from: { v_calendar_events: () => ({ data: [], error: null }) },
     });
-    await expect(loadForecastInputs(fake.client, WED)).rejects.toThrow(new DbError("rpc:forecast_inputs", { message: "boom" }));
+    await expect(loadProducts(fake.client, WED)).rejects.toThrow(new DbError("rpc:forecast_inputs", { message: "boom" }));
 
     const viewError = createFakeSupabase({
-      rpc: { forecast_inputs: () => ({ data: [], error: null }) },
       from: { v_calendar_events: () => ({ data: null, error: { message: "permission denied" } }) },
     });
-    await expect(loadForecastInputs(viewError.client, WED)).rejects.toThrow(new DbError("v_calendar_events", { message: "permission denied" }));
+    await expect(loadEvents(viewError.client, WED, WED)).rejects.toThrow(new DbError("v_calendar_events", { message: "permission denied" }));
 
     const nullDate = createFakeSupabase({
-      rpc: { forecast_inputs: () => ({ data: [], error: null }) },
       from: { v_calendar_events: () => ({ data: [{ ...event(), event_date: null }], error: null }) },
     });
-    await expect(loadForecastInputs(nullDate.client, WED)).rejects.toThrow("v_calendar_events: unexpected shape (0.event_date:invalid_type)");
+    await expect(loadEvents(nullDate.client, WED, WED)).rejects.toThrow("v_calendar_events: unexpected shape (0.event_date:invalid_type)");
+  });
+
+  it("reads two weeks before today, or before an earlier day that is asked for, and no more than it needs", async () => {
+    const ranges = async (day: string) => {
+      const fake = createFakeSupabase({
+        rpc: {
+          forecast_inputs: () => ({ data: [], error: null }),
+          stock_history: () => ({ data: { current: [], opening: [], days: [], unpublished: [] }, error: null }),
+          stock_currency: () => ({ data: { shops: [], since: [] }, error: null }),
+        },
+        from: { v_calendar_events: () => ({ data: [], error: null }), shops: () => ({ data: [], error: null }), shop_closed_days: () => ({ data: [], error: null }), feature_settings: () => ({ data: [], error: null }), feature_setting_changes: () => ({ data: null, error: { message: "no such table" } }) },
+      });
+      const read = await readAdvice(fake.client, day, new Date("2026-12-16T11:00:00+01:00"));
+      // A till whose changes cannot be read counts as on all day: the message still goes out.
+      expect(read.partDays).toEqual([]);
+      const args = (name: string) => fake.rpcCalls.find((c) => c.name === name)?.args;
+      return [args("stock_history"), args("stock_currency")];
+    };
+    const now = { p_day: WED };
+    expect(await ranges(WED)).toEqual([{ p_from: "2026-12-02", p_to: WED }, now]);
+    expect(await ranges("2026-12-19")).toEqual([{ p_from: "2026-12-02", p_to: WED }, now]);
+    expect(await ranges("2026-11-10")).toEqual([{ p_from: "2026-10-27", p_to: "2026-11-09" }, now]);
   });
 });

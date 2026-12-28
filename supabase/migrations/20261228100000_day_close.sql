@@ -16,6 +16,49 @@
 -- rows at max_rows (1000), and 500 products in 3 shops are 1500 rows.
 -- =============================================================================
 
+-- The part of each day's sales with a known cost, unrounded: the base of margin %
+-- (src/lib/margin.ts), for the dashboard, the day close and the closing message.
+create or replace function public.daily_costed_sales(p_from date, p_to date)
+returns table (
+  day date,
+  shop_id smallint,
+  cost_known_revenue numeric,
+  margin numeric,
+  lines_without_cost integer
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if p_from is null or p_to is null or p_from > p_to then
+    perform private.invalid_payload('Rango de fechas no válido (p_from <= p_to)');
+  end if;
+
+  return query
+  select (s.created_at at time zone 'Europe/Madrid')::date as day,
+         s.shop_id,
+         coalesce(sum(si.line_total) filter (where si.cost_per_kg_snapshot is not null), 0),
+         coalesce(sum((si.price_per_kg_snapshot - si.cost_per_kg_snapshot) * si.grams_sold / 1000), 0),
+         (count(*) filter (where si.cost_per_kg_snapshot is null))::integer
+    from public.sales s
+    join public.sale_items si on si.sale_id = s.id
+   where s.created_at >= (p_from::timestamp at time zone 'Europe/Madrid')
+     and s.created_at < ((p_to + 1)::timestamp at time zone 'Europe/Madrid')
+   group by 1, 2
+   order by 1, 2;
+end;
+$$;
+
+comment on function public.daily_costed_sales(date, date) is
+  'Per Madrid day and shop: the takings of the lines with a known cost, their unrounded margin and the number of lines '
+  'without a cost. Errors: INVALID_PAYLOAD.';
+
+revoke all on function public.daily_costed_sales(date, date) from public, anon, authenticated;
+grant execute on function public.daily_costed_sales(date, date) to service_role;
+
 -- day_close ---------------------------------------------------------------------
 create or replace function public.day_close(p_day date, p_report_time time default time '21:30')
 returns jsonb
@@ -45,6 +88,7 @@ begin
     'daily', (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from public.daily_shop_sales(p_day, p_day) r),
     'spoilage', (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from public.daily_spoilage(p_day) r),
     'price_mismatches', (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from public.daily_price_mismatches(p_day) r),
+    'costed', (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from public.daily_costed_sales(p_day, p_day) r),
 
     -- Off-list lines: what they took minus what the list price would have (line_total's rounding).
     'price_differences', (

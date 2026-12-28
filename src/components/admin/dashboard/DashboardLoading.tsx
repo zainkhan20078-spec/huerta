@@ -1,5 +1,7 @@
+import { InEnglish } from "@/components/demo/InEnglish";
 import { Blank } from "@/components/ui/Blank";
 import { cn } from "@/lib/cn";
+import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 
 /** A table to come: `head` and `row` are the heights of its lines. */
 function Rows({ count, columns, head = "h-9", row = "h-9", className }: { count: number; columns: number; head?: string; row?: string; className?: string }) {
@@ -28,6 +30,7 @@ export function DashboardLoading() {
               <div className="contents lg:block lg:flex-1">
                 <p className="text-2xl font-bold lg:text-3xl">Hoy</p>
                 <Blank className="h-6 w-32 lg:mt-1" />
+                <InEnglish className="lg:mt-1">{SCREENS_IN_ENGLISH.dashboard}</InEnglish>
               </div>
               <Blank className="h-16 w-41 rounded-key" />
             </div>

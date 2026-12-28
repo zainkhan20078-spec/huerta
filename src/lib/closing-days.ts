@@ -3,7 +3,8 @@
  * are 0 = Sunday .. 6 = Saturday, as weekdayOf() returns. null: the owner has not set them,
  * and every figure stays as it was. Client-safe.
  */
-import { weekdayOf } from "./time";
+import type { CalendarEventRow } from "./forecast/advisor";
+import { addDays, weekdayOf } from "./time";
 
 export interface ShopClosingDays {
   id: number;
@@ -14,8 +15,10 @@ export interface ShopClosingDays {
 /** Where the owner sets them (ClosingDaysSettings in "Funciones"). */
 export const CLOSING_DAYS_HREF = "/admin/ajustes#cierre-semanal";
 
-/** The names and marker of the rows v_calendar_events adds for days every shop closes. */
+/** Why a shop was closed on a day: its weekly day off (also the rows v_calendar_events adds)… */
 export const WEEKLY_CLOSURE_NAME = "Cierre semanal";
+/** …or because the owner said it did not open (shop_closed_days). */
+export const NOT_OPENED_NAME = "No abrió";
 const WEEKLY_CLOSURE_ID = "00000000-0000-0000-0000-000000000000";
 
 export function isWeeklyClosure(affectedProductIds: readonly string[]): boolean {
@@ -24,6 +27,19 @@ export function isWeeklyClosure(affectedProductIds: readonly string[]): boolean 
 
 export function closesWeekly(settings: readonly ShopClosingDays[], shopId: number, day: string): boolean {
   return settings.find((s) => s.id === shopId)?.weekdays?.includes(weekdayOf(day)) ?? false;
+}
+
+/**
+ * The days from `from` to `to` that no shop opens because all rest on that weekday, as events of
+ * the calendar. A usual day off says nothing of the demand, and asks nobody to buy ahead.
+ */
+export function weeklyClosures(settings: readonly ShopClosingDays[], from: string, to: string): CalendarEventRow[] {
+  const out: CalendarEventRow[] = [];
+  for (let day = from; day <= to; day = addDays(day, 1)) {
+    if (settings.length === 0 || !settings.every((s) => closesWeekly(settings, s.id, day))) continue;
+    out.push({ event_date: day, event_name: WEEKLY_CLOSURE_NAME, demand_multiplier: 1, affected_categories: [], affected_product_ids: [WEEKLY_CLOSURE_ID], shops_closed: true });
+  }
+  return out;
 }
 
 export function closingDaysUnset(settings: readonly ShopClosingDays[]): boolean {

@@ -66,7 +66,7 @@ transfers are still created and their `notification` reads
 4. Test: `POST /api/notifications/transfer-request` for a pending transfer (see §6). The owner
    receives the request with the two buttons; tapping **✅ Aprobar** shows a toast, edits the
    request (buttons removed, "✅ Aprobado" appended) and posts
-   "Traspaso aprobado. Inventarios de Shop 1 y Shop 3 actualizados.".
+   "Traspaso aprobado. Stock de Shop 1 y Shop 3 actualizado.".
 
 Behaviour details:
 - Anyone other than `TELEGRAM_OWNER_CHAT_ID` (matched against `from.id` or `chat.id`) gets a
@@ -227,24 +227,28 @@ each product and the kg written off (`daily_spoilage(day)`, recorded with `recor
 Merma section is also sent on a day without sales. Last, only when a line was charged at another price
 than the list price, **Precios distintos a la lista**: one block per shop with product, sold price, list
 price and number of lines. A sale that reaches the server after the report was sent is not reported.
+- **What is not known** is never a 0. A shop whose till is off (or was for part of the day) with no ticket reads
+  "Sin caja: no se sabe lo que vendió" and the total names the shops it adds up; with tickets on a day the till
+  was switched halfway, a note says sales are missing. Unsold stock adds up only the shops whose stock is known
+  (`stock_currency`, rule R2) and says which ("Sin vender (Tienda 1 y Tienda 3)", or `s/d`).
 - **Cost and margin** are on the supplier cost plus IVA + recargo de equivalencia (×1.045,
   [DATABASE.md §1](DATABASE.md#1-entities)).
 - **Gross margin €** per shop is the §S7 figure from `daily_shop_sales` (rounded once per day and
   shop), not a sum of per-product rounded margins; the combined margin is the sum of the per-shop
   margins shown above it.
-- **Margin %** = margin / `cost_known_revenue` (revenue of the lines **with** a known cost, from
-  `report_sales_by_product_shop`). Lines without a cost snapshot are counted and shown
-  ("2 líneas sin coste (fuera del margen)"), and a shop with no costed line shows `s/d` instead of a
-  misleading percentage.
+- **Margin %** = margin / revenue of the lines **with** a known cost, both unrounded from
+  `daily_costed_sales` and rounded once (`src/lib/margin.ts`, shared with Resumen and Cierre). Lines
+  without a cost snapshot are counted and shown ("2 líneas sin coste (fuera del margen)"), and a shop
+  with no costed line shows `s/d` instead of a misleading percentage.
 - **Unsold stock** is read from `v_shop_live_inventory` filtered to the sold product ids, in chunks of
   100 ids, ordered by `(product_id, shop_id)` and paginated with an exact count (`range` pages of
   1000 rows), so PostgREST's silent `max_rows` truncation can never drop rows.
 
-**Morning advice** (`forecast_inputs(D)` + `v_calendar_events` in `[D, D+4]`):
+**Morning advice** (`adviceFor` in `src/lib/forecast/advice.ts`, over `v_calendar_events` in `[D, D+4]`):
 ```
 avg      = grams_sold_7d / max(1, open_days_7d)
 expected = avg × weekday factor (Fri/Sat 1.30, Mon/Tue 0.85, else 1.00) × fiesta multiplier
-recommended_grams  = max(0, ceil(expected × 1.10 − current_stock_grams))
+recommended_grams  = max(0, ceil(expected × 1.10 − current_stock_grams)) + usual_part_grams
 recommended_crates = ceil(recommended_grams / default_crate_weight_grams)
 baseline = configured (purchase_baselines) ?? round(historical) ?? none
 ```
@@ -267,17 +271,39 @@ Every `shops_closed` day in (D, D+4] is announced under the title, whatever its 
 closure at 1.00 too, which changes no quantity), one line per run of consecutive days so the owner buys
 ahead: `Cerrado el jueves y viernes (Jueves Santo, Viernes Santo): compra para 2 días más` when the run
 starts tomorrow, `Cerrado el sábado (San Jorge) en 3 días` otherwise (`upcomingClosures`, `closureNotices`).
-The buying screen (`/admin/compra`) shows this same calculation. Read before closing (21:30) for a later
-day, it first replaces the stock by the one expected at closing (`src/lib/forecast/closing-stock.ts`):
+
+**What the sums are made of.** The message and the buying screen (`/admin/compra`) ask the same function
+with the same reads (`readAdvice`), so for the same moment they give the same number
+(`tests/sql/purchase.test.ts` compares them over dates, hours and switched tills). It works shop by shop,
+from each shop's own tickets and stock, because a sum over the three cannot tell a shop that sold nothing
+from one whose sales nobody wrote down:
+
+- **The week** is the last 7 days that are over. Today enters it at closing (21:30); until then the same
+  weekday of last week stands in its place. Half a day counted as a whole one made the list for tomorrow too
+  low until closing.
+- **A shop's average** is over its days with tickets, without those on which its till was switched halfway
+  (off for over an hour between 06:00 and 21:30, `src/lib/till-days.ts`). It needs 4 such days, or all the
+  days it opened.
+- **A shop with fewer** (its till is off, or has just been switched on) gets its part of the usual order
+  instead (`usual_part_grams`): by what each shop received in 14 days, or in equal parts when some shop's
+  deliveries are not written down. No factor and no stock apply to it. The message says so: `Faltan ventas
+  por producto de la Tienda 3: va con su parte de tu pedido habitual, y su stock no se resta.` When no shop
+  has enough, the advice is the usual order itself, listed product by product, and it names the fiestas ahead
+  that a usual order does not count.
+- **Stock** is taken off only where it is known (`src/lib/stock-currency.ts`). Otherwise the message says
+  `No se sabe el stock de la Tienda 3: no se resta, así que puede sobrar.` The owner puts that right in
+  *Cierre*: "No abrió ese día" or "Empezar el stock de cero".
+
+Asked before closing for a later day, the stock is the one expected at closing (`closing-stock.ts`):
 ```
 in each shop:  still_to_sell = max(0, its expected demand of today − grams it has sold so far today)
                will_be_gone  = min(max(0, its stock), still_to_sell)
-stock_at_closing = current_stock_grams − the will_be_gone of the shops that open on that day
+current_stock_grams = stock now − the will_be_gone of the shops counted on that day
 ```
-A shop's expected demand is the formula above over its own sales and opening days. What a shop that rests on
-that day still sells today is not taken off the others: its stock is not in `current_stock_grams` either.
-Without it the morning's delivery would count as if nothing more were sold that day, and the list would come
-out almost empty. From 21:30 nothing is still to sell, and the screen and the message agree to the gram. The
-message itself never uses this step.
+A shop's expected demand is the formula above over its own week. A shop that rests on the day bought for
+counts for nothing: neither its stock nor what it still sells today. Without this step the morning's delivery
+would count as if nothing more were sold that day, and the list would come out almost empty. From 21:30
+nothing is still to sell, and the list is the next morning's message to the gram.
+
 All factors are evaluated with exact integer arithmetic, so the result never rounds up a floating-point
 artefact. The JSON response contains every computed field per product.

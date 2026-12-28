@@ -35,11 +35,11 @@ async function switchAll(owner: Page, feature: string, on: boolean): Promise<voi
 
 async function restoreDefaults(owner: Page): Promise<void> {
   await owner.goto("/admin/ajustes");
-  const restore = owner.getByRole("button", { name: "Restaurar valores por defecto" });
+  const restore = owner.getByRole("button", { name: "Volver a los ajustes iniciales" });
   if (await restore.isDisabled()) return;
   await restore.click();
-  const dialog = owner.getByRole("dialog", { name: "¿Restaurar los valores por defecto?" });
-  await dialog.getByRole("button", { name: "Restaurar" }).click();
+  const dialog = owner.getByRole("dialog", { name: "¿Volver a los ajustes iniciales?" });
+  await dialog.getByRole("button", { name: "Cambiar" }).click();
   // The button is disabled while saving too: the dialog closes once it is stored.
   await expect(dialog).toBeHidden();
   await expect(restore).toBeDisabled();

@@ -1,6 +1,8 @@
 import { Boxes } from "lucide-react";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { Notice } from "@/components/ui/Notice";
+import { NOT_OPENED_NAME } from "@/lib/closing-days";
+import type { ShopId } from "@/lib/contracts";
 import { keepTogether } from "@/lib/admin/figures";
 import { seenOf } from "@/lib/day-close/changed";
 import { YESTERDAY_UNTIL_HOUR } from "@/lib/day-close/day";
@@ -10,12 +12,14 @@ import { daySums, isQuietClosedDay, smallPrint, togetherSentence } from "@/lib/d
 import { formatLongDayEs, formatTimeMadrid } from "@/lib/time";
 import { RefreshButton } from "../RefreshButton";
 import { ScreenHead } from "../ScreenHead";
+import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 import { SlateSum } from "../sum/SlateSum";
 import { ChangedSinceSeen } from "./ChangedSinceSeen";
 import { DayKeys } from "./DayKeys";
 import { ProductLedger } from "./ProductLedger";
 import { ReviewList, type ReviewLinks } from "./ReviewList";
 import { ShopSumTable } from "./ShopSumTable";
+import { StockFixes } from "./StockFixes";
 import { VerdictLine } from "./VerdictLine";
 
 export interface DayCloseScreenProps {
@@ -56,6 +60,7 @@ export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, 
             )}
           </>
         }
+        english={SCREENS_IN_ENGLISH.dayClose}
         keys={<DayKeys day={day} today={today} defaultDay={defaultDay} />}
         wideKeys={view.openDay && <RefreshButton />}
         wideKeysClassName="max-[71.99rem]:hidden"
@@ -72,6 +77,11 @@ export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, 
           <Notice tone="info">{problem}</Notice>
         </div>
       )}
+      <StockFixes
+        day={day}
+        fixes={view.stockFixes.map((f) => ({ shopId: view.shops[f.shopIndex].id as ShopId, shopName: view.shops[f.shopIndex].name, day: f.day, canMarkClosed: f.canMarkClosed }))}
+        notOpened={view.shops.filter((s) => s.closure === NOT_OPENED_NAME).map((s) => ({ shopId: s.id as ShopId, shopName: s.name }))}
+      />
       <ChangedSinceSeen day={day} now={seenOf(view, now)} />
       {!quiet && (
         <>

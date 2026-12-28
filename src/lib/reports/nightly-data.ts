@@ -1,5 +1,11 @@
 import "server-only";
 import { z } from "zod";
+import { closesWeekly } from "@/lib/closing-days";
+import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
+import type { FeatureOverride } from "@/lib/features/resolve";
+import { loadFeatureOverrides } from "@/lib/features/server";
+import { loadPartDays, loadStockCurrency, tillOffShops } from "@/lib/shop-facts";
+import { stockKnownAtEnd, withGapDays } from "@/lib/stock-currency";
 import type { Shop } from "@/lib/shops";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc, callRpcAllRows } from "@/lib/supabase/rpc-errors";
@@ -10,8 +16,9 @@ import { PriceMismatchRowsSchema, type PriceMismatchRow } from "./price-mismatch
 
 /**
  * Loads the nightly report inputs for one Madrid day: report_sales_by_product_shop,
- * daily_shop_sales, daily_spoilage, daily_price_mismatches, the 3 shops and the stock of
- * the products sold.
+ * daily_shop_sales, daily_costed_sales, daily_spoilage, daily_price_mismatches, the 3 shops,
+ * the stock of the products sold, and what is not known (tills off, days a shop was shut,
+ * stock_currency).
  * Every row set is Zod-parsed; a failed read or an unexpected shape throws DbError (an
  * RPC error code throws AppError), and the cron runner records it in cron_runs.
  *
@@ -69,11 +76,17 @@ const DailyRowsSchema = z.array(
   }),
 );
 
+const HolidayRowsSchema = z.array(z.object({ event_name: z.string() }));
+
+/** daily_costed_sales(): the takings and unrounded margin of the lines with a known cost. */
+export const CostedRowsSchema = z.array(z.object({ shop_id: DbInt, cost_known_revenue: DbNum, margin: DbNum, lines_without_cost: DbInt }));
+
 /** daily_spoilage(day): merma written off per shop × product, grams > 0. */
 const SpoilageRowsSchema = z.array(z.object({ shop_id: DbInt, product_id: DbId, product_name: z.string(), grams: DbInt }));
 
 export type NightlySalesRow = z.output<typeof SalesRowsSchema>[number];
 export type NightlyDailyRow = z.output<typeof DailyRowsSchema>[number];
+export type CostedRow = z.output<typeof CostedRowsSchema>[number];
 export type NightlySpoilageRow = z.output<typeof SpoilageRowsSchema>[number];
 
 export interface NightlyInventoryRow {
@@ -89,7 +102,15 @@ export interface NightlyInputs {
   sales: readonly NightlySalesRow[];
   inventory: readonly NightlyInventoryRow[];
   daily: readonly NightlyDailyRow[];
+  /** The base of margin %. A shop missing here (hand-built inputs) takes it from the rounded rows. */
+  costed?: readonly CostedRow[];
   spoilage: readonly NightlySpoilageRow[];
+  /** Shops whose sales of the day are not known: till off, no ticket, not shut. */
+  unknownShops?: readonly number[];
+  /** Shops whose till was off for part of the day: their sales are not complete. */
+  partDayShops?: readonly number[];
+  /** Shop × product pairs whose stock is not known at the end of the day (rule R2). */
+  unknownStock?: ReadonlyArray<{ shop_id: number; product_id: string }>;
   priceMismatches: readonly PriceMismatchRow[];
 }
 
@@ -123,11 +144,65 @@ async function loadSoldInventory(client: ServiceClient, productIds: readonly str
   return pages.flat();
 }
 
-/** `priceMismatches: false` (the switch "Aviso de precios distintos" is off) leaves that section out. */
-export async function loadNightlyInputs(client: ServiceClient, date: string, options: { priceMismatches?: boolean } = {}): Promise<NightlyInputs> {
-  const [sales, daily, spoilage, priceMismatches, shops] = await Promise.all([
+/** What the message cannot say of the day: which sales and which stock are not known. */
+async function loadUnknowns(
+  client: ServiceClient,
+  date: string,
+  shops: readonly Shop[],
+  daily: readonly NightlyDailyRow[],
+  productIds: readonly string[],
+  switches: readonly FeatureOverride[],
+): Promise<Pick<NightlyInputs, "unknownShops" | "partDayShops" | "unknownStock">> {
+  const [currency, partDays, closingDays, notOpened, holidays] = await Promise.all([
+    loadStockCurrency(client, date),
+    loadPartDays(client, switches),
+    loadClosingDays(client),
+    loadNotOpened(client, date, date),
+    client.from("calendar_events").select("event_name").eq("event_date", date).eq("shops_closed", true),
+  ]);
+  const holiday = readRows("calendar_events.closed", HolidayRowsSchema, holidays).length > 0;
+  const tillOff = new Set(tillOffShops(switches));
+  const shut = (shopId: number) => holiday || closesWeekly(closingDays, shopId, date) || notOpened.some((n) => n.shop_id === shopId);
+  const sold = new Set(daily.filter((d) => d.tickets > 0).map((d) => d.shop_id));
+
+  const since = new Map(currency.since.map((r) => [`${r.shop_id}:${r.product_id}`, r.day]));
+  // A till switched halfway through the day: the scale sold part of it without a record.
+  const partDay = new Set(partDays.filter((p) => p.day === date).map((p) => p.shop_id));
+  const gapsOf = (shopId: number) => {
+    const s = currency.shops.find((x) => x.shop_id === shopId);
+    const gaps = s && { gapBefore: s.gap_before, gapOnDay: s.gap_on_day, restarted: s.restarted ?? false, restartDay: s.restart_day ?? null };
+    return withGapDays(gaps, partDays.filter((p) => p.shop_id === shopId).map((p) => p.day), date);
+  };
+  const unknownStock = shops.flatMap((shop) => {
+    const gaps = gapsOf(shop.id);
+    // With its till on all day, the day still running never counts against a shop.
+    const running = !tillOff.has(shop.id) && !(partDay.has(shop.id) && !((gaps.restartDay ?? "") >= date));
+    return productIds
+      .filter((id) => !stockKnownAtEnd(since.get(`${shop.id}:${id}`), gaps, date, running))
+      .map((product_id) => ({ shop_id: shop.id, product_id }));
+  });
+
+  return {
+    unknownShops: shops.map((s) => s.id).filter((id) => (tillOff.has(id) || partDay.has(id)) && !sold.has(id) && !shut(id)),
+    partDayShops: [...partDay],
+    unknownStock,
+  };
+}
+
+/**
+ * `priceMismatches: false` (the switch "Aviso de precios distintos" is off) leaves that section
+ * out. `overrides`: the feature switches in force, when the caller has them.
+ */
+export async function loadNightlyInputs(
+  client: ServiceClient,
+  date: string,
+  options: { priceMismatches?: boolean; overrides?: readonly FeatureOverride[] } = {},
+): Promise<NightlyInputs> {
+  const switches = options.overrides ?? (await loadFeatureOverrides(client));
+  const [sales, daily, costed, spoilage, priceMismatches, shops] = await Promise.all([
     callRpcAllRows(client, "report_sales_by_product_shop", { p_day: date }, SalesRowsSchema, (r) => `${r.product_id}:${r.shop_id}`),
     callRpc(client, "daily_shop_sales", { p_from: date, p_to: date }, DailyRowsSchema),
+    callRpc(client, "daily_costed_sales", { p_from: date, p_to: date }, CostedRowsSchema),
     callRpcAllRows(client, "daily_spoilage", { p_day: date }, SpoilageRowsSchema, (r) => `${r.shop_id}:${r.product_id}`),
     options.priceMismatches === false
       ? Promise.resolve([])
@@ -139,7 +214,10 @@ export async function loadNightlyInputs(client: ServiceClient, date: string, opt
 
   // The report shows unsold stock only for the products sold today.
   const soldIds = [...new Set(sales.map((r) => r.product_id))].sort();
-  const inventory = soldIds.length === 0 ? [] : await loadSoldInventory(client, soldIds);
+  const [inventory, unknowns] = await Promise.all([
+    soldIds.length === 0 ? [] : loadSoldInventory(client, soldIds),
+    loadUnknowns(client, date, shops, daily, soldIds, switches),
+  ]);
 
-  return { date, shops, sales, inventory, daily, spoilage: spoilage.filter((r) => r.grams > 0), priceMismatches };
+  return { date, shops, sales, inventory, daily, costed, spoilage: spoilage.filter((r) => r.grams > 0), priceMismatches, ...unknowns };
 }

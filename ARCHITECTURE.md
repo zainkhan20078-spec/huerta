@@ -94,7 +94,7 @@ src/lib/                      shared and server code
   admin/                      owner-screen queries and pricing
   day-close/, purchase/       /admin/cierre and /admin/compra: loader, pure view model, CSV
   features/                   the switches of "Funciones": registry, rules, server and client helpers (§4.9)
-  bot/, notifications/, reports/, forecast/   owner bot, transfer alerts, nightly report, buying advisor, cron runner
+  bot/, notifications/, reports/, forecast/   owner bot, transfer alerts, nightly report, buying advice (message and /admin/compra), cron runner
   demo/                       local demo backend (docs/DEMO.md); its route answers 404 in production
   public-demo/                the hosted demo (§10); not in a shop's build
 supabase/migrations/          the schema (frozen baseline + later files), supabase/seed.sql (demo only)

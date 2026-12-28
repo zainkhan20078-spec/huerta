@@ -112,7 +112,7 @@ describe("approve flow", () => {
     const edit = jsonBody(calls[1]);
     expect(edit).toMatchObject({ chat_id: 42, message_id: 77, reply_markup: { inline_keyboard: [] } });
     expect(edit.text).toBe(`${ORIGINAL}\n\n<b>✅ Aprobado</b>`);
-    expect(jsonBody(calls[2])).toMatchObject({ chat_id: 42, text: "Traspaso aprobado. Inventarios de Shop 1 y Shop 3 actualizados." });
+    expect(jsonBody(calls[2])).toMatchObject({ chat_id: 42, text: "Traspaso aprobado. Stock de Shop 1 y Shop 3 actualizado." });
   });
 
   it("names the shops as configured in the shops table", async () => {
@@ -123,7 +123,7 @@ describe("approve flow", () => {
     ]);
     const { deps, calls } = setup({ shops });
     await handleTelegramUpdate(callbackUpdate(), deps);
-    expect(jsonBody(calls[2]).text).toBe("Traspaso aprobado. Inventarios de Delicias y Centro actualizados.");
+    expect(jsonBody(calls[2]).text).toBe("Traspaso aprobado. Stock de Delicias y Centro actualizado.");
   });
 
   it("replies with the exact English spec sentence when BOT_LOCALE=en", async () => {

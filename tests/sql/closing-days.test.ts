@@ -1,18 +1,19 @@
 import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import { loadDayClose } from "@/lib/day-close/data";
-import { computeForecast } from "@/lib/forecast/advisor";
-import { loadForecastInputs } from "@/lib/forecast/data";
+import { adviceFor } from "@/lib/forecast/advice";
+import { readAdvice } from "@/lib/forecast/data";
 import { loadPurchase } from "@/lib/purchase/data";
 import { schemaScripts } from "../../scripts/lib/schema.mjs";
 import { insertMovement, insertSale } from "../support/day-close-fixtures";
 import { supabaseOver } from "../support/pglite-supabase";
-import { createTestDb, migrationFiles, readSql, ROOT, rows, value, type Db } from "./helpers";
+import { createTestDb, migrationFiles, readSql, ROOT, rows, type Db } from "./helpers";
 
 /**
- * Weekly closing days (migration 20261228100200): identical results while none is set, and,
- * once set, averages over the days each shop opened, closures on days every shop takes off,
- * and "closed" rather than "no data" on a shop's day off.
+ * Weekly closing days (migration 20261228100200): the database's own forecast figures and calendar
+ * stay as they were, and the advice and the screens apply the days off: averages over the days each
+ * shop opened, closures on days every shop takes off, and "closed" rather than "no data" on a
+ * shop's day off.
  */
 
 const NARANJA = "11111111-1111-4111-8111-111111111111";
@@ -47,22 +48,20 @@ async function close(db: Db, shop: number, weekdays: number[]): Promise<void> {
   await db.query("select public.set_shop_closed_weekdays($1::smallint, $2::smallint[])", [shop, weekdays]);
 }
 
-const forecastRow = async (db: Db, day: string, id = NARANJA) =>
-  (await rows<{ grams_sold_7d: number; open_days_7d: number; current_stock_grams: number }>(
-    db,
-    "select grams_sold_7d::int, open_days_7d, current_stock_grams::int from public.forecast_inputs($1) where product_id = $2",
-    [day, id],
-  ))[0];
+/** What the 04:30 advice of `day` adds up of the oranges. */
+async function advised(db: Db, day: string) {
+  const { result, counted } = adviceFor(await readAdvice(supabaseOver(db), day, new Date(at(day, "04:30"))));
+  const oranges = result.products.find((p) => p.product_id === NARANJA);
+  return { shops: counted.map((s) => s.id), sold: oranges?.grams_sold_7d, days: oranges?.open_days_7d, stock: oranges?.current_stock_grams };
+}
 
 const sortBy = <T,>(list: T[], key: (item: T) => string) => [...list].sort((a, b) => key(a).localeCompare(key(b)));
 
-/** Everything the migration replaces, for a few days around holidays and weekends. */
+/** The forecast figures and the calendar, for a few days around holidays and weekends. */
 async function snapshot(db: Db) {
   const out: unknown[] = [];
   for (const day of ["2027-03-11", "2027-03-14", "2027-12-07", "2027-12-09", "2027-12-13"]) {
     out.push(sortBy(await rows<{ product_id: string }>(db, "select * from public.forecast_inputs($1)", [day]), (r) => r.product_id));
-    const currency = await value<{ shops: Array<{ shop_id: number }>; since: Array<{ shop_id: number; product_id: string }> }>(db, "public.stock_currency($1)", [day]);
-    out.push(sortBy(currency.shops, (s) => String(s.shop_id)), sortBy(currency.since, (s) => `${s.shop_id}:${s.product_id}`));
   }
   out.push(
     await rows(db, "select event_date::text, event_name, demand_multiplier, affected_categories, affected_product_ids, shops_closed from public.v_calendar_events order by 1, 2"),
@@ -83,14 +82,16 @@ async function history(db: Db): Promise<void> {
   for (const day of days("2027-12-01", "2027-12-12")) await sell(db, 3, day, 450, TOMATE);
 }
 
-describe("weekly closing days, not set", () => {
-  it("answers exactly as without the migration, also with every shop set to open daily", async () => {
+describe("the forecast figures and the calendar", () => {
+  it("are exactly those without the migration, whatever days off the shops have", async () => {
     const without = await PGlite.create();
     const withIt = await createTestDb();
     try {
       const stubs = schemaScripts(ROOT)[0];
       await without.exec(stubs.sql);
-      for (const file of migrationFiles().filter((f) => !f.includes("weekly_closing_days"))) await without.exec(readSql(file));
+      const others = migrationFiles().filter((f) => !f.includes("closing_days"));
+      expect(others).toHaveLength(migrationFiles().length - 1);
+      for (const file of others) await without.exec(readSql(file));
       await history(without);
       await history(withIt);
 
@@ -99,7 +100,7 @@ describe("weekly closing days, not set", () => {
       expect((before[0] as Array<{ grams_sold_7d: unknown }>).map((r) => Number(r.grams_sold_7d) > 0)).toEqual([true, false]);
       expect((before.at(-1) as Array<{ shops_closed: boolean }>).some((e) => e.shops_closed)).toBe(true);
       expect(await snapshot(withIt)).toEqual(before);
-      for (const shop of [1, 2, 3]) await close(withIt, shop, []);
+      for (const shop of [1, 2, 3]) await close(withIt, shop, [0]);
       expect(await snapshot(withIt)).toEqual(before);
     } finally {
       await without.close();
@@ -113,29 +114,31 @@ describe("weekly closing days, set", () => {
     const db = await createTestDb();
     try {
       await products(db);
-      await deliver(db, 1, "2027-02-01", 20_000);
-      await deliver(db, 2, "2027-02-01", 20_000);
-      await deliver(db, 3, "2027-02-01", 2_000);
+      await db.query("update public.feature_settings set enabled = true where key = 'till'");
+      await deliver(db, 1, "2027-02-04", 20_000);
+      await deliver(db, 2, "2027-02-04", 20_000);
+      await deliver(db, 3, "2027-02-04", 2_000);
       // Shop 1 takes Sunday (7 February) off; shop 2 opens every day. No holiday that week.
       for (const day of days("2027-02-04", "2027-02-13")) {
         if (day !== "2027-02-07") await sell(db, 1, day, 1_000);
         await sell(db, 2, day, 700);
       }
-      // As today: 6 days of shop 1 plus 7 of shop 2, over 7 days.
-      const stock = 11_000 + 13_000 + 2_000;
-      expect(await forecastRow(db, "2027-02-11")).toEqual({ grams_sold_7d: 10_900, open_days_7d: 7, current_stock_grams: stock });
+      // 7 × (6000 / 6 + 4900 / 7) = 7 × 1700: a day without tickets is no day to average, set or not. Shop 3 has none at all.
+      const thursday = { shops: [1, 2], sold: 11_900, days: 7, stock: 11_000 + 13_000 };
+      expect(await advised(db, "2027-02-11")).toEqual(thursday);
+      // Sunday 14 February: nobody has said that shop 1 rests.
+      expect(await advised(db, "2027-02-14")).toMatchObject({ shops: [1, 2] });
 
       await close(db, 1, [0]);
       await close(db, 2, []);
       await close(db, 3, []);
-      // 7 × (6000 / 6 + 4900 / 7) = 7 × 1700.
-      expect(await forecastRow(db, "2027-02-11")).toEqual({ grams_sold_7d: 11_900, open_days_7d: 7, current_stock_grams: stock });
-      // Sunday 14 February: only shops 2 and 3 open, so only their sales and stock.
-      expect(await forecastRow(db, "2027-02-14")).toEqual({ grams_sold_7d: 4_900, open_days_7d: 7, current_stock_grams: 13_000 + 2_000 });
+      expect(await advised(db, "2027-02-11")).toEqual(thursday);
+      // Now only shop 2's sales and stock count.
+      expect(await advised(db, "2027-02-14")).toEqual({ shops: [2], sold: 4_900, days: 7, stock: 13_000 });
 
       // A Sunday shop 1 did open counts as one of its days.
       await sell(db, 1, "2027-02-07", 500);
-      expect(await forecastRow(db, "2027-02-11")).toMatchObject({ grams_sold_7d: 11_400, open_days_7d: 7 });
+      expect(await advised(db, "2027-02-11")).toMatchObject({ sold: 11_400, days: 7 });
     } finally {
       await db.close();
     }
@@ -151,14 +154,12 @@ describe("weekly closing days, set", () => {
         await sell(db, 2, day, 700);
       }
       for (const shop of [1, 2, 3]) await close(db, shop, [0]);
-      expect(await forecastRow(db, "2027-04-08")).toMatchObject({ grams_sold_7d: 10_200, open_days_7d: 6 });
+      expect(await advised(db, "2027-04-08")).toMatchObject({ sold: 10_200, days: 6 });
 
       const client = supabaseOver(db);
-      const sunday = await loadForecastInputs(client, "2027-04-11");
-      expect(computeForecast("2027-04-11", sunday.rows, sunday.events).closed).toEqual({ event_name: "Cierre semanal" });
-      const saturday = await loadForecastInputs(client, "2027-04-10");
-      expect(saturday.events.filter((e) => e.shops_closed)).toEqual([]);
-      expect(computeForecast("2027-04-10", saturday.rows, saturday.events).closures).toEqual([]);
+      const advice = async (day: string) => adviceFor(await readAdvice(client, day, new Date(at(day, "04:30")))).result;
+      expect((await advice("2027-04-11")).closed).toEqual({ event_name: "Cierre semanal" });
+      expect(await advice("2027-04-10")).toMatchObject({ closed: null, closures: [] });
 
       // A holiday on a day off is listed once, as the holiday.
       const [holiday] = await rows<{ day: string }>(
@@ -205,7 +206,8 @@ describe("weekly closing days, set", () => {
       const view = await loadPurchase(client, "2027-03-14", new Date(at("2027-03-13", "22:00")));
       expect(view.closed).toBeNull();
       expect(view.closedThatDay).toEqual(["Shop 1"]);
-      expect(view.adjusted).toBe(true);
+      // Shop 3 never wrote a sale down: its part is the usual order, and shop 2's week needs no adjusting.
+      expect([view.counted, view.gaps.onUsual, view.adjusted]).toEqual([["Shop 2"], ["Shop 3"], false]);
       expect(view.missingSales.map((m) => m.shop)).not.toContain("Shop 1");
       expect(view.calendar.filter((c) => c.weekly)).toEqual([]);
     } finally {

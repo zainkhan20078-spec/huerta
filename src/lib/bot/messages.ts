@@ -107,7 +107,7 @@ export interface TransferShops {
 /** EXACT spec text: "Transfer approved. Shop 1 and Shop 3 inventories updated." */
 export function approvalReply(locale: BotLocale, s: TransferShops): string {
   return locale === "es"
-    ? `Traspaso aprobado. Inventarios de ${s.toShopName} y ${s.fromShopName} actualizados.`
+    ? `Traspaso aprobado. Stock de ${s.toShopName} y ${s.fromShopName} actualizado.`
     : `Transfer approved. ${s.toShopName} and ${s.fromShopName} inventories updated.`;
 }
 

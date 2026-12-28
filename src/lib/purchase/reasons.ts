@@ -34,11 +34,13 @@ export function onDay(date: string, today: string): string {
  * Why a product's crates differ from the usual order, in a few words: the first that applies.
  * What the stock says is left out where the stock is not known.
  */
-export function rowReason(p: ProductForecast, about: { day: string; today: string; categoryFiesta: string | null; stockKnown: boolean }): string {
+export function rowReason(p: ProductForecast, about: { day: string; today: string; categoryFiesta: string | null; stockKnown: boolean; nothingKnown: boolean }): string {
+  // The whole list is the usual order, and is said to be.
+  if (about.nothingKnown) return "–";
   const change = p.delta_crates;
   const weekday = p.day_of_week_factor;
   if (p.fiesta !== null && p.fiesta_multiplier > 1 && p.fiesta.event_name !== about.categoryFiesta) return `${eventLabel(p.fiesta.event_name)} ${onDay(p.fiesta.event_date, about.today)}`;
-  if (p.grams_sold_7d === 0) return "Sin ventas en 7 días";
+  if (p.grams_sold_7d === 0) return p.usual_part_grams > 0 ? "Lo de siempre" : "Sin ventas en 7 días";
   if (about.stockKnown && p.recommended_crates === 0 && p.current_stock_grams > 0) return "Hay de sobra";
   if (about.stockKnown && change !== null && change < 0 && p.current_stock_crates >= 1) return "Queda mucho";
   if (change !== null && change !== 0 && weekday !== 1 && Math.sign(change) === Math.sign(weekday - 1)) {

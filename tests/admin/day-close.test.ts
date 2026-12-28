@@ -67,7 +67,8 @@ describe("day-close view model", () => {
     const a = byName(today.products, "Limón");
     expect(a.stock[2]).toEqual({ opening: true, closing: true });
     expect(a.total.closing).toBe(3_970);
-    expect(today.shops.map((s) => s.salesKnown)).toEqual([true, true, false]);
+    // Its till is on: that it has sold nothing yet is known, and it is not a shop without data.
+    expect(today.shops.map((s) => [s.state, s.salesKnown])).toEqual([["detail", true], ["detail", true], ["not_yet", true]]);
   });
 
   it("shows no stock, total or judgement for stock it cannot know", () => {
@@ -251,6 +252,38 @@ describe("the day in kilos and the review list", () => {
     expect(waste.reason).toBe("Merma: el 59 % de lo que había.");
     expect(offList.reason).toBe("4 ventas a 2,00 €/kg. En la lista, a 2,40.");
     expect(offList.amount).toEqual({ cents: -60 });
+  });
+});
+
+describe("merma without recorded stock", () => {
+  it.each([
+    ["nothing recorded", 0, "Merma sin stock registrado."],
+    ["less than nothing", -200, "Merma sin stock registrado."],
+    ["less than was thrown away", 100, "Merma mayor que el stock registrado."],
+  ])("says so instead of a share (%s)", (_label, opening, expected) => {
+    const v = view({
+      stock: [stock(1, A, { opening_grams: opening, waste_grams: 600, closing_grams: opening - 600 })],
+      spoilage: [{ shop_id: 1, product_id: A, product_name: "Limón", grams: 600 }],
+      sales: raw().sales.filter((s) => s.product_id !== A),
+    });
+    const item = v.review.find((r) => r.kind === "high_waste");
+    expect(item?.reason).toBe(expected);
+    expect(JSON.stringify(v.review)).not.toMatch(/∞|NaN|-\d+ %/);
+  });
+});
+
+// 10: "Aviso de precios distintos" off.
+describe("the price notice switched off", () => {
+  it("leaves off-list sales out of the day close", () => {
+    const over = {
+      price_mismatches: [{ shop_id: 1, product_id: A, product_name: "Limón", sold_price_per_kg: 2, list_price_per_kg: 2.4, lines: 1 }],
+      price_differences: [{ shop_id: 1, product_id: A, sold_price_per_kg: 2, list_price_per_kg: 2.4, difference: -0.4 }],
+    };
+    expect(view(over).review.map((r) => r.kind)).toContain("off_list");
+    const off = buildDayClose("2027-02-01", normalizeShops([]), raw(over), { priceMismatches: false });
+    expect(off.review.map((r) => r.kind)).not.toContain("off_list");
+    expect(off.offList).toEqual([]);
+    expect(off.products.flatMap((p) => p.offList)).toEqual([]);
   });
 });
 

@@ -150,6 +150,21 @@ export interface DayCloseShop {
   verdict: Verdict;
   /** False: sales, takings and margin are unknown, not zero. */
   salesKnown: boolean;
+  /** The shop's till is off now: its scale sells without a record. */
+  tillOff: boolean;
+  /** Its stock was restarted on this day ("Empezar de cero"). */
+  restarted: boolean;
+  /** Its till was off for part of this day: its sales are not complete. */
+  partDay: boolean;
+}
+
+/** A shop whose stock is not known now, and what would put it right (rule R2). */
+export interface StockFix {
+  shopIndex: number;
+  /** The latest day without complete sales since the stock is counted from. */
+  day: string;
+  /** That day has no tickets, so the owner may say the shop did not open. */
+  canMarkClosed: boolean;
 }
 
 /** Whether a product's recorded stock in a shop is current (src/lib/stock-currency.ts). */
@@ -192,6 +207,8 @@ export interface DayCloseView {
   };
   /** True until the owner has set every shop's weekly closing days. */
   closingDaysUnset: boolean;
+  /** Shops whose stock can be put right now. */
+  stockFixes: StockFix[];
   /**
    * Per shop, and the shops whose sum is complete added up; `leftOut` are the others, and
    * total is null when there is none. The day still running counts "nothing sold yet" as 0.

@@ -61,7 +61,7 @@ interface Counted {
 /** One product in the chosen shop, or in the shops counted together. */
 function countedFigures(view: DayCloseView, product: DayCloseProduct, scope: Scope, shops: readonly number[]): Counted {
   // Today, a shop without a sale has sold nothing yet.
-  const sold = (i: number) => view.shops[i].salesKnown || (view.openDay && product.stock[i].closing);
+  const sold = (i: number) => view.shops[i].salesKnown;
   if (scope !== "all") return { figures: product.shops[scope], ...product.stock[scope], sales: sold(scope) };
   if (view.kilos.total !== null) {
     return { figures: sumFigures(shops.map((i) => maskFigures(product.shops[i], { ...product.stock[i], sales: sold(i) }))), opening: true, closing: true, sales: true };
@@ -93,7 +93,7 @@ const COLUMNS_SHOP: readonly LedgerColumn[] = ["opening", "received", "transfers
 export function buildLedger(view: DayCloseView, rows: readonly DayCloseProduct[], scope: Scope, sorted: boolean): Ledger {
   const shops = countedShops(view);
   const perShop = scope === "all" ? view.shops.map((_, i) => i) : [];
-  const soldBy = (i: number) => view.shops[i].salesKnown || view.openDay;
+  const soldBy = (i: number) => view.shops[i].salesKnown;
 
   /** What each shop sold; a shop without sales per product says "s/d" once, in the totals. */
   const shopCells = (sold: (i: number) => number, isTotal: boolean): LedgerRow["cells"] =>
@@ -151,7 +151,7 @@ export function productSum(view: DayCloseView, product: DayCloseProduct, scope: 
   const other = Object.values(f.other).reduce((acc, n) => acc + n, 0);
   const sold: SumTerm[] =
     scope === "all"
-      ? shops.map((i) => ({ label: `Vendido en ${view.shops[i].name}`, sign: "−", value: figure(view.shops[i].salesKnown || view.openDay ? product.shops[i].sold : null, kg) }))
+      ? shops.map((i) => ({ label: `Vendido en ${view.shops[i].name}`, sign: "−", value: figure(view.shops[i].salesKnown ? product.shops[i].sold : null, kg) }))
       : [{ label: "Vendido", sign: "−", value: figure(counted.sales ? f.sold : null, kg) }];
   return {
     terms: [

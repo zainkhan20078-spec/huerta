@@ -47,7 +47,7 @@ export function CrateCountStep({ line, shops, remaining, detected, prefill, crat
 
       {remaining <= 0 && <Notice tone="error">Esta línea ya está descargada por completo. Elige otro producto.</Notice>}
       {line.status === "published" && remaining > 0 && (
-        <Notice tone="info">Este producto ya está publicado: las cajas entran al momento en el inventario de la tienda y no se pueden deshacer.</Notice>
+        <Notice tone="info">Este producto ya está publicado: las cajas entran al momento en el stock de la tienda y no se pueden deshacer.</Notice>
       )}
       {prefill.exceeded && remaining > 0 && (
         <Notice tone="warn">

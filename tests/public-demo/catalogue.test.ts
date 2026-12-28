@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { computeForecast } from "@/lib/forecast/advisor";
-import { loadForecastInputs } from "@/lib/forecast/data";
+import { adviceFor } from "@/lib/forecast/advice";
+import { readAdvice } from "@/lib/forecast/data";
 import type { DemoShop } from "@/lib/public-demo/engine";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { buildShop } from "../../scripts/build-public-demo.mjs";
@@ -261,9 +261,8 @@ describe("several weeks of trade", () => {
 });
 
 describe("the buying recommendation", () => {
-  async function recommendation(pg: DemoShop, day: string) {
-    const { rows: inputs, events } = await loadForecastInputs(new Browser().client(pg) as unknown as ServiceClient, day);
-    return computeForecast(day, inputs, events);
+  async function recommendation(pg: DemoShop, day: string, now: string) {
+    return adviceFor(await readAdvice(new Browser().client(pg) as unknown as ServiceClient, day, new Date(now))).result;
   }
 
   it.each([
@@ -273,7 +272,7 @@ describe("the buying recommendation", () => {
     ["the days before Reyes", "2027-01-04T05:00:00Z", "2027-01-04", 0.85],
   ])("is sensible for %s", async (_what, now, day, weekdayFactor) => {
     const pg = await demoAt(now);
-    const forecast = await recommendation(pg, day);
+    const forecast = await recommendation(pg, day, now);
     expect(forecast.closed).toBeNull();
     expect(forecast.day_of_week_factor).toBe(weekdayFactor);
     expect(forecast.products.length).toBeGreaterThan(90);
@@ -291,7 +290,7 @@ describe("the buying recommendation", () => {
 
   it("says the shops are closed on a closed day", async () => {
     const pg = await demoAt("2027-01-01T11:00:00Z");
-    expect(await recommendation(pg, "2027-01-01")).toMatchObject({ closed: { event_name: "Año Nuevo" }, products: [] });
+    expect(await recommendation(pg, "2027-01-01", "2027-01-01T11:00:00Z")).toMatchObject({ closed: { event_name: "Año Nuevo" }, products: [] });
     expect(await scalar<number>(pg, `(select count(*)::int from public.sales where ${DAY("created_at")} = date '2027-01-01')`)).toBe(0);
   });
 });

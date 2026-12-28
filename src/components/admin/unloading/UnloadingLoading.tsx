@@ -1,4 +1,6 @@
+import { InEnglish } from "@/components/demo/InEnglish";
 import { Blank } from "@/components/ui/Blank";
+import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 
 /** The frame of the unloading screen with something to publish: title, keys, the list's head and its first rows. */
 export function UnloadingLoading() {
@@ -10,6 +12,7 @@ export function UnloadingLoading() {
           <div className="contents lg:block lg:flex-1">
             <p className="text-2xl font-bold lg:text-3xl">Descarga y precios</p>
             <Blank className="h-12 max-w-[34rem] sm:h-6 lg:mt-1 lg:max-[87.49rem]:h-12" />
+            <InEnglish className="lg:mt-1">{SCREENS_IN_ENGLISH.unloading}</InEnglish>
           </div>
           <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-3">
             <Blank className="h-16 w-58.75 rounded-key max-sm:w-full" />
