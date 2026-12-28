@@ -59,6 +59,8 @@ describe("migration", () => {
       "supabase/migrations/20261230300000_scale_totals.sql",
       "supabase/migrations/20261230400000_cash.sql",
       "supabase/migrations/20261230700000_closing.sql",
+      "supabase/migrations/20261230800000_weighed_reports.sql",
+      "supabase/migrations/20261230900000_day_close_counts.sql",
     ]);
   });
 

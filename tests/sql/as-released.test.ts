@@ -56,7 +56,9 @@ function canonical(x: unknown): unknown {
 }
 
 /** Keys an answer may have gained: absent before, and saying "nothing" for a shop that weighs everything and counts nothing. */
-const GAINED = { units_amount: null, from_remaining_units: null, to_remaining_units: null, counts: [] };
+const GAINED = { units_amount: null, from_remaining_units: null, to_remaining_units: null, counts: [], units: null, other_price_differences: [], sold_by: "weight" };
+/** Keys it may have gained that say the same another way: compared in answers(), or listed among the other movements. */
+const SAID_TWICE = ["days", "products_sold", "count_grams"];
 
 function withoutGained(x: unknown): unknown {
   if (Array.isArray(x)) return x.map(withoutGained);
@@ -67,7 +69,7 @@ function withoutGained(x: unknown): unknown {
       return [];
     }
     // Where the stock is not current the new database says so; the figures stay.
-    return k === "basis" || k === "unknown" ? [] : [[k, withoutGained(v)]];
+    return k === "basis" || k === "unknown" || SAID_TWICE.includes(k) ? [] : [[k, withoutGained(v)]];
   }));
 }
 
