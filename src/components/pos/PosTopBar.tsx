@@ -1,6 +1,8 @@
 "use client";
 
-import { ShoppingCart, Store, Trash2 } from "lucide-react";
+import { House, ShoppingCart, Store, Trash2 } from "lucide-react";
+import { InEnglish } from "@/components/demo/InEnglish";
+import { ButtonLink } from "@/components/ui/ButtonLink";
 import { SegmentedControl, type SegmentOption } from "@/components/ui/SegmentedControl";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import type { RequestError } from "@/lib/client/request";
@@ -86,14 +88,26 @@ export function PosTopBar({
           {demo && (
             <p data-demo-tag className="shrink-0 rounded-tag border border-field px-2 text-sm font-semibold">
               <span aria-hidden>
-                Demo<span className="max-sm:hidden">: datos inventados</span>
+                Demo<span className="max-lg:hidden">: datos inventados</span>
               </span>
               <span className="sr-only">Demo pública: datos inventados, no es una tienda real.</span>
             </p>
           )}
         </div>
-        <WeightDisplay controller={scale} className="flex-1" />
+        {/* From sm up the keys drop to a second line rather than over the weight. */}
+        <WeightDisplay controller={scale} className="flex-1 sm:min-w-fit" />
         <ScaleControls controller={scale} onOpenSettings={onOpenScaleSettings} demo={demo} />
+        {/* The demo's way back to the start page; a shop's tablet stays on its till. */}
+        {demo && (
+          <ButtonLink href="/" icon={<House className="size-6" aria-hidden />} className="shrink-0 max-lg:size-16 max-lg:px-0">
+            <span className="flex flex-col items-start leading-tight max-lg:sr-only">
+              Inicio
+              <InEnglish as="small" className="leading-tight">
+                Home
+              </InEnglish>
+            </span>
+          </ButtonLink>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2 max-sm:flex-nowrap">
         <SegmentedControl<ScreenKey>

@@ -42,7 +42,8 @@ export function ScaleSettingsModal({ controller, onClose }: { controller: ScaleC
       }
     >
       <div className="flex flex-col gap-6">
-        <p className={cn("text-base font-semibold", TONE_CLASSES[status.tone].text)}>{status.text}</p>
+        {/* With the simulator on, the notice below says it. */}
+        {!simulated && <p className={cn("text-base font-semibold", TONE_CLASSES[status.tone].text)}>{status.text}</p>}
 
         {serialOn && (
           <>

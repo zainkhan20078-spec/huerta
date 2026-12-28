@@ -17,14 +17,8 @@ const ADDED_MARKER = (
   </span>
 );
 
-/**
- * The name under a photo is condensed 20 px on one line, and steps down to two lines of 16 or
- * 14 px so it is read whole in the same 32 px (less room when the stock is written beside it).
- */
-function nameUnderPhoto(name: string, beside: boolean): string {
-  if (name.length <= (beside ? 9 : 15)) return "text-xl leading-6";
-  return name.length <= (beside ? 22 : 34) ? "text-base leading-4" : "text-sm leading-4";
-}
+/** The name under a photo: one size for all, on two lines of the same 32 px when it needs them. */
+const NAME_UNDER_PHOTO = "text-base leading-4";
 
 /** One product button. Memoised: a realtime stock change re-renders only the cards whose stock changed. */
 const ProductCard = memo(function ProductCard({
@@ -68,6 +62,7 @@ const ProductCard = memo(function ProductCard({
         promo={product.is_promo}
         marker={flashing ? ADDED_MARKER : undefined}
         soldOut={out}
+        nameElsewhere={photo}
         // Narrow phones: a little less picture, so two rows still fit.
         className="max-[24rem]:aspect-[3/2]"
       />
@@ -75,7 +70,7 @@ const ProductCard = memo(function ProductCard({
       <span className="flex h-8 w-full items-center gap-2 px-2">
         {photo && (
           // The padding keeps the tails of g and p inside the clamped box.
-          <span className={cn("cartel -my-px line-clamp-2 min-w-0 flex-1 py-px hyphens-auto wrap-break-word", nameUnderPhoto(product.name, stockText !== null), out && "text-ink-muted")}>{product.name}</span>
+          <span className={cn("cartel -my-px line-clamp-2 min-w-0 flex-1 py-px hyphens-auto wrap-break-word", NAME_UNDER_PHOTO, out && "text-ink-muted")}>{product.name}</span>
         )}
         {stockText !== null && <span className="num ml-auto shrink-0 text-sm text-ink-muted">{stockText}</span>}
       </span>

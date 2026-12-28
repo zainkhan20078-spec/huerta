@@ -2,6 +2,7 @@
 
 import { Banknote, CreditCard, ReceiptEuro, Smartphone, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { InEnglish } from "@/components/demo/InEnglish";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { Modal } from "@/components/ui/Modal";
@@ -96,6 +97,9 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
   const paid = empty ? paidAmount : null;
   const lineCount = formatCount(lines.length, LINE_WORDS);
   const savedText = online ? "Venta guardada." : "Se enviará cuando vuelva la conexión.";
+  // The demo's how-to on an empty ticket. Compact, it stands where the total would (0,00 € says
+  // nothing yet), so no product loses room.
+  const howTo = process.env.PUBLIC_DEMO === "1" && empty && paid === null;
 
   // The newest line is always in view. The scroll is instant, so no time is lost.
   useEffect(() => {
@@ -130,7 +134,12 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
       </div>
 
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto compact:hidden">
-        {empty && paid === null && <p className="px-4 py-3 text-lg text-ink-muted">Pon el producto en la balanza y toca su tarjeta.</p>}
+        {empty && paid === null && (
+          <div className="px-4 py-3">
+            <p className="text-lg text-ink-muted">Pon el producto en la balanza y toca su tarjeta.</p>
+            <InEnglish>Tap a weight, then a product, then Cobrar (charge).</InEnglish>
+          </div>
+        )}
         <ol className="divide-y divide-line">
           {lines.map((l) => (
             <TicketRow key={l.line_id} line={l} disabled={checkingOut} onRemove={() => onRemove(l.line_id)} />
@@ -155,7 +164,8 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
           ref={summaryRef}
           className="relative compact:flex compact:flex-col compact:justify-center compact:rounded-key compact:border compact:border-line compact:px-3 compact:shadow-key roomy:order-first"
         >
-          <p className="flex items-baseline justify-between gap-3 compact:flex-col compact:items-start compact:gap-0">
+          {howTo && <InEnglish className="leading-5 roomy:hidden">Tap a weight, then a product, then Cobrar (charge).</InEnglish>}
+          <p className={cn("flex items-baseline justify-between gap-3 compact:flex-col compact:items-start compact:gap-0", howTo && "compact:hidden")}>
             {paid !== null ? (
               <span className="text-lg font-semibold text-ink-muted compact:text-sm">Cobrado</span>
             ) : (

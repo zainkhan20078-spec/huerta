@@ -23,11 +23,11 @@ function Figures({ grams, level, crates, here, arrows }: { grams: number; level:
   return (
     <span className="flex flex-col items-end">
       <span className="num inline-flex items-center gap-2 text-lg font-bold">
+        {here && level === "low" && <span className="text-sm font-semibold text-warn-ink">Bajo</span>}
         {arrows}
         {crates === null ? formatKg(grams) : CRATES.format(crates)}
       </span>
       {crates !== null && <span className="num text-sm whitespace-nowrap text-ink-muted">{formatKg(grams)}</span>}
-      {here && level === "low" && <span className="text-sm font-semibold text-warn-ink">Bajo</span>}
     </span>
   );
 }
@@ -64,7 +64,7 @@ export function StockTable({
 
   return (
     // shrink-0: this box sits in StockHub's scrolling column, which scrolls instead.
-    <div className="shrink-0 rounded-card border border-line bg-surface">
+    <div className="w-full max-w-[62rem] shrink-0 rounded-card border border-line bg-surface">
       <table className="w-full table-fixed border-collapse">
         <caption className="sr-only">Stock por tienda: kilos y cajas</caption>
         <colgroup>

@@ -41,6 +41,8 @@ export type ProductTileProps =
       marker?: ReactNode;
       /** The shop has none left: the whole face turns grey (the till still sells it). */
       soldOut?: boolean;
+      /** The caller prints the name by the tile: a picture that fails must not repeat it. */
+      nameElsewhere?: boolean;
     })
   | (TileBase & { size: "thumb" });
 
@@ -73,7 +75,7 @@ export function ProductTile(props: ProductTileProps) {
         />
       )}
       {card ? (
-        <CardFace name={name} hasPhoto={photo !== null} pricePerKg={card.pricePerKg} promo={card.promo ?? false} marker={card.marker} soldOut={soldOut} />
+        <CardFace name={name} hasPhoto={photo !== null} nameElsewhere={card.nameElsewhere ?? false} pricePerKg={card.pricePerKg} promo={card.promo ?? false} marker={card.marker} soldOut={soldOut} />
       ) : (
         !photo && <CategoryIcon category={category} className="absolute inset-0 m-auto size-8 text-ink-faint" />
       )}
@@ -91,6 +93,7 @@ function nameSize(name: string): string {
 function CardFace({
   name,
   hasPhoto,
+  nameElsewhere,
   pricePerKg,
   promo,
   marker,
@@ -98,6 +101,7 @@ function CardFace({
 }: {
   name: string;
   hasPhoto: boolean;
+  nameElsewhere: boolean;
   pricePerKg: number | undefined;
   promo: boolean;
   marker: ReactNode;
@@ -109,7 +113,7 @@ function CardFace({
       {hasPhoto && !NAME_BELOW_PHOTO && <p className="absolute inset-x-0 top-0 truncate bg-scrim px-2.5 py-1 text-base font-semibold text-white">{name}</p>}
       {/* One left edge: without a photo the name sits just above the price card. */}
       <div className="absolute inset-x-2 bottom-2 flex flex-col items-start gap-1">
-        {!hasPhoto && <p className={cn("cartel line-clamp-2 max-w-full hyphens-auto wrap-break-word", nameSize(name), soldOut && "text-ink-muted")}>{name}</p>}
+        {!hasPhoto && !nameElsewhere && <p className={cn("cartel line-clamp-2 max-w-full hyphens-auto wrap-break-word", nameSize(name), soldOut && "text-ink-muted")}>{name}</p>}
         {tagged && <PriceCard pricePerKg={pricePerKg} promo={promo} soldOut={soldOut} />}
       </div>
       {/* Bottom right, clear of the name. */}

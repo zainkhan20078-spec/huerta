@@ -2,6 +2,7 @@
 
 import { Trash2, X } from "lucide-react";
 import { useCallback, useMemo, useRef } from "react";
+import { InEnglish } from "@/components/demo/InEnglish";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import type { Product, ShopId } from "@/lib/contracts";
@@ -101,6 +102,9 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
           <Trash2 className="size-7 shrink-0" aria-hidden />
           <p className="min-w-0 flex-1 text-xl font-semibold max-sm:text-base">
             {tillOff ? "La caja está apagada en esta tablet: aquí no se vende. Merma: toca el producto y pesa o escribe los kilos." : "Modo merma: pesa y toca el producto"}
+            <InEnglish as="span" inherit className="block">
+              {tillOff ? "No sales on this tablet. Waste: weigh, tap the product." : "Waste: weigh, then tap the product."}
+            </InEnglish>
           </p>
           {onExitSpoilage && (
             <Button variant="ghost" icon={<X className="size-6" aria-hidden />} onClick={onExitSpoilage} className="shrink-0">

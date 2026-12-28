@@ -53,7 +53,7 @@ export interface PosTerminalProps {
  */
 const TICKET_SIZE = "[--ticket-w:24rem] [--ticket-max-h:48dvh] xl:[--ticket-w:26rem]";
 const TICKET_PANEL_CLASS =
-  "max-h-(--ticket-max-h) border-t roomy:lg:max-h-none roomy:lg:w-(--ticket-w) roomy:lg:shrink-0 roomy:lg:border-l roomy:lg:border-t-0 short:sticky short:bottom-0 short:z-20 short:max-h-none";
+  "max-h-(--ticket-max-h) border-t tall:lg:max-h-none tall:lg:w-(--ticket-w) tall:lg:shrink-0 tall:lg:border-l tall:lg:border-t-0 short:sticky short:bottom-0 short:z-20 short:max-h-none";
 
 /** Long enough to read why a second tap was ignored and to add it anyway. */
 const REPEAT_NOTICE_MS = 6_000;
@@ -185,7 +185,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
 
   const screen = (
     // Under 600 px high the page scrolls: a fixed frame would leave no room for the products.
-    <div className={cn("flex min-h-dvh flex-col bg-canvas text-ink roomy:h-dvh roomy:overflow-hidden", TICKET_SIZE)}>
+    <div className={cn("flex min-h-dvh flex-col bg-canvas text-ink tall:h-dvh tall:overflow-hidden", TICKET_SIZE)}>
       <PosTopBar
         shopId={shopId}
         shopName={displayShopName(shops, shopId)}
@@ -210,7 +210,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
       )}
 
       {shownTab === "venta" ? (
-        <div className="flex min-h-0 flex-1 flex-col roomy:lg:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col tall:lg:flex-row">
           <SaleView
             products={products}
             inventory={catalog.inventory}

@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { InEnglish } from "@/components/demo/InEnglish";
 import { PIN_KEY, PinPad } from "@/components/ui/PinPad";
 import { useMutation } from "@/hooks/useMutation";
 import { cn } from "@/lib/cn";
@@ -84,6 +85,7 @@ export function LoginForm({ next, heading, detail, detailHidden, demoPin }: Logi
   return (
     <div className="grid content-start gap-y-3 text-center">
       <h1 className="text-2xl font-bold lg:text-3xl">{heading}</h1>
+      <InEnglish className="-mt-2">Enter the PIN</InEnglish>
       {detail && <p className={cn("-mt-2 text-lg font-semibold", detailHidden && "sr-only")}>{detail}</p>}
       {demoPin && (
         <button

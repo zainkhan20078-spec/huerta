@@ -58,9 +58,9 @@ export function ScaleSimulatorPanel({ controller, demo = false, controls = true 
           onChange={(e) => controller.setSimulatedGrams(Number(e.target.value))}
           aria-label="Peso simulado"
           aria-valuetext={formatKg(chosen)}
-          className="h-16 min-w-48 flex-1 cursor-pointer accent-primary max-sm:hidden"
+          className="h-16 min-w-48 flex-1 cursor-pointer accent-primary max-sm:hidden short:hidden"
         />
-        <div className="flex flex-wrap gap-2 max-sm:flex-1 max-sm:flex-nowrap max-sm:gap-1.5 max-sm:*:flex-1">
+        <div className="flex flex-wrap gap-2 max-sm:flex-1 max-sm:flex-nowrap max-sm:gap-1.5 max-sm:*:flex-1 short:flex-1 short:flex-nowrap short:*:flex-1">
           {QUICK_WEIGHTS.map((q) => (
             <Button key={q.grams} className={QUICK_KEY} icon={<Weight className={QUICK_ICON} aria-hidden />} onClick={() => controller.setSimulatedGrams(q.grams)}>
               <span className="max-sm:hidden">{q.label}</span>

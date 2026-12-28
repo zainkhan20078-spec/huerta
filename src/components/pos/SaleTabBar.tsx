@@ -9,7 +9,10 @@ import { SALE_TABS, type SaleTab } from "./sale-tabs";
 const ARROWS: Partial<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
 const PART =
-  "flex min-h-16 min-w-0 select-none items-center justify-center px-1 text-center text-base leading-5 font-semibold transition-transform duration-75 focus-visible:-outline-offset-4 active:scale-[0.98] @[46rem]:flex-auto @[46rem]:px-2 @[46rem]:text-lg";
+  "flex min-h-16 min-w-0 select-none items-center justify-center px-1 text-center text-base leading-5 font-semibold transition-transform duration-75 focus-visible:-outline-offset-4 active:scale-[0.98] @[46rem]:min-w-16 @[46rem]:flex-auto @[46rem]:px-2 @[46rem]:text-lg";
+
+/** How far the last tab reaches over the places left empty in the two-row layout. */
+const LAST_SPAN: Partial<Record<number, string>> = { 1: "@max-[46rem]:col-span-2", 2: "@max-[46rem]:col-span-3" };
 
 /** A letter or "A–Z": a square key of at least 64 px. */
 const LETTER_KEY =
@@ -19,7 +22,7 @@ const LETTER_KEY =
  * The till's tabs as one joined chooser: one row beside the ticket on wide screens, two rows of
  * four on narrow ones (no sideways scroll). Every tap, the selected tab included, reports the
  * tab, so it also goes back to the top of the list. With a long list, "A–Z" (the eighth place)
- * opens the letters it has.
+ * opens the letters it has; without it the last tab fills the row.
  */
 export function SaleTabBar({ value, onChange, letters, onJump }: {
   value: SaleTab;
@@ -32,6 +35,8 @@ export function SaleTabBar({ value, onChange, letters, onJump }: {
   const group = useRef<HTMLDivElement>(null);
   const offers = useFeature("offers");
   const tabs = SALE_TABS.filter((t) => offers || t.value !== "Ofertas");
+  // Two rows of four: the places after the tabs, one of them taken by "A–Z" when it shows.
+  const spare = 8 - tabs.length - (letters ? 1 : 0);
 
   // The ARIA radio group pattern: one tab stop, arrows move and choose.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -53,7 +58,7 @@ export function SaleTabBar({ value, onChange, letters, onJump }: {
           onKeyDown={onKeyDown}
           className="grid grid-cols-4 gap-px overflow-hidden rounded-key border border-line bg-line @[46rem]:flex @[46rem]:min-w-0 @[46rem]:flex-1"
         >
-          {tabs.map((t) => {
+          {tabs.map((t, i) => {
             const selected = t.value === value;
             return (
               <button
@@ -63,16 +68,14 @@ export function SaleTabBar({ value, onChange, letters, onJump }: {
                 aria-checked={selected}
                 tabIndex={selected ? 0 : -1}
                 onClick={() => onChange(t.value)}
-                className={cn(PART, selected ? "bg-ink text-white focus-visible:outline-white" : "bg-surface text-ink active:bg-canvas")}
+                className={cn(PART, i === tabs.length - 1 && LAST_SPAN[spare], selected ? "bg-ink text-white focus-visible:outline-white" : "bg-surface text-ink active:bg-canvas")}
               >
                 {t.label}
               </button>
             );
           })}
-          {/* The places left of the two-row layout: the eighth is under the A–Z key. */}
-          {Array.from({ length: 8 - tabs.length }, (_, i) => (
-            <span key={i} aria-hidden className="bg-surface @[46rem]:hidden" />
-          ))}
+          {/* The eighth place lies under the "A–Z" key. */}
+          {letters && <span aria-hidden className="bg-surface @[46rem]:hidden" />}
         </div>
         {letters !== undefined && (
           <button
