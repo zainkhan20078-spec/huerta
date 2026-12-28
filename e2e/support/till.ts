@@ -50,9 +50,14 @@ export async function centsPerKg(page: Page, product: string): Promise<number> {
   return centsIn(label);
 }
 
-/** Puts `grams` on the simulated scale and taps the product: one ticket line (or one merma). */
+/**
+ * Lifts off what was on the simulated scale, puts `grams` on it and taps the product: one
+ * ticket line (or one merma).
+ */
 export async function weighAndTap(page: Page, product: string, grams: number): Promise<void> {
-  await page.getByRole("slider", { name: "Peso simulado" }).fill(String(grams));
+  const pan = page.getByRole("slider", { name: "Peso simulado" });
+  await pan.fill("0");
+  await pan.fill(String(grams));
   await productButton(page, product).click();
 }
 

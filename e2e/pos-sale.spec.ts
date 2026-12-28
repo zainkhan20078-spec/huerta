@@ -3,7 +3,7 @@ import { RecordSaleRequestSchema, RecordSaleResponseSchema } from "@/lib/contrac
 import { toCents } from "@/lib/money";
 import { expect, test } from "./support/fixtures";
 import { centsIn, lineTotalCents } from "./support/money";
-import { centsPerKg, enableScaleSimulator, nextPost, openTill, serverStock, ticket, ticketTotal, weighAndTap } from "./support/till";
+import { centsPerKg, enableScaleSimulator, nextPost, openTill, productButton, serverStock, ticket, ticketTotal, weighAndTap } from "./support/till";
 
 /** Spec §S4: weigh, tap, charge. At the seed's prices the second line ends in half a cent (500 g × 2,39 €/kg). */
 const LINES = [
@@ -21,6 +21,21 @@ async function weighTwoLines(till: Page): Promise<number> {
   await expect(ticket(till).getByRole("listitem")).toHaveCount(LINES.length);
   return cents;
 }
+
+test("a double tap on a weighed product charges it once, and adding it on purpose still works", async ({ till }) => {
+  await openTill(till);
+  await enableScaleSimulator(till);
+  await till.getByRole("slider", { name: "Peso simulado" }).fill("500");
+  await productButton(till, "Naranja").dblclick();
+  await expect(ticket(till).getByRole("listitem")).toHaveCount(1);
+  await expect(till.getByRole("status").filter({ hasText: "No se ha añadido otra vez" })).toBeVisible();
+
+  await till.getByRole("button", { name: "Añadir otra vez" }).click();
+  await expect(ticket(till).getByRole("listitem")).toHaveCount(2);
+  // The pan emptied and loaded again is a new weighing.
+  await weighAndTap(till, "Naranja", 500);
+  await expect(ticket(till).getByRole("listitem")).toHaveCount(3);
+});
 
 test("a two-line ticket paid by card is recorded with the till's total and takes the exact grams off the stock", async ({ till }) => {
   await openTill(till);

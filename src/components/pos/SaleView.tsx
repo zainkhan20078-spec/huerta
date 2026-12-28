@@ -14,6 +14,8 @@ import { initialOf, LONG_LIST, productsFor, type SaleTab } from "./sale-tabs";
 export interface TapNotice {
   tone: "warn" | "error";
   text: string;
+  /** A second tap with the same weighing, ignored: offers to add this product anyway. */
+  again?: Product;
 }
 
 export interface SaleViewProps {
@@ -34,6 +36,8 @@ export interface SaleViewProps {
   /** The card that just added a line (green check for a moment). */
   flashProductId: string | null;
   onSelect: (product: Product) => void;
+  /** Adds a product the same weighing already has (TapNotice.again). */
+  onAddAgain: (product: Product) => void;
   /** The catalog has not loaded even once: an empty grid must not say there are no products. */
   neverLoaded?: boolean;
 }
@@ -44,7 +48,7 @@ function emptyText(products: number, neverLoaded: boolean): string {
 }
 
 /** The "Venta" screen beside the ticket: category tabs, merma banner and the product grid. */
-export function SaleView({ products, inventory, shopId, category, onCategoryChange, popular, spoilageActive, onExitSpoilage, tillOff = false, notice, flashProductId, onSelect, neverLoaded = false }: SaleViewProps) {
+export function SaleView({ products, inventory, shopId, category, onCategoryChange, popular, spoilageActive, onExitSpoilage, tillOff = false, notice, flashProductId, onSelect, onAddAgain, neverLoaded = false }: SaleViewProps) {
   const visible = useMemo(() => productsFor(category, products, popular), [category, products, popular]);
   // "Más vendidos" is short and ordered by sales; only long lists by name offer the jump.
   const letters = useMemo(() => (category !== "top" && visible.length > LONG_LIST ? [...new Set(visible.map((p) => initialOf(p.name)))] : null), [category, visible]);
@@ -72,7 +76,18 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
         {notice && (
           // 2px past the bottom, to cover the tabs' key edge as well.
           <div className="pointer-events-none absolute inset-x-0 top-0 -bottom-0.5 z-10">
-            <Notice tone={notice.tone} fill>
+            <Notice
+              tone={notice.tone}
+              fill
+              action={
+                notice.again && (
+                  // Only the key takes taps: the rest still reaches the tabs underneath.
+                  <Button className="pointer-events-auto -my-1 shrink-0" onClick={() => notice.again && onAddAgain(notice.again)}>
+                    Añadir otra vez
+                  </Button>
+                )
+              }
+            >
               <span className="text-lg font-semibold max-sm:text-base">{notice.text}</span>
             </Notice>
           </div>
