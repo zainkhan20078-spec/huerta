@@ -106,6 +106,10 @@ describe("a till switched on halfway through today", () => {
     expect(restarted.shops[2].state).toBe("missing");
   });
 
+  it("says why there are no sales to check", () => {
+    expect(view().review.find((r) => r.kind === "no_detail")?.reason).toBe("La caja estuvo apagada parte del día: lo vendido entonces no está apuntado. Sin ello no se sabe qué queda.");
+  });
+
   it("says that sales are missing from a shop that has some", () => {
     const view = build({ partDays: [{ shop_id: 2, day: DAY }] }, { openDay: true, now: at("15:00") });
     expect(smallPrint(view)).toContain("La caja de la 2 estuvo apagada parte del día: faltan ventas.");

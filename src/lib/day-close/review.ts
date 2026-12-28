@@ -107,7 +107,9 @@ export function reviewItems(view: Input): ReviewItem[] {
                 ? "La balanza solo ha dado el total. Sin ellas no se sabe qué queda."
                 : s.tillOff
                   ? "Con la caja apagada no se registran sus ventas. Sin ellas no se sabe qué queda."
-                  : "No hay ventas registradas ese día. Sin ellas no se sabe qué queda.",
+                  : s.partDay
+                    ? "La caja estuvo apagada parte del día: lo vendido entonces no está apuntado. Sin ello no se sabe qué queda."
+                    : "No hay ventas registradas ese día. Sin ellas no se sabe qué queda.",
             amount: null,
             productId: null,
             shopIndex: i,

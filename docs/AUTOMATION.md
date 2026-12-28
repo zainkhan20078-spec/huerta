@@ -227,15 +227,19 @@ each product and the kg written off (`daily_spoilage(day)`, recorded with `recor
 Merma section is also sent on a day without sales. Last, only when a line was charged at another price
 than the list price, **Precios distintos a la lista**: one block per shop with product, sold price, list
 price and number of lines. A sale that reaches the server after the report was sent is not reported.
+- **What is not known** is never a 0. A shop whose till is off (or was for part of the day) with no ticket reads
+  "Sin caja: no se sabe lo que vendió" and the total names the shops it adds up; with tickets on a day the till
+  was switched halfway, a note says sales are missing. Unsold stock adds up only the shops whose stock is known
+  (`stock_currency`, rule R2) and says which ("Sin vender (Tienda 1 y Tienda 3)", or `s/d`).
 - **Cost and margin** are on the supplier cost plus IVA + recargo de equivalencia (×1.045,
   [DATABASE.md §1](DATABASE.md#1-entities)).
 - **Gross margin €** per shop is the §S7 figure from `daily_shop_sales` (rounded once per day and
   shop), not a sum of per-product rounded margins; the combined margin is the sum of the per-shop
   margins shown above it.
-- **Margin %** = margin / `cost_known_revenue` (revenue of the lines **with** a known cost, from
-  `report_sales_by_product_shop`). Lines without a cost snapshot are counted and shown
-  ("2 líneas sin coste (fuera del margen)"), and a shop with no costed line shows `s/d` instead of a
-  misleading percentage.
+- **Margin %** = margin / revenue of the lines **with** a known cost, both unrounded from
+  `daily_costed_sales` and rounded once (`src/lib/margin.ts`, shared with Resumen and Cierre). Lines
+  without a cost snapshot are counted and shown ("2 líneas sin coste (fuera del margen)"), and a shop
+  with no costed line shows `s/d` instead of a misleading percentage.
 - **Unsold stock** is read from `v_shop_live_inventory` filtered to the sold product ids, in chunks of
   100 ids, ordered by `(product_id, shop_id)` and paginated with an exact count (`range` pages of
   1000 rows), so PostgREST's silent `max_rows` truncation can never drop rows.
