@@ -1,9 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CATEGORY_VISUAL } from "@/components/product/CategoryIcon";
 import { ProductTile, type ProductTileProps } from "@/components/product/ProductTile";
-import { CATEGORY_BRACKETS } from "@/lib/contracts";
 
 const render = (props: ProductTileProps) => renderToStaticMarkup(createElement(ProductTile, props));
 /** Intl separates the amount from "€" with a no-break space. */
@@ -16,10 +14,10 @@ afterEach(() => {
 });
 
 describe("ProductTile without a photo", () => {
-  it("shows the name under the category strip, with the price card", () => {
+  it("shows the name with the price card, and no category colour", () => {
     const html = plain(render({ size: "card", name: "Acelga", category: "Hortaliza", imageUrl: null, pricePerKg: 1.89 }));
     expect(html).toContain(">Acelga</p>");
-    expect(html).toContain(CATEGORY_VISUAL.Hortaliza.strip);
+    expect(html).not.toMatch(/bg-cat-|h-1\.5/);
     expect(html).toContain("bg-pizarra");
     expect(html).toContain(">1,89</span>");
     expect(html).toContain(">€/kg</span>");
@@ -30,7 +28,6 @@ describe("ProductTile without a photo", () => {
   it("treats an unsafe URL as no photo", () => {
     const html = render({ size: "card", name: "Nuez", category: "Frutos Secos", imageUrl: "javascript:alert(1)", pricePerKg: 7.9 });
     expect(html).not.toContain("<img");
-    expect(html).toContain(CATEGORY_VISUAL["Frutos Secos"].strip);
     expect(html).toContain(">Nuez</p>");
   });
 
@@ -49,19 +46,11 @@ describe("ProductTile without a photo", () => {
     expect(html).not.toContain("€/kg");
   });
 
-  it("renders a thumb as the strip and the category glyph only (no name, no price card)", () => {
+  it("renders a thumb as the category glyph only (no name, no price card)", () => {
     const html = render({ size: "thumb", name: "Patata", category: "Verdura", imageUrl: null });
-    expect(html).toContain(CATEGORY_VISUAL.Verdura.strip);
     expect(html).toContain("<svg");
     expect(html).not.toContain("Patata");
     expect(html).not.toContain("€/kg");
-  });
-
-  it("has a strip colour for every category", () => {
-    for (const category of CATEGORY_BRACKETS) {
-      const html = render({ size: "card", name: "X", category, imageUrl: null });
-      expect(html, category).toContain(CATEGORY_VISUAL[category].strip);
-    }
   });
 });
 
@@ -71,7 +60,6 @@ describe("ProductTile with a photo", () => {
     expect(html).toContain('src="/img/acelga.jpg"');
     expect(html).toContain(">1,89</span>");
     expect(html).not.toContain("Acelga");
-    expect(html).not.toContain(CATEGORY_VISUAL.Hortaliza.strip);
     expect(html).not.toContain("grayscale");
   });
 
@@ -82,25 +70,20 @@ describe("ProductTile with a photo", () => {
     expect(html).not.toContain("bg-pizarra");
   });
 
-  it("mutes a sold-out tile without a photo: grey strip, grey price card, muted name", () => {
+  it("mutes a sold-out tile without a photo: grey price card, muted name", () => {
     const html = render({ size: "card", name: "Acelga", category: "Hortaliza", imageUrl: null, pricePerKg: 1.89, promo: true, soldOut: true });
-    expect(html).not.toContain(CATEGORY_VISUAL.Hortaliza.strip);
     expect(html).not.toContain("bg-cartel");
     expect(html).toContain("text-ink-muted");
     expect(html).toContain(">OFERTA</span>");
   });
 
-  it("steps long names down a size so they fit two lines", () => {
+  it("sets the name at 20 px and steps long names down so they fit two lines", () => {
     const size = (name: string, promo = false) =>
-      render({ size: "card", name, category: "Otros", imageUrl: null, promo }).match(/<p class="cartel[^"]*?\s(text-(?:base|lg|xl|2xl|3xl))\b/)?.[1];
-    expect(size("Naranja")).toBe("text-3xl");
-    expect(size("Espárrago Triguero")).toBe("text-2xl");
-    expect(size("Espárrago Blanco de Navarra")).toBe("text-xl");
+      render({ size: "card", name, category: "Otros", imageUrl: null, promo }).match(/<p class="cartel[^"]*?\s(text-(?:base|lg|xl))\b/)?.[1];
+    expect(size("Naranja")).toBe("text-xl");
+    expect(size("Lechuga Iceberg", true)).toBe("text-xl");
     expect(size("Borraja de la Huerta de Zaragoza")).toBe("text-lg");
     expect(size("Aceituna Negra de Aragón Arrugada en Aceite")).toBe("text-base");
-    // The OFERTA card is taller than the plain one.
-    expect(size("Lechuga Iceberg")).toBe("text-3xl");
-    expect(size("Lechuga Iceberg", true)).toBe("text-2xl");
   });
 
   it("goes through /_next/image only for this project's product-images bucket", () => {

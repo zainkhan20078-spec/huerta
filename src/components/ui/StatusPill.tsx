@@ -8,11 +8,11 @@ export type StatusTone = "ok" | "warn" | "error" | "neutral";
 
 const TONE: Record<StatusTone, Tone> = { ok: "ok", warn: "warn", error: "alert", neutral: "neutral" };
 
-/** All well: a dot and green words, no box, so the normal state stays quiet. */
+/** All well: muted words, no dot and no box, so the normal state stays quiet (colour means state). */
 function QuietStatus({ children, className, icon }: { children: ReactNode; className?: string; icon?: ReactNode }) {
   return (
-    <span role="status" aria-live="polite" className={cn("num inline-flex items-center gap-2 text-sm font-semibold text-primary-press [&>svg]:size-4", className)}>
-      {icon ?? <span className="size-2.5 shrink-0 rounded-full bg-primary" aria-hidden />}
+    <span role="status" aria-live="polite" className={cn("num inline-flex items-center gap-2 text-sm font-semibold text-ink-muted [&>svg]:size-4 [&>svg]:shrink-0", className)}>
+      {icon}
       {children}
     </span>
   );
@@ -20,8 +20,8 @@ function QuietStatus({ children, className, icon }: { children: ReactNode; class
 
 /**
  * Live status for top bars, e.g. "En línea y al día" / "Sin conexión: 1 venta por enviar":
- * screen readers announce it when it changes. Without an icon it shows a dot. "ok" is quiet
- * text; anything that needs attention is a tinted pill.
+ * screen readers announce it when it changes. "ok" is quiet text; anything that needs attention
+ * is a tinted pill, with a dot when it has no icon.
  */
 export function StatusPill({ tone, children, icon, className }: { tone: StatusTone; children: ReactNode; icon?: ReactNode; className?: string }) {
   if (tone === "ok") {

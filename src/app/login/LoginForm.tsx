@@ -31,7 +31,7 @@ export function LoginForm({ next, heading, detail }: { next: string | null; head
 
   return (
     <div className="flex w-full max-w-72 flex-col items-center gap-6">
-      <BrandMark size="md" />
+      <BrandMark height={36} />
       <div className="text-center">
         <h1 className="text-2xl font-bold">{heading}</h1>
         {detail && <p className="text-lg text-ink-muted">{detail}</p>}

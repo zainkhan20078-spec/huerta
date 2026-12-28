@@ -1,10 +1,10 @@
 @import "tailwindcss";
 
 /*
- * Huerta design tokens (see ARCHITECTURE.md §8). "El cartel": the one loud element is the price
- * card, as in a frutería; everything else stays quiet. Light only, no gradients, no
- * glassmorphism, no backdrop blur. Colour means state: green go or saved, red stopped, amber
- * check, yellow offer.
+ * Huerta design tokens (see ARCHITECTURE.md §8). One idea: Huerta shows its sums. On the till
+ * the price card is loud, on the owner's screens the day's sum; everything else is quiet. Light
+ * only, no gradients, no glassmorphism, no backdrop blur. Colour means state: green the next
+ * step or saved, red stopped, amber needs a look, yellow OFERTA. Categories have no colour.
  */
 @theme {
   /* Canvas, cards, borders and ink. Spec §S6 pins canvas, surface, line, primary and alert. */
@@ -37,13 +37,6 @@
   /* OFERTA price card and badge. To bring back the red badge: #dc2626 and #ffffff. */
   --color-cartel: #ffd21f;
   --color-on-cartel: #18181b;
-
-  /* Category strip of tiles without a photo. No red, so a tile never reads as a problem. */
-  --color-cat-fruta: #e8710a;
-  --color-cat-verdura: #3f7d2c;
-  --color-cat-hortaliza: #6b3f7a;
-  --color-cat-frutos-secos: #8a5a2b;
-  --color-cat-otros: #71717a;
 
   --color-scrim: rgb(9 9 11 / 0.72);
 
@@ -96,9 +89,9 @@
   /* 16 px: body copy, md buttons and segments, md pills. */
   --text-base: 1rem;
   --text-base--line-height: calc(1.5 / 1);
-  /* 18 px: till body copy, tile and ticket names, card headings (h3), lg buttons and segments. */
+  /* 18 px: keys and navigation, ticket lines, card headings (h3). 24 px line. */
   --text-lg: 1.125rem;
-  --text-lg--line-height: calc(1.75 / 1.125);
+  --text-lg--line-height: calc(1.5 / 1.125);
   /* 20 px: section headings (h2), modal titles, xl buttons, md inputs. */
   --text-xl: 1.25rem;
   --text-xl--line-height: calc(1.75 / 1.25);
@@ -127,6 +120,8 @@
 
 :root {
   color-scheme: light;
+  /* Height of the public demo's strip; 0 everywhere else. DemoBanner sets it while it shows. */
+  --demo-strip: 0px;
 }
 
 html,
@@ -177,4 +172,12 @@ input[type="number"] {
 :focus-visible {
   outline: 3px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+/* A press shrinks a key by 2 % for 75 ms; with reduced motion it stays still. */
+@media (prefers-reduced-motion: reduce) {
+  :active {
+    scale: none !important;
+    transform: none !important;
+  }
 }

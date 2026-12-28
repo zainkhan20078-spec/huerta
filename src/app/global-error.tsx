@@ -14,8 +14,8 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
         <title>Error · Huerta</title>
         <ErrorScreen
           fullPage
-          title="Algo ha fallado"
-          message="No se ha podido cargar la aplicación. Inténtalo de nuevo: lo guardado en este dispositivo no se pierde."
+          title="No se ha podido cargar la aplicación"
+          message="Lo guardado en este dispositivo no se pierde. Vuelve a intentarlo."
           error={error}
           retry={retry}
           homeHref="/"
