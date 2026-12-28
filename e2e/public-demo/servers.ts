@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 /** The two servers of playwright.demo.config.ts: different ports of localhost, so a browser sends both the same cookies. */
 const FIRST_PORT = Number(process.env.DEMO_TEST_PORT ?? 3200);
@@ -8,6 +8,9 @@ export const DEMO_SERVERS = [FIRST_PORT, FIRST_PORT + 1].map((port) => ({ port, 
 /** What a server has complained about so far. */
 export const problemsLogged = (log: string): string[] =>
   readFileSync(log, "utf8").split("\n").filter((line) => /"level":"(warn|error)"|\bError\b|failed to/.test(line));
+
+/** Where Next keeps on disk what it renders or fetches while it runs. In CI the folder is read-only; this shows it on any computer. */
+export const keptOnDisk = (): string[] => ["server/route-cache", "cache"].filter((folder) => existsSync(`.next/standalone/.next/${folder}`));
 
 /** What a real shop's project holds. The servers get all of it, and must not use any of it. */
 export const SHOP_KEYS = {
