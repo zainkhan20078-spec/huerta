@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page, Response } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { enableScaleSimulator, findProduct, inventory, nextPost, openTill, productButton, serverStock, ticket, TILL_SYNC_TIMEOUT, weighAndTap } from "./support/till";
+import { enableScaleSimulator, findProduct, inventory, nextPost, openTill, productButton, serverStock, ticket, TILL_SYNC_TIMEOUT, weighAndTap, showAllProducts } from "./support/till";
 
 /**
  * "Funciones" (/admin/ajustes) end to end: the owner stops selling on the tablets (he sells on
@@ -96,6 +96,7 @@ test("every till off: the open ticket is finished, waste and stock keep working,
     await till.reload();
     await expect(till.getByText("La caja está apagada en esta tablet: aquí no se vende.")).toBeVisible();
     await expect(till.getByRole("radio", { name: "Merma" })).toBeChecked();
+    await showAllProducts(till);
     const lechuga = await serverStock(till, 1, "Lechuga");
     await productButton(till, "Lechuga").click();
     const typed = till.getByRole("dialog", { name: "Peso de Lechuga" });
