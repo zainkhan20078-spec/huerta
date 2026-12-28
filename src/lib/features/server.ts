@@ -11,13 +11,14 @@ import { callRpc, rpcAppError } from "@/lib/supabase/rpc-errors";
 import { getServiceClient, type ServiceClient } from "@/lib/supabase/server";
 import { DbInt } from "@/lib/supabase/values";
 import { FEATURES, isFeatureKey, type FeatureKey } from "./registry";
-import { changeProblem, FeatureOverrideSchema, isOn, WHEN_UNKNOWN, type FeatureChange, type FeatureOverride } from "./resolve";
+import { changeProblem, FeatureOverrideSchema, isOn, overridesAt, WHEN_UNKNOWN, type FeatureChange, type FeatureOverride } from "./resolve";
 
 /**
  * Server side of the feature switches.
  *
  *   await requireFeature("waste", shopId);        // routes and actions: 403 FEATURE_OFF
  *   if (await featureOn("nightly_report")) …      // jobs and messages
+ *   await requireFeatureAt("waste", shopId, occurredAt);  // an entry a tablet had queued
  *
  * Reading never fails: when the database cannot say, the last switches read by this server
  * are used, and before any were read, the registry's defaults (with the till on). Only the public
@@ -85,8 +86,8 @@ async function readStored(client: ServiceClient): Promise<FeatureOverride[]> {
 }
 
 /** The menu "Funciones": revision, stored overrides (with the installation's defaults) and their newest changes. Throws. */
-export function loadFeatureMenu(historyLimit: number): Promise<FeatureMenu> {
-  return callRpc(getServiceClient(), "feature_settings_snapshot", { p_history: historyLimit }, MenuSchema);
+export function loadFeatureMenu(historyLimit: number, db: ServiceClient = getServiceClient()): Promise<FeatureMenu> {
+  return callRpc(db, "feature_settings_snapshot", { p_history: historyLimit }, MenuSchema);
 }
 
 /**
@@ -128,6 +129,20 @@ export function featureOffError(key: FeatureKey): AppError {
 /** 403 FEATURE_OFF unless the feature works (in `shopId`, for a per-shop one). */
 export async function requireFeature(key: FeatureKey, shopId: ShopId | null = null): Promise<void> {
   if (!(await featureOn(key, shopId))) throw featureOffError(key);
+}
+
+/** Changes of the history read to look back: far more than a week of them. */
+const LOOK_BACK_CHANGES = 200;
+
+/**
+ * For what a tablet queued: 403 FEATURE_OFF only if the feature was off when the entry was made
+ * and is off now. What somebody recorded before the owner switched it off is not lost. When the
+ * history cannot be read this throws (503), so the tablet tries again later.
+ */
+export async function requireFeatureAt(key: FeatureKey, shopId: ShopId | null, at: Date, db?: ServiceClient): Promise<void> {
+  if (isOn(await loadFeatureOverrides(db), key, shopId)) return;
+  const menu = await loadFeatureMenu(LOOK_BACK_CHANGES, db);
+  if (!isOn(overridesAt(menu.overrides, menu.changes, at), key, shopId)) throw featureOffError(key);
 }
 
 // ---------------------------------------------------------------------------

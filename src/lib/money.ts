@@ -1,3 +1,5 @@
+import type { IvaRate } from "./contracts";
+
 /**
  * Money & weight arithmetic shared by client and server.
  *
@@ -16,11 +18,14 @@ export const MARKUP_PRESETS = [
 ] as const;
 
 /**
- * What the shops pay on top of the invoice price: 4 % IVA + 0,5 % recargo de equivalencia.
- * Mirrors private.true_cost_per_kg() (tests/sql/true-cost.test.ts). Products at 10 % IVA
- * (1,4 % recargo) are NOT handled: their cost would be understated.
+ * What the shops pay on top of the invoice price, in ‰: IVA + recargo de equivalencia
+ * (4 + 0,5 · 10 + 1,4 · 21 + 5,2). The one place in TypeScript; private.tax_per_mille() is the
+ * one in SQL, and tests/sql/money-parity.test.ts compares them. Food rates have changed by decree.
  */
-export const COST_SURCHARGE_PERCENT = 4.5;
+export const TAX_PER_MILLE: Readonly<Record<IvaRate, number>> = { 4: 45, 10: 114, 21: 262 };
+
+/** The surcharge at 4 % IVA, for the texts of screens that do not know a product's own rate yet. */
+export const COST_SURCHARGE_PERCENT = TAX_PER_MILLE[4] / 10;
 
 export const MAX_PRICE_PER_KG = 999.99;
 export const MAX_COST_PER_KG = 999.9999;
@@ -52,19 +57,23 @@ function toMicroEuros(costPerKg: number): number {
  * (ex tax); each one works on trueCostPerKg() of it. Do not pass an already taxed cost.
  */
 
-/** Printed cost €/kg -> cost with IVA + recargo, 4 decimals half-up (exact integer math). */
+/** Printed cost (€/kg or € per unit) -> cost with IVA + recargo, 4 decimals half-up (exact integer math). */
+export function trueCost(cost: number, iva: IvaRate): number {
+  return Math.round((toMicroEuros(cost) * (1000 + TAX_PER_MILLE[iva])) / 1000) / 10_000;
+}
+
+/** trueCost() at 4 %. Prefer trueCost() with the product's own rate. */
 export function trueCostPerKg(costPerKg: number): number {
-  const perMille = 1000 + Math.round(COST_SURCHARGE_PERCENT * 10); // 1045
-  return Math.round((toMicroEuros(costPerKg) * perMille) / 1000) / 10_000;
+  return trueCost(costPerKg, 4);
 }
 
 /**
  * Retail €/kg = true cost €/kg × (1 + markup/100), rounded half-up to cents.
  * Integer arithmetic: cost in 1e-4 € × factor in 1e-4 units -> 1e-8 € -> cents.
  */
-export function applyMarkup(costPerKg: number, markupPercent: number): number {
+export function applyMarkup(costPerKg: number, markupPercent: number, iva: IvaRate = 4): number {
   if (costPerKg < 0) throw new RangeError("costPerKg must be >= 0");
-  const costU = toMicroEuros(trueCostPerKg(costPerKg)); // 1e-4 €
+  const costU = toMicroEuros(trueCost(costPerKg, iva)); // 1e-4 €
   const factorU = Math.round(Number(((100 + markupPercent) * 100).toFixed(6))); // 1e-4 (10000 = ×1.00)
   if (factorU < 0) return 0;
   const cents = Math.round((costU * factorU) / 1_000_000); // (1e-4 × 1e-4) € = 1e-8 € ; /1e6 -> 1e-2 €
@@ -75,15 +84,15 @@ export function applyMarkup(costPerKg: number, markupPercent: number): number {
  * Markup % implied by a retail price: (price / true cost − 1) × 100, 2 decimals.
  * Returns null when cost is 0 (markup undefined).
  */
-export function markupFromPrice(costPerKg: number, pricePerKg: number): number | null {
+export function markupFromPrice(costPerKg: number, pricePerKg: number, iva: IvaRate = 4): number | null {
   if (!(costPerKg > 0)) return null;
-  return roundHalfUp((pricePerKg / trueCostPerKg(costPerKg) - 1) * 100, 2);
+  return roundHalfUp((pricePerKg / trueCost(costPerKg, iva) - 1) * 100, 2);
 }
 
 /** Gross margin on price: (price − true cost) / price × 100, 2 decimals. Null when price is 0. */
-export function grossMarginPercent(costPerKg: number, pricePerKg: number): number | null {
+export function grossMarginPercent(costPerKg: number, pricePerKg: number, iva: IvaRate = 4): number | null {
   if (!(pricePerKg > 0)) return null;
-  return roundHalfUp(((pricePerKg - trueCostPerKg(costPerKg)) / pricePerKg) * 100, 2);
+  return roundHalfUp(((pricePerKg - trueCost(costPerKg, iva)) / pricePerKg) * 100, 2);
 }
 
 /** line_total = round((grams / 1000) × price_per_kg, 2), exact integer math. Mirrors record_sale(). */
@@ -93,6 +102,28 @@ export function lineTotal(grams: number, pricePerKg: number): number {
   // grams × cents / 1000 = cents (exact rational); half-up on positive values.
   const cents = Math.round((grams * priceCents) / 1000);
   return cents / 100;
+}
+
+/** "units por price €". */
+export interface Offer {
+  units: number;
+  price: number;
+}
+
+/** What `units` cost: groups of N at the offer, the rest at the unit price. Mirrors private.offer_total(). */
+export function offerTotal(units: number, unitPrice: number, offer: Offer | null): number {
+  if (!Number.isInteger(units) || units < 0) throw new RangeError("units must be a non-negative integer");
+  if (offer === null) return (units * toCents(unitPrice)) / 100;
+  return (Math.floor(units / offer.units) * toCents(offer.price) + (units % offer.units) * toCents(unitPrice)) / 100;
+}
+
+/**
+ * The price per unit to key into a scale for an offer: rounded down to the cent, so nobody pays
+ * more than the sign says. `exact` is false when N units then cost less than the offer.
+ */
+export function scaleOfferPrice(offer: Offer): { price: number; exact: boolean } {
+  const cents = toCents(offer.price);
+  return { price: Math.floor(cents / offer.units) / 100, exact: cents % offer.units === 0 };
 }
 
 /** Sum of € amounts without float drift. */
@@ -182,6 +213,9 @@ export interface CountWords {
 
 /** The crates every screen counts: "1 caja", "2 cajas". */
 export const CRATE_WORDS = { one: "caja", other: "cajas" } as const;
+
+/** Goods sold by unit: "1 ud", "36 uds". */
+export const UNIT_WORDS = { one: "ud", other: "uds" } as const;
 
 /** The form of the noun for `value` (Spanish plural rules): 1 -> "caja"; 0, 2 and 1234 -> "cajas". */
 export function pluralWord(value: number, forms: CountWords): string {

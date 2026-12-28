@@ -13,11 +13,11 @@ import type { ReviewItem } from "./review";
 export const REPORT_TIME = "21:30";
 
 /** High waste: at least this much… */
-export const HIGH_WASTE_MIN: Record<Unit, number> = { g: 500 };
+export const HIGH_WASTE_MIN: Record<Unit, number> = { g: 500, unit: 1 };
 /** …and more than this share of what was there to sell (opening + received + transfers in). */
 export const HIGH_WASTE_PERCENT = 5;
 /** Sold out: at most this much left in a shop that sold the product that day. */
-export const SOLD_OUT_MAX: Record<Unit, number> = { g: 99 };
+export const SOLD_OUT_MAX: Record<Unit, number> = { g: 99, unit: 0 };
 
 /** One shop's figures of one product, or their sum over shops or products. */
 export interface Figures {

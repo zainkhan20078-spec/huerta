@@ -9,7 +9,7 @@ import { FEATURE_KEYS, FEATURES, KEEP_ONE, PAYMENT_FEATURE, type FeatureKey, typ
  * A shop's value: the owner's override for the shop, else for every shop, else the default
  * of this installation (a `baseline` row), else the registry's default.
  * A feature works when it is on and everything it requires works (in the same shop).
- * Locked features are always on. Overrides of unknown keys or shops change nothing.
+ * Locked features are always on; one still being built (`pending`) is off, whatever is stored. Overrides of unknown keys or shops change nothing.
  */
 
 export const FeatureOverrideSchema = z.object({
@@ -90,6 +90,7 @@ export function switchValue(overrides: readonly FeatureOverride[], key: FeatureK
  */
 export function isOn(overrides: readonly FeatureOverride[], key: FeatureKey, shopId: ShopId | null = null): boolean {
   const spec = FEATURES[key];
+  if (spec.pending) return false;
   if (spec.perShop && shopId === null) return SHOP_IDS.some((shop) => isOn(overrides, key, shop));
   if (!switchValue(overrides, key, shopId)) return false;
   return (spec.requires ?? []).every((dependency) => isOn(overrides, dependency, shopId));
@@ -122,6 +123,27 @@ export function keepOneAdditions(overrides: readonly FeatureOverride[], changes:
       return turnsOn && ruleBroken(next, rule, shop);
     }).map((shop) => ({ key: ruleMembers(rule)[0], shop_id: shop, enabled: true })),
   );
+}
+
+/** One change of the owner, as the history has it. */
+export interface PastChange {
+  id: number;
+  key: string;
+  shop_id: number | null;
+  /** What was stored before it; null = the default. */
+  old_enabled: boolean | null;
+  changed_at: string;
+}
+
+/** The overrides as they were at `at`: every later change is taken back, the newest first. */
+export function overridesAt(overrides: readonly FeatureOverride[], changes: readonly PastChange[], at: Date): FeatureOverride[] {
+  let past = [...overrides];
+  for (const c of [...changes].sort((a, b) => b.id - a.id)) {
+    if (Date.parse(c.changed_at) <= at.getTime()) continue;
+    past = past.filter((o) => o.baseline || o.key !== c.key || o.shop_id !== c.shop_id);
+    if (c.old_enabled !== null) past.push({ key: c.key, shop_id: c.shop_id, enabled: c.old_enabled });
+  }
+  return past;
 }
 
 export interface ChangeProblem {

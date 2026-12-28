@@ -11,9 +11,10 @@ import { useMutation } from "@/hooks/useMutation";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import { PAYMENT_METHOD_LABELS, type ActionResult } from "@/lib/contracts";
 import { log } from "@/lib/log";
-import { formatCount, formatEur, lineTotal, sumEur } from "@/lib/money";
+import { formatCount, formatEur, sumEur } from "@/lib/money";
 import { retryReport, type RetryReport } from "@/lib/offline/sync-status";
 import type { FailedSale } from "@/lib/offline/sale-store";
+import { saleItemTotal } from "@/lib/pos/sale-items";
 import { formatDateMadrid, formatTimeMadrid } from "@/lib/time";
 
 const RETRY_FAILED = "No se pudo reintentar esta venta en este dispositivo.";
@@ -30,7 +31,7 @@ async function onDevice<T>(operation: () => Promise<T>, message: string): Promis
 }
 
 function saleTotal(s: FailedSale): number {
-  return sumEur(s.request.items.map((i) => lineTotal(i.grams_sold, i.price_per_kg)));
+  return sumEur(s.request.items.map(saleItemTotal));
 }
 
 /** Sales the server rejected for good, kept on this device: retry or discard each one. Mount it only while open. */

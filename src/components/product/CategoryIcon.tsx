@@ -1,4 +1,4 @@
-import { Apple, Carrot, LeafyGreen, Nut, Package, type LucideIcon } from "lucide-react";
+import { Apple, Carrot, CupSoda, LeafyGreen, Nut, Package, type LucideIcon } from "lucide-react";
 import type { CategoryBracket } from "@/lib/contracts";
 
 /**
@@ -12,6 +12,7 @@ export const CATEGORY_ICON: Record<CategoryBracket, LucideIcon> = {
   Hortaliza: Carrot,
   "Frutos Secos": Nut,
   Otros: Package,
+  Envasados: CupSoda,
 };
 
 /** Category glyph (decorative: the category name is always written next to it). */

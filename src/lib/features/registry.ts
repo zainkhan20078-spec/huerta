@@ -74,6 +74,11 @@ export interface FeatureSpec<K extends string = string> {
   /** Switching it off leaves these working: the confirmation names the ones that are on. */
   keepsWorking?: readonly K[];
   keepOne?: KeepOneRule;
+  /**
+   * Agreed, not finished: it counts as off whatever is stored, and the menu leaves it out. Whoever
+   * finishes the feature removes this line in the same change.
+   */
+  pending?: true;
 }
 
 const definitions = {
@@ -163,6 +168,33 @@ const definitions = {
     perShop: false,
     affectsTills: true,
   },
+  scale_sales: {
+    name: "Ventas de la balanza",
+    description: "Al cerrar, apunta el total de cada balanza de una tienda que no cobra en la tablet.",
+    group: "caja",
+    defaultOn: true,
+    perShop: true,
+    affectsTills: true,
+    pending: true,
+  },
+  cash_count: {
+    name: "Contar el dinero",
+    description: "Al cerrar, cuenta el dinero de la caja y dice si cuadra.",
+    group: "caja",
+    defaultOn: true,
+    perShop: true,
+    affectsTills: true,
+    pending: true,
+  },
+  scale_price_list: {
+    name: "Precios nuevos para la balanza",
+    description: "Enseña en la tablet los precios que faltan por poner en la balanza.",
+    group: "caja",
+    defaultOn: true,
+    perShop: true,
+    affectsTills: true,
+    pending: true,
+  },
   pin_access: {
     name: "Acceso con PIN",
     description: "Pide el PIN antes de abrir una caja o las pantallas del encargado.",
@@ -207,6 +239,24 @@ const definitions = {
     requires: ["other_shop_stock"],
     affectsTills: true,
   },
+  shelf_count: {
+    name: "Qué queda",
+    description: "Al cerrar, cuenta unos pocos productos y corrige el stock.",
+    group: "stock",
+    defaultOn: true,
+    perShop: true,
+    affectsTills: true,
+    pending: true,
+  },
+  packaged_goods: {
+    name: "Envasados por unidades",
+    description: "Lleva en unidades y cajas lo que no se pesa.",
+    group: "stock",
+    defaultOn: true,
+    perShop: false,
+    affectsTills: true,
+    pending: true,
+  },
   stock_ledger: {
     name: "Registro del stock",
     description: "Apunta cada entrada, venta, traspaso y merma: el stock es su suma.",
@@ -238,6 +288,24 @@ const definitions = {
     group: "compras",
     defaultOn: true,
     perShop: false,
+  },
+
+  purchase_check: {
+    name: "Último coste y cajas pendientes",
+    description: "Enseña al poner precio lo que costó la última vez, y las cajas que faltan por llegar.",
+    group: "compras",
+    defaultOn: true,
+    perShop: false,
+    pending: true,
+  },
+  buy_budget: {
+    name: "Presupuesto del pedido",
+    description: "Suma el pedido en euros y lo compara con tu presupuesto.",
+    group: "compras",
+    defaultOn: true,
+    perShop: false,
+    requires: ["tomorrow_buying"],
+    pending: true,
   },
 
   // ---- Cierre e informes ---------------------------------------------------
@@ -304,8 +372,8 @@ export type FeatureKey = keyof typeof definitions;
 
 export const FEATURES: Readonly<Record<FeatureKey, FeatureSpec<FeatureKey>>> = definitions;
 
-/** Registry order: the order of the menu. */
-export const FEATURE_KEYS = Object.keys(definitions) as FeatureKey[];
+/** Every feature that is built, in registry order: the order of the menu. */
+export const FEATURE_KEYS = (Object.keys(definitions) as FeatureKey[]).filter((key) => FEATURES[key].pending !== true);
 
 export function isFeatureKey(key: unknown): key is FeatureKey {
   return typeof key === "string" && Object.hasOwn(definitions, key);

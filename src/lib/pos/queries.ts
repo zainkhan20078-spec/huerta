@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import type { Session } from "@/lib/auth/session";
-import { ProductSchema, StockTransferSchema, type Product, type StockTransfer } from "@/lib/contracts";
+import { ProductSchema, StockTransferSchema, type InventoryRow, type Product, type StockTransfer } from "@/lib/contracts";
 import { AppError } from "@/lib/errors";
 import { overridesInForce } from "@/lib/features/server";
 import { withholdFromTill } from "@/lib/features/till";
@@ -68,10 +68,22 @@ async function loadRecentTransfers(db: ServiceClient, session: Session, now: Dat
   return readRows("stock_transfers.recent", z.array(StockTransferSchema), await query);
 }
 
+/**
+ * Goods sold by unit are left out until the till says it can read them. A page opened before they
+ * existed cannot, and one unreadable product fails its whole poll: no stock and no price updates.
+ */
+function weighedOnly(products: readonly Product[], rows: InventorySnapshot["rows"]): { products: Product[]; inventory: InventoryRow[] } {
+  const byUnit = new Set(rows.flatMap((row) => ("remaining_units" in row ? [row.product_id] : [])));
+  return {
+    products: products.filter((p) => !byUnit.has(p.id) && p.category_bracket !== "Envasados"),
+    inventory: rows.flatMap((row) => ("remaining_grams" in row ? [row] : [])),
+  };
+}
+
 export async function loadPosInventory(db: ServiceClient, session: Session, now: Date): Promise<PosInventoryResponse> {
   const [products, snapshot, transfers] = await Promise.all([loadActiveProducts(db), loadInventorySnapshot(db), loadRecentTransfers(db, session, now)]);
   const shared = snapshot.features?.overrides;
   const overrides = overridesInForce(shared);
-  const data = { products, inventory: snapshot.rows, max_ledger_id: snapshot.max_ledger_id, transfers };
+  const data = { ...weighedOnly(products, snapshot.rows), max_ledger_id: snapshot.max_ledger_id, transfers };
   return { ...withholdFromTill(data, session, overrides), ...(shared === undefined ? {} : { features: overrides }) };
 }

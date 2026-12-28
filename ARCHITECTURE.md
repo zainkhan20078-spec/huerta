@@ -89,6 +89,8 @@ src/lib/                      shared and server code
   errors.ts, http.ts, actions.ts, log.ts, env.ts      the server bases (§4)
   contracts.ts                Zod schemas and limits shared by browser and server
   money.ts, time.ts, shops.ts, images.ts, cn.ts       pure helpers (client-safe)
+  quantity.ts, stock.ts, shop-day.ts   kilos or units; what a person sees as stock; what is known of a shop's day
+  closing/                    what a tablet queues besides sales: events, questions, the closing's data, its clock
   auth/                       sessions, PIN limiter, page guards, bearer secrets
   supabase/                   service client, readRows/DbError, callRpc/RPC_ERRORS, DbNum/DbInt/DbId, generated types
   client/                     browser-only: requestJson, AI uploads, image compression, draft edits
@@ -107,7 +109,8 @@ scripts/                      gen-db-types.mjs, demo-reset.mjs, lib/schema.mjs (
                               build-public-demo.mjs, serve-public-demo.mjs, check-build.mjs (§10), check-calendar.mjs
 design/demo-artwork/          the source of the product pictures of the demos (its STYLE.md says how to draw one)
 tests/                        Vitest: api/, app/, auth/, lib/, pos/, admin/, ai/, automation/, features/, ui/, ops/,
-                              sql/, demo/, public-demo/; support/ holds the shared helpers, load/ the simulations (§9)
+                              sql/, demo/, public-demo/; pg/ needs a real PostgreSQL (CI); fixtures/ holds cases SQL and
+                              TypeScript share, support/ the shared helpers, load/ the simulations (§9)
 e2e/                          Playwright suite against the demo backend (§9; support/ holds the fixtures);
                               public-demo/ is the hosted demo's own (§10)
 .github/workflows/            CI (ci.yml), e2e (e2e.yml) and the weekly holiday-calendar check (calendar.yml)
@@ -218,7 +221,10 @@ missing variable stops the deploy instead of the first sale. `GET /api/health` p
 (docs/OPERATIONS.md §1).
 
 ### 4.6 HTTP API
-Shared Zod schemas live in `src/lib/contracts.ts` (and `src/lib/pos/schemas.ts`). Every error is the
+Shared Zod schemas live in `src/lib/contracts.ts` (and `src/lib/pos/schemas.ts`; what a tablet queues besides
+sales in `src/lib/closing/events.ts`). A sale line is weighed (`grams_sold`, `price_per_kg`) or by unit (`units_sold`,
+`unit_price` and the offer it was charged with). `sent_at` is the tablet's own time at each attempt: the server uses
+it to put a wrong clock right. Every error is the
 envelope of §4.1; 401/403 come from §5, a body that fails its schema is 400 `VALIDATION_ERROR`, and a
 database failure is 503 `DB_UNAVAILABLE` (§4.3; 503 `NOT_CONFIGURED` for missing variables). The till
 parks 4xx sales and retries 5xx ones.
@@ -273,6 +279,8 @@ and guard its call sites:
 loyalty_points: { name: "Puntos", description: "Suma puntos a cada venta; apagado, no se suman.", group: "caja", defaultOn: true, perShop: true, affectsTills: true },
 // route or action: 403 FEATURE_OFF when off
 await requireFeature("loyalty_points", shopId);
+// something a tablet had queued: judged by the switches as they were when it was made
+await requireFeatureAt("loyalty_points", shopId, occurredAt);
 // job or message
 if (await featureOn("loyalty_points")) …
 // component under a <FeaturesProvider>
@@ -472,7 +480,8 @@ Every screen allows pinch-zoom; `touch-action: manipulation` stops double-tap zo
 - `npm run check` is the gate, locally and in CI (`.github/workflows/ci.yml`, Node 24): `typecheck`,
   `lint` (0 warnings), `test` (Vitest), `db:types:check`, `build` with no env vars. CI also checks
   that a shop's build has nothing of the public demo in it, builds and tests that demo on Linux (§10),
-  and checks that pull requests only add migrations.
+  checks that pull requests only add migrations, and tries the stock ledger's locks on a real PostgreSQL 15
+  (`npm run test:pg`, skipped with a message where there is no server).
 - `npm run test:e2e`: Playwright against the demo backend. On a laptop it reuses (or starts) the
   `npm run dev:demo` server and writes to its `.demo/` data, in the installed Microsoft Edge; CI
   (`.github/workflows/e2e.yml`) starts its own server on a throwaway data folder, in Chromium
