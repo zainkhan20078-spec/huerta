@@ -6,7 +6,7 @@ import { brush, dots, glint, oval, smooth } from "../lib/shapes.mjs";
 import { mixed } from "../veg-lib.mjs";
 
 const art = {
-  ground: INK.paja,
+  ground: INK.salvia,
   draw(r) {
     const [x, y] = [512, 226];
     const at = (pts) => pts.map(([px, py, c]) => [x + px, y + py, c]);

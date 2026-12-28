@@ -27,13 +27,15 @@ function potato(r, id, at, rot, rx, ry, warmth) {
   const body = smooth(oval(at[0], at[1], rx, ry, { count: 11, rot, jitter: 0.045, r }));
   const lit = smooth(oval(at[0] - rx * 0.14, at[1] - ry * 0.16, rx * 0.95, ry * 0.9, { count: 11, rot, jitter: 0.03, r }));
   const box = [at[0] - rx, at[1] - rx, at[0] + rx, at[1] + rx];
+  // shallow eyes, a crease with one bud at its end; never two level with each other or paired
+  // buds, or the potato grows a face
   let eyes = "";
-  let lips = "";
-  // never two level with each other, or the potato grows a face
+  let shadows = "";
   for (const [ex, ey, turn] of [[-0.5, 0.12, -62], [0.14, 0.46, 24], [0.42, -0.38, 58]]) {
     const P = (pts) => place(pts, [at[0] + ex * rx, at[1] + ey * ry], rot + turn);
-    eyes += brush(P([[-17, 2], [-1, -6], [16, 1]]), (t) => 6 * Math.sin(Math.PI * t) + 0.8, 14);
-    lips += brush(P([[-13, 9], [0, 3], [12, 9]]), (t) => 6 * Math.sin(Math.PI * t), 10);
+    eyes += brush(P([[-14, 2], [-1, -5], [12, 1]]), (t) => 6 * Math.sin(Math.PI * t) + 0.8, 14);
+    eyes += pip(...P([[11, 0]])[0], 3.8, 3.2);
+    shadows += brush(P([[-10, 6], [0, 3], [9, 7]]), (t) => 6 * Math.sin(Math.PI * t), 10);
   }
   return [
     // the shadow it throws on its neighbour
@@ -47,7 +49,7 @@ function potato(r, id, at, rot, rx, ry, warmth) {
         ink(smooth(oval(at[0] - rx * 0.26, at[1] - ry * 0.3, rx * 0.5, ry * 0.32, { count: 11, rot, jitter: 0.22, r })), INK.coral, 'opacity="0.6"') +
         ink(dots(r, 26, box, [1.6, 2.8]), INK.arcilla, 'opacity="0.8"') +
         ink(dots(r, 34, box, [2, 3.6], (x, y) => Math.max(0, (x - at[0]) / rx + (y - at[1]) / ry - 0.1)), INK.granate) +
-        ink(lips, INK.coral) +
+        ink(shadows, INK.granate, 'opacity="0.6"') +
         ink(eyes, INK.vino),
     ),
   ].join("");

@@ -26,14 +26,15 @@ export default art;
 function finger(r, id, line, width, knobs, snapped) {
   const w = (t) => width * (0.96 + 0.13 * Math.sin(t * 13 + width));
   const points = spine(line, 60);
-  // stubby side knobs, each joined to the finger
+  // stubby side knobs, each joined to the finger and lit the same way
   const shoots = knobs.map(([at, side, long]) => {
     const p = points[Math.round(at * 60)];
     const h = w(p.t) / 2;
-    const to = [p.x - p.ty * side * h * 2 * long + p.tx * 16, p.y + p.tx * side * h * 2 * long + p.ty * 16];
-    return brush([[p.x, p.y], to], [width * 0.66, width * 0.5], 12);
+    const to = [p.x - p.ty * side * h * 1.7 * long + p.tx * 16, p.y + p.tx * side * h * 1.7 * long + p.ty * 16];
+    return [[p.x, p.y], to];
   });
-  const body = brush(line, w, 48) + shoots.join("");
+  const body = brush(line, w, 48) + shoots.map((s) => brush(s, [width * 0.66, width * 0.5], 12)).join("");
+  const lit = shoots.map((s) => brush(s.map(([x, y]) => [x - width * 0.09, y - width * 0.12]), [width * 0.44, width * 0.34], 12)).join("");
   // broken scale rings: short arcs from one edge or the other, never quite level
   let rings = "";
   for (let i = 4; i < 58; i += 5 + Math.floor(r() * 4)) {
@@ -67,7 +68,8 @@ function finger(r, id, line, width, knobs, snapped) {
     inside(
       `turmeric-${id}`,
       body,
-      ink(brush(line.map(([x, y]) => [x - width * 0.1, y - width * 0.14]), (t) => w(t) * 0.7, 48), INK.teja) +
+      ink(lit, INK.teja) +
+        ink(brush(line.map(([x, y]) => [x - width * 0.1, y - width * 0.14]), (t) => w(t) * 0.7, 48), INK.teja) +
         // flakes where the thin skin has rubbed away
         ink([0.2, 0.55, 0.82].map((t) => {
           const p = points[Math.round(t * 60)];

@@ -3,11 +3,11 @@
 // the green jelly it keeps round the seeds.
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
-import { brush, dots, glint, oval, smooth } from "../lib/shapes.mjs";
+import { brush, dots, glint, smooth } from "../lib/shapes.mjs";
 import { calyx, pip, plated, stalk } from "../veg-lib.mjs";
 
 const art = {
-  ground: INK.cream,
+  ground: INK.lavanda,
   draw(r) {
     return [whole(r, 524, 216, 228, 188), half(r, 664, 456, 150)].join("");
   },
@@ -44,18 +44,21 @@ function whole(r, cx, cy, rx, ry) {
     ];
   });
   const box = [cx - rx, cy - ry, cx + rx, cy + ry];
+  // the lower edge of the green, in the same units as the body
+  const cap = [[-1.2, -1.2], [1.2, -1.2], [1.2, -0.04], [0.82, 0], [0.7, 0.3], [0.56, 0.1], [0.24, 0.12], [0.14, 0.52], [-0.02, 0.56], [-0.12, 0.3], [-0.46, 0.14], [-0.6, 0.24], [-0.72, 0.42], [-0.86, 0.1], [-1.2, 0.08]];
   return [
     plated(
       "raf",
       body,
       INK.granate,
       ink(smooth(P(BODY.map(([x, y, c]) => [x * 0.95 - 0.06, y * 0.94 - 0.05, c]))), INK.rojo) +
-        // the green cap comes further down on the crest of each rib; the red climbs the grooves
-        ink(smooth(P([[-1.2, -1.2], [1.2, -1.2], [1.2, 0.02], [0.86, 0.1], [0.7, 0.46], [0.48, 0.12], [0.3, 0.3], [0.08, 0.58], [-0.14, 0.2], [-0.32, 0.22], [-0.6, 0.52], [-0.8, 0.12], [-1.2, 0.06]])), INK.verde) +
+        // the green cap comes further down on the crest of each rib; the red climbs the grooves,
+        // and between the two runs the thin brownish edge of the ripening
+        ink(smooth(P(cap.map(([x, y], i) => [x + (i % 3) * 0.02, y > -1 ? y + 0.05 + (i % 3) * 0.04 : y]))), INK.aceite) +
+        ink(smooth(P(cap)), INK.verde) +
         ink(smooth(P([[-1.2, -1.2], [0.5, -1.2], [0.3, -0.5], [-0.3, -0.16], [-0.7, -0.04], [-1.2, -0.1]])), INK.hoja) +
-        // where the two meet, patches of brown-olive that break up into freckles
-        ink([[0.72, 0.4], [0.06, 0.52], [-0.6, 0.46], [0.38, 0.22], [-0.24, 0.24], [-0.88, 0.14]].map(([x, y]) => smooth(oval(cx + x * rx, cy + y * ry, 26, 15, { count: 13, jitter: 0.42, r }))).join(""), INK.aceite) +
-        ink(dots(r, 110, box, [2, 4.4], (x, y) => Math.max(0, 1 - Math.abs((y - cy) / ry - 0.36 - Math.sin(x / 36) * 0.1) / 0.2)), INK.aceite) +
+        // freckles of green running on ahead into the red
+        ink(dots(r, 80, box, [2.2, 4.6], (x, y) => Math.max(0, 1 - Math.abs((y - cy) / ry - 0.42 - Math.sin(x / 30) * 0.16) / 0.2)), INK.verde) +
         // the ribs carry on through the red underside
         ink(
           [[[-0.84, -0.04], [-0.9, 0.12], [-0.86, 0.3]], [[-0.42, 0.36], [-0.42, 0.6], [-0.4, 0.84]], [[0.26, 0.38], [0.32, 0.6], [0.34, 0.86]], [[0.8, 0.08], [0.9, 0.2], [0.92, 0.34]]]

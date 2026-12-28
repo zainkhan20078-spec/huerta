@@ -6,7 +6,7 @@ import { brush, dots, spine } from "../lib/shapes.mjs";
 import { stalk } from "../veg-lib.mjs";
 
 const art = {
-  ground: INK.naranja,
+  ground: INK.lila,
   draw(r) {
     return [
       pepper(r, "c", [[806, 232], [788, 330], [714, 416], [686, 494], [630, 542]], 112),

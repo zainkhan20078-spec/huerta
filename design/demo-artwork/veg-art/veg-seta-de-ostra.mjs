@@ -58,8 +58,8 @@ function cap(r, i, [cx, cy], rx, ry, grey, turned) {
       mixed(shape(1.09, 2, -6), INK.cream, INK.indigo, grey + 0.16),
       ink(top, INK.cream),
       inside(`oyster-gills-${i}`, top, ink(shadows, INK.canela, 'opacity="0.85"') + ink(gills, INK.arcilla)),
-      // the stem carries on up under the gills and fades among them
-      ink(brush([[neck[0], neck[1]], P([[0, ry * 0.5]])[0].slice(0, 2), P([[-rx * 0.04, ry * 0.16]])[0].slice(0, 2)], [52, 4], 20), INK.paper),
+      // the stem carries on up under the gills, splitting away into them
+      ink([-0.16, 0, 0.14].map((u) => brush([neck, P([[u * rx * 0.3, ry * 0.56]])[0], P([[u * rx, ry * 0.04 + Math.abs(u) * ry]])[0]], [u ? 22 : 30, 2], 20)).join(""), INK.cream),
     ].join("");
   }
   return [

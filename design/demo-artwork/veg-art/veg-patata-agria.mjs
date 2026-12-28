@@ -30,12 +30,15 @@ function potato(r, id, at, rot, scale) {
   const rough = LONG.map(([x, y]) => [x + (r() - 0.5) * 10, y + (r() - 0.5) * 12]);
   const body = smooth(P(rough));
   const box = [at[0] - 230 * scale, at[1] - 200 * scale, at[0] + 230 * scale, at[1] + 200 * scale];
+  // shallow eyes: a short crease with one bud at its end, only a little darker than the skin.
+  // (A pair of buds under the crease reads as a face.)
   let eyes = "";
-  let lips = "";
-  for (const [ex, ey] of [[-140, -16], [-52, 34], [30, -48], [112, 18], [160, -30], [-8, 4]]) {
-    const E = (pts) => place(pts, P([[ex, ey]])[0], rot);
-    eyes += brush(E([[-19, 2], [-2, -8], [18, 1]]), (t) => 8 * Math.sin(Math.PI * t) + 0.8, 14);
-    lips += brush(E([[-13, 10], [0, 4], [12, 10]]), (t) => 6.5 * Math.sin(Math.PI * t), 10);
+  let shadows = "";
+  for (const [ex, ey, turn] of [[-140, -16, -58], [-52, 34, 26], [30, -48, -34], [112, 18, 74], [160, -30, 40], [-8, 4, -16]]) {
+    const E = (pts) => place(pts, P([[ex, ey]])[0], rot + turn);
+    eyes += brush(E([[-16, 2], [-2, -5], [14, 1]]), (t) => 6.5 * Math.sin(Math.PI * t) + 0.8, 14);
+    eyes += pip(...E([[13, 0]])[0], 4, 3.4);
+    shadows += brush(E([[-11, 6], [0, 3], [10, 7]]), (t) => 6 * Math.sin(Math.PI * t), 10);
   }
   // russet islands where the skin has roughened
   const island = (x, y, rx, ry) => smooth(P(oval(x, y, rx, ry, { count: 17, jitter: 0.32, r })));
@@ -48,7 +51,7 @@ function potato(r, id, at, rot, scale) {
       ink(smooth(P(oval(-40, -52, 100, 30, { count: 13, jitter: 0.24, r }))), INK.paja, 'opacity="0.75"') +
       ink(dots(r, 210, box, [1.6, 3.4]), INK.cuero) +
       ink(dots(r, 110, box, [1.8, 3.8], (x, y) => Math.max(0, (x - at[0]) / 190 + (y - at[1]) / 120 - 0.2)), INK.siena) +
-      ink(lips, INK.paja) +
+      ink(shadows, INK.canela) +
       ink(eyes, INK.siena),
   );
 }

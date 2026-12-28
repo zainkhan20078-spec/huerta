@@ -13,7 +13,7 @@ const DRIED = [
 ];
 
 const art = {
-  ground: INK.paja,
+  ground: INK.lavanda,
   draw(r) {
     const string = [[782, -40], [700, 44], [654, 150], [632, 270], [624, 380]];
     // [x, y on the string, swing, size], back ones first

@@ -48,19 +48,21 @@ function pumpkin(r, cx, cy) {
     .join("");
 }
 
-/** A slice from stalk to foot: rind, deep flesh, and seeds in their stringy hollow. */
+/** A slice from stalk to foot: rind, deep flesh, and seeds tangled in their stringy hollow. */
 function wedge(r, at, rot) {
   const P = (pts) => place(pts, at, rot);
   const outer = [[-204, -34, 1], [-170, 34], [-104, 82], [-16, 104], [78, 94], [154, 52], [200, -18, 1], [132, -34], [56, -40], [-30, -42], [-118, -40]];
   const layer = (fx, fy, dy) => smooth(P(outer.map(([x, y, c]) => [x * fx, y * fy + dy, c])));
-  let seeds = "";
+  // loose threads looping across the hollow
   let strings = "";
-  for (let i = 0; i < 17; i++) {
-    const x = -124 + (i % 9) * 30 + (i > 8 ? 14 : 0) + (r() - 0.5) * 8;
-    const y = -22 + (i > 8 ? 22 : 0) + Math.abs(x) * -0.04 + (r() - 0.5) * 8;
-    seeds += smooth(P([[x, y - 12, 1], [x + 9, y - 1], [x + 6, y + 10], [x - 6, y + 10], [x - 9, y - 1]]));
-    strings += brush(P([[x - 18, y - 16], [x + 2, y + 12], [x + 24, y - 6]]), [6, 2], 10);
+  for (const [x, y, w] of [[-130, -26, 56], [-86, -4, 74], [-34, -28, 62], [6, -6, 80], [58, -30, 66], [92, -10, 48], [-60, 14, 52], [28, 16, 50]]) {
+    strings += brush(P([[x, y], [x + w * 0.3, y + 20 + r() * 8], [x + w * 0.66, y - 6 + r() * 14], [x + w, y + 8 - r() * 16]]), [8, 2], 20);
   }
+  // flat seeds, each lying its own way, in a few uneven clumps: never a row
+  const lie = [[-112, -12, 58], [-88, 6, -24], [-72, -20, 12], [-30, 2, 104], [-6, -16, -48], [2, 16, 36], [46, -4, -76], [72, -22, 20], [78, 4, 84]];
+  const seeds = lie
+    .map(([x, y, turn]) => smooth(place([[0, -15, 1], [8.5, -3], [7, 10], [-7, 10], [-8.5, -3]], P([[x, y]])[0], turn + rot)))
+    .join("");
   return [
     ink(smooth(place(outer, [at[0] + 12, at[1] + 20], rot)), INK.ladrillo),
     ink(smooth(P(outer)), INK.teja),

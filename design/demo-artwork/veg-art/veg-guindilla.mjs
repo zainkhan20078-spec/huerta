@@ -27,8 +27,9 @@ const art = {
       ...bunch.map(([neck, b, c, tip, inks], i) => chilli(i, [neck, b, c, tip], inks)),
       // the long stalks, gathered and tied
       ...bunch.map(([neck], i) => ink(brush([neck, [(neck[0] + TIE[0]) / 2 + (i - 4) * 3, (neck[1] + TIE[1]) / 2 - 14], TIE, [724 + i * 9, 40 - i * 5], [746 + i * 17, -30]], [13, 9], 40), i % 2 ? INK.olivo : INK.oliva)),
-      ink(brush([[652, 80], [696, 100], [736, 100]], [20, 18]) + brush([[660, 100], [698, 122], [732, 120]], [14, 13]), INK.paja),
-      ink(brush([[700, 110], [668, 168], [640, 176]], [10, 4]) + brush([[712, 108], [724, 176], [754, 196]], [10, 4]), INK.paja),
+      // a few turns of twine round the stalks
+      ink([[0, 0], [2, 16], [4, 32]].map(([dx, dy]) => brush([[658 + dx, 78 + dy], [694 + dx, 94 + dy], [732 + dx, 88 + dy]], [13, 12])).join(""), INK.canela),
+      ink([[0, 0], [2, 16], [4, 32]].map(([dx, dy]) => brush([[662 + dx, 76 + dy], [694 + dx, 90 + dy], [726 + dx, 85 + dy]], [5, 4])).join(""), INK.paja),
     ].join("");
   },
 };

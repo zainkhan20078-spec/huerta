@@ -1,14 +1,14 @@
 // Rábano: a tied bunch of small rose-crimson radishes with white feet and whip tails under a
 // fan of rough leaves, and one halved to show the crisp white inside.
 import { INK } from "../lib/inks.mjs";
-import { ink, inside } from "../lib/print.mjs";
+import { ink } from "../lib/print.mjs";
 import { brush, dots, glint, leaf, oval, place, smooth, veins } from "../lib/shapes.mjs";
 import { mixed, plated } from "../veg-lib.mjs";
 
 const TIE = [646, 156];
 
 const art = {
-  ground: INK.paja,
+  ground: INK.cielo,
   draw(r) {
     // [centre, lean, size], back ones first
     const bulbs = [
@@ -78,7 +78,14 @@ function half(r, [cx, cy], R) {
     ink(shape(1, 11, 17), INK.granate),
     mixed(shape(1), INK.carmin, INK.lila, 0.2),
     ink(shape(0.86), INK.paper),
-    inside("radish-cut", shape(0.86), ink(brush([[cx, cy - R], [cx + 3, cy], [cx, cy + R * 1.2]], (t) => 3 + 26 * Math.sin(Math.PI * t), 24), INK.lavanda)),
-    ink(dots(r, 24, [cx - R * 0.6, cy - R * 0.6, cx + R * 0.6, cy + R * 0.7], [1.8, 3.2]), INK.lavanda),
+    // crisp white flesh, faintly glassy towards the middle, with fine threads running in
+    ink(shape(0.52), INK.cream, 'opacity="0.55"'),
+    ink(
+      [[-0.72, -0.4], [-0.78, 0.16], [-0.46, 0.62], [0.5, 0.62], [0.78, 0.1], [0.68, -0.44], [0.1, -0.74]]
+        .map(([x, y]) => brush([[cx + x * R, cy + y * R], [cx + x * R * 0.52, cy + y * R * 0.52]], [6, 1.4], 8))
+        .join(""),
+      INK.lavanda,
+    ),
+    ink(dots(r, 18, [cx - R * 0.5, cy - R * 0.5, cx + R * 0.5, cy + R * 0.6], [1.8, 3]), INK.lavanda),
   ].join("");
 }

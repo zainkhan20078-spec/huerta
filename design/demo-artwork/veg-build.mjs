@@ -28,12 +28,18 @@ await mkdir(outDir, { recursive: true });
 if (svgDir) await mkdir(svgDir, { recursive: true });
 
 let tooBig = 0;
+let broken = 0;
 for (const file of files) {
   const slug = file.slice("veg-".length, -".mjs".length);
   if (only && !only.includes(slug)) continue;
   const { default: art } = await import(`./veg-art/${file}`);
   const svg = print({ slug, ...art });
   if (svgDir) await writeFile(path.join(svgDir, `${slug}.svg`), svg);
+  // A bad number does not stop the renderer: the shape is just left out.
+  if (/NaN|undefined|Infinity/.test(svg)) {
+    broken++;
+    console.error(`${slug}: a shape has NaN or undefined in it and would be missing`);
+  }
 
   const trimmed = await sharp(Buffer.from(svg)).extract({ left: BLEED, top: BLEED, width: WIDTH, height: HEIGHT }).png().toBuffer();
 
@@ -49,7 +55,5 @@ for (const file of files) {
   await writeFile(path.join(outDir, `${slug}.webp`), webp);
   console.log(`${slug.padEnd(28)} ${(webp.length / 1000).toFixed(1).padStart(5)} kB  q${quality}`);
 }
-if (tooBig) {
-  console.error(`${tooBig} picture(s) over 60 kB.`);
-  process.exit(1);
-}
+if (tooBig) console.error(`${tooBig} picture(s) over 60 kB.`);
+if (tooBig || broken) process.exit(1);

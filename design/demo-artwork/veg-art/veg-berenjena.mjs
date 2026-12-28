@@ -12,7 +12,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.oro,
+  ground: INK.salvia,
   draw(r) {
     return [
       aubergine(r, "back", [712, 224], -16, 0.9),
@@ -78,7 +78,6 @@ function half(r, at, rot, scale) {
     ink(smooth(P(BODY)), INK.ciruela),
     ink(face(0.91), INK.brote),
     ink(face(0.83), INK.cream),
-    ink(brush(P([[0, -150], [2, -40], [0, 70]]), (t) => 30 * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.05)), 30), INK.paper),
     ink(seeds, INK.cuero),
     cap(r, P),
   ].join("");

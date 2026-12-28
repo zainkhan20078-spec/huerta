@@ -40,12 +40,13 @@ function tuber(r, at, rot, scale) {
       hairs += brush(P([[x * 0.95, y * 0.95], [x + Math.cos(out) * len * 0.6, y + Math.sin(out) * len * 0.6 + (r() - 0.5) * 12], [x + Math.cos(out) * len, y + Math.sin(out) * len + (r() - 0.5) * 22]]), [6, 1.2], 8);
     }
   }
-  // the bark splits in long ragged furrows, with flakes lifting beside them
+  // bark: ragged cracks running round the tuber, broken and uneven, none with a pale edge
   let folds = "";
-  let flakes = "";
-  for (const [x, y] of [[-176, -30], [-128, 26], [-92, -44], [-44, 36], [-14, -52], [48, 6], [74, -76], [112, 62], [134, -34], [172, 40], [-170, 36], [-10, 62], [106, -92]]) {
-    folds += brush(P([[x - 30, y + 4], [x - 6, y - 5], [x + 10, y + 5], [x + 32, y - 3]]), (t) => 9 * Math.sin(Math.PI * t) + 0.8, 20);
-    flakes += brush(P([[x - 20, y - 8], [x + 2, y - 15], [x + 24, y - 12]]), (t) => 8 * Math.sin(Math.PI * t) + 0.6, 14);
+  for (const [x, tilt] of [[-182, 8], [-138, -10], [-86, 14], [-38, -6], [16, 10], [62, -14], [112, 6], [158, -8], [196, 12]]) {
+    for (let y = -92 + r() * 30; y < 100; y += 46 + r() * 34) {
+      const len = 16 + r() * 30;
+      folds += brush(P([[x + (r() - 0.5) * 22, y], [x + tilt + (r() - 0.5) * 14, y + len * 0.5], [x + (r() - 0.5) * 18, y + len]]), (t) => 7.5 * Math.sin(Math.PI * t) + 0.8, 14);
+    }
   }
   const box = [at[0] - 250, at[1] - 220, at[0] + 250, at[1] + 220];
   return [
@@ -56,7 +57,6 @@ function tuber(r, at, rot, scale) {
       INK.nogal,
       ink(smooth(P(lifted(TUBER, 0.92, 0.88, -12, -14))), INK.siena) +
         ink(smooth(P(oval(-110, -32, 76, 28, { count: 13, jitter: 0.26, r }))) + smooth(P(oval(96, -74, 70, 34, { count: 13, jitter: 0.26, r }))), INK.cuero) +
-        ink(flakes, INK.canela) +
         ink(folds, INK.nogal) +
         ink(dots(r, 260, box, [2, 4.6]), INK.nogal) +
         ink(dots(r, 110, box, [1.8, 3.2]), INK.canela),

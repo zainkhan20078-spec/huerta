@@ -162,11 +162,14 @@ export function oval(cx, cy, rx, ry, { count = 12, rot = 0, jitter = 0.012, r = 
   });
 }
 
-/** Moves local points: rotate by `rot` degrees, scale, then translate. */
+/**
+ * Moves local points: rotate by `rot` degrees, scale, then translate. A plain
+ * point comes back as [x, y] only, so it can be spread into `oval()`.
+ */
 export function place(points, [dx, dy], rot = 0, scale = 1) {
   const c = Math.cos((rot * Math.PI) / 180) * scale;
   const s = Math.sin((rot * Math.PI) / 180) * scale;
-  return points.map(([x, y, corner]) => [dx + x * c - y * s, dy + x * s + y * c, corner]);
+  return points.map(([x, y, corner]) => (corner ? [dx + x * c - y * s, dy + x * s + y * c, corner] : [dx + x * c - y * s, dy + x * s + y * c]));
 }
 
 /**

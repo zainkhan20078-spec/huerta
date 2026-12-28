@@ -28,12 +28,11 @@ function root(r, id, at, rot, scale) {
   const P = (pts) => place(pts, at, rot, scale);
   const body = smooth(P(ROOT));
   const box = [at[0] - 290 * scale, at[1] - 210 * scale, at[0] + 290 * scale, at[1] + 210 * scale];
-  // dimples where rootlets grew
+  // the knots where rootlets grew: short, shallow and lying every which way
   let scars = "";
-  let lips = "";
-  for (const [x, y, len] of [[-164, -18, 48], [-84, 40, 40], [-20, -52, 54], [66, 16, 44], [118, -28, 36], [-126, -46, 30], [6, 58, 34]]) {
-    scars += brush(P([[x, y], [x + len * 0.5, y - 9], [x + len, y - 2]]), (t) => 8.5 * Math.sin(Math.PI * t) + 0.8, 16);
-    lips += brush(P([[x + 4, y + 9], [x + len * 0.5, y + 2], [x + len - 4, y + 8]]), (t) => 6.5 * Math.sin(Math.PI * t), 12);
+  for (const [x, y, len, tilt] of [[-168, -20, 30, 24], [-96, 42, 26, -40], [-48, -56, 34, 12], [22, 8, 24, 62], [66, 56, 30, -14], [110, -34, 26, 34], [-132, 8, 20, -66], [-8, 70, 22, 8], [150, 8, 24, -30]]) {
+    const E = (pts) => place(pts, P([[x, y]])[0], rot + tilt);
+    scars += brush(E([[-len / 2, 2], [0, -5], [len / 2, 1]]), (t) => 7 * Math.sin(Math.PI * t) + 0.6, 14);
   }
   let hairs = "";
   for (const [x, y, dx, dy] of [[272, -4, 52, -6], [258, -6, 34, 26], [240, -14, 22, -30], [-214, -30, -30, -18], [-218, 8, -34, 8], [96, 72, 8, 30]]) {
@@ -49,8 +48,7 @@ function root(r, id, at, rot, scale) {
         ink(smooth(P(oval(-76, -48, 58, 24, { count: 11, jitter: 0.3, r }))) + smooth(P(oval(34, -54, 46, 20, { count: 11, jitter: 0.3, r }))), INK.rosa, 'opacity="0.6"') +
         ink(dots(r, 150, box, [1.8, 3.6]), INK.vino) +
         ink(dots(r, 70, box, [1.6, 3]), INK.paja, 'opacity="0.8"') +
-        ink(lips, INK.rosa) +
-        ink(scars, INK.vino),
+        ink(scars, INK.vino, 'opacity="0.8"'),
     ),
   ].join("");
 }
