@@ -210,3 +210,32 @@ select public.record_unloading_event((l.value ->> 'invoice_line_id')::uuid, 1::s
     )
   )) -> 'lines') as l
  where l.value ->> 'product_name' = 'Kiwi';
+
+-- What a visitor did is applied again, at its own time, on a shop that has gone on since (clock.sql).
+-- An approval must then find what there was at that time: the stock of that moment ...
+create or replace function private.shop_product_grams(p_shop_id smallint, p_product_id uuid)
+returns bigint language sql stable security definer set search_path = '' as $$
+  select coalesce(sum(l.grams_delta), 0)::bigint
+    from public.inventory_ledger l
+   where l.shop_id = p_shop_id and l.product_id = p_product_id and l.created_at <= now()
+$$;
+
+-- ... and the request still waiting. What nobody answers is turned down the next morning
+-- (src/lib/public-demo/trade.ts), but this visitor had approved it before.
+alter function public.approve_stock_transfer(uuid) set schema private;
+create function public.approve_stock_transfer(transfer_id uuid)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+begin
+  with answered_later as (
+    delete from public.stock_transfers t
+     where t.id = approve_stock_transfer.transfer_id and t.status = 'rejected' and t.resolved_at > now()
+    returning t.*
+  )
+  insert into public.stock_transfers (id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, requested_at, requested_by)
+  select a.id, a.from_shop_id, a.to_shop_id, a.product_id, a.crates_requested, a.grams_amount, a.requested_at, a.requested_by
+    from answered_later a;
+  return private.approve_stock_transfer(approve_stock_transfer.transfer_id);
+end;
+$$;
+revoke all on function public.approve_stock_transfer(uuid) from public, anon, authenticated;
+grant execute on function public.approve_stock_transfer(uuid) to service_role;

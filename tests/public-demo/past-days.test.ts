@@ -186,6 +186,26 @@ describe("a visitor", () => {
     }
   });
 
+  it.each(SAMPLE)("who sold, threw away, published and approved in the evening of %s reads the same closing the next day", async (day) => {
+    const evening = at(day, "21:30");
+    const [shop, ana] = [await open(evening), new Browser()];
+    const db = ana.client(shop);
+    const { rows } = await read<{ rows: { shop_id: number; product_id: string; remaining_grams: number }[] }>(db.rpc("inventory_snapshot"));
+    const most = rows.filter((r) => r.shop_id === 1).reduce((a, b) => (b.remaining_grams > a.remaining_grams ? b : a)).product_id;
+    await read(db.rpc("record_sale", { p_sale_id: crypto.randomUUID(), p_shop_id: 1, p_payment_method: "cash", p_items: [{ product_id: most, grams_sold: 1230, price_per_kg: 1.5 }], p_sold_at: new Date(evening).toISOString(), p_device_id: "till" }));
+    await read(db.rpc("record_spoilage", { p_event_id: crypto.randomUUID(), p_shop_id: 1, p_product_id: most, p_grams: 400 }));
+    const drafts = await read<{ id: string; final_retail_price_per_kg: number; markup_percent: number }[]>(db.from("invoice_lines").select("id, final_retail_price_per_kg, markup_percent").eq("status", "draft"));
+    await read(db.rpc("publish_invoice_lines", { p_items: drafts.map((d) => ({ invoice_line_id: d.id, markup_percent: d.markup_percent, final_retail_price_per_kg: d.final_retail_price_per_kg, is_promo: false })) }));
+    const waiting = await read<{ id: string }[]>(db.from("stock_transfers").select("id").eq("status", "pending"));
+    const { transfer } = await read<{ transfer: { id: string } }>(db.rpc("request_stock_transfer", { p_from_shop_id: 1, p_to_shop_id: 3, p_product_id: most, p_crates_requested: 1, p_requested_by: "Caja" }));
+    for (const { id } of [...waiting, transfer]) await read(db.rpc("approve_stock_transfer", { transfer_id: id }));
+
+    const mine = await closeOf(ana, shop, day, evening);
+    expect(mine.checks).toMatchObject({ verdict: "balanced", rowsWithDifference: 0 });
+    expect(mine).not.toEqual(await closeOf(new Browser(), shop, day, evening));
+    for (const later of [at(nextOpen(day), "09:05"), at(nextOpen(day), "20:29")]) expect(await closeOf(ana, await open(later), day, later)).toEqual(mine);
+  });
+
   it.each(SAMPLE)("can approve both requests when the shops open on %s, at midday, just before they close and at night", async (day) => {
     let clock = 0;
     let shop: DemoShop | undefined;
@@ -202,16 +222,20 @@ describe("a visitor", () => {
   it("finds what nobody answered turned down when the shops open again, and two new requests", async () => {
     const [today, tomorrow] = ["2027-03-09", "2027-03-10"];
     const waiting = async (browser: Browser, shop: DemoShop) => (await read<{ id: string }[]>(browser.client(shop).from("stock_transfers").select("id").eq("status", "pending").order("requested_at"))).map((t) => t.id);
-    const nobody = new Browser();
-    const asked = await waiting(nobody, await open(at(today, "22:00")));
-    // They wait until the last minute.
-    expect(await waiting(nobody, await open(at(tomorrow, "08:59")))).toEqual(asked);
+    const [evening, nobody, ana] = [await open(at(today, "22:00")), new Browser(), new Browser()];
+    const asked = await waiting(nobody, evening);
+    // Until the last minute they wait, and whoever approves one was in time.
+    const early = at(tomorrow, "08:59");
+    const morning = await open(early);
+    expect(await waiting(ana, morning)).toEqual(asked);
+    await read(ana.client(morning).rpc("approve_stock_transfer", { transfer_id: asked[0] }));
 
     const later = await open(at(tomorrow, "09:05"));
     const answers = async (browser: Browser) =>
       (await read<{ status: string; resolved_at: string }[]>(browser.client(later).from("stock_transfers").select("status, resolved_at").in("id", asked).order("requested_at"))).map((t) => [t.status, Date.parse(t.resolved_at)]);
     const turnedDown = ["rejected", at(tomorrow, "09:00")];
     expect(await answers(nobody)).toEqual([turnedDown, turnedDown]);
+    expect(await answers(ana)).toEqual([["approved", early], turnedDown]);
     const fresh = await waiting(nobody, later);
     expect([fresh.length, fresh.filter((id) => asked.includes(id))]).toEqual([2, []]);
   });

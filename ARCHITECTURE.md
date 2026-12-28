@@ -549,10 +549,11 @@ to `VISITOR_RPCS`, or its change is lost at once.
 this minute and goes on with the clock. A day that is over stays as it was, because nothing in it depends on the day
 it is looked at from; `tests/public-demo/past-days.test.ts` compares every day of the calendar. So give any new event a
 random sequence of its own, and carry nothing over from further back than the last count (`product-day.ts`). The two
-requests of a day can be approved at any hour, and those nobody answers are turned down when the shops open again. A
-visitor who switches a till off gets no more invented tickets there. After the last day of the holiday calendar it
-trades on holidays too. The first screens do not wait for it: their rows are made by the build (`first-screens.json`),
-and the shop opens once the first screen has been sent (`DemoShell`).
+requests of a day can be approved at any hour, and those nobody answers are turned down when the shops open again (an
+approval from before that still counts: end of `supabase/demo/catalogue.sql`). A visitor who switches a till off gets
+no more invented tickets there. After the last day of the holiday calendar it trades on holidays too. The first screens
+do not wait for it: their rows are made by the build (`first-screens.json`), and the shop opens once the first screen
+has been sent (`DemoShell`).
 
 To run it, build it once (PowerShell: `$env:PUBLIC_DEMO = "1"` first, and `Remove-Item Env:PUBLIC_DEMO` after):
 
