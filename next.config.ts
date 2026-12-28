@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { NextConfig } from "next";
+import { isDemoBuild } from "./src/lib/public-demo/flag.mjs";
 
 /**
  * Cache Components / Partial Prefetching are intentionally OFF: every screen in
@@ -10,7 +11,7 @@ import type { NextConfig } from "next";
  */
 
 /** Is this the public demo (docs/PUBLIC_DEMO.md)? Decided here, once, for the whole build. */
-const isPublicDemo = process.env.PUBLIC_DEMO === "1";
+const isPublicDemo = isDemoBuild(process.env);
 
 /**
  * Values written into the code in place of process.env.X. For a shop, PUBLIC_DEMO becomes "" and

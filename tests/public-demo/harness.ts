@@ -28,6 +28,7 @@ export class Browser {
   client(shop: DemoShop): SupabaseClient {
     return createClient("http://demo.invalid", "demo", {
       auth: { persistSession: false, autoRefreshToken: false },
+      db: { retry: false },
       global: {
         fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
           const request = new Request(input, init);

@@ -63,7 +63,7 @@ export interface FeatureSpec<K extends string = string> {
   offWarning?: string;
   /** The same, before switching it on. */
   onWarning?: string;
-  /** The shops where it is on by default in a demo installation, whatever `defaultOn` says. */
+  /** The shops where it is on by default in the local demo, whatever `defaultOn` says (the public one: supabase/demo/catalogue.sql). */
   demoShops?: readonly ShopId[];
   /** What it counts as when the switches cannot be read and none were ever received. */
   onWhenUnknown?: boolean;

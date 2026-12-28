@@ -12,6 +12,8 @@ import { zodSummary } from "../log";
 export class DbError extends Error {
   /** SQLSTATE / PostgREST code of the underlying error, when there is one (for logs). */
   readonly code: string | null;
+  /** Public demo only: all that Next hands on to the screen when a page fails (ErrorScreen). */
+  digest?: string;
 
   constructor(
     /** What was being read, e.g. "products" or "rpc:record_sale". */
@@ -21,6 +23,7 @@ export class DbError extends Error {
     super(`${source}: ${causeMessage(cause)}`, { cause });
     this.name = "DbError";
     this.code = causeCode(cause);
+    if (process.env.PUBLIC_DEMO === "1" && this.code === "DEMO_BUSY") this.digest = this.code;
   }
 }
 

@@ -9,8 +9,9 @@
 -- Open every weekday, as trade.ts trades: otherwise two screens ask for the closing days.
 update public.shops set name = 'Tienda ' || id, closed_weekdays = '{}';
 
--- "Funciones" as a demo starts (demoShops in src/lib/features/registry.ts, tests/public-demo).
-update public.feature_settings set enabled = shop_id in (1, 2) where key = 'till' and baseline;
+-- "Funciones" as this demo starts: every shop sells on its tablet, with the simulated scale. (The
+-- local demo keeps one shop without a till: demoShops in src/lib/features/registry.ts.)
+update public.feature_settings set enabled = true where key = 'till' and baseline;
 insert into public.feature_settings (key, shop_id, enabled, updated_by, baseline)
 select 'scale_simulator', id, true, 'demo', true from public.shops;
 

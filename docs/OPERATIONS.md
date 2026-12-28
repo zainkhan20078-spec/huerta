@@ -96,7 +96,7 @@ Change the value in Vercel (Production), then redeploy. What else each one needs
   and fiestas. Add a new migration with next year's rows, as described in
   [DATABASE.md §6](DATABASE.md#6-applying), push it, and check
   `/api/cron/morning-forecast?dry_run=1&date=<a fiesta date next year>`. The calendar now ends on
-  31 December 2027. The public demo follows the same one, from its next deployment on.
+  31 December 2027, and `npm run check` fails from 1 October 2027 until it is longer. The public demo follows the same one, from its next deployment on.
 - **New domain.** Update `PUBLIC_BASE_URL` (WhatsApp), redeploy, then register the Telegram webhook
   again with the new URL (DEPLOYMENT.md step 13) or change the Twilio inbound URL.
 - **Backups.** Weekly off-site dump and the quarterly restore drill:
