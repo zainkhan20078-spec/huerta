@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { get } from "node:http";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { addDays, madridToday } from "@/lib/time";
 import { expect, test } from "../support/fixtures";
 import { enterPin } from "../support/login";
@@ -45,6 +45,18 @@ async function closeLastDay(page: Page): Promise<void> {
     if (await balanced.isVisible()) return;
   }
   await expect(balanced).toBeVisible();
+}
+
+/** Presses "Empezar de nuevo" on the launcher; returns the question. */
+async function askToRestart(page: Page): Promise<Locator> {
+  await page.goto("/");
+  const key = page.getByRole("button", { name: /^Empezar de nuevo/ });
+  expect((await key.boundingBox())!.height, "touch target").toBeGreaterThanOrEqual(64);
+  await key.click();
+  const question = page.getByRole("dialog", { name: "¿Empezar de nuevo?" });
+  await expect(question).toContainText("Se olvidará todo lo que has cambiado");
+  await expect(question).toContainText("Everything you changed in this demo will be forgotten.");
+  return question;
 }
 
 const pendingTransfers = (page: Page) => page.getByRole("button", { name: /^Aprobar/ });
@@ -109,11 +121,31 @@ test("a visitor's changes follow them to another server, and no other visitor se
   expect(await serverStock(stranger, 1, "Naranja")).toBe(before);
   await stranger.context().close();
 
-  // "Empezar de nuevo": the shop as it came.
-  await page.getByRole("button", { name: "Empezar de nuevo" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "¿Dónde trabajas hoy?" })).toBeVisible();
+  // "Empezar de nuevo" asks first, and "Cancelar" changes nothing.
+  const question = await askToRestart(page);
+  await question.getByRole("button", { name: "Cancelar" }).click();
+  await expect(question).toBeHidden();
+  await page.goto("/admin");
+  await expect(pendingTransfers(page)).toHaveCount(1);
+
+  // Confirmed: the shop as it came.
+  await (await askToRestart(page)).getByRole("button", { name: "Empezar de nuevo" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
   await page.goto("/admin");
   await expect(pendingTransfers(page)).toHaveCount(2);
+});
+
+test("on a phone the demo says in English that its data is simulated, and the till keeps two full rows of products", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const english = page.getByLabel("Aviso de demostración").getByText("Simulated data");
+  await expect(english).toBeInViewport({ ratio: 1 });
+
+  await openTill(page, 1);
+  await page.getByRole("radio", { name: "Más vendidos" }).click();
+  const ticket = await page.getByRole("radiogroup", { name: "Forma de pago" }).boundingBox();
+  const products = await page.getByRole("button", { name: /€\/kg/ }).evaluateAll((keys) => keys.map((key) => key.getBoundingClientRect().bottom));
+  expect(products.filter((bottom) => bottom <= ticket!.y).length).toBeGreaterThanOrEqual(4); // two columns
 });
 
 test("a real shop's keys open nothing and are used for nothing", async ({ page, request }) => {

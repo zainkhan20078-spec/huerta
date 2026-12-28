@@ -50,8 +50,8 @@ deployment: open **Deployments**, press **⋯** on the latest one and choose **R
 
 - **Their own copy of the three shops.** They can sell, note waste, move stock, publish prices, close
   the day and switch functions on and off. Nobody else sees it.
-- **Their changes stay in their own browser** for 12 hours, until they press **Empezar de nuevo**, or
-  until you publish a new version. About 80 sales or 18 scanned invoices fit. After that the oldest
+- **Their changes stay in their own browser** for 12 hours, until they press **Empezar de nuevo**
+  at the foot of the first screen, or until you publish a new version. About 80 sales or 18 scanned invoices fit. After that the oldest
   sales and waste entries are forgotten first. When none are left, the app asks them to start again.
 - **If they change something in two tabs at the same instant,** one of the two changes can be lost.
   Both tabs then show the same.

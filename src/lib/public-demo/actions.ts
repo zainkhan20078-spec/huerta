@@ -1,12 +1,12 @@
 "use server";
 
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import type { ActionResult } from "../contracts";
 import { VISITOR_COOKIES } from "./visitor";
 
-/** "Empezar de nuevo" (DemoBanner): the visitor's own changes are forgotten. */
-export async function restartDemo(): Promise<void> {
+/** "Empezar de nuevo" (src/components/demo/RestartDemo.tsx): the visitor's own changes are forgotten. */
+export async function restartDemo(): Promise<ActionResult<null>> {
   const jar = await cookies();
   for (const name of VISITOR_COOKIES) jar.delete(name);
-  redirect("/");
+  return { ok: true, data: null };
 }

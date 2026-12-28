@@ -415,7 +415,7 @@ wordmark; icons in `src/app/icon.svg`, `apple-icon.png`, `manifest.ts`), `Card`,
   (`src/lib/public-demo/entrance.ts`; the ground colour names the shop all year) and the PIN screen
   shows the same crate and one green key with the published PIN. A real shop has the same keys in
   white. A shop with its till off says "Vende en la balanza"; a switched-off owner screen has no key.
-  While the demo's database is waking up the demo strip stays and no PIN is offered.
+  The demo's launcher ends with a quiet "Empezar de nuevo" (`components/demo/RestartDemo.tsx`), which asks first.
 - **Demo:** a 32 px strip on every screen (`components/demo/DemoBanner.tsx`, height in `--demo-strip`);
   the till shows a tag beside the shop's name instead, and no simulator warning (real shops keep it).
 - **Till:** Venta, Otras tiendas and Merma in one chooser; one status, the worst first (session, sales

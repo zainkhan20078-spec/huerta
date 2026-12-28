@@ -170,7 +170,7 @@ describe("a visitor", () => {
     visit(me); // the same browser, on a server that has just started
     forgetShop();
     expect(await stock()).toEqual(mine);
-    await restartDemo();
+    expect(await restartDemo()).toEqual({ ok: true, data: null });
     expect(changesInBrowser()).toBe(0);
     expect(await stock()).toEqual(before);
   });
