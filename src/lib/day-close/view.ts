@@ -83,6 +83,9 @@ export function searchText(value: string): string {
   return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es");
 }
 
+/** The word for a kind of movement without a row of its own. One that has no word here keeps its name in the database. */
+export const otherKindWord = (kind: string): string => (kind === "count" ? "recuento" : kind);
+
 /** Anything to show: a movement, stock, money or a difference. */
 export function hasActivity(f: Figures): boolean {
   const amounts = [f.opening, f.received, f.transferIn, f.transferOut, f.sold, f.waste, f.closing, f.difference, f.revenueCents, ...Object.values(f.other)];

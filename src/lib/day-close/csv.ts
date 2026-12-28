@@ -1,7 +1,7 @@
 import { buildCsv, csvEur, csvInt, csvQuantity, type CsvCell } from "@/lib/csv";
 import { unitLabel, type Unit } from "@/lib/quantity";
 import type { DayCloseProduct, DayCloseView, Figures } from "./types";
-import { hasActivity, knownOf, knownOfRows, tableTotals, type Known, type Shown, type TableFilter } from "./view";
+import { hasActivity, knownOf, knownOfRows, otherKindWord, tableTotals, type Known, type Shown, type TableFilter } from "./view";
 
 /**
  * The day-close download: one row per product shown on screen, each shop's columns and the
@@ -16,7 +16,7 @@ const columns = (otherKinds: readonly string[]) => [
   "Salida por traspaso",
   "Vendido",
   "Merma",
-  ...otherKinds.map((kind) => `Otro movimiento: ${kind}`),
+  ...otherKinds.map((kind) => `Otro movimiento: ${otherKindWord(kind)}`),
   "Stock final",
   "Diferencia",
   "Ventas (€)",
