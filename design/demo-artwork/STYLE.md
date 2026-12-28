@@ -43,6 +43,10 @@ In this order, and never by colour alone:
 - A sawtooth rim on peel: a cupcake or cracked egg.
 - Many dots on a banana crown: disease.
 - The telling part hidden behind the price card (check with the tall OFERTA card).
+- A kidney bean hollow on both sides: a peanut. Rounded shading on a lentil: a peppercorn.
+- A dark round centre on a disc: a doughnut. An open pointed slit: an eye.
+- A dark rim round every scale: a pine cone. Identical rosettes with yellow hearts: clover.
+- Spiky leaves tied with a red band: holly. Identical pale stalks on two dark grounds: the same vegetable.
 
 ## Files and checks
 - `art/<name>.mjs` exports `{ ground, draw(random) }` through a named const (`const art = {...}; export default art;`), or lint fails.
@@ -51,3 +55,5 @@ In this order, and never by colour alone:
 - `npx eslint --max-warnings 0 design/demo-artwork`.
 - Look at each picture at 175px wide, in greyscale, and with a price card on it. If it is not good enough, leave it out and say so.
 - `lib/` and `build.mjs` are shared: add new helpers in a new file of your own and leave existing signatures alone.
+- Any `NaN` in a picture means a shape is silently missing; `build.mjs` now fails on it. Spread only plain points from `place()` into `oval()`.
+- Dry goods each need their own arrangement: sack, scoop, dish and cone are in `lib/pantry.mjs`, pods in `lib/pods.mjs`, beans in `lib/pulses.mjs`.
