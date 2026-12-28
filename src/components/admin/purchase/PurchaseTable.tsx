@@ -142,10 +142,12 @@ function PhoneCard({ row, view, open, onToggle }: { row: PurchaseRow; view: Purc
             <Warnings row={row} />
           </span>
         </span>
-        <span className="flex shrink-0 flex-col items-end">
+        {/* Narrow: the product's text needs the width of a phone. */}
+        <span className="flex max-w-24 shrink-0 flex-col items-end text-right">
           <span className="num text-2xl font-bold">{formatInt(row.crates)}</span>
-          <span className="num text-sm text-ink-muted">
-            {row.crates === 1 ? "caja" : "cajas"} · <Difference row={row} />
+          <span className="text-sm text-ink-muted">{row.crates === 1 ? "caja" : "cajas"}</span>
+          <span className="num text-sm">
+            <Difference row={row} />
           </span>
         </span>
       </button>
