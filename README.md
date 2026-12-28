@@ -389,7 +389,7 @@ Measured on 28 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Unit, route and SQL tests (Vitest) | **1,763 tests in 135 files, all passed** |
+| Unit, route and SQL tests (Vitest) | **1,765 tests in 135 files, all passed** |
 | SQL test suites among them, running the real migrations on in-process Postgres | 24 |
 | End-to-end tests (Playwright, local demo) | **25 tests in 12 files, plus 2 sign-in setup steps; all 27 passed** in Microsoft Edge |
 | Public demo tests (Playwright) | **10 tests in 2 files; all passed** |
@@ -401,8 +401,8 @@ Measured on 28 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Application code | 31,922 non-blank lines of TypeScript in 347 files (212 `.ts`, 135 `.tsx`) |
-| Test code | 24,209 non-blank lines in 172 files |
+| Application code | 31,925 non-blank lines of TypeScript in 347 files (212 `.ts`, 135 `.tsx`) |
+| Test code | 24,242 non-blank lines in 172 files |
 | SQL | 4,255 non-blank lines: migrations 3,672, local demo seed 264, public demo 241, local stubs 78 |
 | App routes | 9 pages and 14 API route handlers (one of them serves only the local demo) |
 | React component files | 110 |
@@ -437,7 +437,7 @@ Huerta is **not deployed yet**. It is being prepared to run in the owner's three
 
 **Verified so far** (on the development laptop, 28 December 2026)
 
-- The Vitest suite passes: 1,763 tests in 135 files, including the 24 SQL
+- The Vitest suite passes: 1,765 tests in 135 files, including the 24 SQL
   suites that run the real migrations on in-process Postgres.
 - The Playwright suite passes against the local demo backend: 25 end-to-end tests plus 2 sign-in
   setup steps, in Microsoft Edge.
