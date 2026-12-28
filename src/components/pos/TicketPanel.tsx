@@ -147,7 +147,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
         </ol>
       </div>
 
-      <footer className="flex flex-col gap-2 border-t border-line px-4 py-3 compact:grid compact:gap-1 compact:p-1 max-sm:grid-cols-2 short:sm:grid-cols-[2fr_1fr_1fr]">
+      <footer className="flex flex-col gap-2 border-t border-line px-4 py-3 compact:grid compact:gap-1 compact:p-1 max-sm:grid-cols-2 short:sm:grid-cols-[2fr_1fr_1fr] low:grid-cols-[2fr_1fr_1fr]">
         {storageWarning && (
           <div className="compact:col-span-full roomy:order-first">
             <Notice tone="warn">Este navegador no permite guardar ventas sin conexión: no recargues la página hasta que se sincronicen.</Notice>
@@ -158,7 +158,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
             <Notice tone="error">{error}</Notice>
           </div>
         )}
-        <SegmentedControl<PaymentMethod> label="Forma de pago" fullWidth size="lg" value={payment} onChange={onPaymentChange} options={paymentOptions} className="max-sm:col-span-2" />
+        <SegmentedControl<PaymentMethod> label="Forma de pago" fullWidth size="lg" value={payment} onChange={onPaymentChange} options={paymentOptions} className="max-sm:col-span-2 low:col-span-1" />
         {/* The total: a row above the payment keys, or when compact a key beside "Cobrar" that opens the lines. */}
         <div
           ref={summaryRef}

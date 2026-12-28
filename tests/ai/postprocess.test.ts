@@ -200,12 +200,12 @@ describe("processExtractedLine", () => {
   });
 
   it("rejects a line whose crates would weigh nothing a crate can, saying the weight", () => {
-    expect(processExtractedLine(item({ crates_bought: 10, total_weight_kg: 1 }), noExisting)).toMatchObject({
+    expect(processExtractedLine(item({ crates_bought: 10, total_weight_kg: 0.9 }), noExisting)).toMatchObject({
       ok: false,
-      reason: "salen 0,100 kg por caja y una caja pesa entre 0,25 y 500 kg: revisa cajas y kilos",
+      reason: "salen 0,090 kg por caja y una caja pesa entre 0,1 y 500 kg: revisa cajas y kilos",
     });
     expect(processExtractedLine(item({ crates_bought: 1, total_weight_kg: 600 }), noExisting)).toMatchObject({ ok: false, reason: expect.stringMatching(/600,000 kg por caja/) });
-    expect(processExtractedLine(item({ crates_bought: 4, total_weight_kg: 1, line_total_eur: null }), noExisting)).toMatchObject({ ok: true });
+    expect(processExtractedLine(item({ crates_bought: 8, total_weight_kg: 1, line_total_eur: null }), noExisting)).toMatchObject({ ok: true });
   });
 
   it("rejects lines the database cannot hold", () => {

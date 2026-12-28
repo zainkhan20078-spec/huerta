@@ -37,6 +37,18 @@ test("a double tap on a weighed product charges it once, and adding it on purpos
   await expect(ticket(till).getByRole("listitem")).toHaveCount(3);
 });
 
+test("a window 390 px high shows a full row of products with Cobrar", async ({ till }) => {
+  await openTill(till);
+  await enableScaleSimulator(till);
+  await till.setViewportSize({ width: 844, height: 390 });
+
+  await expect(till.getByRole("button", { name: "500 g", exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(till.getByRole("button", { name: "Cobrar" })).toBeInViewport({ ratio: 1 });
+  const tile = await till.locator("main .grid > button").first().boundingBox();
+  const bar = await ticket(till).boundingBox();
+  expect(tile!.y + tile!.height, "the first row ends above the ticket bar").toBeLessThanOrEqual(bar!.y);
+});
+
 test("a two-line ticket paid by card is recorded with the till's total and takes the exact grams off the stock", async ({ till }) => {
   await openTill(till);
   await enableScaleSimulator(till);

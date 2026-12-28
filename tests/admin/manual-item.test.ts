@@ -64,17 +64,17 @@ describe("manual item form", () => {
   });
 
   it.each([
-    ["a 100 g crate typed by hand", { crateWeightInput: "0,1" }, "crate_weight_kg", "Una caja pesa entre 0,25 y 500 kg (o déjalo vacío)."],
-    ["a 600 kg crate typed by hand", { crateWeightInput: "600" }, "crate_weight_kg", "Una caja pesa entre 0,25 y 500 kg (o déjalo vacío)."],
-    ["a total that makes each crate 100 g", { totalWeightInput: "0,5" }, "total_weight_kg", "Salen 0,100 kg por caja y una caja pesa entre 0,25 y 500 kg: revisa el peso total o las cajas."],
-    ["a total that makes each crate 600 kg", { totalWeightInput: "3000" }, "total_weight_kg", "Salen 600,000 kg por caja y una caja pesa entre 0,25 y 500 kg: revisa el peso total o las cajas."],
+    ["a 90 g crate typed by hand", { crateWeightInput: "0,09" }, "crate_weight_kg", "Una caja pesa entre 0,1 y 500 kg (o déjalo vacío)."],
+    ["a 600 kg crate typed by hand", { crateWeightInput: "600" }, "crate_weight_kg", "Una caja pesa entre 0,1 y 500 kg (o déjalo vacío)."],
+    ["a total that makes each crate 90 g", { totalWeightInput: "0,45" }, "total_weight_kg", "Salen 0,090 kg por caja y una caja pesa entre 0,1 y 500 kg: revisa el peso total o las cajas."],
+    ["a total that makes each crate 600 kg", { totalWeightInput: "3000" }, "total_weight_kg", "Salen 600,000 kg por caja y una caja pesa entre 0,1 y 500 kg: revisa el peso total o las cajas."],
   ] as const)("refuses %s", (_label, over, field, message) => {
     const res = buildManualItemInput(filledForm(over));
     expect(res).toMatchObject({ ok: false, fieldErrors: { [field]: message } });
   });
 
-  it("accepts the limits themselves: a 250 g tray", () => {
-    expect(buildManualItemInput(filledForm({ crateWeightInput: "0,25", totalWeightInput: "1,25" })).ok).toBe(true);
+  it("accepts the limits themselves: a 100 g tray", () => {
+    expect(buildManualItemInput(filledForm({ crateWeightInput: "0,1", totalWeightInput: "0,5" })).ok).toBe(true);
   });
 
   it("requires at least one crate in some shop", () => {

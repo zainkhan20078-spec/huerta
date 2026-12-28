@@ -267,6 +267,32 @@ describe("POST /api/ai/parse-invoices", () => {
     expect(fake.rpcCalls).toHaveLength(0);
   });
 
+  it("says which line was left out and why when its crates would weigh too little", async () => {
+    setup();
+    mockGemini({ "invoice#1": invoice({ line_items: [line("Naranja navel"), line("Frambuesa", { crates_bought: 100, total_weight_kg: 5 })] }) });
+    const res = await POST(post([jpg("bosque.jpg")]));
+    const body = ParseInvoicesResponseSchema.parse(await res.json());
+    expect(body.invoices[0].lines.map((l) => l.normalized_product_name)).toEqual(["Naranja navel"]);
+    expect(body.errors).toEqual([
+      {
+        file: "bosque.jpg",
+        code: "INVALID_LINE",
+        message: "Línea «Frambuesa» descartada: salen 0,050 kg por caja y una caja pesa entre 0,1 y 500 kg: revisa cajas y kilos. Añádela con «Añadir a mano».",
+      },
+    ]);
+  });
+
+  it("says nothing was saved, and why, when every line was left out", async () => {
+    const fake = setup();
+    mockGemini({ "invoice#1": invoice({ line_items: [line("Frambuesa", { crates_bought: 100, total_weight_kg: 5 })] }) });
+    const res = await POST(post([jpg("bosque.jpg")]));
+    expect(res.status).toBe(422);
+    const error = await errorBody(res);
+    expect(error).toMatchObject({ code: "NO_SAVED_LINES", message: "No se ha guardado ninguna línea de las facturas. Añádelas con «Añadir a mano»." });
+    expect(z.object({ errors: z.array(z.object({ message: z.string() })) }).parse(error.details).errors[0].message).toContain("«Frambuesa»");
+    expect(fake.rpcCalls).toHaveLength(0);
+  });
+
   it("returns 429 when every file hit the AI rate limit", async () => {
     setup();
     mockGemini({ "invoice#1": new AiError("AI_RATE_LIMITED", "429", true), "invoice#2": new AiError("AI_RATE_LIMITED", "429", true) });

@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { createProduct, expectRpcError, ingest, invoicePayload, one, publish, recordSale, rows, setupTestDb, stockedProduct, stockGrams, value } from "./helpers";
+import { buildIngestPayload } from "@/lib/ai/invoice-ingest";
+import { buildExistingNameIndex, processExtractedLine, type MergedInvoice } from "@/lib/ai/invoice-postprocess";
+import { createProduct, expectRpcError, ingest, invoicePayload, one, publish, recordSale, rows, setupTestDb, stockedProduct, stockGrams, unload, value } from "./helpers";
 
 /**
  * 20261228220000_till_fixes.sql: a transfer cannot take a shop below zero, impossible crate
@@ -107,15 +109,15 @@ describe("crate weights that make no sense are refused", () => {
 
   it.each([
     ["1 g typed per crate", { product_name: "Uno", crate_weight_grams: 1 }],
-    ["100 g per crate from the total", { product_name: "Dos", total_weight_grams: 200 }],
+    ["90 g per crate from the total", { product_name: "Dos", total_weight_grams: 180 }],
     ["600 kg typed per crate", { product_name: "Tres", crate_weight_grams: 600_000 }],
     ["600 kg per crate from the total", { product_name: "Cuatro", total_weight_grams: 1_200_000 }],
   ])("create_manual_item: %s", async (_label, over) => {
     await expectRpcError(createManual(over), "CRATE_WEIGHT_INVALID");
   });
 
-  it("keeps the limits themselves: a 250 g tray and a 500 kg bin", async () => {
-    await createManual({ product_name: "Fisalis", total_weight_grams: 500, crate_weight_grams: 250 });
+  it("keeps the limits themselves: a 100 g tray and a 500 kg bin", async () => {
+    await createManual({ product_name: "Fisalis", total_weight_grams: 200, crate_weight_grams: 100 });
     await createManual({ product_name: "Sandia bin", total_weight_grams: 1_000_000, crate_weight_grams: 500_000 });
   });
 
@@ -146,6 +148,42 @@ describe("crate weights that make no sense are refused", () => {
     await createManual({ product_name: "Ciruela", total_weight_grams: 12_000, crate_weight_grams: 6_000 });
     const [{ crate }] = await rows<{ crate: number }>(db(), "select default_crate_weight_grams as crate from public.products where id = $1", [id]);
     expect(crate).toBe(6_000);
+  });
+});
+
+describe("a 125 g tray of raspberries, from the factura to the till", () => {
+  it("is saved from the scan, unloaded, published and sold", async () => {
+    // 16 trays of 125 g, each counted as a crate.
+    const outcome = processExtractedLine(
+      {
+        supplier_name: "Frutas del Bosque S.L.",
+        raw_product_name: "FRAMBUESA 125G",
+        normalized_product_name: "Frambuesa",
+        category_bracket: "Fruta",
+        brand_on_invoice: null,
+        crates_bought: 16,
+        total_weight_kg: 2,
+        cost_per_kg: 8,
+        line_total_eur: 16,
+      },
+      buildExistingNameIndex([]),
+    );
+    expect(outcome).toMatchObject({ ok: true, line: { crates_bought: 16, total_weight_grams: 2_000 } });
+    if (!outcome.ok) return;
+
+    const header = { supplier_name: "Frutas del Bosque S.L.", supplier_tax_id: null, invoice_number: "B-125", invoice_date: "2026-12-28" };
+    const invoice = { ...header, source_image_paths: ["invoice-scans/test/bosque.jpg"] } as unknown as MergedInvoice;
+    const [line] = (await ingest(db(), buildIngestPayload(invoice, [outcome.line]))).lines;
+    await unload(db(), line.invoice_line_id, 1, 16);
+    await publish(db(), [{ invoice_line_id: line.invoice_line_id, final_retail_price_per_kg: 12 }]);
+    await recordSale(db(), { shopId: 1, items: [{ product_id: line.product_id, grams_sold: 125, price_per_kg: 12 }] });
+
+    expect(await stockGrams(db(), 1, line.product_id)).toBe(1_875);
+    const [{ crate }] = await rows<{ crate: number }>(db(), "select default_crate_weight_grams as crate from public.products where id = $1", [line.product_id]);
+    expect(crate).toBe(125);
+    await till(1, true);
+    await approve(await request(1, 2, line.product_id, 15));
+    expect(await stockGrams(db(), 2, line.product_id)).toBe(1_875);
   });
 });
 

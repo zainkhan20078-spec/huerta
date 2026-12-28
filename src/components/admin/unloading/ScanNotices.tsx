@@ -43,7 +43,7 @@ export function InvoiceScanNotice({ state, onClose }: { state: InvoiceScanState;
       return (
         <Column>
           <ErrorNotice
-            title="No se han podido leer las facturas"
+            title={state.code === "NO_SAVED_LINES" ? "No se ha guardado ninguna línea" : "No se han podido leer las facturas"}
             error={state}
             signInHref={UNLOADING_SIGN_IN}
             action={

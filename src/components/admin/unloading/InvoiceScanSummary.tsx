@@ -11,8 +11,8 @@ import { formatCount, formatInt, kgToGrams, toCents } from "@/lib/money";
 type ScanIssue = ParseInvoicesResponse["errors"][number];
 type ScannedInvoice = ParseInvoicesResponse["invoices"][number];
 
-/** Issues about a file that WAS read: shown as warnings, not as unreadable files. */
-const WARNING_CODES: ReadonlySet<string> = new Set(["DUPLICATE_LINES_NOT_SAVED"]);
+/** Issues about a file that WAS read: lines not saved, each saying why. Not unreadable files. */
+const WARNING_CODES: ReadonlySet<string> = new Set(["DUPLICATE_LINES_NOT_SAVED", "INVALID_LINE"]);
 
 const HEAD = "h-9 px-2 text-sm font-semibold text-ink-muted first:pl-4 last:pr-4";
 const CELL = "h-10 border-t border-line px-2 first:pl-4 last:pr-4";

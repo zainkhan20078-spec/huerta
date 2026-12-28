@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { ScaleController, SERVER_SCALE_SNAPSHOT } from "@/lib/scale/controller";
 import { getServerScaleSettings, readScaleSettings, subscribeScaleSettings } from "@/lib/scale/settings";
-import type { ScaleSettings, ScaleSnapshot } from "@/lib/scale/types";
+import type { ScaleSettings, ScaleSnapshot, ScaleStatus } from "@/lib/scale/types";
 
 /**
  * React bindings for the till's RS-232/USB scale (Web Serial API, spec §S4.1), with a
@@ -57,6 +57,11 @@ function getServerSimulatorGrams(): number {
 /** The weight chosen on the simulator: what its slider shows, not the reading still moving around it. */
 export function useSimulatorGrams(controller: ScaleController): number {
   return useSyncExternalStore(controller.subscribe, controller.getSimulatorGrams, getServerSimulatorGrams);
+}
+
+/** Only the scale's state: re-renders when it changes, not on every reading. */
+export function useScaleStatus(controller: ScaleController): ScaleStatus {
+  return useSyncExternalStore(controller.subscribe, () => controller.getSnapshot().status, () => SERVER_SCALE_SNAPSHOT.status);
 }
 
 /** The live reading. Re-renders on every reading: use it only where the weight or the scale status is shown. */

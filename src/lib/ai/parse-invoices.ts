@@ -171,6 +171,10 @@ function duplicateLinesMessage(invoiceNumber: string | null, notSaved: readonly 
 function noInvoicesError(errors: readonly FileError[], ingestFailures: number): AppError {
   const details = { errors };
   if (ingestFailures > 0) return new AppError(500, "INGEST_FAILED", "No se pudieron guardar las facturas leídas. Inténtalo de nuevo.", details);
+  // Read, but every line was refused: not a reading failure, and each line says why.
+  if (errors.length > 0 && errors.every((e) => e.code === "INVALID_LINE")) {
+    return new AppError(422, "NO_SAVED_LINES", "No se ha guardado ninguna línea de las facturas. Añádelas con «Añadir a mano».", details);
+  }
   const transient = errors.map((e) => transientAiCode(e.code));
   if (transient.length > 0 && transient.every((code) => code !== null)) {
     const [first] = transient;

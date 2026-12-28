@@ -20,9 +20,9 @@ type ScreenKey = PosTab | "merma";
 
 // Phones drop the icons so the three keys of the second row fit.
 const SCREENS: SegmentOption<ScreenKey>[] = [
-  { value: "venta", label: "Venta", icon: <ShoppingCart className="size-6 max-sm:hidden" aria-hidden /> },
-  { value: "stock", label: "Otras tiendas", icon: <Store className="size-6 max-sm:hidden" aria-hidden /> },
-  { value: "merma", label: "Merma", icon: <Trash2 className="size-6 max-sm:hidden" aria-hidden />, tone: "danger" },
+  { value: "venta", label: "Venta", icon: <ShoppingCart className="size-6 max-sm:hidden low:hidden" aria-hidden /> },
+  { value: "stock", label: "Otras tiendas", icon: <Store className="size-6 max-sm:hidden low:hidden" aria-hidden /> },
+  { value: "merma", label: "Merma", icon: <Trash2 className="size-6 max-sm:hidden low:hidden" aria-hidden />, tone: "danger" },
 ];
 
 
@@ -76,19 +76,20 @@ export function PosTopBar({
     onTabChange(key);
   };
   return (
-    <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1 max-sm:px-3 max-sm:py-1">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:flex-nowrap max-sm:gap-x-2">
+    // In a window 480 px high or less (low), both rows are one: name, weight, screens, keys.
+    <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1 max-sm:px-3 max-sm:py-1 low:flex-row low:flex-wrap low:items-center low:gap-2 low:px-2 low:py-1">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:flex-nowrap max-sm:gap-x-2 low:contents">
         {/* The demo tag sits beside the heading, never inside it (the h1 stays "Caja Tienda 1").
             With the till off the shop's name alone says it. */}
-        <div className="flex shrink-0 items-center gap-3 max-sm:w-16 max-sm:flex-col max-sm:items-start max-sm:gap-1">
-          <h1 className="text-2xl leading-tight font-bold max-sm:line-clamp-2 max-sm:text-sm">
-            {till && <span className="max-sm:sr-only">Caja </span>}
+        <div className="flex shrink-0 items-center gap-3 max-sm:w-16 max-sm:flex-col max-sm:items-start max-sm:gap-1 low:w-16 low:flex-col low:items-start low:gap-1">
+          <h1 className="text-2xl leading-tight font-bold max-sm:line-clamp-2 max-sm:text-sm low:line-clamp-2 low:text-sm">
+            {till && <span className="max-sm:sr-only low:sr-only">Caja </span>}
             {shopName}
           </h1>
           {demo && (
             <p data-demo-tag className="shrink-0 rounded-tag border border-field px-2 text-sm font-semibold">
               <span aria-hidden>
-                Demo<span className="max-lg:hidden">: datos inventados</span>
+                Demo<span className="max-lg:hidden low:hidden">: datos inventados</span>
               </span>
               <span className="sr-only">Demo pública: datos inventados, no es una tienda real.</span>
             </p>
@@ -96,27 +97,30 @@ export function PosTopBar({
         </div>
         {/* From sm up the keys drop to a second line rather than over the weight. */}
         <WeightDisplay controller={scale} className="flex-1 sm:min-w-fit" />
-        <ScaleControls controller={scale} onOpenSettings={onOpenScaleSettings} demo={demo} />
-        {/* The demo's way back to the start page; a shop's tablet stays on its till. */}
-        {demo && (
-          <ButtonLink href="/" icon={<House className="size-6" aria-hidden />} className="shrink-0 max-lg:size-16 max-lg:px-0">
-            <span className="flex flex-col items-start leading-tight max-lg:sr-only">
-              Inicio
-              <InEnglish as="small" className="leading-tight">
-                Home
-              </InEnglish>
-            </span>
-          </ButtonLink>
-        )}
+        {/* The two keys, last of the one row when low. */}
+        <div className="contents low:order-last low:flex low:gap-2">
+          <ScaleControls controller={scale} onOpenSettings={onOpenScaleSettings} demo={demo} />
+          {/* The demo's way back to the start page; a shop's tablet stays on its till. */}
+          {demo && (
+            <ButtonLink href="/" icon={<House className="size-6" aria-hidden />} className="shrink-0 max-lg:size-16 max-lg:px-0 low:size-16 low:min-w-16 low:px-0">
+              <span className="flex flex-col items-start leading-tight max-lg:sr-only low:sr-only">
+                Inicio
+                <InEnglish as="small" className="leading-tight">
+                  Home
+                </InEnglish>
+              </span>
+            </ButtonLink>
+          )}
+        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-2 max-sm:flex-nowrap">
+      <div className="flex flex-wrap items-center gap-2 max-sm:flex-nowrap low:contents">
         <SegmentedControl<ScreenKey>
           label="Pantalla"
           size="lg"
           value={screen}
           onChange={choose}
           options={keys}
-          className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight"
+          className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight low:min-w-0 low:*:px-2.5 low:*:text-base low:*:leading-tight"
         />
         <SyncStatus queue={queue} shopId={shopId} catalogError={catalogError} neverLoaded={neverLoaded} />
       </div>

@@ -90,7 +90,7 @@ describe("callRpc", () => {
       { shop: "Tienda 1", product: "Kiwi", available_grams: 5_000, requested_grams: 50_000, crate_grams: 5_000 },
       "Tienda 1 solo tiene 5 kg de Kiwi (1 caja) y se piden 50 kg (10 cajas).",
     ],
-    ["CRATE_WEIGHT_INVALID", { product: "Mora", crate_grams: 1 }, "El peso por caja de Mora no puede ser 0,001 kg: una caja pesa entre 0,25 y 500 kg."],
+    ["CRATE_WEIGHT_INVALID", { product: "Mora", crate_grams: 1 }, "El peso por caja de Mora no puede ser 0,001 kg: una caja pesa entre 0,1 y 500 kg."],
   ] as const)("words %s with the figures the database sends", async (code, detail, message) => {
     const { client } = fakeClient({ data: null, error: { message: code, code: "P0001", details: JSON.stringify(detail) } });
     expect(await failureOf(callRpc(client, "inventory_snapshot", {}, z.unknown()))).toMatchObject({ status: 422, code, message, details: detail });

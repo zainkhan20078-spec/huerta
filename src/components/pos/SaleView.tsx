@@ -1,7 +1,7 @@
 "use client";
 
 import { Trash2, X } from "lucide-react";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, type ReactNode } from "react";
 import { InEnglish } from "@/components/demo/InEnglish";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
@@ -39,6 +39,8 @@ export interface SaleViewProps {
   onSelect: (product: Product) => void;
   /** Adds a product the same weighing already has (TapNotice.again). */
   onAddAgain: (product: Product) => void;
+  /** Keys beside the tabs in a low window (ShortScreenWeights). */
+  lead?: ReactNode;
   /** The catalog has not loaded even once: an empty grid must not say there are no products. */
   neverLoaded?: boolean;
 }
@@ -49,7 +51,7 @@ function emptyText(products: number, neverLoaded: boolean): string {
 }
 
 /** The "Venta" screen beside the ticket: category tabs, merma banner and the product grid. */
-export function SaleView({ products, inventory, shopId, category, onCategoryChange, popular, spoilageActive, onExitSpoilage, tillOff = false, notice, flashProductId, onSelect, onAddAgain, neverLoaded = false }: SaleViewProps) {
+export function SaleView({ products, inventory, shopId, category, onCategoryChange, popular, spoilageActive, onExitSpoilage, tillOff = false, notice, flashProductId, onSelect, onAddAgain, lead, neverLoaded = false }: SaleViewProps) {
   const visible = useMemo(() => productsFor(category, products, popular), [category, products, popular]);
   // "Más vendidos" is short and ordered by sales; only long lists by name offer the jump.
   const letters = useMemo(() => (category !== "top" && visible.length > LONG_LIST ? [...new Set(visible.map((p) => initialOf(p.name)))] : null), [category, visible]);
@@ -73,10 +75,10 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
   }, []);
   return (
     // min-w-0: the grid and the tabs may never push the ticket column off-screen (1024 px tablets).
-    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-1 max-sm:px-1 max-sm:py-0.5 short:flex-none">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-1 max-sm:px-1 max-sm:py-0.5 short:flex-none low:gap-1.5 low:px-2 low:py-0.5">
       {/* A tap notice is drawn over the tabs, never above the grid: no product moves under a finger. */}
       <div className="relative">
-        <SaleTabBar value={category} onChange={selectCategory} letters={letters} onJump={jumpTo} />
+        <SaleTabBar value={category} onChange={selectCategory} letters={letters} onJump={jumpTo} lead={lead} />
         {notice && (
           // 2px past the bottom, to cover the tabs' key edge as well.
           <div className="pointer-events-none absolute inset-x-0 top-0 -bottom-0.5 z-10">

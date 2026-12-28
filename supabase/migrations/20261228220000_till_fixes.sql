@@ -7,8 +7,9 @@
 -- =============================================================================
 
 -- 1. Crate weights ------------------------------------------------------------
--- What a crate of fruit or vegetables weighs: from a 250 g tray (herbs, physalis) to a 500 kg
--- pallet bin (watermelons, pumpkins). src/lib/crates.ts holds the same limits.
+-- What a crate of fruit or vegetables weighs: from 100 g (125 g berry trays, counted one by one
+-- on some facturas) to a 500 kg pallet bin (watermelons, pumpkins). src/lib/crates.ts holds the
+-- same limits.
 create or replace function private.crate_weight_ok(p_grams numeric)
 returns boolean
 language sql
@@ -16,7 +17,7 @@ immutable
 security definer
 set search_path = ''
 as $$
-  select p_grams between 250 and 500000
+  select p_grams between 100 and 500000
 $$;
 
 create or replace function private.require_crate_weight(p_grams numeric, p_product_id uuid)

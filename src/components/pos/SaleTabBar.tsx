@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
 import { useFeature } from "@/lib/features/client";
@@ -9,7 +9,7 @@ import { SALE_TABS, type SaleTab } from "./sale-tabs";
 const ARROWS: Partial<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
 const PART =
-  "flex min-h-16 min-w-0 select-none items-center justify-center px-1 text-center text-base leading-5 font-semibold transition-transform duration-75 focus-visible:-outline-offset-4 active:scale-[0.98] @[46rem]:min-w-16 @[46rem]:flex-auto @[46rem]:px-2 @[46rem]:text-lg";
+  "flex min-h-16 min-w-0 select-none items-center justify-center px-1 text-center text-base leading-5 font-semibold transition-transform duration-75 focus-visible:-outline-offset-4 active:scale-[0.98] @[46rem]:min-w-16 @[46rem]:flex-auto @[46rem]:px-2 @[46rem]:text-lg low:min-w-16 low:flex-none low:px-3";
 
 /** How far the last tab reaches over the places left empty in the two-row layout. */
 const LAST_SPAN: Partial<Record<number, string>> = { 1: "@max-[46rem]:col-span-2", 2: "@max-[46rem]:col-span-3" };
@@ -22,14 +22,17 @@ const LETTER_KEY =
  * The till's tabs as one joined chooser: one row beside the ticket on wide screens, two rows of
  * four on narrow ones (no sideways scroll). Every tap, the selected tab included, reports the
  * tab, so it also goes back to the top of the list. With a long list, "A–Z" (the eighth place)
- * opens the letters it has; without it the last tab fills the row.
+ * opens the letters it has; without it the last tab fills the row. In a low window: one row that
+ * scrolls sideways, after whatever `lead` puts before it.
  */
-export function SaleTabBar({ value, onChange, letters, onJump }: {
+export function SaleTabBar({ value, onChange, letters, onJump, lead }: {
   value: SaleTab;
   onChange: (tab: SaleTab) => void;
   /** The letters of a long list, null for a short one (its place stays); leave out for no jump at all. */
   letters?: readonly string[] | null;
   onJump?: (letter: string) => void;
+  /** Keys sharing the row in a low window (ShortScreenWeights). */
+  lead?: ReactNode;
 }) {
   const [choosing, setChoosing] = useState(false);
   const group = useRef<HTMLDivElement>(null);
@@ -49,14 +52,16 @@ export function SaleTabBar({ value, onChange, letters, onJump }: {
   };
 
   return (
-    <div className="@container">
-      <div className="relative @[46rem]:flex @[46rem]:gap-2">
+    <div className="@container low:[container-type:normal]">
+      {/* The padding keeps focus rings and key edges inside the sideways scroll. */}
+      <div className="relative @[46rem]:flex @[46rem]:gap-2 low:-m-1 low:flex low:gap-2 low:overflow-x-auto low:p-1">
+        {lead}
         <div
           ref={group}
           role="radiogroup"
           aria-label="Categoría"
           onKeyDown={onKeyDown}
-          className="grid grid-cols-4 gap-px overflow-hidden rounded-key border border-line bg-line @[46rem]:flex @[46rem]:min-w-0 @[46rem]:flex-1"
+          className="grid grid-cols-4 gap-px overflow-hidden rounded-key border border-line bg-line @[46rem]:flex @[46rem]:min-w-0 @[46rem]:flex-1 low:flex low:shrink-0"
         >
           {tabs.map((t, i) => {
             const selected = t.value === value;
@@ -75,7 +80,7 @@ export function SaleTabBar({ value, onChange, letters, onJump }: {
             );
           })}
           {/* The eighth place lies under the "A–Z" key. */}
-          {letters && <span aria-hidden className="bg-surface @[46rem]:hidden" />}
+          {letters && <span aria-hidden className="bg-surface @[46rem]:hidden low:hidden" />}
         </div>
         {letters !== undefined && (
           <button
@@ -83,7 +88,7 @@ export function SaleTabBar({ value, onChange, letters, onJump }: {
             aria-label="Ir a una letra"
             aria-haspopup="dialog"
             onClick={() => setChoosing(true)}
-            className={cn(LETTER_KEY, "absolute right-0 bottom-0 w-[calc(25%-1px)] @[46rem]:static @[46rem]:w-18", letters === null && "invisible")}
+            className={cn(LETTER_KEY, "absolute right-0 bottom-0 w-[calc(25%-1px)] @[46rem]:static @[46rem]:w-18 low:static low:w-18 low:shrink-0", letters === null && "invisible low:hidden")}
           >
             A–Z
           </button>

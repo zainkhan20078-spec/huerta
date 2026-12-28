@@ -27,7 +27,7 @@ import { PosTopBar, type PosTab } from "./PosTopBar";
 import { SaleView, type TapNotice } from "./SaleView";
 import type { SaleTab } from "./sale-tabs";
 import { ScaleSettingsModal } from "./ScaleSettingsModal";
-import { ScaleSimulatorPanel } from "./ScaleSimulatorPanel";
+import { ScaleSimulatorPanel, ShortScreenWeights } from "./ScaleSimulatorPanel";
 import { displayShopName } from "./shop-display-name";
 import { SpoilageConfirmModal } from "./SpoilageConfirmModal";
 import { StockHub } from "./StockHub";
@@ -228,6 +228,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
             flashProductId={flashProductId}
             onSelect={handleProductTap}
             onAddAgain={(product) => handleProductTap(product, true)}
+            lead={<ShortScreenWeights controller={scale} />}
             neverLoaded={initialLoadFailed && catalog.lastSyncAt === null}
           />
           {tillOn && (

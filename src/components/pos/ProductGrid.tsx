@@ -18,7 +18,7 @@ const ADDED_MARKER = (
 );
 
 /** The name under a photo: one size for all, on two lines of the same 32 px when it needs them. */
-const NAME_UNDER_PHOTO = "text-base leading-4";
+const NAME_UNDER_PHOTO = "text-base leading-4 low:text-sm";
 
 /** One product button. Memoised: a realtime stock change re-renders only the cards whose stock changed. */
 const ProductCard = memo(function ProductCard({
@@ -63,8 +63,8 @@ const ProductCard = memo(function ProductCard({
         marker={flashing ? ADDED_MARKER : undefined}
         soldOut={out}
         nameElsewhere={photo}
-        // Narrow phones: a little less picture, so two rows still fit.
-        className="max-[24rem]:aspect-[3/2]"
+        // Narrow phones and low windows: a little less picture, so the rows still fit.
+        className="max-[24rem]:aspect-[3/2] low:aspect-[3/2]"
       />
       {/* One 32 px line under the picture: the name of a photo tile, and the stock when short. */}
       <span className="flex h-8 w-full items-center gap-2 px-2">
@@ -97,7 +97,7 @@ export const ProductGrid = memo(function ProductGrid({
   onSelect: (product: Product) => void;
 }) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 pb-3 max-sm:grid-cols-2 max-sm:gap-2">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 pb-3 max-sm:grid-cols-2 max-sm:gap-2 low:grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] low:gap-2">
       {products.map((p) => (
         <ProductCard key={p.id} product={p} stock={stockGrams(inventory, shopId, p.id)} flashing={flashProductId === p.id} onSelect={onSelect} />
       ))}
