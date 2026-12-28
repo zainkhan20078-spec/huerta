@@ -33,9 +33,13 @@ const row = (over: Partial<PurchaseRow>): PurchaseRow => ({
   buffered: 14_500,
   reasons: [],
   warnings: [],
+  doubt: null,
   outOfStockDays: 0,
   unpublishedCrates: 0,
   alert: "none",
+  bigChange: false,
+  fiestaDate: null,
+  reason: "",
   magnitude: 1,
   ...over,
 });
@@ -63,7 +67,7 @@ describe("reasons in plain Spanish", () => {
 });
 
 describe("?dia= of the buying screen", () => {
-  it("is tomorrow by default and only from today to five days ahead", () => {
+  it("is the default day without one and only from today to five days ahead", () => {
     expect(purchaseDays("2026-12-28")).toEqual(["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
     expect(parsePurchaseDay(undefined, "2026-12-28")).toEqual({ day: "2026-12-29", problem: null });
     expect(parsePurchaseDay("2027-01-02", "2026-12-28").day).toBe("2027-01-02");

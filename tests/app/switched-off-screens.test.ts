@@ -1,7 +1,7 @@
-import { Children, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { view } from "../support/day-close-view";
+import { purchaseView, SHOPS } from "../support/purchase-view";
 import { asOwner, resetRequest } from "../support/session";
 
 /**
@@ -21,28 +21,18 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 // A day whose shops have no closing days set and with something sold out: one notice leads to each screen.
 vi.mock("@/lib/day-close/data", () => ({ loadDayClose: async () => view({ closingDays: [{ id: 1, name: "Delicias", weekdays: null }] }) }));
-vi.mock("@/lib/purchase/data", () => ({
-  loadPurchase: async () => ({ closed: null, rows: [], calendar: [], closingDays: [{ id: 1, name: "Tienda 1", weekdays: null }], nextOpenDay: null }),
-}));
+vi.mock("@/lib/purchase/data", () => ({ loadPurchase: async () => purchaseView({ closingDays: SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: null })) }) }));
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }) }));
 
 const { default: DayClosePage } = await import("@/app/admin/cierre/page");
 const { default: PurchasePage } = await import("@/app/admin/compra/page");
 
 const dayClose = async () => hrefs(renderToStaticMarkup(await DayClosePage({ searchParams: Promise.resolve({}) })));
-const purchase = () => PurchasePage({ searchParams: Promise.resolve({}) });
+const purchase = async () => hrefs(renderToStaticMarkup(await PurchasePage({ searchParams: Promise.resolve({}) })));
 
 /** Where the links of a rendered page go. */
 function hrefs(html: string): string[] {
   return [...html.matchAll(/ href="([^"]+)"/g)].map((m) => m[1].replaceAll("&amp;", "&"));
-}
-
-/** Where the links of a page's tree go, those inside a notice's action included (components are not rendered). */
-function links(node: ReactNode): string[] {
-  return Children.toArray(node).flatMap((child) => {
-    if (!isValidElement<{ href?: unknown; children?: ReactNode; action?: ReactNode }>(child)) return [];
-    const { href, children, action } = child.props;
-    return [...(typeof href === "string" ? [href] : []), ...links(action), ...links(children)];
-  });
 }
 
 beforeEach(async () => {
@@ -62,6 +52,6 @@ describe("links between owner screens that can be switched off", () => {
   });
 
   it("sends both screens to Funciones for the closing days, which is always there", async () => {
-    for (const all of [await dayClose(), links(await purchase())]) expect(all).toContain("/admin/ajustes#cierre-semanal");
+    for (const all of [await dayClose(), await purchase()]) expect(all).toContain("/admin/ajustes#cierre-semanal");
   });
 });

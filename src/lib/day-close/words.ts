@@ -1,7 +1,7 @@
 import { eur, figure, kg } from "@/lib/admin/figures";
 import { shopsObject, theOthers, theShops, totalOf } from "@/lib/admin/shop-words";
 import { signedTerm, type Sum, type SumTerm } from "@/lib/admin/sum";
-import { WEEKLY_CLOSURE_NAME } from "@/lib/closing-days";
+import { closureReason } from "@/lib/calendar-names";
 import { formatCount, formatPercentWhole } from "@/lib/money";
 import { REPORT_TIME, type DayCloseShop, type DayCloseView, type Source } from "./types";
 
@@ -32,8 +32,7 @@ export function isQuietClosedDay(view: DayCloseView): boolean {
 /** "Cerrado por Navidad." */
 export function closedSentence(shops: readonly DayCloseShop[]): string {
   const name = shops.find((s) => s.closure !== null)?.closure ?? null;
-  if (name === null) return "Cerrado.";
-  return name === WEEKLY_CLOSURE_NAME ? "Cerrado por descanso semanal." : `Cerrado por ${name}.`;
+  return name === null ? "Cerrado." : `Cerrado por ${closureReason(name)}.`;
 }
 
 const SOURCE_SUBJECT: Record<Source | "sum", string> = {

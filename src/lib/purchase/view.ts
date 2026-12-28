@@ -1,4 +1,5 @@
 import { searchText } from "@/lib/day-close/view";
+import { CATEGORY_BRACKETS } from "@/lib/contracts";
 import type { PurchaseRow } from "./types";
 
 /** Search, filters and sorting of the buying list. Pure; runs in the browser. */
@@ -34,6 +35,39 @@ const COMPARE: Record<PurchaseSort, (a: PurchaseRow, b: PurchaseRow) => number> 
   stock: (a, b) => Number(a.stockShown === "unknown") - Number(b.stockShown === "unknown") || a.knownStock - b.knownStock || byName(a, b),
   name: byName,
 };
+
+/** Which products are shown: the order (with the usual ones not needed today), what changes, or all. */
+export type PurchaseList = "order" | "changes" | "all";
+
+const IN_LIST: Record<PurchaseList, (r: PurchaseRow) => boolean> = {
+  order: (r) => r.crates > 0 || (r.usualCrates ?? 0) > 0,
+  changes: (r) => r.deltaCrates !== null && r.deltaCrates !== 0,
+  all: () => true,
+};
+
+export function countOf(rows: readonly PurchaseRow[], list: PurchaseList): number {
+  return rows.filter(IN_LIST[list]).length;
+}
+
+export interface PurchaseGroup {
+  category: string;
+  crates: number;
+  rows: PurchaseRow[];
+}
+
+/** By category in the shop's order; inside each, the biggest change first, then the most crates. */
+export function purchaseGroups(rows: readonly PurchaseRow[], { list, query }: { list: PurchaseList; query: string }): PurchaseGroup[] {
+  const needle = searchText(query.trim());
+  // A search looks through every product, whatever the list.
+  const shown = rows.filter((r) => (needle === "" ? IN_LIST[list](r) : searchText(r.name).includes(needle) || searchText(r.category).startsWith(needle)));
+  const known = new Set<string>(CATEGORY_BRACKETS);
+  return [...CATEGORY_BRACKETS, ...new Set(shown.map((r) => r.category).filter((c) => !known.has(c)))].flatMap((category) => {
+    const group = shown
+      .filter((r) => r.category === category)
+      .sort((a, b) => Math.abs(b.deltaCrates ?? 0) - Math.abs(a.deltaCrates ?? 0) || b.crates - a.crates || byName(a, b));
+    return group.length === 0 ? [] : [{ category, crates: group.reduce((acc, r) => acc + r.crates, 0), rows: group }];
+  });
+}
 
 export function sortPurchase(rows: readonly PurchaseRow[], sort: PurchaseSort): PurchaseRow[] {
   return [...rows].sort(COMPARE[sort]);

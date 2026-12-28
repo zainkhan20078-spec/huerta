@@ -144,7 +144,7 @@ test("an owner screen switched off leaves the menu and the links, and the closin
   const sections = owner.getByRole("navigation", { name: "Secciones del encargado" }).getByRole("link");
   const closing = owner.getByRole("heading", { level: 1, name: /^Cierre del / });
   const toBuying = owner.getByRole("link", { name: /^Ver la compra de / });
-  const buying = owner.getByRole("heading", { level: 2, name: /^Compra para mañana · / });
+  const buying = owner.getByRole("heading", { level: 1, name: /^Compra para / });
   const missing = owner.getByText("No existe esta pantalla");
   try {
     await owner.goto("/admin/cierre");

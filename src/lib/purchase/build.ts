@@ -1,12 +1,15 @@
+import { shopsObject } from "@/lib/admin/shop-words";
 import { closesWeekly, isWeeklyClosure, type ShopClosingDays } from "@/lib/closing-days";
-import { alertMagnitude, computeForecast, type CalendarEventRow, type ForecastInputRow } from "@/lib/forecast/advisor";
+import { CATEGORY_BRACKETS } from "@/lib/contracts";
+import { alertMagnitude, computeForecast, FIESTA_WINDOW_DAYS, pickFiesta, type CalendarEventRow, type ForecastInputRow } from "@/lib/forecast/advisor";
 import { CRATE_WORDS, formatCount, roundHalfUp } from "@/lib/money";
 import type { Unit } from "@/lib/quantity";
 import { shopDayState } from "@/lib/shop-day";
 import type { Shop } from "@/lib/shops";
 import { stockKnownAtStart, type ShopGaps } from "@/lib/stock-currency";
-import { addDays, formatTimeMadrid, madridToday } from "@/lib/time";
-import { reasonText } from "./reasons";
+import { addDays, daysBetween, formatTimeMadrid, madridToday } from "@/lib/time";
+import { countedDay, percentChange, type StripEvent } from "./counted-days";
+import { reasonText, rowReason } from "./reasons";
 import { outOfStockDays, type StockHistory } from "./stock-outs";
 import { CALENDAR_DAYS_AFTER, REPORT_TIME, type CalendarDay, type PurchaseRow, type PurchaseView } from "./types";
 
@@ -20,12 +23,7 @@ export const HISTORY_DAYS = 14;
 /** How far ahead the calendar is read, for the next open day. */
 export const CALENDAR_SEARCH_DAYS = 14;
 
-export interface CalendarEntry {
-  event_date: string;
-  event_name: string;
-  shops_closed: boolean;
-  affected_product_ids: readonly string[];
-}
+export type CalendarEntry = StripEvent;
 
 export interface PurchaseInputs {
   day: string;
@@ -45,16 +43,27 @@ export interface PurchaseInputs {
 
 const UNIT: Unit = "g";
 
+/** What a figure cannot see, in full. */
 function warnings(stockByShop: ReadonlyArray<number | null>, shops: readonly Shop[], outDays: number, crates: number): string[] {
   const out: string[] = [];
   const unknown = shops.filter((_, i) => stockByShop[i] === null).map((s) => s.name);
   if (unknown.length > 0) out.push(`Stock desconocido en ${unknown.join(", ")}: la cuenta resta lo registrado y puede salir corta`);
   if (outDays > 0) out.push(`Sin stock ${outDays} de los últimos 7 días: la media se queda corta`);
-  if (crates > 0) out.push(`${formatCount(crates, CRATE_WORDS)} sin publicar: no cuentan como stock`);
+  if (crates > 0) out.push(`${formatCount(crates, CRATE_WORDS)} sin publicar: no ${crates === 1 ? "cuenta" : "cuentan"} como stock`);
   stockByShop.forEach((grams, i) => {
     if (grams !== null && grams < 0) out.push(`Stock negativo en ${shops[i].name}: cuenta como 0`);
   });
   return out;
+}
+
+/** The first of these is said on the row: what can be put right comes first, and one day without stock is within the calculation's 10 %. */
+function doubtOf(row: Omit<PurchaseRow, "doubt">, shops: readonly Shop[], stockUnknownIn: readonly string[]): string | null {
+  const unknown = shops.filter((s, i) => row.stockByShop[i] === null && !stockUnknownIn.includes(s.name)).map((s) => s.name);
+  const negative = shops.filter((_, i) => (row.stockByShop[i] ?? 0) < 0).map((s) => s.name);
+  if (row.unpublishedCrates > 0) return `${formatCount(row.unpublishedCrates, CRATE_WORDS)} sin publicar`;
+  if (unknown.length > 0) return `Sin datos del stock de ${shopsObject(unknown)}`;
+  if (negative.length > 0) return `En negativo en ${shopsObject(negative)}`;
+  return row.outOfStockDays > 1 ? `Agotado ${row.outOfStockDays} de 7 días` : null;
 }
 
 export function buildPurchase({ day, now, shops, forecast, history, currency, calendar, closingDays }: PurchaseInputs): PurchaseView {
@@ -84,7 +93,10 @@ export function buildPurchase({ day, now, shops, forecast, history, currency, ca
   const gaps = new Map<number, ShopGaps>(currency.shops.map((s) => [s.shop_id, { gapBefore: s.gap_before, gapOnDay: s.gap_on_day }]));
   const since = new Map(currency.since.map((r) => [`${r.shop_id}:${r.product_id}`, r.day]));
 
-  const rows: PurchaseRow[] = result.products.map((p) => {
+  // A fiesta of a whole category is said once, on the category: what it does to a product of its own is not.
+  const fiestaOf = new Map(CATEGORY_BRACKETS.map((c) => [c as string, pickFiesta(day, forecast.events, { product_id: "", category_bracket: c })]));
+
+  const figures = result.products.map((p): Omit<PurchaseRow, "doubt"> => {
     // Stock now: today never counts against a shop, days before it without sales do.
     const stockByShop = shops.map((s) => {
       const key = `${s.id}:${p.product_id}`;
@@ -127,9 +139,21 @@ export function buildPurchase({ day, now, shops, forecast, history, currency, ca
       outOfStockDays: out,
       unpublishedCrates: crates,
       alert: p.alert_level,
+      bigChange: p.alert_reasons.includes("baseline_delta"),
+      fiestaDate: p.fiesta?.event_date ?? null,
+      reason: rowReason(p, { day, today, categoryFiesta: fiestaOf.get(p.category_bracket)?.event?.event_name ?? null, stockKnown: unknown === 0 }),
       magnitude: alertMagnitude(p),
     };
   });
+
+  // A shop that gives only its daily total has no known stock of almost anything.
+  const stockUnknownIn = shops
+    .filter((s, i) => {
+      const carried = figures.filter((r) => since.has(`${s.id}:${r.id}`));
+      return carried.filter((r) => r.stockByShop[i] === null).length * 2 > carried.length;
+    })
+    .map((s) => s.name);
+  const rows: PurchaseRow[] = figures.map((row) => ({ ...row, doubt: doubtOf(row, shops, stockUnknownIn) }));
 
   const calendarDays: CalendarDay[] = [];
   // From the day before (and never later than today, for the day chips) to 8 days after.
@@ -150,14 +174,34 @@ export function buildPurchase({ day, now, shops, forecast, history, currency, ca
     if (!closedDays.has(addDays(day, i))) nextOpenDay = addDays(day, i);
   }
 
+  const lastCountedDay = addDays(result.closed ? (nextOpenDay ?? day) : day, FIESTA_WINDOW_DAYS);
+  const countedDays = Array.from({ length: Math.max(0, daysBetween(day, lastCountedDay)) + 1 }, (_, i) =>
+    countedDay(
+      addDays(day, i),
+      calendar,
+      shops.filter((s) => closedShop(s.id, addDays(day, i))).map((s) => s.name),
+    ),
+  );
+  const closedLately = averaged.concat(day > today ? [today] : []).flatMap((d) => {
+    const closure = calendar.find((e) => e.event_date === d && e.shops_closed && !isWeeklyClosure(e.affected_product_ids));
+    return closure ? [{ date: d, name: closure.event_name }] : [];
+  });
+
   return {
     day,
     today,
+    asOf: now.toISOString(),
+    countedDays,
+    categoryFiestas: result.closed
+      ? []
+      : [...fiestaOf].flatMap(([category, { event, hundredths }]) => (event ? [{ category, name: event.event_name, date: event.event_date, effect: percentChange(hundredths / 100) }] : [])),
+    closedLately,
     stillSelling: formatTimeMadrid(now) < REPORT_TIME,
     shops: shops.map((s) => ({ id: s.id, name: s.name })),
     closed: result.closed?.event_name ?? null,
     nextOpenDay,
     calendar: calendarDays,
+    stockUnknownIn,
     missingSales,
     closingDays,
     closedThatDay: result.closed ? [] : shops.filter((s) => closedShop(s.id, day)).map((s) => s.name),

@@ -61,10 +61,18 @@ export interface PurchaseRow {
   reasons: string[];
   /** What the figure cannot see. */
   warnings: string[];
+  /** The one doubt that is said on the row itself, in a few words. */
+  doubt: string | null;
   /** Days of the last 7 on which some shop had none left. */
   outOfStockDays: number;
   unpublishedCrates: number;
   alert: "action" | "info" | "none";
+  /** The change to the usual order is large enough for the 04:30 message (alert reason baseline_delta). */
+  bigChange: boolean;
+  /** The day of the fiesta that raises or lowers it. */
+  fiestaDate: string | null;
+  /** The one reason of its row, at most a few words; "" when the category's own reason says it, "–" for no change. */
+  reason: string;
   /** Sort key of "biggest changes": |difference| to the usual order, or the crates without one. */
   magnitude: number;
 }
@@ -78,9 +86,30 @@ export interface CalendarDay {
   weekly: boolean;
 }
 
+/** One of the days whose fiestas count for the order, or that lead to the next open day. */
+export interface CountedDay {
+  date: string;
+  /** Holiday that closes the shops, or the week's day off. */
+  closed: string | null;
+  /** Fiestas and what each changes: "fruta +30 %", "uvas ×3,5". */
+  events: Array<{ name: string; effects: string[] }>;
+  /** "−15 %": how much less or more the weekday sells; null when it is a normal day. */
+  weekdayEffect: string | null;
+  /** Shops that take that weekday off, when not all do. */
+  closedShops: string[];
+}
+
 export interface PurchaseView {
   day: string;
   today: string;
+  /** ISO time of the figures. */
+  asOf: string;
+  /** The five days from `day` on; from a closed day, up to four days after the next open one. */
+  countedDays: CountedDay[];
+  /** The fiesta of a whole category, said once for all its products. */
+  categoryFiestas: Array<{ category: string; name: string; date: string; effect: string }>;
+  /** Days of the 7 averaged on which the shops were closed. */
+  closedLately: Array<{ date: string; name: string }>;
   /** Before REPORT_TIME, today's sales are still coming in. */
   stillSelling: boolean;
   shops: Array<{ id: number; name: string }>;
@@ -90,6 +119,8 @@ export interface PurchaseView {
   nextOpenDay: string | null;
   /** From the day before (or today) to CALENDAR_DAYS_AFTER days after, only days with an event. */
   calendar: CalendarDay[];
+  /** Shops whose stock is not known for most of what they carry: said once, not on every row. */
+  stockUnknownIn: string[];
   /** Past days of the 7 on which a shop has no sales recorded: the average counts them as none. */
   missingSales: Array<{ shop: string; days: number; of: number }>;
   closingDays: ShopClosingDays[];
