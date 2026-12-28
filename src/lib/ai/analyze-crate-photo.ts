@@ -54,7 +54,7 @@ function unreadable(reason: UnreadableReason): AppError {
 
 /** AI failures as the route answers them; a refused or undecodable photo is "take another photo". */
 function crateAiError(err: AiError): AppError {
-  if (err.code === "AI_BLOCKED") return new AppError(422, "UNREADABLE_PHOTO", "La IA no pudo analizar esta foto. Haz otra foto solo de las cajas.");
+  if (err.code === "AI_BLOCKED") return new AppError(422, "UNREADABLE_PHOTO", "No se ha podido leer esta foto. Haz otra solo de las cajas.");
   if (err.code === "AI_INVALID_INPUT") return unreadable("undecodable");
   return aiAppError(err.code);
 }

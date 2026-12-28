@@ -134,7 +134,7 @@ function hangingFetch() {
   );
 }
 
-const AI_TIMEOUT = { error: { code: "AI_TIMEOUT", message: "La IA ha tardado demasiado. Inténtalo de nuevo." } };
+const AI_TIMEOUT = { error: { code: "AI_TIMEOUT", message: "La lectura ha tardado demasiado. Inténtalo de nuevo." } };
 
 describe("uploadBatches", () => {
   it("keeps every request within the per-request bytes and files", () => {
@@ -219,7 +219,7 @@ describe("parseInvoices", () => {
       ok: false,
       status: null,
       code: "TIMEOUT",
-      message: "La IA está tardando demasiado. Revisa la cobertura e inténtalo de nuevo.",
+      message: "La lectura está tardando demasiado. Revisa la cobertura e inténtalo de nuevo.",
     });
   });
 

@@ -22,7 +22,9 @@ vi.mock("@/app/admin/unloading/actions", () => ({ confirmUnloading: vi.fn(), und
 
 const shops = normalizeShops([1, 2, 3].map((id) => ({ id, name: `Tienda ${id}` })));
 const off = (key: string): FeatureOverride => ({ key, shop_id: null, enabled: false });
-const render = (element: ReactElement, overrides: FeatureOverride[] = []) => renderToStaticMarkup(createElement(FeaturesProvider, { overrides, children: element }));
+// eslint-disable-next-line react/no-children-prop -- the provider's children are required, and this file has no JSX
+const withFeatures = (element: ReactElement, overrides: FeatureOverride[]) => createElement(FeaturesProvider, { overrides, children: element });
+const render = (element: ReactElement, overrides: FeatureOverride[] = []) => renderToStaticMarkup(withFeatures(element, overrides));
 const text = (page: string) => page.replace(/<[^>]+>/g, "\n").replaceAll("\u00a0", " ").replace(/\n+/g, "\n");
 const workspace = (over: Partial<DraftWorkspaceDto>, overrides: FeatureOverride[] = []) => render(createElement(UnloadingWorkspace, { drafts: [], openPublished: [], shops, ...over }), overrides);
 const times = (page: string, words: string) => page.split(words).length - 1;

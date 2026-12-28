@@ -1,12 +1,14 @@
 "use client";
 
-import { Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { displayShopName } from "@/components/pos/shop-display-name";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
+import { theShops } from "@/lib/admin/shop-words";
 import { cn } from "@/lib/cn";
 import { WEEK, type ShopClosingDays } from "@/lib/closing-days";
+import type { ShopId } from "@/lib/contracts";
 import { WEEKDAY_NAMES_ES } from "@/lib/time";
 import { saveClosingDays } from "./actions";
 
@@ -16,7 +18,8 @@ export function ClosingDaysEditor({ shops }: { shops: readonly ShopClosingDays[]
   const [closed, setClosed] = useState<number[][]>(() => shops.map((s) => s.weekdays ?? []));
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, startSaving] = useTransition();
-  const neverOpens = shops.filter((_, i) => closed[i].length === WEEK.length).map((s) => s.name);
+  const names = shops.map((s) => displayShopName([{ id: s.id as ShopId, name: s.name }], s.id));
+  const neverOpen = names.filter((_, i) => closed[i].length === WEEK.length);
 
   const toggle = (shop: number, day: number) => {
     setResult(null);
@@ -24,44 +27,55 @@ export function ClosingDaysEditor({ shops }: { shops: readonly ShopClosingDays[]
   };
   const save = () =>
     startSaving(async () => {
-      const response = await saveClosingDays({ shops: shops.map((s, i) => ({ shop_id: s.id as 1 | 2 | 3, weekdays: closed[i] })) });
-      setResult(response.ok ? { ok: true, text: "Guardado." } : { ok: false, text: response.error.message });
+      const response = await saveClosingDays({ shops: shops.map((s, i) => ({ shop_id: s.id as ShopId, weekdays: closed[i] })) });
+      setResult(response.ok ? { ok: true, text: "Días de cierre guardados." } : { ok: false, text: response.error.message });
       if (response.ok) router.refresh();
     });
 
   return (
-    <div className="flex flex-col gap-4">
-      {shops.map((shop, i) => (
-        <fieldset key={shop.id} className="flex flex-col gap-2">
-          <legend className="mb-2 font-semibold">{shop.name}: días que no abre</legend>
-          <div className="flex flex-wrap gap-2">
-            {WEEK.map((day) => (
-              <button
-                key={day}
-                type="button"
-                aria-pressed={closed[i].includes(day)}
-                aria-label={`${shop.name}, ${WEEKDAY_NAMES_ES[day]}`}
-                onClick={() => toggle(i, day)}
-                className={cn(
-                  "min-h-16 min-w-16 rounded-key border px-2 font-semibold transition-transform duration-75 active:scale-[0.98]",
-                  closed[i].includes(day) ? "border-primary bg-primary text-on-primary" : "border-line bg-surface text-ink",
-                )}
-              >
-                {WEEKDAY_NAMES_ES[day].slice(0, 3)}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-      ))}
-      {neverOpens.length > 0 && <Notice tone="warn">{neverOpens.join(", ")}: tiene que abrir algún día.</Notice>}
-      <Button variant="primary" onClick={save} loading={saving} disabled={neverOpens.length > 0} icon={<Save className="size-5" aria-hidden />} className="self-start">
-        Guardar días de cierre
-      </Button>
-      {result !== null && (
-        <p role="status" className={cn("font-semibold", result.ok ? "text-primary-press" : "text-alert-ink")}>
-          {result.text}
-        </p>
+    <div className="flex flex-col items-start gap-4">
+      <div className="flex flex-col gap-3">
+        {names.map((name, i) => (
+          <fieldset key={shops[i].id} className="md:flex md:items-center md:gap-4">
+            <legend className="mb-1 font-semibold md:float-left md:mb-0 md:w-32 md:leading-16">{name}</legend>
+            <div className="flex flex-wrap gap-2">
+              {WEEK.map((day) => {
+                const marked = closed[i].includes(day);
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    aria-pressed={marked}
+                    aria-label={`${name}, ${WEEKDAY_NAMES_ES[day]}`}
+                    onClick={() => toggle(i, day)}
+                    className={cn(
+                      "min-h-16 min-w-16 rounded-key border px-2 font-semibold transition-transform duration-75 active:scale-[0.98]",
+                      marked ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink active:bg-canvas",
+                    )}
+                  >
+                    {WEEKDAY_NAMES_ES[day].slice(0, 3)}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        ))}
+      </div>
+      {neverOpen.length > 0 && (
+        <Notice tone="warn">
+          {theShops(neverOpen)} {neverOpen.length === 1 ? "tiene" : "tienen"} que abrir algún día.
+        </Notice>
       )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:w-full">
+        <Button variant="primary" size="lg" onClick={save} loading={saving} disabled={neverOpen.length > 0} className="max-sm:w-full">
+          Guardar días de cierre
+        </Button>
+        {result !== null && (
+          <p role="status" className={result.ok ? "text-ink" : "font-semibold text-alert-ink"}>
+            {result.text}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

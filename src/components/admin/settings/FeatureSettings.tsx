@@ -1,28 +1,29 @@
 "use client";
 
-import { RotateCcw, Search } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { changeFeatureSwitches, restoreFeatureDefaults } from "@/app/admin/ajustes/actions";
+import { displayShopName } from "@/components/pos/shop-display-name";
 import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
-import { TextField } from "@/components/ui/TextField";
-import { Toast } from "@/components/ui/Toast";
+import { Toast, TOAST_MS } from "@/components/ui/Toast";
 import { useMutation } from "@/hooks/useMutation";
 import { useTransient } from "@/hooks/useTransient";
 import { loginHref } from "@/lib/auth/login-href";
+import { cn } from "@/lib/cn";
 import type { ShopId } from "@/lib/contracts";
 import { defaultDifferences, matchesSearch, planChange, restoreWarnings, type ChangePlan } from "@/lib/features/menu";
 import { FEATURE_GROUPS, FEATURE_KEYS, FEATURES, type FeatureKey } from "@/lib/features/registry";
 import type { FeatureMenu } from "@/lib/features/server";
-import { shopName, type Shop } from "@/lib/shops";
+import type { Shop } from "@/lib/shops";
+import { ScreenHead } from "../ScreenHead";
+import { SearchField } from "../SearchField";
 import { ChangeConfirmModal, RestoreDefaultsModal } from "./ChangeConfirmModal";
-import { FeatureRow } from "./FeatureRow";
+import { FEATURE_GRID, FeatureRow } from "./FeatureRow";
 import { RecentChanges } from "./RecentChanges";
 
 const SIGN_IN = loginHref("/admin/ajustes");
-const TOAST_MS = 3_500;
 
 /** The menu: search, the grouped switches, "Restaurar valores por defecto" and the recent changes. */
 export function FeatureSettings({ menu, shops, thisDevice, today }: { menu: FeatureMenu; shops: readonly Shop[]; thisDevice: string | null; today: string }) {
@@ -35,7 +36,7 @@ export function FeatureSettings({ menu, shops, thisDevice, today }: { menu: Feat
   const restore = useMutation(restoreFeatureDefaults);
   const busy = change.pending || restore.pending;
   const error = change.error ?? restore.error;
-  const name = (id: ShopId) => shopName(shops, id);
+  const name = (id: ShopId) => displayShopName(shops, id);
   const differences = defaultDifferences(menu.overrides, name);
   const matching = FEATURE_KEYS.filter((key) => matchesSearch(key, query));
 
@@ -66,47 +67,54 @@ export function FeatureSettings({ menu, shops, thisDevice, today }: { menu: Feat
     <>
       <Toast text={toast} onDismiss={clearToast} placement="owner" />
 
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-2xl font-bold">Funciones</h2>
-          <Button icon={<RotateCcw className="size-5" aria-hidden />} disabled={busy || differences.length === 0} onClick={() => setRestoring(true)}>
-            Restaurar valores por defecto
-          </Button>
-        </div>
-        <p className="text-ink-muted">Apaga lo que no uses. No se borra nada: al volver a encenderlo, todo está como antes.</p>
+      <div className="flex flex-col gap-4">
+        <ScreenHead
+          title="Funciones"
+          lead={<p className="text-ink-muted">Apaga lo que no uses. No se borra nada: al volver a encenderlo, todo está como antes.</p>}
+          wideKeys={
+            <Button size="lg" icon={<RotateCcw className="size-6" aria-hidden />} disabled={busy || differences.length === 0} onClick={() => setRestoring(true)}>
+              Restaurar valores por defecto
+            </Button>
+          }
+        />
         {error && (
-          <div ref={(el) => el?.scrollIntoView({ block: "nearest" })}>
+          <div className="max-w-[40rem]" ref={(el) => el?.scrollIntoView({ block: "nearest" })}>
             <ErrorNotice title="No se ha guardado" error={error} signInHref={SIGN_IN} />
           </div>
         )}
-        <TextField
-          id="feature-search"
-          label="Buscar función"
-          type="search"
-          value={query}
-          onValueChange={setQuery}
-          leading={<Search className="size-6" aria-hidden />}
-          placeholder="Ej.: tarjeta, merma, informe"
-        />
+        <SearchField label="Buscar función" value={query} onValueChange={setQuery} className="sm:max-w-80" />
       </div>
 
       {FEATURE_GROUPS.map((group) => {
         const keys = matching.filter((key) => FEATURES[key].group === group.id);
         if (keys.length === 0) return null;
         return (
-          <section key={group.id} aria-labelledby={`group-${group.id}`} className="flex flex-col gap-3">
-            <h3 id={`group-${group.id}`} className="text-xl font-bold">
+          <section key={group.id} aria-labelledby={`group-${group.id}`}>
+            <h2 id={`group-${group.id}`} className="mb-3 text-xl font-bold">
               {group.label}
-            </h3>
-            <Card className="flex flex-col divide-y divide-line">
-              {keys.map((key) => (
-                <FeatureRow key={key} featureKey={key} overrides={menu.overrides} shopName={name} disabled={busy} onToggle={toggle} />
-              ))}
-            </Card>
+            </h2>
+            <div className="rounded-card border border-line bg-surface">
+              {keys.some((key) => FEATURES[key].perShop) && (
+                // From md up the shops' names stand once, over their switches.
+                <div aria-hidden className={cn("h-9 border-b border-line text-center text-sm font-semibold text-ink-muted max-md:hidden", FEATURE_GRID)}>
+                  <span />
+                  {shops.map((s) => (
+                    <span key={s.id} className="truncate">
+                      {name(s.id)}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div>
+                {keys.map((key) => (
+                  <FeatureRow key={key} featureKey={key} overrides={menu.overrides} shopName={name} disabled={busy} onToggle={toggle} />
+                ))}
+              </div>
+            </div>
           </section>
         );
       })}
-      {matching.length === 0 && <Card className="p-4 text-ink-muted">Ninguna función coincide con la búsqueda.</Card>}
+      {matching.length === 0 && <p className="text-ink-muted">Ninguna función con ese nombre.</p>}
 
       <RecentChanges changes={menu.changes} shopName={name} thisDevice={thisDevice} today={today} />
 

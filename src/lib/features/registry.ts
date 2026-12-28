@@ -22,7 +22,7 @@ export const FEATURE_GROUPS = [
   { id: "compras", label: "Compras" },
   { id: "informes", label: "Cierre e informes" },
   { id: "avisos", label: "Avisos" },
-  { id: "ia", label: "IA" },
+  { id: "ia", label: "Fotos" },
 ] as const;
 
 export type FeatureGroup = (typeof FEATURE_GROUPS)[number]["id"];
@@ -282,14 +282,14 @@ const definitions = {
   // ---- IA ------------------------------------------------------------------
   invoice_scan: {
     name: "Escanear facturas",
-    description: "Lee con IA las fotos de las facturas y prepara los productos; apagado, no se pueden escanear facturas.",
+    description: "Lee las fotos de las facturas y prepara los productos; apagado, no se pueden escanear facturas.",
     group: "ia",
     defaultOn: true,
     perShop: false,
   },
   crate_scan: {
     name: "Escanear cajas (descarga)",
-    description: "Cuenta con IA las cajas de una foto y las reparte en la tienda donde se bajan; apagado, las cajas de una factura no se reparten entre tiendas.",
+    description: "Cuenta las cajas de una foto y las reparte en la tienda donde se bajan; apagado, las cajas de una factura no se reparten entre tiendas.",
     group: "ia",
     defaultOn: true,
     perShop: false,

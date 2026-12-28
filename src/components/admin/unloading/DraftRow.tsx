@@ -24,6 +24,7 @@ import { useFeature } from "@/lib/features/client";
 import { searchText } from "@/lib/day-close/view";
 import { formatInt, formatPercentWhole, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS, toCents } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
+import { TOGGLE_IN_COLUMN } from "../toggle-in-column";
 import { RowField } from "./RowField";
 
 export interface DraftRowProps {
@@ -184,7 +185,7 @@ export function DraftRow({ draft, shops, withDelivery, onPricingChange, onPromoC
             label="OFERTA"
             checked={draft.isPromo}
             onChange={(next) => onPromoChange(id, next)}
-            className={cn("justify-center max-md:flex-col-reverse max-md:gap-0.5 max-md:px-0 max-md:text-sm md:justify-self-center md:px-0 md:[&>span:last-child]:sr-only", DRAFT_CELL.offer)}
+            className={cn(TOGGLE_IN_COLUMN, DRAFT_CELL.offer)}
           />
         )}
       </div>

@@ -1,4 +1,3 @@
-import { Card } from "@/components/ui/Card";
 import { loadClosingDays } from "@/lib/closing-days-data";
 import { getServiceClient } from "@/lib/supabase/server";
 import { ClosingDaysEditor } from "./ClosingDaysEditor";
@@ -11,13 +10,14 @@ import { ClosingDaysEditor } from "./ClosingDaysEditor";
 export async function ClosingDaysSettings() {
   const shops = await loadClosingDays(getServiceClient());
   return (
-    <Card id="cierre-semanal" className="flex scroll-mt-4 flex-col gap-3 p-4">
-      <h3 className="text-lg font-bold">Días de cierre semanal</h3>
-      <p>
-        La media de 7 días cuenta solo los días que abre cada tienda, y un día de descanso no se lee como un día sin ventas. Los festivos ya salen del
-        calendario. Si abren todos los días, guarda sin marcar nada.
+    <section id="cierre-semanal" aria-labelledby="closing-days-heading" className="scroll-mt-[calc(var(--demo-strip,0px)+1rem)]">
+      <h2 id="closing-days-heading" className="text-xl font-bold">
+        Días de cierre semanal
+      </h2>
+      <p className="mb-4 max-w-[40rem] text-ink-muted">
+        Marca los días que no abre cada tienda, para que un día de descanso no cuente como un día sin ventas. Los festivos ya salen del calendario. Si abren todos los días, guarda sin marcar nada.
       </p>
       <ClosingDaysEditor shops={shops} />
-    </Card>
+    </section>
   );
 }

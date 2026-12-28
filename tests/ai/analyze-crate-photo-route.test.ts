@@ -407,7 +407,7 @@ describe("POST /api/ai/analyze-crate-photo", () => {
     mockGemini(new AiError("AI_TIMEOUT", "slow", true));
     const slow = await POST(post(photoFile()));
     expect(slow.status).toBe(504);
-    expect(await errorBody(slow)).toEqual({ code: "AI_TIMEOUT", message: "La IA tardó demasiado en responder. Vuelve a intentarlo." });
+    expect(await errorBody(slow)).toEqual({ code: "AI_TIMEOUT", message: "La lectura ha tardado demasiado. Vuelve a intentarlo." });
   });
 
   it("requires an owner session (real cookie check) and a photo", async () => {
