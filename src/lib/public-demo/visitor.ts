@@ -11,8 +11,11 @@ import { safeEqual } from "../auth/bearer";
  * visitor sees the same shop on every instance, and never another visitor's changes.
  *
  * Two tabs that change something at the same moment each start from the same list, and the
- * browser keeps the one that answers last: one change is lost, whole, and every screen shows
+ * browser keeps the one that answers last: the other change is lost, whole, and every screen shows
  * the shop without it at its next load or poll.
+ *
+ * About eighty sales or eighteen scanned invoices fit. After that the oldest sales and waste
+ * entries are forgotten first; when there are none left, the visitor is asked to start again.
  */
 
 /** The database functions that change something a visitor should see again. */
@@ -32,14 +35,12 @@ export const VISITOR_RPCS = [
 ] as const;
 export type VisitorRpc = (typeof VISITOR_RPCS)[number];
 
-/** Nothing later depends on them, so the oldest are forgotten when the cookie is full. */
+/** Nothing later depends on them. */
 const FORGOTTEN_FIRST: ReadonlySet<VisitorRpc> = new Set(["record_sale", "record_spoilage"]);
 
 export interface Change {
   rpc: VisitorRpc;
-  /** 1, 2, 3… for this visitor. Never reused: the ids of what the change creates come from it. */
-  n: number;
-  /** When it was made (epoch ms). */
+  /** When it was made (epoch ms), later than the one before. The ids of what it creates come from it. */
   at: number;
   args: Record<string, unknown>;
 }
@@ -53,13 +54,13 @@ export const MAX_CHANGES = 150;
 const MAX_JSON_BYTES = 256 * 1024;
 const MAC_CHARS = 22;
 
-const ChangesSchema = z.array(z.tuple([z.number().int().min(0).max(VISITOR_RPCS.length - 1), z.number().int(), z.number(), z.record(z.string(), z.unknown())])).max(MAX_CHANGES);
+const ChangesSchema = z.array(z.tuple([z.number().int().min(0).max(VISITOR_RPCS.length - 1), z.number().int(), z.record(z.string(), z.unknown())])).max(MAX_CHANGES);
 
 /** What most lists contain, so that it costs almost nothing: more than half of a sale is ids and field names. */
 const COMMON_TEXT =
   '{"p_event_id":"","p_grams":{"transfer_id":""{"p_invoice_line_id":"","p_confirmed_crates":{"p_changes":[{"key":"","shop_id":1,"enabled":false}],"p_expected_revision":1000,"p_changed_by":"owner"' +
   '{"p_items":[{"invoice_line_id":"","markup_percent":,"final_retail_price_per_kg":,"is_promo":false},' +
-  '[0,1,1,{"p_sale_id":"","p_shop_id":1,"p_payment_method":"card","p_items":[{"product_id":"","grams_sold":1,"price_per_kg":1.5}],"p_sold_at":"2027-01-01T10:00:00.000Z","p_device_id":""}],';
+  '[0,1800000000000,{"p_sale_id":"","p_shop_id":1,"p_payment_method":"card","p_items":[{"product_id":"","grams_sold":1,"price_per_kg":1.5}],"p_sold_at":"2027-01-01T10:00:00.000Z","p_device_id":""}],';
 
 export class VisitorCodec {
   private readonly dictionary: Buffer;
@@ -79,7 +80,7 @@ export class VisitorCodec {
   /** The cookie text ("" for no changes), or null when they do not fit. */
   private encode(changes: readonly Change[]): string | null {
     if (changes.length === 0) return "";
-    const json = JSON.stringify(changes.map((c) => [VISITOR_RPCS.indexOf(c.rpc), c.n, c.at, c.args]));
+    const json = JSON.stringify(changes.map((c) => [VISITOR_RPCS.indexOf(c.rpc), c.at, c.args]));
     if (changes.length > MAX_CHANGES || json.length > MAX_JSON_BYTES) return null;
     const payload = deflateRawSync(json, { level: 9, dictionary: this.dictionary }).toString("base64url");
     const text = this.mac(payload) + payload;
@@ -106,7 +107,7 @@ export class VisitorCodec {
     const payload = text.slice(MAC_CHARS);
     if (payload === "" || !safeEqual(text.slice(0, MAC_CHARS), this.mac(payload))) return [];
     const json = inflateRawSync(Buffer.from(payload, "base64url"), { dictionary: this.dictionary, maxOutputLength: MAX_JSON_BYTES }).toString("utf8");
-    return ChangesSchema.parse(JSON.parse(json)).map(([rpc, n, at, args]) => ({ rpc: VISITOR_RPCS[rpc], n, at, args }));
+    return ChangesSchema.parse(JSON.parse(json)).map(([rpc, at, args]) => ({ rpc: VISITOR_RPCS[rpc], at, args }));
   }
 }
 

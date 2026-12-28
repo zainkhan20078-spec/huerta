@@ -35,8 +35,13 @@ interface Job {
   run: () => Promise<void>;
 }
 
-/** Row numbers of a visitor's n-th change start here + n * 10 000: the same on every instance, and after the shop's own. */
-const VISITOR_ROW_NUMBER = 1_000_000_000;
+/**
+ * The rows a visitor's change numbers (ledger, change history) follow this one: the same on every
+ * instance, far above the shop's own, and higher for every later change.
+ */
+const rowNumber = (at: number): number => at * 1_000;
+/** What the till reads. */
+const STOCK_SNAPSHOTS: ReadonlySet<string | undefined> = new Set(["till_snapshot", "inventory_snapshot"]);
 /** No visitor's key: the open copy holds changes its visitor has just forgotten. */
 const OUTDATED = "outdated";
 /** Rolled-back rows stay in the tables until a VACUUM. */
@@ -142,10 +147,28 @@ export class DemoShop {
     return this.exclusive(visitor.key, async () => {
       await this.catchUp();
       await this.mount(visitor);
-      const rpc = req.segments[0] === "rpc" ? VISITOR_RPCS.find((name) => name === req.segments[1]) : undefined;
-      if (!rpc) return { response: await handleRest(this.db, req), cookie: null };
-      return this.change(rpc, z.record(z.string(), z.unknown()).parse(JSON.parse(await req.readBody())), visitor);
+      const name = req.segments[0] === "rpc" ? req.segments[1] : undefined;
+      const rpc = VISITOR_RPCS.find((visitorRpc) => visitorRpc === name);
+      if (rpc) return this.change(rpc, z.record(z.string(), z.unknown()).parse(JSON.parse(await req.readBody())), visitor);
+      const response = await handleRest(this.db, req);
+      return { response: STOCK_SNAPSHOTS.has(name) ? await this.upToNow(response, visitor) : response, cookie: null };
     });
+  }
+
+  /** The moment of the visitor's next change: after the last one, whatever this server's clock says. */
+  private nextMoment(visitor: Visitor): number {
+    return Math.max(this.now(), (visitor.changes.at(-1)?.at ?? 0) + 1);
+  }
+
+  /**
+   * The till keeps subtracting its own waste until a snapshot covers that row (max_ledger_id). Here
+   * the row can also be gone: lost to another tab, forgotten, or with "Empezar de nuevo". So a
+   * snapshot covers every number up to now, whether or not there is a row.
+   */
+  private async upToNow(response: Response, visitor: Visitor): Promise<Response> {
+    if (!response.ok) return response;
+    const snapshot = z.looseObject({ max_ledger_id: z.number() }).parse(await response.json());
+    return Response.json({ ...snapshot, max_ledger_id: rowNumber(this.nextMoment(visitor)) });
   }
 
   private visitorOf(cookie: string): Visitor {
@@ -157,7 +180,7 @@ export class DemoShop {
   }
 
   private async change(rpc: VisitorRpc, args: Record<string, unknown>, visitor: Visitor): Promise<DemoAnswer> {
-    const change: Change = { rpc, n: (visitor.changes.at(-1)?.n ?? 0) + 1, at: this.now(), args };
+    const change: Change = { rpc, at: this.nextMoment(visitor), args };
     const next = this.codec.fit([...visitor.changes, change]);
     if (next === null) return { response: Response.json({ code: "DEMO_FULL", message: "DEMO_FULL" }, { status: 400 }), cookie: null };
     const response = await this.apply(change);
@@ -175,7 +198,7 @@ export class DemoShop {
     await this.pg.query(
       `select set_config('demo.now', $1, false), set_config('demo.seed', $2, false), set_config('demo.n', '0', false),
               (select count(setval(name::regclass, $3::text::bigint)) from unnest($4::text[]) as s (name))`,
-      [new Date(change.at).toISOString(), `${change.n}:${change.at}`, String(VISITOR_ROW_NUMBER + change.n * 10_000), [...this.sequences]],
+      [new Date(change.at).toISOString(), String(change.at), String(rowNumber(change.at)), [...this.sequences]],
     );
     this.keep = true;
     try {

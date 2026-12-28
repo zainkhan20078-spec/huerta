@@ -53,7 +53,8 @@ function visit(cookies: Cookies = []): void {
 }
 const post = (body: unknown) => new Request("http://demo.test/", { method: "POST", body: JSON.stringify(body) });
 const asManager = async () => expect(await loginWithPin({ pin: "1234", next: null })).toMatchObject({ ok: true, data: { redirectTo: "/admin" } });
-const stock = async () => PosInventoryResponseSchema.parse(await (await getInventory(new Request("http://demo.test/"))).json());
+/** What a till shows (max_ledger_id only says up to which moment). */
+const stock = async () => ({ ...PosInventoryResponseSchema.parse(await (await getInventory(new Request("http://demo.test/"))).json()), max_ledger_id: 0 });
 const changesInBrowser = () => VISITOR_COOKIES.map((name) => cookieJar.get(name)?.value ?? "").join("").length;
 
 beforeAll(async () => {

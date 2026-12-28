@@ -88,7 +88,7 @@ const SQLSTATE_ERRORS: Readonly<Record<string, { status: number; code: string; m
   "22P02": { status: 422, code: "INVALID_PAYLOAD", message: RPC_ERRORS.INVALID_PAYLOAD.message },
   "22003": { status: 422, code: "OUT_OF_RANGE", message: "Algún número está fuera de rango." },
   // The public demo keeps a visitor's changes in the browser (src/lib/public-demo/visitor.ts).
-  DEMO_FULL: { status: 422, code: "DEMO_FULL", message: "Demo: este cambio es demasiado grande para guardarlo en tu navegador." },
+  DEMO_FULL: { status: 422, code: "DEMO_FULL", message: "Demo: ya no caben más cambios en tu navegador. Pulsa «Empezar de nuevo» arriba." },
   PGRST202: { status: 503, code: "NOT_DEPLOYED", message: "La base de datos no tiene esta función. Aplica las migraciones." },
 };
 

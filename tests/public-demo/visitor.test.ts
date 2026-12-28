@@ -6,21 +6,21 @@ import { cookieValues, VISITOR_COOKIES, VisitorCodec, type Change } from "@/lib/
 const PRODUCTS = Array.from({ length: 142 }, () => crypto.randomUUID());
 const codec = new VisitorCodec("secret of this build", PRODUCTS);
 const roll = (n: number) => Math.floor(Math.random() * n);
+const at = (n: number) => 1_800_000_000_000 + n * 41_000;
 
 const sale = (n: number, lines = 3): Change => ({
   rpc: "record_sale",
-  n,
-  at: 1_800_000_000_000 + n * 41_000,
+  at: at(n),
   args: {
     p_sale_id: crypto.randomUUID(),
     p_shop_id: 1 + roll(3),
     p_payment_method: ["cash", "card", "bizum"][roll(3)],
     p_items: Array.from({ length: lines }, () => ({ product_id: PRODUCTS[roll(PRODUCTS.length)], grams_sold: 5 * (20 + roll(400)), price_per_kg: (95 + roll(900)) / 100 })),
-    p_sold_at: new Date(1_800_000_000_000 + n * 41_000).toISOString(),
+    p_sold_at: new Date(at(n)).toISOString(),
     p_device_id: "7b1f6a52-3c1e-4d0a-9f55-0d3f5b0f7a11",
   },
 });
-const approve = (n: number): Change => ({ rpc: "approve_stock_transfer", n, at: n, args: { transfer_id: crypto.randomUUID() } });
+const approve = (n: number): Change => ({ rpc: "approve_stock_transfer", at: at(n), args: { transfer_id: crypto.randomUUID() } });
 
 describe("a visitor's cookie", () => {
   it("gives back exactly what was put in, in two cookies at most", () => {
@@ -42,13 +42,12 @@ describe("a visitor's cookie", () => {
     }
     expect(most).toBeGreaterThanOrEqual(75);
     expect(changes[0].rpc).toBe("approve_stock_transfer");
-    expect(changes.at(-1)!.n).toBe(179);
-    const numbers = changes.slice(1).map((c) => c.n);
-    expect(numbers).toEqual(numbers.map((_, i) => 180 - numbers.length + i)); // the newest, none missing between them
+    const kept = changes.slice(1).map((c) => c.at);
+    expect(kept).toEqual(kept.map((_, i) => at(180 - kept.length + i))); // the newest, none missing between them
   });
 
   it("refuses only a single change that would not fit on its own", () => {
-    const huge: Change = { rpc: "ingest_parsed_invoice", n: 9, at: 1, args: { p_payload: Array.from({ length: 400 }, () => crypto.randomUUID()) } };
+    const huge: Change = { rpc: "ingest_parsed_invoice", at: at(9), args: { p_payload: Array.from({ length: 400 }, () => crypto.randomUUID()) } };
     expect(codec.fit([sale(1), huge])).toBeNull();
     expect(codec.fit([sale(1), sale(2, 200)])).not.toBeNull();
   });

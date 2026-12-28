@@ -1,11 +1,18 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getGeminiEnv, getInternalApiSecret, getSupabaseJwtSecret, getSupabaseServiceEnv, getTelegramEnv } from "@/lib/env";
+import { getGeminiEnv, getInternalApiSecret, getSupabaseJwtSecret, getSupabaseServiceEnv, getTelegramEnv, getTwilioEnv } from "@/lib/env";
 import { lockDown } from "@/lib/public-demo/lockdown";
-import { decideBuild, SHOP_VARIABLES } from "../../scripts/build-public-demo.mjs";
+import { SHOP_VARIABLES } from "@/lib/public-demo/shop-variables.mjs";
+import { decideBuild } from "../../scripts/build-public-demo.mjs";
 
 /** The two locks between the public demo and a real shop: what is built, and what a running demo can know. */
 
 afterEach(() => vi.unstubAllEnvs());
+
+it("knows every variable a real shop can have", () => {
+  const documented = [...readFileSync(".env.example", "utf8").matchAll(/^([A-Z_]+)=/gm)].map((match) => match[1]);
+  expect(SHOP_VARIABLES).toEqual(documented);
+});
 
 describe("npm run build", () => {
   it.each([undefined, "", "0", "false", "off"])("builds a shop with PUBLIC_DEMO=%j, whatever else is set", (flag) => {
@@ -27,33 +34,15 @@ describe("npm run build", () => {
   });
 });
 
-describe("a demo server that finds a shop's keys", () => {
+describe("a demo server that finds a shop's variables", () => {
   it("forgets them all before the first request", () => {
     vi.stubEnv("PUBLIC_DEMO", "1");
-    const real = {
-      NEXT_PUBLIC_SUPABASE_URL: "https://shop.supabase.co",
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon",
-      SUPABASE_SERVICE_ROLE_KEY: "service",
-      SUPABASE_JWT_SECRET: "a-jwt-secret-of-at-least-32-characters",
-      GEMINI_API_KEY: "gemini",
-      TELEGRAM_BOT_TOKEN: "bot",
-      TELEGRAM_OWNER_CHAT_ID: "1",
-      TELEGRAM_WEBHOOK_SECRET: "webhook-secret-0001",
-      TWILIO_AUTH_TOKEN: "twilio",
-      OWNER_WHATSAPP_TO: "whatsapp:+34600000000",
-      AUTH_SECRET: "shop",
-      CRON_SECRET: "shop",
-      INTERNAL_API_SECRET: "internal-secret-0001",
-      OWNER_PIN: "9999",
-      STAFF_PIN: "8888",
-    };
-    for (const [name, value] of Object.entries(real)) vi.stubEnv(name, value);
+    for (const name of SHOP_VARIABLES) vi.stubEnv(name, "https://a-real-shop.example/0123456789abcdef0123456789abcdef");
+    expect(getSupabaseServiceEnv()).toBeTruthy();
     lockDown();
-    expect(Object.keys(real).filter((name) => process.env[name] !== undefined)).toEqual([]);
+    expect(SHOP_VARIABLES.filter((name) => process.env[name] !== undefined)).toEqual([]);
     expect(process.env.PUBLIC_DEMO).toBe("1");
-    expect(() => getSupabaseServiceEnv()).toThrow("missing");
-    expect(() => getGeminiEnv()).toThrow("missing");
-    expect(() => getTelegramEnv()).toThrow("missing");
+    for (const read of [getSupabaseServiceEnv, getGeminiEnv, getTelegramEnv, getTwilioEnv]) expect(read).toThrow("missing");
     expect([getSupabaseJwtSecret(), getInternalApiSecret()]).toEqual([null, null]);
   });
 });

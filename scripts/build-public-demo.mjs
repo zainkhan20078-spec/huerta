@@ -19,25 +19,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import nextEnv from "@next/env";
+import { SHOP_VARIABLES } from "../src/lib/public-demo/shop-variables.mjs";
 import { readScript, schemaScripts } from "./lib/schema.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEMO_BUILD_DIR = path.join(ROOT, ".public-demo");
 const IMAGES_DIR = path.join(ROOT, "public/demo/products");
-
-/** Variables only a real shop has. */
-export const SHOP_VARIABLES = [
-  "NEXT_PUBLIC_SUPABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-  "SUPABASE_SERVICE_ROLE_KEY",
-  "SUPABASE_JWT_SECRET",
-  "OWNER_PIN",
-  "STAFF_PIN",
-  "GEMINI_API_KEY",
-  "TELEGRAM_BOT_TOKEN",
-  "TWILIO_ACCOUNT_SID",
-  "TWILIO_AUTH_TOKEN",
-];
 
 /**
  * "shop", "demo", or the reason to stop the build.

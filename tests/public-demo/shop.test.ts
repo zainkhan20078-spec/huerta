@@ -1,5 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
+import type { InventoryRow } from "@/lib/contracts";
 import { demoDefaults, isOn, type FeatureOverride } from "@/lib/features/resolve";
+import { applyLedgerToCatalog, catalogFromSnapshot, stockGrams, type CatalogState } from "@/lib/pos/catalog";
 import type { DemoShop } from "@/lib/public-demo/engine";
 import { Browser, closeAll, NOON, open, read, sql } from "./harness";
 
@@ -77,6 +79,11 @@ describe("visitors", () => {
       read(browser.client(shop).rpc("daily_shop_sales", { p_from: "2027-01-23", p_to: "2027-01-23" })),
     ]);
 
+  const orange = async (shop: DemoShop) => (await read<{ id: string }[]>(new Browser().client(shop).from("products").select("id").eq("name", "Naranja")))[0].id;
+  /** Throws produce away in Tienda 1. Returns the number of its ledger row. */
+  const waste = async (browser: Browser, shop: DemoShop, product: string, grams: number) =>
+    (await read<{ ledger_id: number }>(browser.client(shop).rpc("record_spoilage", { p_event_id: crypto.randomUUID(), p_shop_id: 1, p_product_id: product, p_grams: grams }))).ledger_id;
+
   it("keep their own changes on any instance, and never see each other's", async () => {
     const [one, two] = [await open(), await open()];
     const [ana, luis] = [new Browser(), new Browser()];
@@ -148,23 +155,58 @@ describe("visitors", () => {
 
   it("lose one of two changes made at the same moment in two tabs, and nothing else", async () => {
     const [one, two] = [await open(), await open()];
-    const [product] = await read<{ id: string }[]>(new Browser().client(one).from("products").select("id").eq("name", "Naranja"));
+    const product = await orange(one);
     const before = new Browser();
-    await read(before.client(one).rpc("record_spoilage", { p_event_id: crypto.randomUUID(), p_shop_id: 1, p_product_id: product.id, p_grams: 100 }));
+    await waste(before, one, product, 100);
     // Both tabs send the cookie as it was; the browser keeps the answer that arrives last.
     const [till, owner] = [new Browser(), new Browser()];
     till.cookie = owner.cookie = before.cookie;
-    const [spoilage] = await Promise.all([
-      read<{ ledger_id: number }>(till.client(one).rpc("record_spoilage", { p_event_id: crypto.randomUUID(), p_shop_id: 1, p_product_id: product.id, p_grams: 200 })),
-      read(owner.client(two).rpc("record_spoilage", { p_event_id: crypto.randomUUID(), p_shop_id: 2, p_product_id: product.id, p_grams: 300 })),
-    ]);
+    await Promise.all([waste(till, one, product, 200), waste(owner, two, product, 300)]);
     till.cookie = owner.cookie;
     for (const shop of [one, two]) {
-      const wasted = await read<{ grams_delta: number }[]>(till.client(shop).from("inventory_ledger").select("grams_delta").eq("movement_type", "spoilage").gte("id", 1_000_000_000).order("id"));
+      const wasted = await read<{ grams_delta: number }[]>(till.client(shop).from("inventory_ledger").select("grams_delta").eq("movement_type", "spoilage").gt("id", 1_000_000_000).order("id"));
       expect(wasted.map((w) => w.grams_delta)).toEqual([-100, -300]);
-      // The till drops the merma it showed on its own as soon as a snapshot is as new as it (applyLedgerToCatalog).
-      expect((await read<Snapshot>(till.client(shop).rpc("inventory_snapshot"))).max_ledger_id).toBeGreaterThanOrEqual(spoilage.ledger_id);
     }
+  });
+
+  it("see the truth on an open till when its last change is gone", async () => {
+    let clock = NOON;
+    const shop = await open(() => ++clock);
+    const product = await orange(shop);
+    const till = new Browser();
+    // As the till does it: a snapshot every few seconds, and its own waste on top at once.
+    const snapshot = async () => {
+      const { rows, max_ledger_id } = await read<Snapshot>(till.client(shop).rpc("till_snapshot"));
+      return { products: [], inventory: rows as InventoryRow[], max_ledger_id, transfers: [] };
+    };
+    const poll = async (screen: CatalogState) => catalogFromSnapshot(await snapshot(), screen.recentEvents);
+    const grams = (state: CatalogState) => stockGrams(state.inventory, 1, product);
+    const wasteOnScreen = async (state: CatalogState) => applyLedgerToCatalog(state, { id: await waste(till, shop, product, 200), shop_id: 1, product_id: product, grams_delta: -200 });
+
+    const start = catalogFromSnapshot(await snapshot());
+    // Lost to a tab that changed something without any stock in it.
+    const [ownersTab, sameCookie] = [new Browser(), till.cookie];
+    let screen = await wasteOnScreen(start);
+    expect(grams(screen)).toBe(grams(start) - 200);
+    ownersTab.cookie = sameCookie;
+    await read(ownersTab.client(shop).rpc("set_shop_closed_weekdays", { p_shop_id: 1, p_weekdays: [0] }));
+    till.cookie = ownersTab.cookie;
+    screen = await poll(screen);
+    expect(grams(screen)).toBe(grams(start));
+
+    // Gone with "Empezar de nuevo", pressed in another tab.
+    screen = await wasteOnScreen(screen);
+    till.cookie = "";
+    screen = await poll(screen);
+    expect(grams(screen)).toBe(grams(start));
+
+    // Still there: a snapshot that was on its way meanwhile must not bring the grams back.
+    const onItsWay = await snapshot();
+    screen = await wasteOnScreen(screen);
+    screen = catalogFromSnapshot(onItsWay, screen.recentEvents);
+    expect(grams(screen)).toBe(grams(start) - 200);
+    screen = await poll(screen);
+    expect(grams(screen)).toBe(grams(start) - 200);
   });
 
   it("switch features off for themselves only, and a change decided on an older view is refused", async () => {
