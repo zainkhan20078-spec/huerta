@@ -1,7 +1,8 @@
 # Public demo
 
 A copy of the app with invented data, safe to link from a portfolio. It needs no database and no
-keys, so it cannot reach the real shop. Setting it up takes about five minutes.
+keys, so it cannot reach the real shop. Huerta's own is at <https://huerta-demo.vercel.app>. Setting one up takes
+about five minutes.
 
 (The local [demo mode](DEMO.md) is something else: it runs only on your computer.)
 

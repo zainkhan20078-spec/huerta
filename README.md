@@ -5,11 +5,12 @@
 It sells by weight at the counter, keeps selling when the Wi-Fi drops, closes each day to the gram,
 and says how many crates to buy for tomorrow, and why.
 
+**[Try the demo: huerta-demo.vercel.app](https://huerta-demo.vercel.app)**, with no account. It is the real app with invented
+data, and a key on the PIN screen enters the PIN for you.
+
 [![CI](https://github.com/zainkhan20078-spec/huerta/actions/workflows/ci.yml/badge.svg)](https://github.com/zainkhan20078-spec/huerta/actions/workflows/ci.yml)
 [![e2e](https://github.com/zainkhan20078-spec/huerta/actions/workflows/e2e.yml/badge.svg)](https://github.com/zainkhan20078-spec/huerta/actions/workflows/e2e.yml)
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE.md)
-
-<!-- DEMO LINK GOES HERE: once the public demo is online (docs/PUBLIC_DEMO.md), replace this whole line with: **[Try the demo](ADDRESS)** (no account needed). -->
 
 <p align="center">
   <img src="docs/demo/huerta-demo.gif" width="900" alt="Walkthrough of the demo with English captions. At the Tienda 1 till oranges and apples are weighed and charged; the network drops in the middle of the next sale, the till charges it anyway and shows one sale waiting, which is sent when the network returns. Then the day close, with the new sales already in the sums and what needs a look, and the crates to buy for tomorrow, with the sum behind the figure for white grapes.">
@@ -25,9 +26,9 @@ reaches a till until the owner has published it.
 **How to use it:** the [user guide](docs/GUIDE.md) goes through every screen step by step, and says
 what each key and switch does.
 
-**Status:** not deployed yet, so it is not in use in the shops, and it has not been tried with a real
-scale. It is being prepared to run in the owner's three shops; so far it has run against its demo
-backends and a scale simulator. [What is verified and what is not](#status).
+**Status:** the demo is online. Huerta itself is not in use in the shops yet, and it has not been tried
+with a real scale. It is being prepared to run in the owner's three shops; so far it has only run with
+invented data and a scale simulator. [What is verified and what is not](#status).
 
 **Who built it:** Zain Khan, who owns the three shops, set the brief ([docs/SPEC.md](docs/SPEC.md)),
 directed the work and checked the running demo. Claude Code, Anthropic's AI coding agent, wrote the
@@ -257,7 +258,7 @@ The rules every change follows, the HTTP API and the auth model are in
 | Till | `idb` 8 (IndexedDB sale queue), Web Serial API (scale) |
 | Images | `sharp` 0.35 (normalising photos, 4:3 product crops) |
 | Messaging | Telegram Bot API and Twilio WhatsApp API over plain `fetch` (no SDK) |
-| Hosting (planned) | Vercel, region `fra1`, Vercel Cron |
+| Hosting | Vercel, region `fra1`: the public demo. Planned for the shops, with Vercel Cron |
 | Tests | Vitest 5.1, PGlite 0.6 (in-process Postgres for SQL tests and the demos), Playwright 1.66 |
 | Tooling | Node.js 24, ESLint 10 with `eslint-config-next` |
 
@@ -431,9 +432,10 @@ git grep -n 'eslint-disable' -- src
 
 ## Status
 
-Huerta is **not deployed yet**. It is being prepared to run in the owner's three shops in Zaragoza.
+The [public demo](https://huerta-demo.vercel.app) is online. Huerta itself is **not in use in the shops yet**: it is
+being prepared to run in the owner's three shops in Zaragoza.
 
-**Verified so far** (on the development laptop, 28 December 2026)
+**Verified so far** (on 28 December 2026, on the development laptop where nothing else is said)
 
 - The Vitest suite passes: 1,805 tests in 138 files, including the 24 SQL
   suites that run the real migrations on in-process Postgres.
@@ -443,6 +445,8 @@ Huerta is **not deployed yet**. It is being prepared to run in the owner's three
 - The simulations in `tests/load/`: a day of the three shops agrees with an independent record in all 35
   comparisons, and every screen of the public demo can be drawn on 22 kinds of day, such as the day
   before a closed one.
+- The public demo runs on Vercel. A sale, the day close and the buying list were tried there, with no
+  error in the browser's console.
 - `npm run check`, the CI quality gate, passes with no environment file.
 - The pictures and the walkthrough on this page were made from the public demo built in production
   mode.
@@ -460,8 +464,8 @@ e2e badges at the top show the latest result.
   covered by unit tests, not yet by hardware.
 - **Real keys for Gemini, Telegram and Twilio.** Never used. In the demos the invoice and crate
   scans return invented results, and no bot message has been sent.
-- **Production hosting.** The shop's system is not on any host, so the 21:30 and 04:30 jobs have
-  never run on schedule.
+- **The shops' own installation.** Only the demo is on a server. The shops' system, with its database,
+  is not set up on one, so the 21:30 and 04:30 jobs have never run on schedule.
 - **Content-Security-Policy** is sent as Report-Only for now, not enforced.
 
 Next: the go-live checklist in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), from an empty Supabase

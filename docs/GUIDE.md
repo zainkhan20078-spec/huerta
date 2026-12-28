@@ -4,6 +4,8 @@ Huerta is the till, the stock record and the buying list of three fruit and vege
 Zaragoza. This guide goes through every screen: what it is for, how to use it, what each key does,
 and what happens when something is out of the ordinary.
 
+**Try it while you read:** the demo is at **[huerta-demo.vercel.app](https://huerta-demo.vercel.app)**. No account is needed.
+
 It has two readers in mind: somebody who wants to see what the app does, and somebody who starts to
 work in one of the shops. You do not need to know how to program. To learn the till, read
 [Start page and PIN](#start-page-and-pin) and [The till](#the-till); the rest is for the manager.
@@ -24,9 +26,8 @@ The manager's screens: [Resumen](#resumen-summary),
 
 ## One minute in the demo
 
-The public demo is the real app with invented products, prices and sales. Nothing you do reaches a
-shop, and no other visitor sees what you change. The [README](../README.md) has the link once the
-demo is online. Until then it says how to run it on your own computer.
+The public demo, **[huerta-demo.vercel.app](https://huerta-demo.vercel.app)**, is the real app with invented
+products, prices and sales. Nothing you do reaches a shop, and no other visitor sees what you change.
 
 1. On the start page tap **Tienda 1** (Shop 1), then the green key **Entrar con el PIN 5678** (enter
    with the PIN).
@@ -548,8 +549,8 @@ them.
 
 What Huerta does not do, and what nobody has tried. The [README](../README.md#status) keeps the full list.
 
-- **It is not in use in the shops.** So far it has only run with invented data. The real database and the
-  real server are not set up.
+- **It is not in use in the shops.** So far it has only run with invented data, on the developer's computer
+  and as the online demo. The database and the server of the shops are not set up.
 - **No real scale has been connected.** Every weight so far came from the simulator.
 - **No invoice or crate has been read from a real photo, and no message has been sent.** The accounts for
   that have not been used.
