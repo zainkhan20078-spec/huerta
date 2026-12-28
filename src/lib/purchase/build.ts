@@ -1,50 +1,26 @@
 import { shopsObject } from "@/lib/admin/shop-words";
-import { closesWeekly, isWeeklyClosure, type ShopClosingDays } from "@/lib/closing-days";
+import { closesWeekly, isWeeklyClosure } from "@/lib/closing-days";
 import { CATEGORY_BRACKETS } from "@/lib/contracts";
-import { alertMagnitude, computeForecast, FIESTA_WINDOW_DAYS, pickFiesta, type CalendarEventRow, type ForecastInputRow } from "@/lib/forecast/advisor";
-import { withClosingStock } from "@/lib/forecast/closing-stock";
+import { adviceFor, gapsOf, type AdviceInputs } from "@/lib/forecast/advice";
+import { alertMagnitude, FIESTA_WINDOW_DAYS, pickFiesta } from "@/lib/forecast/advisor";
+import type { ShopFacts } from "@/lib/forecast/shop-facts";
+import { daysUpTo, stillSelling } from "@/lib/forecast/whole-days";
 import { CRATE_WORDS, formatCount, roundHalfUp } from "@/lib/money";
 import type { Unit } from "@/lib/quantity";
-import { shopDayState } from "@/lib/shop-day";
 import type { Shop } from "@/lib/shops";
-import { stockKnownAtStart, type ShopGaps } from "@/lib/stock-currency";
 import { addDays, daysBetween, madridToday } from "@/lib/time";
-import { countedDay, percentChange, type StripEvent } from "./counted-days";
-import { stillSelling } from "./day";
+import { countedDay, percentChange } from "./counted-days";
 import { reasonText, rowReason } from "./reasons";
-import { outOfStockDays, type StockHistory } from "./stock-outs";
+import { outOfStockDays } from "./stock-outs";
 import { CALENDAR_DAYS_AFTER, type CalendarDay, type PurchaseRow, type PurchaseView } from "./types";
 
 /**
- * The buying screen's view model. The recommendation is computeForecast(day, inputs), exactly as
- * the 04:30 message computes it; while the shops are still selling, with the stock there will be
- * at closing (withClosingStock). Everything added here only explains it. Pure.
+ * The buying screen's view model. The figures are the advice of the 04:30 message (adviceFor);
+ * everything added here only explains them. Pure.
  */
 
-/** Days of history before the chosen day (the 7 averaged days, and whether a shop carries a product). */
-export const HISTORY_DAYS = 14;
-/** How far ahead the calendar is read, for the next open day. */
-export const CALENDAR_SEARCH_DAYS = 14;
-
-export type CalendarEntry = StripEvent;
-
-export interface PurchaseInputs {
-  day: string;
-  now: Date;
-  shops: readonly Shop[];
-  forecast: { rows: readonly ForecastInputRow[]; events: readonly CalendarEventRow[] };
-  /** The same for today, while it is still selling and the list is for a later day; otherwise null. */
-  openToday: { rows: readonly ForecastInputRow[]; events: readonly CalendarEventRow[] } | null;
-  history: StockHistory;
-  /** stock_currency(today): where recorded stock is not current. */
-  currency: {
-    shops: Array<{ shop_id: number; gap_before: string | null; gap_on_day: boolean }>;
-    since: Array<{ shop_id: number; product_id: string; day: string }>;
-  };
-  /** Calendar events of [day − HISTORY_DAYS, day + CALENDAR_SEARCH_DAYS]. */
-  calendar: readonly CalendarEntry[];
-  closingDays: ShopClosingDays[];
-}
+/** How far ahead the next open day is looked for. */
+const SEARCH_DAYS = 14;
 
 const UNIT: Unit = "g";
 
@@ -52,7 +28,7 @@ const UNIT: Unit = "g";
 function warnings(stockByShop: ReadonlyArray<number | null>, shops: readonly Shop[], outDays: number, crates: number): string[] {
   const out: string[] = [];
   const unknown = shops.filter((_, i) => stockByShop[i] === null).map((s) => s.name);
-  if (unknown.length > 0) out.push(`Stock desconocido en ${unknown.join(", ")}: la cuenta resta lo registrado y puede salir corta`);
+  if (unknown.length > 0) out.push(`Stock desconocido en ${unknown.join(", ")}: no se resta y puede sobrar`);
   if (outDays > 0) out.push(`Sin stock ${outDays} de los últimos 7 días: la media se queda corta`);
   if (crates > 0) out.push(`${formatCount(crates, CRATE_WORDS)} sin publicar: no ${crates === 1 ? "cuenta" : "cuentan"} como stock`);
   stockByShop.forEach((grams, i) => {
@@ -61,63 +37,51 @@ function warnings(stockByShop: ReadonlyArray<number | null>, shops: readonly Sho
   return out;
 }
 
-/** The first of these is said on the row: what can be put right comes first, and one day without stock is within the calculation's 10 %. */
-function doubtOf(row: Omit<PurchaseRow, "doubt">, shops: readonly Shop[], stockUnknownIn: readonly string[]): string | null {
+/** The first of these is said on the row: what can be put right comes first, and one day without stock is within the calculation's 10 %. `leftOut`: shops that carry it, with neither sales of their own nor a usual order to stand in. */
+function doubtOf(row: Omit<PurchaseRow, "doubt">, shops: readonly Shop[], stockUnknownIn: readonly string[], leftOut: readonly string[]): string | null {
   const unknown = shops.filter((s, i) => row.stockByShop[i] === null && !stockUnknownIn.includes(s.name)).map((s) => s.name);
   const negative = shops.filter((_, i) => (row.stockByShop[i] ?? 0) < 0).map((s) => s.name);
   if (row.unpublishedCrates > 0) return `${formatCount(row.unpublishedCrates, CRATE_WORDS)} sin publicar`;
+  if (leftOut.length > 0) return `Sin contar ${shopsObject(leftOut)}`;
   if (unknown.length > 0) return `Sin datos del stock de ${shopsObject(unknown)}`;
   if (negative.length > 0) return `En negativo en ${shopsObject(negative)}`;
   return row.outOfStockDays > 1 ? `Agotado ${row.outOfStockDays} de 7 días` : null;
 }
 
-export function buildPurchase({ day, now, shops, forecast, openToday, history, currency, calendar, closingDays }: PurchaseInputs): PurchaseView {
+export function buildPurchase(inputs: AdviceInputs): PurchaseView {
+  const { day, now, shops, history, currency, calendar, closingDays } = inputs;
   const today = madridToday(now);
-  const soldToday = new Map<string, number>();
-  for (const d of history.days) if (d.day === today) soldToday.set(d.product_id, (soldToday.get(d.product_id) ?? 0) + d.sold_grams);
-  const result = computeForecast(day, withClosingStock(forecast.rows, openToday && { date: today, ...openToday, sold: soldToday }), forecast.events);
-  /** The stock now, as the formula reads it: never less than nothing. */
-  const stockNow = new Map(forecast.rows.map((r) => [r.product_id, Math.max(0, r.current_stock_grams)]));
+  const advice = adviceFor(inputs);
+  const { result, week, counted, onUsual, nothingKnown } = advice;
+  const gaps = gapsOf(advice);
+  const facts = new Map<number, ShopFacts>(advice.shops.map((s) => [s.id, s]));
+  const named = (some: readonly ShopFacts[]) => some.map((s) => s.name);
 
   const closedDays = new Set(calendar.filter((e) => e.shops_closed).map((e) => e.event_date));
-  const lastCounted = addDays(day, -1) < today ? addDays(day, -1) : today;
   const closedShop = (shopId: number, d: string) => closesWeekly(closingDays, shopId, d);
-  const window = { from: addDays(day, -HISTORY_DAYS), countFrom: addDays(day, -7), countTo: lastCounted, closed: closedDays, closedShop };
-  const outDays = outOfStockDays(history, window, UNIT);
+  const averaged = daysUpTo(week.to, daysBetween(week.from, week.to) + 1);
+  // Where nobody knows the stock, nobody knows when it ran out.
+  const noStock = (shopId: number, d: string) => closedShop(shopId, d) || !facts.get(shopId)?.stockKnown;
+  const outDays = outOfStockDays(history, { from: history.days.reduce((acc, d) => (d.day < acc ? d.day : acc), week.from), countFrom: week.from, countTo: week.to, closed: closedDays, closedShop: noStock }, UNIT);
 
-  // Days of the average already over (today is still selling), and each shop's days without sales.
-  const sold = new Set(history.days.filter((d) => d.sold_grams > 0).map((d) => `${d.shop_id}:${d.day}`));
-  const averaged: string[] = [];
-  for (let d = addDays(day, -7); d < day && d < today; d = addDays(d, 1)) averaged.push(d);
-  const missingSales = shops.flatMap((shop) => {
-    const states = averaged.map((d) => shopDayState({ tickets: sold.has(`${shop.id}:${d}`) ? 1 : 0, closed: closedDays.has(d) || closedShop(shop.id, d) }));
-    const days = states.filter((s) => s === "missing").length;
-    return days > 0 ? [{ shop: shop.name, days, of: states.filter((s) => s !== "closed").length }] : [];
-  });
-
-  const current = new Map(history.current.map((r) => [`${r.shop_id}:${r.product_id}`, r.grams]));
   const unpublished = new Map<string, number>();
   for (const u of history.unpublished) unpublished.set(u.product_id, (unpublished.get(u.product_id) ?? 0) + u.crates);
-
-  const gaps = new Map<number, ShopGaps>(currency.shops.map((s) => [s.shop_id, { gapBefore: s.gap_before, gapOnDay: s.gap_on_day }]));
-  const since = new Map(currency.since.map((r) => [`${r.shop_id}:${r.product_id}`, r.day]));
+  const carriedBy = new Map<string, Set<number>>();
+  for (const s of currency.since) carriedBy.set(s.product_id, (carriedBy.get(s.product_id) ?? new Set()).add(s.shop_id));
 
   // A fiesta of a whole category is said once, on the category: what it does to a product of its own is not.
-  const fiestaOf = new Map(CATEGORY_BRACKETS.map((c) => [c as string, pickFiesta(day, forecast.events, { product_id: "", category_bracket: c })]));
+  const fiestaOf = new Map(CATEGORY_BRACKETS.map((c) => [c as string, pickFiesta(day, nothingKnown ? [] : calendar, { product_id: "", category_bracket: c })]));
 
   const figures = result.products.map((p): Omit<PurchaseRow, "doubt"> => {
-    // Stock now: today never counts against a shop, days before it without sales do.
-    const stockByShop = shops.map((s) => {
-      const key = `${s.id}:${p.product_id}`;
-      return stockKnownAtStart(since.get(key), gaps.get(s.id)) ? (current.get(key) ?? 0) : null;
-    });
+    const stockByShop = shops.map((s) => facts.get(s.id)?.stockOf(p.product_id) ?? null);
     const unknown = stockByShop.filter((g) => g === null).length;
-    const holding = shops.filter((s) => since.has(`${s.id}:${p.product_id}`)).length;
+    const holding = carriedBy.get(p.product_id)?.size ?? 0;
     const crates = unpublished.get(p.product_id) ?? 0;
     const out = outDays.get(p.product_id) ?? 0;
-    const stock = stockNow.get(p.product_id) ?? p.current_stock_grams;
+    const toSell = advice.stillToSell.get(p.product_id) ?? 0;
     // "Quedan N cajas" would claim stock nobody can know of.
-    const reasons = p.reasons.filter((r) => unknown === 0 || r.kind !== "stock").map((r) => reasonText(r, day, today, { atClosing: stock > p.current_stock_grams }));
+    const reasons = p.reasons.filter((r) => unknown === 0 || r.kind !== "stock").map((r) => reasonText(r, day, today, { atClosing: toSell > 0 }));
+    const worked = p.recommended_grams - p.usual_part_grams;
     return {
       source: "sales",
       id: p.product_id,
@@ -130,8 +94,9 @@ export function buildPurchase({ day, now, shops, forecast, openToday, history, c
       usualCrates: p.baseline_crates,
       usualSource: p.baseline_source,
       deltaCrates: p.delta_crates,
-      stock,
-      stillToSell: stock - p.current_stock_grams,
+      usualPart: p.usual_part_grams,
+      stock: p.current_stock_grams + toSell,
+      stillToSell: toSell,
       stockByShop,
       knownStock: stockByShop.reduce<number>((acc, g) => acc + Math.max(0, g ?? 0), 0),
       stockShown: unknown === 0 ? "full" : unknown >= holding ? "unknown" : "partial",
@@ -143,28 +108,26 @@ export function buildPurchase({ day, now, shops, forecast, openToday, history, c
       fiestaName: p.fiesta?.event_name ?? null,
       expected: p.expected_demand_grams,
       safetyBuffer: p.safety_buffer,
-      // ceil(buffered − stock at closing) = needed, so this is the buffered demand whenever something is needed.
-      buffered: p.recommended_grams > 0 ? p.recommended_grams + p.current_stock_grams : roundHalfUp(p.expected_demand_grams * p.safety_buffer, 0),
-      reasons: reasons.length > 0 ? reasons : ["Media de los últimos 7 días"],
+      // ceil(buffered − stock at closing) is what the shops counted need, so this is their buffered demand whenever they need something.
+      buffered: worked > 0 ? worked + p.current_stock_grams : roundHalfUp(p.expected_demand_grams * p.safety_buffer, 0),
+      reasons: reasons.length > 0 ? reasons : [nothingKnown ? "Pedido habitual" : "Media de los últimos 7 días"],
       warnings: warnings(stockByShop, shops, out, crates),
       outOfStockDays: out,
       unpublishedCrates: crates,
       alert: p.alert_level,
       bigChange: p.alert_reasons.includes("baseline_delta"),
       fiestaDate: p.fiesta?.event_date ?? null,
-      reason: rowReason(p, { day, today, categoryFiesta: fiestaOf.get(p.category_bracket)?.event?.event_name ?? null, stockKnown: unknown === 0 }),
+      reason: rowReason(p, { day, today, categoryFiesta: fiestaOf.get(p.category_bracket)?.event?.event_name ?? null, stockKnown: unknown === 0, nothingKnown }),
       magnitude: alertMagnitude(p),
     };
   });
 
-  // A shop that gives only its daily total has no known stock of almost anything.
-  const stockUnknownIn = shops
-    .filter((s, i) => {
-      const carried = figures.filter((r) => since.has(`${s.id}:${r.id}`));
-      return carried.filter((r) => r.stockByShop[i] === null).length * 2 > carried.length;
-    })
-    .map((s) => s.name);
-  const rows: PurchaseRow[] = figures.map((row) => ({ ...row, doubt: doubtOf(row, shops, stockUnknownIn) }));
+  // A shop that gives only its daily total has no known stock of almost anything: that is said once.
+  const stockUnknownIn = named(advice.shops.filter((s) => !s.stockKnown));
+  const rows: PurchaseRow[] = figures.map((row) => ({
+    ...row,
+    doubt: doubtOf(row, shops, stockUnknownIn, row.usualCrates === null ? named(onUsual.filter((s) => carriedBy.get(row.id)?.has(s.id))) : []),
+  }));
 
   const calendarDays: CalendarDay[] = [];
   // From the day before (and never later than today, for the day chips) to 8 days after.
@@ -181,7 +144,7 @@ export function buildPurchase({ day, now, shops, forecast, openToday, history, c
   }
 
   let nextOpenDay: string | null = null;
-  for (let i = 1; i <= CALENDAR_SEARCH_DAYS && nextOpenDay === null; i += 1) {
+  for (let i = 1; i <= SEARCH_DAYS && nextOpenDay === null; i += 1) {
     if (!closedDays.has(addDays(day, i))) nextOpenDay = addDays(day, i);
   }
 
@@ -191,9 +154,10 @@ export function buildPurchase({ day, now, shops, forecast, openToday, history, c
       addDays(day, i),
       calendar,
       shops.filter((s) => closedShop(s.id, addDays(day, i))).map((s) => s.name),
+      i === 0,
     ),
   );
-  const closedLately = averaged.concat(day > today ? [today] : []).flatMap((d) => {
+  const closedLately = averaged.flatMap((d) => {
     const closure = calendar.find((e) => e.event_date === d && e.shops_closed && !isWeeklyClosure(e.affected_product_ids));
     return closure ? [{ date: d, name: closure.event_name }] : [];
   });
@@ -212,11 +176,14 @@ export function buildPurchase({ day, now, shops, forecast, openToday, history, c
     closed: result.closed?.event_name ?? null,
     nextOpenDay,
     calendar: calendarDays,
+    week,
+    counted: named(counted),
+    gaps,
     stockUnknownIn,
-    missingSales,
-    closingDays,
+    missingSales: counted.flatMap((s) => (s.soldDays < s.openDays ? [{ shop: s.name, days: s.openDays - s.soldDays, of: s.openDays }] : [])),
+    closingDays: [...closingDays],
     closedThatDay: result.closed ? [] : shops.filter((s) => closedShop(s.id, day)).map((s) => s.name),
-    adjusted: closingDays.some((s) => (s.weekdays?.length ?? 0) > 0),
+    adjusted: counted.some((s) => s.soldDays !== counted[0].soldDays),
     rows,
     skipped: result.skipped,
   };

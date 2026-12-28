@@ -1,3 +1,5 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { createHmac } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -5,7 +7,7 @@ import { gzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { approveTransfer } from "@/app/admin/actions";
 import { changeFeatureSwitches } from "@/app/admin/ajustes/actions";
-import { createManualItem, publishDrafts } from "@/app/admin/unloading/actions";
+import { confirmUnloading, createManualItem, publishDrafts } from "@/app/admin/unloading/actions";
 import { POST as parseInvoices } from "@/app/api/ai/parse-invoices/route";
 import { GET as morningForecast } from "@/app/api/cron/morning-forecast/route";
 import { GET as nightlyReport } from "@/app/api/cron/nightly-report/route";
@@ -17,14 +19,16 @@ import { loginWithPin } from "@/app/login/actions";
 import { LoginForm } from "@/app/login/LoginForm";
 import LoginPage from "@/app/login/page";
 import { saveClosingDays } from "@/components/admin/settings/actions";
-import { loadDashboard, loadDraftWorkspace } from "@/lib/admin/queries";
+import { ErrorScreen } from "@/components/ui/ErrorScreen";
+import { loadDraftWorkspace, loadTransfers } from "@/lib/admin/queries";
 import { requireOwner } from "@/lib/auth/session";
+import { ParseInvoicesResponseSchema } from "@/lib/contracts";
 import { demoDefaults, isOn } from "@/lib/features/resolve";
 import { loadFeatureMenu, loadFeatureOverrides } from "@/lib/features/server";
 import { PosInventoryResponseSchema } from "@/lib/pos/schemas";
 import { restartDemo } from "@/lib/public-demo/actions";
 import { createDemoClient, openDemoShop } from "@/lib/public-demo/client";
-import { forgetShop, isShopOpen } from "@/lib/public-demo/engine";
+import { demoShop, DemoShop, isShopOpen } from "@/lib/public-demo/engine";
 import { VISITOR_COOKIES } from "@/lib/public-demo/visitor";
 import { loadShops, loadShopsOrLabels } from "@/lib/supabase/shops";
 import { buildShop } from "../../scripts/build-public-demo.mjs";
@@ -54,7 +58,11 @@ vi.mock("next/navigation", async (original) => ({
   redirect: () => {},
 }));
 
+const SECRET = "secret-of-this-test-build-0123456789";
 let folder: string;
+/** The next request finds no open shop, as on a server that has just started. */
+const startNewServer = () => void delete (globalThis as Record<symbol, unknown>)[Symbol.for("huerta.public-demo.shop")];
+const databaseOf = (shop: DemoShop) => (shop as unknown as { pg: PGlite }).pg;
 const outside = vi.fn();
 
 type Cookies = Array<[string, { value: string }]>;
@@ -79,17 +87,19 @@ beforeAll(async () => {
   vi.spyOn(process, "cwd").mockReturnValue(folder);
 });
 afterAll(() => {
-  forgetShop();
+  startNewServer();
   rmSync(folder, { recursive: true, force: true });
 });
 beforeEach(() => {
   resetRequest();
   vi.stubEnv("PUBLIC_DEMO", "1");
-  vi.stubEnv("PUBLIC_DEMO_SECRET", "secret-of-this-test-build-0123456789");
+  vi.stubEnv("PUBLIC_DEMO_SECRET", SECRET);
   vi.stubGlobal("fetch", outside);
   h.client = createDemoClient();
 });
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.spyOn(process, "cwd").mockReturnValue(folder);
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   expect(outside).not.toHaveBeenCalled(); // nothing ever leaves the server
@@ -97,11 +107,11 @@ afterEach(() => {
 
 describe("the first screens", () => {
   it("are answered before the shop is open, with what the shop would say", async () => {
-    forgetShop();
+    startNewServer();
     const [shops, switches] = [await loadShopsOrLabels(createDemoClient(), "launcher"), await loadFeatureOverrides()];
     expect(isShopOpen()).toBe(false);
     expect(shops.map((s) => s.name)).toEqual(["Tienda 1", "Tienda 2", "Tienda 3"]);
-    expect(([1, 2, 3] as const).map((shop) => isOn(switches, "till", shop))).toEqual([true, true, false]);
+    expect(([1, 2, 3] as const).map((shop) => isOn(switches, "till", shop))).toEqual([true, true, true]);
 
     await openDemoShop();
     expect(isShopOpen()).toBe(true);
@@ -144,6 +154,8 @@ describe("a visitor", () => {
     const { transfer, notification } = (await asked.json()) as { transfer: { id: string }; notification: { delivered: boolean } };
     expect(notification.delivered).toBe(false);
     expect(await approveTransfer({ transfer_id: transfer.id })).toMatchObject({ ok: true, data: { status: "approved" } });
+    // Its row stays on the dashboard with the answer.
+    expect((await loadTransfers()).transfers.map((t) => [t.id === transfer.id, t.status])).toEqual([[false, "pending"], [false, "pending"], [true, "approved"]]);
 
     const drafts = (await loadDraftWorkspace()).drafts;
     expect(drafts.length).toBeGreaterThan(3);
@@ -168,7 +180,7 @@ describe("a visitor", () => {
     expect(await loadFeatureMenu(5)).toMatchObject({ changes: [] });
 
     visit(me); // the same browser, on a server that has just started
-    forgetShop();
+    startNewServer();
     expect(await stock()).toEqual(mine);
     expect(await restartDemo()).toEqual({ ok: true, data: null });
     expect(changesInBrowser()).toBe(0);
@@ -197,9 +209,9 @@ describe("a visitor", () => {
   });
 
   it("finds two requests waiting on the dashboard, signed by the shop that asks", async () => {
-    const { pendingTransfers } = await loadDashboard();
-    expect(pendingTransfers.map((t) => t.requested_by)).toEqual(pendingTransfers.map((t) => `Caja Tienda ${t.to_shop_id}`));
-    expect(pendingTransfers).toHaveLength(2);
+    const { transfers } = await loadTransfers();
+    expect(transfers.map((t) => t.requested_by)).toEqual(transfers.map((t) => `Caja Tienda ${t.to_shop_id}`));
+    expect(transfers.map((t) => t.status)).toEqual(["pending", "pending"]);
   });
 });
 
@@ -210,5 +222,86 @@ describe("machines", () => {
     expect((await nightlyReport(cron)).status).toBe(401);
     expect((await morningForecast(cron)).status).toBe(401);
     expect((await botWebhook(new Request("http://demo.test/", { method: "POST", headers: { "x-telegram-bot-api-secret-token": "x" }, body: "{}" }))).status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe("a visitor who goes on and on", () => {
+  it("can scan and unload fifteen invoices, line by line, before the list is full", async () => {
+    await asManager();
+    const jpeg = Buffer.from("ffd8ffe000104a46494600010100000100010000ffd9", "hex");
+    for (let round = 0; round < 15; round++) {
+      const form = new FormData();
+      form.append("files", new File([Buffer.concat([jpeg, Buffer.from(`photo ${round}`)])], "factura.jpg", { type: "image/jpeg" }));
+      const answer = await parseInvoices(new Request("http://demo.test/", { method: "POST", body: form }));
+      expect([round, answer.status]).toEqual([round, 200]);
+      const { invoices } = ParseInvoicesResponseSchema.parse(await answer.json());
+      for (const line of invoices.flatMap((invoice) => invoice.lines)) {
+        const unloaded = await confirmUnloading({ invoice_line_id: line.invoice_line_id, shop_id: 1, confirmed_crates: line.crates_bought, ai_detected_crates: null, photo_url: null, product_image_url: null });
+        expect([round, unloaded.ok]).toEqual([round, true]);
+      }
+    }
+  });
+});
+
+describe("the shop that all visitors share", () => {
+  it("stays open whatever cookie a visitor sends", async () => {
+    const shared = await demoShop(SECRET);
+    const signed = (payload: string) => createHmac("sha256", SECRET).update(payload).digest("base64url").slice(0, 22) + payload;
+    for (const cookie of ["rubbish", signed("c2lnbmVk"), signed(Buffer.alloc(3_000, 7).toString("base64url")), "x".repeat(7_600)]) {
+      cookieJar.set(VISITOR_COOKIES[0], { value: cookie.slice(0, 3_800) });
+      cookieJar.set(VISITOR_COOKIES[1], { value: cookie.slice(3_800) });
+      expect((await loadShops(createDemoClient())).map((s) => s.name)).toEqual(["Tienda 1", "Tienda 2", "Tienda 3"]);
+      expect(await demoShop(SECRET)).toBe(shared);
+    }
+  });
+
+  it("is replaced when its database breaks, and the broken one is closed", async () => {
+    const broken = await demoShop(SECRET);
+    vi.spyOn(databaseOf(broken), "exec").mockRejectedValue(new Error("Postgres broke"));
+    await expect(loadDraftWorkspace()).rejects.toThrow();
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, "now").mockImplementation(() => now() + 60_000); // a minute later
+    expect((await loadDraftWorkspace()).drafts.length).toBeGreaterThan(0);
+    expect(await demoShop(SECRET)).not.toBe(broken);
+    vi.mocked(databaseOf(broken).exec).mockRestore();
+    await vi.waitFor(() => expect(databaseOf(broken).closed).toBe(true), { timeout: 3_000 });
+  });
+
+  it("of yesterday is closed as soon as its last requests are answered", async () => {
+    vi.useFakeTimers({ now: Date.parse("2027-03-10T12:00:00Z"), toFake: ["Date"] });
+    try {
+      startNewServer();
+      const yesterday = await demoShop(SECRET);
+      const onItsWay = loadShops(createDemoClient());
+      vi.setSystemTime(Date.parse("2027-03-11T12:00:00Z"));
+      const today = await demoShop(SECRET);
+      expect([yesterday.day, today.day]).toEqual(["2027-03-10", "2027-03-11"]);
+      expect(await onItsWay).toHaveLength(3);
+      await vi.waitFor(() => expect(databaseOf(yesterday).closed).toBe(true), { timeout: 3_000 });
+      expect(databaseOf(today).closed).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      startNewServer();
+    }
+  });
+});
+
+describe("a demo that is very busy", () => {
+  /** Every text under a node. */
+  const textOf = (node: unknown): string => (Array.isArray(node) ? node.map(textOf).join(" ") : typeof node === "string" ? node : elements(node).map((e) => Object.values(e.props).filter((v) => typeof v === "string").join(" ")).join(" "));
+
+  it("says so on every way in, and asks to try again", async () => {
+    await asManager();
+    vi.spyOn(DemoShop.prototype, "request").mockImplementation(async () => ({ response: Response.json({ code: "DEMO_BUSY", message: "DEMO_BUSY" }, { status: 503 }), cookie: null }));
+    const poll = await getInventory(new Request("http://demo.test/"));
+    expect([poll.status, await poll.json()]).toEqual([503, { error: { code: "DEMO_BUSY", message: expect.stringMatching(/demo está muy ocupada.*vuelve a intentarlo/) } }]);
+    expect(await approveTransfer({ transfer_id: crypto.randomUUID() })).toMatchObject({ ok: false, error: { code: "DEMO_BUSY", message: expect.stringContaining("muy ocupada") } });
+    // A page: Next passes only the digest of its error on to the screen.
+    const failure = await loadDraftWorkspace().catch((err: unknown) => err);
+    expect(failure).toMatchObject({ digest: "DEMO_BUSY" });
+    const screen = { title: "No se ha podido cargar la descarga", message: "Los datos están guardados.", error: failure };
+    expect(textOf(ErrorScreen(screen))).toMatch(/La demo está muy ocupada[\s\S]*The demo is very busy/);
+    vi.stubEnv("PUBLIC_DEMO", "");
+    expect(textOf(ErrorScreen(screen))).toContain("No se ha podido cargar la descarga");
   });
 });

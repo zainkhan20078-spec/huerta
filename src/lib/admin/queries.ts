@@ -10,6 +10,7 @@ import { loadShops } from "@/lib/supabase/shops";
 import { PriceMismatchRowsSchema } from "@/lib/reports/price-mismatch";
 import { CostedRowsSchema } from "@/lib/reports/nightly-data";
 import { DbInt } from "@/lib/supabase/values";
+import type { Shop } from "@/lib/shops";
 import { addDays, madridToday } from "@/lib/time";
 import { buildDashboardDays, DASHBOARD_DAYS } from "./dashboard";
 import { compareDrafts } from "./drafts";
@@ -19,13 +20,13 @@ import {
   DraftRowSchema,
   mapDailySalesRows,
   mapDraftRow,
-  mapPendingTransferRows,
+  mapTransferRows,
   openPublishedLines,
   openPublishedSince,
-  PENDING_TRANSFERS_SELECT,
-  PendingTransferRowSchema,
+  TRANSFERS_SELECT,
+  TransferRowSchema,
 } from "./query-parsers";
-import type { DashboardDto, DraftWorkspaceDto } from "./types";
+import type { DashboardDto, DraftWorkspaceDto, TransferDto } from "./types";
 
 /**
  * Read models for the owner pages. Callers (pages) have already run requireOwnerPage().
@@ -38,12 +39,14 @@ const MAX_DRAFT_LINES = 1000;
 const MAX_RECENT_PUBLISHED_LINES = 1000;
 /** The public demo's database shares the web server's CPU, and a day's deliveries are fewer than this. */
 const DEMO_RECENT_PUBLISHED_LINES = 150;
-const MAX_PENDING_TRANSFERS = 100;
+const MAX_TRANSFERS = 100;
+/** How long a decided transfer keeps its place on the dashboard, so nothing moves under the hand that decided it. */
+const DECIDED_SHOWN_MINUTES = 10;
 
 const DraftRowsSchema = z.array(DraftRowSchema);
 const DailySalesRowsSchema = z.array(DailySalesRowSchema);
 const CostedSalesRowsSchema = z.array(CostedRowsSchema.element.extend({ day: z.iso.date() }));
-const PendingTransferRowsSchema = z.array(PendingTransferRowSchema);
+const TransferRowsSchema = z.array(TransferRowSchema);
 const ClosureRowsSchema = z.array(z.object({ event_date: z.iso.date(), event_name: z.string() }));
 
 /**
@@ -71,20 +74,35 @@ export async function loadDraftWorkspace(now: Date = new Date()): Promise<DraftW
   };
 }
 
+/** §S7: the transfers that wait for the owner, oldest first, and among them the ones just decided. Quick, and apart from loadDashboard: the page waits for it. */
+export async function loadTransfers(now: Date = new Date()): Promise<{ shops: Shop[]; transfers: TransferDto[] }> {
+  const db = getServiceClient();
+  const decidedSince = new Date(now.getTime() - DECIDED_SHOWN_MINUTES * 60_000).toISOString();
+  const [shops, answer] = await Promise.all([
+    loadShops(db),
+    db
+      .from("stock_transfers")
+      .select(TRANSFERS_SELECT)
+      .or(`status.eq.pending,resolved_at.gte."${decidedSince}"`)
+      // Requests of the same moment always in the same order.
+      .order("requested_at", { ascending: true })
+      .order("id")
+      .limit(MAX_TRANSFERS),
+  ]);
+  return { shops, transfers: mapTransferRows(readRows("stock_transfers.dashboard", TransferRowsSchema, answer)) };
+}
+
 /**
- * §S7: today's sales per shop, the week before, today's price mismatches, pending transfers and draft count.
+ * §S7: today's sales per shop, the week before, today's price mismatches and the draft count.
  * `show` leaves out what is switched off in "Funciones": it is not even read. `tillOff`: the shops
  * whose till is off now, or was for part of today.
  */
-export async function loadDashboard(
-  now: Date = new Date(),
-  show: { transfers?: boolean; priceMismatches?: boolean; tillOff?: readonly number[] } = {},
-): Promise<DashboardDto> {
+export async function loadDashboard(now: Date = new Date(), show: { priceMismatches?: boolean; tillOff?: readonly number[] } = {}): Promise<DashboardDto> {
   const db = getServiceClient();
   const today = madridToday(now);
   const from = addDays(today, -(DASHBOARD_DAYS - 1));
 
-  const [shops, closingDays, closures, notOpened, sales, costed, mismatches, transfers, drafts] = await Promise.all([
+  const [shops, closingDays, closures, notOpened, sales, costed, mismatches, drafts] = await Promise.all([
     loadShops(db),
     loadClosingDays(db),
     db.from("v_calendar_events").select("event_date, event_name").eq("shops_closed", true).gte("event_date", from).lte("event_date", today).order("event_name"),
@@ -92,9 +110,6 @@ export async function loadDashboard(
     callRpc(db, "daily_shop_sales", { p_from: from, p_to: today }, DailySalesRowsSchema),
     callRpc(db, "daily_costed_sales", { p_from: from, p_to: today }, CostedSalesRowsSchema),
     show.priceMismatches === false ? Promise.resolve([]) : callRpc(db, "daily_price_mismatches", { p_day: today }, PriceMismatchRowsSchema),
-    show.transfers === false
-      ? Promise.resolve({ data: [], error: null })
-      : db.from("stock_transfers").select(PENDING_TRANSFERS_SELECT).eq("status", "pending").order("requested_at", { ascending: true }).limit(MAX_PENDING_TRANSFERS),
     db.from("invoice_lines").select("id", { count: "exact", head: true }).eq("status", "draft"),
   ]);
 
@@ -109,7 +124,6 @@ export async function loadDashboard(
     shops,
     days: buildDashboardDays({ today, shops, sales: mapDailySalesRows(sales), costed, closures: closed, closingDays, tillOff: show.tillOff, notOpened }),
     priceMismatches: mismatches,
-    pendingTransfers: mapPendingTransferRows(readRows("stock_transfers.pending", PendingTransferRowsSchema, transfers)),
     // A head request answers with `count` instead of rows.
     draftCount: readRows("invoice_lines.draft_count", DbInt, { data: drafts.count, error: drafts.error }),
   };

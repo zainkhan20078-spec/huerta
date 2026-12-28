@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { computeForecast, type ForecastInputRow } from "@/lib/forecast/advisor";
-import { loadForecastInputs } from "@/lib/forecast/data";
+import { loadEvents } from "@/lib/forecast/data";
 import { createProduct, rows, setupTestDb } from "../sql/helpers";
 import { createFakeSupabase, opArgs } from "./support/fakes";
 
@@ -44,11 +44,8 @@ async function windowRows(relation: "public.v_calendar_events" | "public.calenda
 describe("morning advisor × production calendar (v_calendar_events)", () => {
   it("applies 'Nochevieja – uvas' 3.5x to Uva Blanca only, Nochevieja 1.30 to Fruta, nothing to Hortaliza", async () => {
     const viewRows = await windowRows("public.v_calendar_events");
-    const fake = createFakeSupabase({
-      rpc: { forecast_inputs: () => ({ data: [], error: null }) },
-      from: { v_calendar_events: () => ({ data: viewRows, error: null }) },
-    });
-    const { events } = await loadForecastInputs(fake.client, D);
+    const fake = createFakeSupabase({ from: { v_calendar_events: () => ({ data: viewRows, error: null }) } });
+    const events = await loadEvents(fake.client, D, "2027-01-03");
     expect(fake.queries.map((q) => q.table)).toEqual(["v_calendar_events"]);
     expect(opArgs(fake.queries[0], "lte")).toEqual(["event_date", "2027-01-03"]);
     expect(events.find((e) => e.event_name === "Nochevieja – uvas")?.affected_product_ids).toEqual([ids.uva]);
@@ -65,11 +62,8 @@ describe("morning advisor × production calendar (v_calendar_events)", () => {
 
   it("(regression) the raw table would read the pattern-only row as 'applies to everything'", async () => {
     const tableRows = await windowRows("public.calendar_events");
-    const fake = createFakeSupabase({
-      rpc: { forecast_inputs: () => ({ data: [], error: null }) },
-      from: { v_calendar_events: () => ({ data: tableRows, error: null }) },
-    });
-    const { events } = await loadForecastInputs(fake.client, D);
+    const fake = createFakeSupabase({ from: { v_calendar_events: () => ({ data: tableRows, error: null }) } });
+    const events = await loadEvents(fake.client, D, "2027-01-03");
     const res = computeForecast(D, [input(ids.lechuga, "Lechuga", "Hortaliza")], events);
     expect(res.products[0].fiesta_multiplier).toBe(3.5);
   });

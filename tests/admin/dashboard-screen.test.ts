@@ -2,13 +2,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { DashboardScreen } from "@/components/admin/dashboard/DashboardScreen";
+import { PendingTransfers } from "@/components/admin/dashboard/PendingTransfers";
 import {
   averageOf,
   beforeFirstSale,
   buildDashboardDays,
   dayMeasures,
   daySum,
-  isCatchingUp,
   marginPercentOf,
   todayNotes,
   todaySentence,
@@ -17,7 +17,7 @@ import {
   type DashboardInputs,
   type DashboardSales,
 } from "@/lib/admin/dashboard";
-import type { DailyShopSalesDto, DashboardDto } from "@/lib/admin/types";
+import type { DailyShopSalesDto, DashboardDto, TransferDto } from "@/lib/admin/types";
 import type { ShopId } from "@/lib/contracts";
 import { normalizeShops } from "@/lib/shops";
 
@@ -192,25 +192,19 @@ describe("the week", () => {
 });
 
 describe("the screen", () => {
-  const transfer = { id: "t1", from_shop_id: 3 as const, to_shop_id: 1 as const, product_id: "p", product_name: "Kiwi", crates_requested: 1, grams_amount: 5_000, requested_at: "2026-12-28T11:58:00Z", requested_by: "Caja Shop 1" };
   const mismatch = (i: number) => ({ shop_id: 2, product_id: `p${i}`, product_name: `Producto ${i}`, sold_price_per_kg: 1.59, list_price_per_kg: 1.79, lines: 5 });
-  const html = (over: Partial<DashboardDto> = {}, props: { transfers?: boolean; priceMismatches?: boolean; demo?: boolean; next?: { dayClose: string | null; buying: string | null }; view?: DashboardSales } = {}) => {
+  const html = (over: Partial<DashboardDto> = {}, props: { priceMismatches?: boolean; nothingWaits?: boolean; next?: { dayClose: string | null; buying: string | null }; view?: DashboardSales } = {}) => {
     const view = props.view ?? sales();
-    const data: DashboardDto = { today: view.today, asOf: view.asOf, shops: [...view.shops], days: [...view.days], priceMismatches: [], pendingTransfers: [], draftCount: 5, ...over };
+    const data: DashboardDto = { today: view.today, asOf: view.asOf, shops: [...view.shops], days: [...view.days], priceMismatches: [], draftCount: 5, ...over };
     return renderToStaticMarkup(
-      createElement(DashboardScreen, { data, show: { transfers: props.transfers ?? true, priceMismatches: props.priceMismatches ?? true }, next: props.next ?? { dayClose: "/admin/cierre", buying: "/admin/compra" }, demo: props.demo ?? false }),
+      createElement(DashboardScreen, { data, showMismatches: props.priceMismatches ?? true, nothingWaits: props.nothingWaits ?? true, next: props.next ?? { dayClose: "/admin/cierre", buying: "/admin/compra" } }),
     );
   };
   const text = (page: string) => page.replace(/<[^>]+>/g, "\n").replaceAll("\u00a0", " ");
 
-  it("puts what waits for a decision first, and the sentence that nothing does last", () => {
-    const waiting = html({ pendingTransfers: [transfer] });
-    expect(text(waiting)).toContain("Tienda 1 pide 1 caja de Kiwi a Tienda 3");
-    // The shop's own till is not said to have asked.
-    expect(text(waiting)).toContain("5,000 kg, pedido hoy a las 12:58");
-    expect(waiting).not.toContain("order-last");
-    expect(html()).toMatch(/<div class="order-last">[\s\S]*No hay traspasos pendientes\./);
-    expect(html({}, { transfers: false })).not.toContain("traspasos");
+  it("says that nothing waits after everything else, and only then", () => {
+    expect(text(html()).trim()).toMatch(/No hay traspasos pendientes\.$/);
+    expect(html({}, { nothingWaits: false })).not.toContain("traspasos");
   });
 
   it("counts the prices to look at in rows, and shows ten before the rest", () => {
@@ -234,12 +228,34 @@ describe("the screen", () => {
     expect(cells.length).toBeGreaterThan(40);
     expect(cells.filter((c) => /[%€]/.test(c))).toEqual([]);
   });
+});
 
-  it("says that the demo is still inventing its week, and only in the demo", () => {
-    const stale = sales({ sales: three(TODAY) });
-    expect(isCatchingUp(stale)).toBe(true);
-    expect(isCatchingUp(sales())).toBe(false);
-    expect(html({}, { view: stale, demo: true })).toContain("La demo se está poniendo al día");
-    expect(html({}, { view: stale })).not.toContain("La demo se está poniendo al día");
+describe("the transfers", () => {
+  const transfer = (over: Partial<TransferDto> = {}): TransferDto => ({ id: "t1", from_shop_id: 3, to_shop_id: 1, product_id: "p", product_name: "Kiwi", crates_requested: 1, grams_amount: 5_000, requested_at: "2026-12-28T11:58:00Z", requested_by: "Caja Shop 1", status: "pending", ...over });
+  const html = (...transfers: TransferDto[]) => renderToStaticMarkup(createElement(PendingTransfers, { transfers, shops: SHOPS, today: TODAY }));
+  const text = (page: string) => page.replace(/<[^>]+>/g, "\n").replaceAll("\u00a0", " ");
+
+  it("wait one per row, each with who asks whom, for how much and since when", () => {
+    const page = text(html(transfer(), transfer({ id: "t2", requested_by: "Pilar", requested_at: "2026-12-27T18:20:00Z" })));
+    expect(page).toMatch(/Traspasos pendientes\s+2\s/);
+    expect(page).toContain("Tienda 1 pide 1 caja de Kiwi a Tienda 3");
+    // The shop's own till is not said to have asked.
+    expect(page).toContain("5,000 kg, pedido hoy a las 12:58");
+    expect(page).toContain("5,000 kg, pedido por Pilar el domingo 27 de diciembre a las 19:20");
+  });
+
+  it("keep their row once decided, with the answer where the keys were", () => {
+    const page = html(transfer({ status: "approved" }), transfer({ id: "t2", product_name: "Nuez" }), transfer({ id: "t3", status: "rejected" }));
+    // Three rows, one of them still to decide and counted.
+    expect(page.match(/<li/g)).toHaveLength(3);
+    expect(page.match(/<article/g)).toHaveLength(1);
+    expect(text(page)).toMatch(/Traspasos pendientes\s+1\s[\s\S]*Kiwi[\s\S]*Aprobado[\s\S]*Nuez[\s\S]*Rechazar[\s\S]*Aprobar[\s\S]*Kiwi[\s\S]*Rechazado/);
+    // As tall as the keys they replace.
+    expect(page.match(/<p tabindex="-1" class="[^"]*\bmin-h-16\b/g)).toHaveLength(2);
+    expect(text(html(transfer({ status: "approved" })))).not.toContain("pendientes");
+  });
+
+  it("are not there at all when there are none", () => {
+    expect(html()).toBe("");
   });
 });

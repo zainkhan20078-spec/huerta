@@ -1,3 +1,5 @@
+import { PUBLISHED_PINS } from "./flag.mjs";
+
 /**
  * The hosted public showcase (docs/PUBLIC_DEMO.md).
  *
@@ -14,7 +16,7 @@ export function isPublicDemo(): boolean {
 }
 
 /** The published PINs. The demo has nothing to protect: each visitor changes only their own copy. */
-export const DEMO_PINS = { ownerPin: "1234", staffPin: "5678" } as const;
+export const DEMO_PINS = { ownerPin: PUBLISHED_PINS[0], staffPin: PUBLISHED_PINS[1] };
 
 /** Signs the demo's cookies. Random, made by scripts/build-public-demo.mjs for every build. */
 export function demoSecret(): string {

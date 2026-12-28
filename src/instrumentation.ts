@@ -33,7 +33,9 @@ export async function register(): Promise<void> {
  * to this log line.
  */
 export const onRequestError: Instrumentation.onRequestError = (err, request, context) => {
-  log.error("request.unhandled", { digest: digestOf(err), route_path: context.routePath, route_type: context.routeType, method: request.method }, err);
+  const digest = digestOf(err);
+  if (process.env.PUBLIC_DEMO === "1" && digest === "DEMO_BUSY") return; // the visitor was told: nothing to look at
+  log.error("request.unhandled", { digest, route_path: context.routePath, route_type: context.routeType, method: request.method }, err);
 };
 
 function digestOf(err: unknown): string | null {

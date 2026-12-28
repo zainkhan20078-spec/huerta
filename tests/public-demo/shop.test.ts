@@ -4,6 +4,7 @@ import type { InventoryRow } from "@/lib/contracts";
 import { demoDefaults, isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { applyLedgerToCatalog, catalogFromSnapshot, stockGrams, type CatalogState } from "@/lib/pos/catalog";
 import type { DemoShop } from "@/lib/public-demo/engine";
+import { HISTORY_DAYS } from "@/lib/public-demo/trade";
 import { Browser, closeAll, NOON, open, read, sql } from "./harness";
 
 afterAll(closeAll);
@@ -66,11 +67,27 @@ describe("the invented week", () => {
   });
 });
 
+describe("after the last day in the calendar (31 December 2027)", () => {
+  // Nobody has added the holidays of 2028 yet: the demo trades on them, and everything else works.
+  it.each(["2028-01-01T11:30:00Z", "2028-05-10T09:00:00Z", "2029-08-16T17:00:00Z"])("the demo still works on %s", async (moment) => {
+    let clock = Date.parse(moment);
+    const shop = await open(() => ++clock);
+    expect(shop.day).toBe(moment.slice(0, 10));
+    const browser = new Browser();
+    const stock = async () => (await read<Snapshot>(browser.client(shop).rpc("inventory_snapshot"))).rows;
+    const [first] = (await stock()).filter((row) => row.shop_id === 1 && row.remaining_grams > 2_000);
+    await read(browser.client(shop).rpc("record_sale", { p_shop_id: 1, p_payment_method: "card", p_sale_id: crypto.randomUUID(), p_items: [{ product_id: first.product_id, grams_sold: 1_000, price_per_kg: 2 }] }));
+    expect((await stock()).find((row) => row.shop_id === 1 && row.product_id === first.product_id)!.remaining_grams).toBe(first.remaining_grams - 1_000);
+    expect((await sql<{ days: number }>(shop, "select count(distinct (created_at at time zone 'Europe/Madrid')::date)::int as days from public.sales"))[0].days).toBeGreaterThanOrEqual(HISTORY_DAYS - 2);
+  });
+});
+
+interface Snapshot {
+  max_ledger_id: number;
+  rows: { shop_id: number; product_id: string; remaining_grams: number }[];
+}
+
 describe("visitors", () => {
-  interface Snapshot {
-    max_ledger_id: number;
-    rows: { shop_id: number; product_id: string; remaining_grams: number }[];
-  }
   const look = (browser: Browser, shop: DemoShop) =>
     Promise.all([
       read<Snapshot>(browser.client(shop).rpc("inventory_snapshot")),
@@ -239,14 +256,51 @@ describe("visitors", () => {
       ana.client(shop).rpc("set_feature_settings", { p_changes: [{ key, shop_id, enabled: false }], p_expected_revision: expected, p_changed_by: "owner" });
 
     const untouched = await state(ana, one);
-    // What registry.ts calls a demo: two tills on, and the simulated scale everywhere.
-    expect([...untouched.overrides].sort(byKey)).toEqual([...demoDefaults()].sort(byKey));
+    // As registry.ts has a demo, but with the till on in the three shops: every door of the start page leads to one.
+    const start = demoDefaults().map((o) => (o.key === "till" ? { ...o, enabled: true } : o));
+    expect([...untouched.overrides].sort(byKey)).toEqual(start.sort(byKey));
     const first = await read<State>(change(one, untouched.revision, "waste", 1));
     const second = await read<State>(change(two, first.revision, "offers", null)); // the same number on an instance that replays the first
     expect(isOn(second.overrides, "waste", 1)).toBe(false);
     expect(await state(ana, one)).toMatchObject(second);
     expect((await change(one, first.revision, "transfers", 2)).error?.message).toBe("SETTINGS_CONFLICT");
     expect(await state(luis, one)).toEqual(untouched);
+  });
+
+  it("get no more invented tickets in a shop while its till is switched off", async () => {
+    let clock = NOON;
+    const [one, two] = [await open(() => clock), await open(() => clock)];
+    const [ana, luis] = [new Browser(), new Browser()];
+    const later = (minutes: number) => (clock = NOON + minutes * 60_000);
+    /** Tickets of each shop between two minutes after noon. */
+    const tickets = async (browser: Browser, shop: DemoShop, from: number, to: number) => {
+      const count = async (id: number) =>
+        (await browser.client(shop).from("sales").select("id", { count: "exact", head: true }).eq("shop_id", id).gt("created_at", new Date(NOON + from * 60_000).toISOString()).lte("created_at", new Date(NOON + to * 60_000).toISOString())).count!;
+      return { 1: await count(1), 2: await count(2), 3: await count(3) };
+    };
+    const switchTill = async (shop: DemoShop, enabled: boolean | null) => {
+      const { revision } = await read<{ revision: number }>(ana.client(shop).rpc("feature_settings_snapshot", { p_history: 0 }));
+      await read(ana.client(shop).rpc("set_feature_settings", { p_changes: [{ key: "till", shop_id: 3, enabled }], p_expected_revision: revision, p_changed_by: "owner" }));
+    };
+
+    await switchTill(one, false);
+    later(40);
+    const hers = await tickets(ana, one, 0, 40);
+    const his = await tickets(luis, one, 0, 40);
+    expect(his[3]).toBeGreaterThan(3);
+    expect(hers).toEqual({ ...his, 3: 0 });
+    expect(await tickets(ana, one, -60, 0)).toEqual(await tickets(luis, one, -60, 0)); // what was sold before stays
+    // The goods those customers would have taken are still there, in every shop's books.
+    const stock = async (browser: Browser) => (await read<Snapshot>(browser.client(two).rpc("inventory_snapshot"))).rows.filter((r) => r.shop_id === 3).reduce((sum, r) => sum + r.remaining_grams, 0);
+    expect(await stock(ana)).toBeGreaterThan(await stock(luis));
+
+    // A sale her tablet kept while it was offline still counts, and the customers come back with the till.
+    const [product] = await read<{ id: string }[]>(ana.client(two).from("products").select("id").eq("is_active", true).limit(1));
+    await read(ana.client(two).rpc("record_sale", { p_shop_id: 3, p_payment_method: "cash", p_sale_id: crypto.randomUUID(), p_items: [{ product_id: product.id, grams_sold: 500, price_per_kg: 2 }] }));
+    await switchTill(two, null);
+    later(80);
+    expect((await tickets(ana, one, 0, 41))[3]).toBe(1);
+    expect((await tickets(ana, one, 41, 80))[3]).toBe((await tickets(luis, one, 41, 80))[3]);
   });
 });
 

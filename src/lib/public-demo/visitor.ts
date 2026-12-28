@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { z } from "zod";
 import { safeEqual } from "../auth/bearer";
+import { log } from "../log";
 
 /**
  * What one visitor of the public demo changed, kept in the visitor's own browser.
@@ -14,8 +15,9 @@ import { safeEqual } from "../auth/bearer";
  * browser keeps the one that answers last: the other change is lost, whole, and every screen shows
  * the shop without it at its next load or poll.
  *
- * About eighty sales or eighteen scanned invoices fit. After that the oldest sales and waste
- * entries are forgotten first; when there are none left, the visitor is asked to start again.
+ * About fifty sales or fifteen scanned invoices fit: in the cookie, and in the time a server may
+ * take to apply them while others wait. After that the oldest sales and waste entries are
+ * forgotten first; when there are none left, the visitor is asked to start again.
  */
 
 /** The database functions that change something a visitor should see again. */
@@ -51,12 +53,19 @@ export interface Change {
 const COOKIE_CHARS = 3_800;
 export const VISITOR_COOKIES = ["demo_changes_1", "demo_changes_2"] as const;
 export const VISITOR_COOKIE_SECONDS = 12 * 60 * 60;
-/** Bounds the work of applying a list. */
-export const MAX_CHANGES = 150;
+/** Checked in both directions, always in bytes: what is signed can be read again. MAX_COST keeps lists far below it. */
 const MAX_JSON_BYTES = 256 * 1024;
 const MAC_CHARS = 22;
 
-const ChangesSchema = z.array(z.tuple([z.number().int().min(0).max(VISITOR_RPCS.length - 1), z.number().int(), z.record(z.string(), z.unknown())])).max(MAX_CHANGES);
+/**
+ * What a list costs a server to apply, about 3 ms for each unit: one for a sale, less than half for
+ * any other change, and one for every 2 500 bytes in it (some thirty lines of a ticket).
+ */
+export const costOf = (changes: readonly Change[]): number =>
+  changes.reduce((sum, { rpc, args }) => sum + (rpc === "record_sale" ? 1 : 0.4) + Buffer.byteLength(JSON.stringify(args)) / 2_500, 0);
+const MAX_COST = 60;
+
+const ChangesSchema = z.array(z.tuple([z.number().int().min(0).max(VISITOR_RPCS.length - 1), z.number().int(), z.record(z.string(), z.unknown())]));
 
 /** What most lists contain, so that it costs almost nothing: more than half of a sale is ids and field names. */
 const COMMON_TEXT =
@@ -83,7 +92,7 @@ export class VisitorCodec {
   private encode(changes: readonly Change[]): string | null {
     if (changes.length === 0) return "";
     const json = JSON.stringify(changes.map((c) => [VISITOR_RPCS.indexOf(c.rpc), c.at, c.args]));
-    if (changes.length > MAX_CHANGES || json.length > MAX_JSON_BYTES) return null;
+    if (Buffer.byteLength(json) > MAX_JSON_BYTES) return null;
     const payload = deflateRawSync(json, { level: 9, dictionary: this.dictionary }).toString("base64url");
     const text = this.mac(payload) + payload;
     return text.length <= COOKIE_CHARS * VISITOR_COOKIES.length ? text : null;
@@ -96,7 +105,7 @@ export class VisitorCodec {
   fit(changes: readonly Change[]): { changes: Change[]; text: string } | null {
     const kept = [...changes];
     for (;;) {
-      const text = this.encode(kept);
+      const text = costOf(kept) <= MAX_COST ? this.encode(kept) : null;
       if (text !== null) return { changes: kept, text };
       const oldest = kept.findIndex((c) => FORGOTTEN_FIRST.has(c.rpc));
       if (oldest < 0 || oldest === kept.length - 1) return null;
@@ -104,12 +113,17 @@ export class VisitorCodec {
     }
   }
 
-  /** The changes in a cookie text; none for anything this build did not sign. */
+  /** The changes in a cookie text; none for anything this build did not sign or cannot read. Never throws. */
   decode(text: string): Change[] {
     const payload = text.slice(MAC_CHARS);
     if (payload === "" || !safeEqual(text.slice(0, MAC_CHARS), this.mac(payload))) return [];
-    const json = inflateRawSync(Buffer.from(payload, "base64url"), { dictionary: this.dictionary, maxOutputLength: MAX_JSON_BYTES }).toString("utf8");
-    return ChangesSchema.parse(JSON.parse(json)).map(([rpc, at, args]) => ({ rpc: VISITOR_RPCS[rpc], at, args }));
+    try {
+      const json = inflateRawSync(Buffer.from(payload, "base64url"), { dictionary: this.dictionary, maxOutputLength: MAX_JSON_BYTES }).toString("utf8");
+      return ChangesSchema.parse(JSON.parse(json)).map(([rpc, at, args]) => ({ rpc: VISITOR_RPCS[rpc], at, args }));
+    } catch (err) {
+      log.warn("public_demo.unreadable_list", {}, err);
+      return [];
+    }
   }
 }
 

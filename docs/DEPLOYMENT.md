@@ -48,6 +48,7 @@ Telegram (or WhatsApp).
    ```
 
 7. **Choose the PINs** with the owner: `OWNER_PIN` and `STAFF_PIN`, 4 digits each, different.
+   The app refuses `1234` and `5678`, the public demo's PINs: it is not built and does not start.
    Choose new ones for production: never reuse the demo and CI test PINs (the README's Quick start,
    `.github/workflows/e2e.yml`) or the ones in your local demo `.env.local`.
 8. **Set up the owner's channel**: Telegram ([AUTOMATION.md §2](AUTOMATION.md#2-telegram), steps 1

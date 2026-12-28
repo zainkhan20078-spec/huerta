@@ -24,7 +24,10 @@ export function PurchaseLoading() {
         </div>
         <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3 min-[68.75rem]:gap-x-10">
           <Blank className="h-19 w-132" />
-          <Blank className="h-26.5 max-w-[30rem] min-w-[23rem] flex-1 rounded-card" />
+          <div className="max-w-[30rem] min-w-[23rem] flex-1">
+            <Blank className="mt-0.5 mb-2 h-4 w-64" />
+            <Blank className="h-26.5 rounded-card" />
+          </div>
         </div>
         <div className="mt-3 mb-3 flex flex-wrap items-center gap-3">
           <Blank className="h-16.5 w-85 rounded-key" />
@@ -94,7 +97,10 @@ export function PurchaseLoading() {
           <Blank className="mt-1.5 h-2 rounded-full" />
         </div>
         <div className="flex flex-col gap-3 px-4 py-3">
-          <Blank className="h-26.5 rounded-card" />
+          <div>
+            <Blank className="mt-0.5 mb-2 h-4 w-64" />
+            <Blank className="h-26.5 rounded-card" />
+          </div>
           <Blank className="h-16 rounded-key" />
         </div>
         <div className="flex h-10.5 items-end px-4 pb-2">

@@ -1,35 +1,27 @@
-import { computeForecast, type CalendarEventRow, type ForecastInputRow } from "./advisor";
+import { computeForecast, type CalendarEventRow, type ForecastProductRow } from "./advisor";
+import type { ShopFacts } from "./shop-facts";
 
 /**
- * A step before computeForecast, for a list read while the shops are still selling. The list for
- * tomorrow subtracts the stock; in the morning that is the whole delivery, most of which will be
- * sold before tonight, and the list came out almost empty. So it subtracts what will be left:
+ * What will be left when the shops close, for a list read while they are still selling. The list
+ * for tomorrow subtracts the stock; in the morning that is the whole delivery, most of which will
+ * be sold before tonight, and the list came out almost empty. So what is still to sell is taken
+ * off first. In each shop, because what one has over does not serve another's customers:
  *
- *   still to sell    = max(0, today's expected demand − sold so far today)
- *   stock at closing = max(0, current stock − still to sell)
+ *   still to sell = max(0, the shop's expected demand of today − what it has sold so far)
+ *   will be gone  = min(what it has, still to sell)
  *
- * Today's expected demand is the formula's own, computeForecast for today. While the day sells as
- * expected the list does not move; once closed nothing is still to sell, and the rows are the
- * ones the 04:30 message is worked out from. Pure.
+ * The expected demand is the formula's own, computeForecast for today over that shop's sales. Once
+ * closed nothing is still to sell, and the order is the one of the 04:30 message. Pure.
  */
 
-export interface OpenDay {
+export interface Today {
   date: string;
-  /** forecast_inputs(date) and the calendar events of its window (loadForecastInputs). */
-  rows: readonly ForecastInputRow[];
   events: readonly CalendarEventRow[];
-  /** Grams sold so far that day, per product. */
-  sold: ReadonlyMap<string, number>;
 }
 
-/** What each product is still expected to sell before closing; nothing on a day the shops are closed. */
-export function stillToSell({ date, rows, events, sold }: OpenDay): Map<string, number> {
-  return new Map(computeForecast(date, rows, events).products.map((p) => [p.product_id, Math.max(0, p.expected_demand_grams - (sold.get(p.product_id) ?? 0))]));
-}
-
-/** The same rows with the stock there will be at closing. `today` is null once the shops are closed. */
-export function withClosingStock(rows: readonly ForecastInputRow[], today: OpenDay | null): readonly ForecastInputRow[] {
-  if (today === null) return rows;
-  const left = stillToSell(today);
-  return rows.map((r) => ({ ...r, current_stock_grams: Math.max(0, r.current_stock_grams - (left.get(r.product_id) ?? 0)) }));
+/** What one shop is still expected to sell today, in grams per product; nothing when it is not selling. */
+export function stillToSell(products: readonly ForecastProductRow[], { date, events }: Today, shop: ShopFacts): Map<string, number> {
+  if (!shop.selling) return new Map();
+  const own = products.map((p) => ({ ...p, grams_sold_7d: shop.soldBefore.get(p.product_id) ?? 0, open_days_7d: shop.soldDays, current_stock_grams: 0 }));
+  return new Map(computeForecast(date, own, events).products.map((p) => [p.product_id, Math.max(0, p.expected_demand_grams - (shop.soldToday.get(p.product_id) ?? 0))]));
 }

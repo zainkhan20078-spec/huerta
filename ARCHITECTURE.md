@@ -489,12 +489,14 @@ key or outside service.
 runs the migrations and `supabase/demo/catalogue.sql` into a data folder, `next.config.ts` packs it into every
 function and writes the flag into the code. So:
 
-- a shop's build has none of the demo's code, invented data or PINs in it (a few texts of shared screens stay,
-  never shown), and starting it with the flag does nothing;
+- a shop's build has none of the demo's code or invented data in it (a few texts of shared screens stay, never
+  shown), and starting it with the flag does nothing. It does know the demo's two published PINs, to refuse them:
+  a shop that uses one does not start (`src/lib/env.ts`), and on Vercel is not even built;
 - the demo's build has no client for a real database, and is not made at all beside any other variable of
   `.env.example` (`src/lib/public-demo/shop-variables.mjs`). A server that finds one forgets it (`lockdown.ts`).
 
-`node scripts/check-build.mjs shop|demo` checks a finished build. Where a module or a value must stay out of a
+Everything that decides reads the flag through `src/lib/public-demo/flag.mjs`: spaces and capitals do not matter,
+and a value that is neither yes nor no stops the build. `node scripts/check-build.mjs shop|demo` checks a finished build. Where a module or a value must stay out of a
 shop's build, write `process.env.PUBLIC_DEMO === "1"` out; anywhere else use `isPublicDemo()`.
 
 **A visitor's changes live in the visitor's browser** (`visitor.ts`): the list of database functions they called,
@@ -505,10 +507,24 @@ to `VISITOR_RPCS`, or its change is lost at once.
 
 - The browser keeps the last answer. Of two changes made at the same instant in two tabs one is lost, whole, and
   the next load or poll shows the shop without it.
-- A full list forgets its oldest sales and waste first; with none left the RPC fails with `DEMO_FULL` (422).
+- A full list forgets its oldest sales and waste first; with none left the RPC fails with `DEMO_FULL` (422). It is
+  full when the cookie is, or when it would take a server too long to apply (`costOf`, some 0.2 s).
+- A cookie that was signed but cannot be read counts as no changes.
+
+**All visitors of a server share one database and one thread** (`DemoShop` in `engine.ts`;
+`tests/public-demo/attack.test.ts` holds what an attack found):
+
+- Requests wait in one queue. Who has little to apply goes first; nobody waits longer than 1.5 s for a turn, and
+  then hears `DEMO_BUSY` (503), which the till sends again and the screens explain.
+- While changes are being applied the open copy belongs to nobody, so a failure half-way never shows one
+  visitor's rows to the next.
+- What undone changes leave behind is cleared away (`vacuum` and `checkpoint`) whenever the log has grown by 16 MB.
+- Only a failure of the database itself replaces it, at most every ten seconds. Whatever is replaced is closed once
+  its last request is answered, because an open one keeps some 100 MB. Never let anything a visitor sends lead there.
 
 **The trade is a pure function of the day** (`trade.ts`): every server invents the same week up to this minute and
-goes on with the clock. The first screens do not wait for it: their rows are made by the build
+goes on with the clock. A visitor who switches a till off gets no more invented tickets there. After the last day of
+the holiday calendar it trades on holidays too. The first screens do not wait for it: their rows are made by the build
 (`first-screens.json`), and the shop opens once the first screen has been sent (`DemoShell`).
 
 To run it, build it once (PowerShell: `$env:PUBLIC_DEMO = "1"` first, and `Remove-Item Env:PUBLIC_DEMO` after):

@@ -1,7 +1,7 @@
 "use client";
 
 import { Boxes, LayoutDashboard, Scale, Settings, Truck, type LucideIcon } from "lucide-react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { buttonClass } from "@/components/ui/Button";
 import { segmentClass, segmentGroupClass } from "@/components/ui/SegmentedControl";
@@ -30,6 +30,12 @@ function isActive(pathname: string, href: string): boolean {
   return href === "/admin" ? pathname === "/admin" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/** Under the word that was pressed, until its screen is here. Most have a frame ready and show it at once; the dashboard does not (its page says why). */
+function OnItsWay() {
+  const { pending } = useLinkStatus();
+  return pending && <span aria-hidden className="absolute bottom-1 left-1/2 -ml-1.75 size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none" />;
+}
+
 /**
  * The owner's sections as one joined chooser of links, and "Funciones" as the settings key.
  * `contents`: both are laid out by the header (AdminHeader), so on phones the key stays beside
@@ -49,10 +55,11 @@ export function AdminNav() {
               key={href}
               href={href}
               aria-current={active ? "page" : undefined}
-              className={cn(segmentClass({ selected: active, size: "lg", fullWidth: true }), "max-lg:px-1 max-lg:text-base lg:min-w-34 lg:flex-none lg:px-5")}
+              className={cn(segmentClass({ selected: active, size: "lg", fullWidth: true }), "relative max-lg:px-1 max-lg:text-base lg:min-w-34 lg:flex-none lg:px-5")}
             >
               <Icon className="size-6 max-lg:hidden" aria-hidden />
               {label}
+              <OnItsWay />
             </Link>
           );
         })}

@@ -3,14 +3,17 @@ import { addDays, daysBetween, weekdayOf } from "@/lib/time";
 import type { ClosureDay, ForecastReason } from "./messages";
 
 /**
- * Morning smart buying advisor (spec §S5.3). Pure: inputs are Zod-parsed
- * forecast_inputs(D) rows and the v_calendar_events rows of [D, D+4] (product
- * patterns already resolved into affected_product_ids by the view).
+ * Morning smart buying advisor (spec §S5.3). Pure: the rows are what is known of the shops that
+ * open on D (adviceFor, ./advice.ts), and the events those of [D, D+4] in v_calendar_events
+ * (product patterns already resolved into affected_product_ids by the view).
  *
  *   avg      = grams_sold_7d / max(1, open_days_7d)
  *   expected = avg × day_of_week_factor × fiesta_multiplier
- *   recommended_grams  = max(0, ceil(expected × 1.10 − current_stock_grams))
+ *   recommended_grams  = max(0, ceil(expected × 1.10 − current_stock_grams)) + usual part
  *   recommended_crates = ceil(recommended_grams / default_crate_weight_grams)
+ *
+ * The usual part stands in for the shops whose sales per product nobody knows: their part of the
+ * usual order as it is, with no factor on top and no stock taken off.
  *
  * All factors are carried as exact integers (percent / hundredths) and the chain is
  * evaluated with BigInt, so a ceil() never rounds up a float artefact
@@ -23,16 +26,22 @@ export const FIESTA_WINDOW_DAYS = 4;
 export const MIN_ALERT_DELTA_CRATES = 2;
 export const ALERT_DELTA_PERCENT = 15;
 
-export interface ForecastInputRow {
+/** A product and its usual orders of the weekday: the owner's, and what was bought on the last four. */
+export interface ForecastProductRow {
   product_id: string;
   product_name: string;
   category_bracket: string;
   default_crate_weight_grams: number;
+  configured_baseline_crates: number | null;
+  historical_baseline_crates: number | null;
+}
+
+export interface ForecastInputRow extends ForecastProductRow {
   grams_sold_7d: number;
   open_days_7d: number;
   current_stock_grams: number;
-  configured_baseline_crates: number | null;
-  historical_baseline_crates: number | null;
+  /** How much of the usual order the shops without sales per product stand for: `part` of `of`. Absent when every shop's sales are known. */
+  usual_part?: { part: number; of: number };
 }
 
 export interface CalendarEventRow {
@@ -71,6 +80,8 @@ export interface ProductForecast {
   /** avg × dow × fiesta, rounded to whole grams for display. */
   expected_demand_grams: number;
   safety_buffer: number;
+  /** Of recommended_grams, what comes from the usual order for shops without sales per product. */
+  usual_part_grams: number;
   recommended_grams: number;
   recommended_crates: number;
   baseline_crates: number | null;
@@ -183,19 +194,25 @@ export function alertThreshold(baseline: number): number {
 export function forecastProduct(date: string, row: ForecastInputRow, events: readonly CalendarEventRow[]): ProductForecast {
   const weekday = weekdayOf(date);
   const dowPct = dayOfWeekFactorPercent(weekday);
-  const fiesta = pickFiesta(date, events, row);
   const openDays = Math.max(1, row.open_days_7d);
   const crateWeight = Math.max(1, row.default_crate_weight_grams);
   const sold = Math.max(0, row.grams_sold_7d);
   const stock = Math.max(0, row.current_stock_grams);
+  // Nothing is worked out: neither the weekday nor a fiesta says anything of a usual order.
+  const onlyUsual = sold === 0 && row.usual_part !== undefined;
+  const fiesta = onlyUsual ? { hundredths: 100, event: null } : pickFiesta(date, events, row);
 
   // grams × percent × hundredths × percent over (days × 10^6)
   const num = BigInt(sold) * BigInt(dowPct) * BigInt(fiesta.hundredths) * BigInt(SAFETY_BUFFER_PERCENT);
   const den = BigInt(openDays) * BigInt(1_000_000);
-  const recommendedGrams = Math.max(0, Number(ceilDiv(num - BigInt(stock) * den, den)));
+  const baseline = resolveBaseline(row);
+  const usualPart =
+    row.usual_part === undefined || baseline.crates === null || row.usual_part.of <= 0
+      ? 0
+      : Number(roundDiv(BigInt(baseline.crates) * BigInt(crateWeight) * BigInt(row.usual_part.part), BigInt(row.usual_part.of)));
+  const recommendedGrams = Math.max(0, Number(ceilDiv(num - BigInt(stock) * den, den))) + usualPart;
   const recommendedCrates = Number(ceilDiv(BigInt(recommendedGrams), BigInt(crateWeight)));
 
-  const baseline = resolveBaseline(row);
   const delta = baseline.crates === null ? null : recommendedCrates - baseline.crates;
   const threshold = baseline.crates === null ? null : alertThreshold(baseline.crates);
 
@@ -209,8 +226,8 @@ export function forecastProduct(date: string, row: ForecastInputRow, events: rea
   const reasons: ForecastReason[] = [];
   const stockCratesWhole = roundHalfUp(stock / crateWeight, 0);
   if (stockCratesWhole >= 1) reasons.push({ kind: "stock", crates: stockCratesWhole });
-  if (sold === 0) reasons.push({ kind: "no_sales" });
-  if (dowPct !== 100) reasons.push({ kind: "weekday", weekday, trend: dowPct < 100 ? "slow" : "busy" });
+  if (sold === 0 && !onlyUsual) reasons.push({ kind: "no_sales" });
+  if (dowPct !== 100 && !onlyUsual) reasons.push({ kind: "weekday", weekday, trend: dowPct < 100 ? "slow" : "busy" });
   if (fiesta.event) {
     reasons.push({
       kind: "fiesta",
@@ -236,6 +253,7 @@ export function forecastProduct(date: string, row: ForecastInputRow, events: rea
     fiesta: fiesta.event,
     expected_demand_grams: Number(roundDiv(BigInt(sold) * BigInt(dowPct) * BigInt(fiesta.hundredths), BigInt(openDays) * BigInt(10_000))),
     safety_buffer: SAFETY_BUFFER_PERCENT / 100,
+    usual_part_grams: usualPart,
     recommended_grams: recommendedGrams,
     recommended_crates: recommendedCrates,
     baseline_crates: baseline.crates,
