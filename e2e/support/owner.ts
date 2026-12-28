@@ -12,7 +12,7 @@ export interface DayFigures {
 
 /**
  * Opens the unloading and price review screen (/admin/unloading). The page streams in behind
- * src/app/admin/loading.tsx, which has no buttons: right after goto() there may be no cards yet,
+ * src/app/admin/unloading/loading.tsx, which has no buttons: right after goto() there may be no cards yet,
  * so a count taken then says 0.
  */
 export async function openUnloading(owner: Page): Promise<void> {

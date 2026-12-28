@@ -10,6 +10,7 @@ import { REPORT_TIME, type PurchaseRow, type PurchaseView } from "./types";
 
 /** The buying screen in the shop's words: what it is for, what it rests on and the order as a sum. */
 
+const list = new Intl.ListFormat("es-ES", { type: "conjunction" });
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const weekdayName = (day: string) => WEEKDAY_NAMES_ES[weekdayOf(day)];
 /** "sábado 2" */
@@ -92,7 +93,7 @@ export function orderSum(rows: readonly PurchaseRow[], day: string): Sum {
 export function orderSentence(rows: readonly PurchaseRow[], day: string): { total: string; parts: string } {
   const { terms, result } = orderSum(rows, day);
   const parts = terms.map((t, i) => (i === 0 ? `${t.value} de ${t.label.toLowerCase()}` : `${t.value} ${t.label.toLowerCase()}`));
-  return { total: `${result.value} ${result.unit}`, parts: new Intl.ListFormat("es-ES", { type: "conjunction" }).format(parts) };
+  return { total: `${result.value} ${result.unit}`, parts: list.format(parts) };
 }
 
 /** "Nochevieja el jueves 31; cerrado el viernes 1 (Año Nuevo)." null when nothing special counts. */
@@ -103,11 +104,24 @@ export function countedSentence(view: PurchaseView): string | null {
   return parts.length === 0 ? null : `${capital(parts.join("; "))}.`;
 }
 
+/**
+ * What of those days the calculation puts into this order: its own weekday and, days ahead, the
+ * strongest fiesta. "Ya cuentan el −15 % del martes y Nochevieja." Another day's weekday never counts.
+ */
+export function countedCaption(view: PurchaseView): string {
+  const own = view.countedDays.find((d) => d.date === view.day)?.weekdayEffect ?? null;
+  const fiestas = [...new Set(view.countedDays.flatMap((d) => d.events.filter((e) => e.effects.length > 0).map((e) => e.name)))];
+  const counts = [...(own === null ? [] : [`el ${own} del ${weekdayName(view.day)}`]), ...(fiestas.length > 1 ? ["la fiesta más fuerte"] : fiestas)];
+  if (counts.length === 0) return "Ninguna fiesta cambia esta compra.";
+  return `Ya ${counts.length === 1 ? "cuenta" : "cuentan"} ${list.format(counts)}.`;
+}
+
+/** The list of what to buy is empty: the shops have enough. */
+export const NOTHING_TO_BUY = "Ese día no hace falta comprar nada.";
+
 /** What the figures do and do not cover. */
 export function coverSentences(view: PurchaseView): string[] {
   const out = [`La compra es para vender el ${weekdayName(view.day)}, un solo día. Si no vas a comprar los días siguientes, añade tú sus cajas.`];
-  const last = view.countedDays.at(-1);
-  if (last) out.push(`Cuentan las fiestas hasta el ${shortDate(last.date)}.`);
   if (view.closedThatDay.length > 0) out.push(`${theShops(view.closedThatDay)} no ${view.closedThatDay.length === 1 ? "abre" : "abren"} ese día: ni sus ventas ni su stock cuentan.`);
   out.push("No cuenta la merma que habrá ni lo pedido que aún no esté descargado y publicado. Es una recomendación: Huerta no hace ningún pedido.");
   if (view.skipped > 0) out.push(`${formatCount(view.skipped, { one: "producto sin ventas en 7 días ni pedido habitual no aparece", other: "productos sin ventas en 7 días ni pedido habitual no aparecen" })}.`);
@@ -146,7 +160,7 @@ export function roughly(grams: number): string {
 export function productTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[] {
   const days = formatCount(row.openDays, { one: "día", other: "días" });
   const closures = view.closedLately.map((c) => `el ${Number(c.date.slice(8, 10))} fue ${eventLabel(c.name)}`);
-  const openNote = closures.length === 0 ? undefined : `${formatCount(row.openDays, { one: "día abierto", other: "días abiertos" })}: ${new Intl.ListFormat("es-ES", { type: "conjunction" }).format(closures)}`;
+  const openNote = closures.length === 0 ? undefined : `${formatCount(row.openDays, { one: "día abierto", other: "días abiertos" })}: ${list.format(closures)}`;
   const stockLabel = row.stockShown !== "full" ? "Stock registrado" : view.closedThatDay.length > 0 ? "Queda en las tiendas que abren" : `Queda en las ${view.shops.length} tiendas`;
   return [
     { sign: "", label: "Vendido en 7 días", note: view.adjusted ? "ajustado a los días que abre cada tienda" : openNote, value: `${kg(row.sold)} kg` },
@@ -164,7 +178,10 @@ export function productTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[
           {
             sign: "+",
             label: "Se venderá hoy todavía",
-            note: view.stockUnknownIn.length === 0 ? "lo que se espera menos lo ya vendido" : `sin contar ${shopsObject(view.stockUnknownIn)}: no se sabe lo que vende`,
+            note:
+              view.stockUnknownIn.length > 0
+                ? `sin contar ${shopsObject(view.stockUnknownIn)}: no se sabe lo que vende`
+                : `${view.closedThatDay.length > 0 ? "en esas tiendas, " : ""}lo que se espera menos lo ya vendido`,
             value: roughly(row.stillToSell),
           } as const,
         ]),

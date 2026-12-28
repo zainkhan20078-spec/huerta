@@ -10,7 +10,7 @@ import { CRATE_WORDS, formatCount, formatInt, pluralWord } from "@/lib/money";
 import { onDay } from "@/lib/purchase/reasons";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { purchaseGroups } from "@/lib/purchase/view";
-import { dateLine, purchaseTitle, stockText } from "@/lib/purchase/words";
+import { countedCaption, dateLine, NOTHING_TO_BUY, purchaseTitle, stockText } from "@/lib/purchase/words";
 import { KeyLink } from "../KeyLink";
 import { SearchField } from "../SearchField";
 import { Change } from "./Change";
@@ -98,7 +98,7 @@ export function MarketList({ view, rows, notices, tools, onOpen }: { view: Purch
         {total > 0 && <Progress bought={bought} total={total} />}
       </header>
       <div className="flex flex-col gap-3 px-4 py-3">
-        <CountedDays days={view.countedDays} bought={view.day} today={view.today} />
+        <CountedDays days={view.countedDays} bought={view.day} today={view.today} caption={countedCaption(view)} />
         {notices}
         <SearchField label="Buscar producto" value={query} onValueChange={setQuery} />
       </div>
@@ -125,7 +125,7 @@ export function MarketList({ view, rows, notices, tools, onOpen }: { view: Purch
         );
       })}
       {searching && purchaseGroups(rows, { list: "all", query }).length === 0 && <p className="px-4 py-6 text-ink-muted">Ningún producto con ese nombre.</p>}
-      {!searching && buy.length === 0 && <p className="px-4 py-6 text-ink-muted">Ese día no hace falta comprar nada.</p>}
+      {!searching && buy.length === 0 && <p className="px-4 py-6 text-ink-muted">{NOTHING_TO_BUY}</p>}
       {!searching && usual.length > 0 && (
         <section aria-labelledby="not-today">
           <div className="px-4 pt-4 pb-1.5">

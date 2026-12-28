@@ -9,7 +9,6 @@ import { loadShops } from "@/lib/supabase/shops";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
 import { addDays, madridToday } from "@/lib/time";
 import { buildPurchase, CALENDAR_SEARCH_DAYS, HISTORY_DAYS, type PurchaseInputs } from "./build";
-import { stillSelling } from "./day";
 import type { StockHistory } from "./stock-outs";
 import type { PurchaseView } from "./types";
 
@@ -46,10 +45,8 @@ const CalendarRows = z.array(
 /** The rows behind one day's order. */
 export async function readPurchase(client: ServiceClient, day: string, now: Date): Promise<PurchaseInputs> {
   const today = madridToday(now);
-  const [forecast, openToday, history, currency, calendar, closingDays, shops] = await Promise.all([
+  const [forecast, history, currency, calendar, closingDays, shops] = await Promise.all([
     loadForecastInputs(client, day),
-    // What is still expected to sell today will not be there on `day`.
-    day > today && stillSelling(now) ? loadForecastInputs(client, today) : null,
     callRpc(client, "stock_history", { p_from: addDays(day, -HISTORY_DAYS), p_to: addDays(day, -1) }, HistorySchema),
     callRpc(client, "stock_currency", { p_day: today }, CurrencySchema),
     client
@@ -62,7 +59,7 @@ export async function readPurchase(client: ServiceClient, day: string, now: Date
     loadClosingDays(client),
     loadShops(client),
   ]);
-  return { day, now, shops, forecast, openToday, history, currency, closingDays, calendar: readRows("v_calendar_events", CalendarRows, calendar) };
+  return { day, now, shops, forecast, history, currency, closingDays, calendar: readRows("v_calendar_events", CalendarRows, calendar) };
 }
 
 export async function loadPurchase(client: ServiceClient, day: string, now: Date): Promise<PurchaseView> {
