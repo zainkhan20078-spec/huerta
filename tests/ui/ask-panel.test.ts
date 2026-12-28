@@ -110,6 +110,7 @@ interface Fake {
   disabled?: boolean;
   keys: Fake[];
   focus: () => void;
+  scrollIntoView: () => void;
   contains: (other: unknown) => boolean;
   matches: () => boolean;
   querySelector: () => Fake | null;
@@ -127,6 +128,7 @@ function stage(first: AskPanelProps) {
       focus: () => {
         if (self.isConnected && !self.disabled) page.activeElement = self;
       },
+      scrollIntoView: () => {},
       contains: (other) => other === self,
       matches: () => self.disabled === true,
       querySelector: () => self.keys[0] ?? null,

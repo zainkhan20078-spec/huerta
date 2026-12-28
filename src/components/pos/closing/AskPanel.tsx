@@ -47,8 +47,8 @@ function AskSum({ id, sum }: { id: string; sum: Sum }) {
   const line = "relative flex flex-wrap gap-x-3 pl-6 leading-7";
   return (
     <dl id={id} className="num max-w-104 text-lg">
-      {sum.terms.map((term) => (
-        <div key={term.label} className={line}>
+      {sum.terms.map((term, i) => (
+        <div key={i} className={line}>
           <dt className="grow basis-0">{term.label}</dt>
           <dd className="ml-auto whitespace-nowrap">
             {term.sign !== "" && (
@@ -91,6 +91,7 @@ export function AskPanel({ question, text, sum, answers, quiet, note, english, t
   const cameFrom = useRef<HTMLElement | null>(null);
   /** On the clock of the events. Not on screen yet: later than any tap. */
   const askedAt = useRef(Number.POSITIVE_INFINITY);
+  const sentence = useRef<HTMLParagraphElement>(null);
 
   // Effects, not layout effects: a Modal opened together with the question moves the focus in its own.
   useEffect(() => {
@@ -108,7 +109,10 @@ export function AskPanel({ question, text, sum, answers, quiet, note, english, t
 
   useEffect(() => {
     askedAt.current = performance.now();
-    if (takesFocus) panel.current?.focus();
+    if (!takesFocus) return;
+    // As much of it as fits, and in any case its beginning: the focus alone scrolls a tall one (enlarged text) to its middle.
+    panel.current?.focus({ preventScroll: true });
+    for (const part of [panel.current, sentence.current]) part?.scrollIntoView({ block: "nearest" });
   }, [question, takesFocus]);
 
   /** `at` is when the finger came, not when a busy tablet got round to it. */
@@ -130,7 +134,7 @@ export function AskPanel({ question, text, sum, answers, quiet, note, english, t
       className="flex flex-col gap-4 rounded-card focus-visible:outline-offset-8"
     >
       <div className="flex flex-col gap-1">
-        <p id={questionId} className="num text-xl font-bold">
+        <p ref={sentence} id={questionId} className="num text-xl font-bold text-pretty">
           {question}
         </p>
         {english && <InEnglish>{english}</InEnglish>}
