@@ -14,7 +14,7 @@ import {
   type PublishSkipReason,
 } from "@/lib/admin/rpc-results";
 import { PublishDraftsActionSchema, UndoUnloadingInputSchema, type UndoUnloadingInput } from "@/lib/admin/schemas";
-import { ConfirmUnloadingInputSchema, type ActionResult, type ConfirmUnloadingInput, type ManualItemInput, type PublishDraftsInput, type ShopId } from "@/lib/contracts";
+import { ConfirmUnloadingInputSchema, UuidSchema, type ActionResult, type ConfirmUnloadingInput, type ManualItemInput, type PublishDraftsInput, type ShopId } from "@/lib/contracts";
 import { parseInput } from "@/lib/errors";
 import { featureOn, requireFeature } from "@/lib/features/server";
 import { log } from "@/lib/log";
@@ -154,13 +154,20 @@ export async function publishDrafts(input: PublishDraftsInput): Promise<ActionRe
   });
 }
 
-/** "+ Add Manual Item" -> create_manual_item (draft line + one unloading event per shop). */
-export async function createManualItem(input: ManualItemInput): Promise<ActionResult<{ invoice_line_id: string; product_id: string }>> {
+const RequestIdSchema = z.object({ request_id: UuidSchema });
+
+/**
+ * "+ Add Manual Item" -> create_manual_item_once (draft line + one unloading event per shop).
+ * The form sends one `request_id` per content, so a retry after a lost answer adds nothing.
+ */
+export async function createManualItem(input: ManualItemInput & { request_id: string }): Promise<ActionResult<{ invoice_line_id: string; product_id: string }>> {
   return action("admin/createManualItem", "owner", async () => {
     await requireFeature("manual_items");
     const v = parseInput(ManualItemFormSchema, input);
+    const { request_id } = parseInput(RequestIdSchema, input);
     const item = { ...v, is_promo: v.is_promo && (await featureOn("offers")) };
-    const r = await callRpc(getServiceClient(), "create_manual_item", { p_payload: toCreateManualItemPayload(item) }, ManualItemResultSchema);
+    const args = { p_request_id: request_id, p_payload: toCreateManualItemPayload(item) };
+    const r = await callRpc(getServiceClient(), "create_manual_item_once", args, ManualItemResultSchema);
 
     revalidateAdmin();
     return { invoice_line_id: r.invoice_line_id, product_id: r.product_id };

@@ -7,6 +7,7 @@ import type { TransferRequestResponse } from "@/lib/contracts";
 import { ConfigError } from "@/lib/env";
 import { featureOn } from "@/lib/features/server";
 import { log } from "@/lib/log";
+import { crateGramsOrNull } from "@/lib/crates";
 import { gramsToCrates } from "@/lib/money";
 import { shopName } from "@/lib/shops";
 import { DbError, readRows } from "@/lib/supabase/read";
@@ -101,6 +102,7 @@ export async function loadTransferRequestView(client: ServiceClient, transferId:
     loadSourceStockGrams(client, t.from_shop_id, t.product_id),
   ]);
   const product = readRows("products", ProductRowSchema, productRes);
+  const crate = crateGramsOrNull(product.default_crate_weight_grams);
 
   return {
     ok: true,
@@ -112,7 +114,7 @@ export async function loadTransferRequestView(client: ServiceClient, transferId:
       crates: t.crates_requested,
       grams: t.grams_amount,
       sourceStockGrams: stockGrams,
-      sourceStockCrates: stockGrams === null ? null : gramsToCrates(Math.max(0, stockGrams), product.default_crate_weight_grams),
+      sourceStockCrates: stockGrams === null || crate === null ? null : gramsToCrates(Math.max(0, stockGrams), crate),
       requestedBy: t.requested_by,
     },
   };

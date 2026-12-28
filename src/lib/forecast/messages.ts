@@ -1,5 +1,5 @@
 import { shopsObject } from "@/lib/admin/shop-words";
-import { crateWord, plural } from "@/lib/bot/format";
+import { crateWord, fmtKg, plural } from "@/lib/bot/format";
 import type { BotLocale } from "@/lib/env";
 import { WEEKDAY_NAMES_EN, WEEKDAY_NAMES_ES } from "@/lib/time";
 
@@ -16,7 +16,9 @@ export type ForecastReason =
   | { kind: "weekday"; weekday: number; trend: "slow" | "busy" }
   /** trend: "busy" when the event's multiplier is above 1.00, "slow" when below (demand-reducing event). */
   | { kind: "fiesta"; eventName: string; daysUntil: number; shopsClosed: boolean; trend: "slow" | "busy" }
-  | { kind: "no_sales" };
+  | { kind: "no_sales" }
+  /** The stored crate weight is a mistake: the crates counted are 10 kg ones. */
+  | { kind: "bad_crate"; grams: number };
 
 export interface ForecastLineInput {
   productName: string;
@@ -51,6 +53,10 @@ export function forecastReasonText(locale: BotLocale, r: ForecastReason): string
       return locale === "es" ? `pico de ${r.eventName} ${when(locale, r.daysUntil)}` : `${r.eventName} spike ${when(locale, r.daysUntil)}`;
     case "no_sales":
       return locale === "es" ? "sin ventas en 7 días" : "no sales in 7 days";
+    case "bad_crate":
+      return locale === "es"
+        ? `peso por caja mal (${fmtKg(r.grams, locale)}): cuento cajas de 10 kg`
+        : `crate weight is wrong (${fmtKg(r.grams, locale)}): counted as 10 kg crates`;
   }
 }
 

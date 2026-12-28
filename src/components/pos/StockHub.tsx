@@ -2,6 +2,7 @@
 
 import { CircleCheck, CircleX, Clock, Radio, RefreshCw, Search, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
+import { InEnglish } from "@/components/demo/InEnglish";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
@@ -106,7 +107,7 @@ export function StockHub({
   const here = shopName(shops, shopId);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+    <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 short:flex-none short:overflow-visible">
       <SaleTabBar
         value={shownCategory}
         onChange={(tab) => {
@@ -136,6 +137,8 @@ export function StockHub({
           {mode === "live" ? "En directo" : "Se actualiza cada pocos segundos"}
         </p>
       </div>
+
+      <InEnglish>Stock in the three shops. Tap another shop’s figure to ask for crates.</InEnglish>
 
       <StockTable products={visible} inventory={inventory} shopId={shopId} shops={shops} onRequestTransfer={(product, fromShopId) => setTransferTarget({ product, fromShopId })} empty={searching ? "Ningún producto con ese nombre." : "No hay productos en esta categoría."} />
 
@@ -176,6 +179,6 @@ export function StockHub({
           }}
         />
       )}
-    </div>
+    </main>
   );
 }

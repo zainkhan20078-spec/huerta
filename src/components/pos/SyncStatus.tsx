@@ -20,14 +20,14 @@ function PillIcon({ pill }: { pill: QueuePill }) {
   return null;
 }
 
-/** An alarm that needs the cashier: a solid red key, a 64 px icon on phones. */
-const ALARM = cn(buttonClass({ variant: "danger", size: "md" }), "ml-auto max-sm:ml-0 max-sm:size-16 max-sm:shrink-0 max-sm:gap-1 max-sm:px-0");
+/** An alarm that needs the cashier: a solid red key, a 64 px icon on phones and low windows. */
+const ALARM = cn(buttonClass({ variant: "danger", size: "md" }), "ml-auto max-sm:ml-0 max-sm:size-16 max-sm:shrink-0 max-sm:gap-1 max-sm:px-0 low:ml-0 low:size-16 low:min-w-16 low:shrink-0 low:gap-1 low:px-0");
 
 /** Phones hide the words, so the number of sales waiting goes beside the icon. */
 function PhoneCount({ count }: { count: number | null }) {
   if (count === null) return null;
   return (
-    <span aria-hidden className="num text-base font-bold sm:hidden">
+    <span aria-hidden className="num text-base font-bold sm:hidden low:inline">
       {formatInt(count)}
     </span>
   );
@@ -51,16 +51,16 @@ export function SyncStatus({ queue, shopId, catalogError = null, neverLoaded = f
   return (
     <>
       {!sessionEnded && !failed && !offline && stale === null && (
-        <div className="ml-auto inline-flex min-h-16 items-center max-sm:hidden">
+        <div className="ml-auto inline-flex min-h-16 items-center max-sm:hidden low:hidden">
           <StatusPill tone="ok" icon={pill.syncing ? <PillIcon pill={pill} /> : undefined}>
             {pill.label}
           </StatusPill>
         </div>
       )}
       {(offline || stale !== null) && (
-        <div className="ml-auto inline-flex min-h-16 items-center text-warn-ink max-sm:ml-0 max-sm:size-16 max-sm:shrink-0 max-sm:justify-center max-sm:gap-1 max-sm:rounded-key max-sm:border max-sm:border-warn/40 max-sm:bg-warn-soft">
-          <StatusPill tone="warn" icon={offline ? <PillIcon pill={pill} /> : <CloudOff aria-hidden />} className="max-sm:border-0 max-sm:p-0 max-sm:[&>svg]:size-7">
-            <span className="max-sm:sr-only">{offline ? pill.label : stale}</span>
+        <div className="ml-auto inline-flex min-h-16 items-center text-warn-ink max-sm:ml-0 max-sm:size-16 max-sm:shrink-0 max-sm:justify-center max-sm:gap-1 max-sm:rounded-key max-sm:border max-sm:border-warn/40 max-sm:bg-warn-soft low:ml-0 low:size-16 low:shrink-0 low:justify-center low:gap-1 low:rounded-key low:border low:border-warn/40 low:bg-warn-soft">
+          <StatusPill tone="warn" icon={offline ? <PillIcon pill={pill} /> : <CloudOff aria-hidden />} className="max-sm:border-0 max-sm:p-0 max-sm:[&>svg]:size-7 low:border-0 low:p-0 low:[&>svg]:size-7">
+            <span className="max-sm:sr-only low:sr-only">{offline ? pill.label : stale}</span>
           </StatusPill>
           {offline && <PhoneCount count={pill.count} />}
         </div>
@@ -68,14 +68,14 @@ export function SyncStatus({ queue, shopId, catalogError = null, neverLoaded = f
       {sessionEnded && (
         <Link href={loginHref(`/pos/${shopId}`)} aria-label={`${sessionLabel}. Introducir el PIN`} className={ALARM}>
           <LogIn className="size-6 shrink-0" aria-hidden />
-          <span className="max-sm:sr-only">{sessionLabel}</span>
+          <span className="max-sm:sr-only low:sr-only">{sessionLabel}</span>
           <PhoneCount count={pill.action === "login" ? pill.count : null} />
         </Link>
       )}
       {failed && (
         <button type="button" onClick={() => setOpen(true)} className={ALARM}>
           <TriangleAlert className="size-6 shrink-0" aria-hidden />
-          <span className="max-sm:sr-only">{pill.label}</span>
+          <span className="max-sm:sr-only low:sr-only">{pill.label}</span>
           <PhoneCount count={pill.count} />
         </button>
       )}

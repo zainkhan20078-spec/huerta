@@ -47,10 +47,10 @@ export function ScaleControls({ controller, onOpenSettings, demo = false }: { co
   const connecting = scale.status === "connecting";
   return (
     <div className="flex items-center gap-2">
-      <p className={cn("hidden max-w-56 text-sm leading-tight font-semibold xl:block", TONE_CLASSES[status.tone].text)}>{status.text}</p>
+      <p className={cn("hidden max-w-56 text-sm leading-tight font-semibold xl:block low:hidden", TONE_CLASSES[status.tone].text)}>{status.text}</p>
       {needsConnect && (
         <>
-          <Button icon={<Usb className="size-6 text-warn" aria-hidden />} loading={connecting} onClick={controller.connect} className="max-sm:hidden">
+          <Button icon={<Usb className="size-6 text-warn" aria-hidden />} loading={connecting} onClick={controller.connect} className="max-sm:hidden low:hidden">
             Conectar balanza
           </Button>
           <IconButton
@@ -60,16 +60,16 @@ export function ScaleControls({ controller, onOpenSettings, demo = false }: { co
             disabled={connecting}
             aria-busy={connecting || undefined}
             onClick={controller.connect}
-            className="sm:hidden"
+            className="sm:hidden low:inline-flex"
           />
         </>
       )}
       {simulatorOn && scale.status !== "simulated" && (scale.status === "unsupported" || !serialOn) && (
         <>
-          <Button icon={<SlidersHorizontal className="size-6" aria-hidden />} onClick={controller.enableSimulation} className="max-sm:hidden">
+          <Button icon={<SlidersHorizontal className="size-6" aria-hidden />} onClick={controller.enableSimulation} className="max-sm:hidden low:hidden">
             Usar simulador
           </Button>
-          <IconButton label="Usar simulador" variant="secondary" icon={<SlidersHorizontal aria-hidden />} onClick={controller.enableSimulation} className="sm:hidden" />
+          <IconButton label="Usar simulador" variant="secondary" icon={<SlidersHorizontal aria-hidden />} onClick={controller.enableSimulation} className="sm:hidden low:inline-flex" />
         </>
       )}
       <IconButton label="Ajustes de la balanza" variant="secondary" icon={<Settings aria-hidden />} onClick={onOpenSettings} />

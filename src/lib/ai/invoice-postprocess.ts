@@ -1,4 +1,5 @@
 import { applyMarkup, DEFAULT_MARKUP_PERCENT, formatCostPerKg, formatCrates, formatEur, formatInt, formatKg, kgToGrams, lineTotal, MAX_COST_PER_KG, MAX_PRICE_PER_KG, roundHalfUp, toCents } from "../money";
+import { CRATE_WEIGHT_RANGE, isCrateWeight } from "../crates";
 import { daysBetween } from "../time";
 import { INGEST_MAX_CRATES_PER_LINE, INGEST_MAX_LINE_WEIGHT_GRAMS, INGEST_TEXT_LIMITS } from "./ingest-limits";
 import type { ExtractedLineItem, InvoiceExtraction } from "./invoice-extraction";
@@ -182,6 +183,11 @@ export function processExtractedLine(item: ExtractedLineItem, existing: Existing
   }
   const grams = kgToGrams(item.total_weight_kg);
   if (grams < 1) return { ok: false, productName: displayName, reason: "peso total no válido" };
+  // Not a review flag: the database refuses such a line, and with it the whole factura.
+  if (!isCrateWeight(grams / crates)) {
+    const reason = `salen ${formatKg(grams / crates)} por caja y una caja pesa ${CRATE_WEIGHT_RANGE}: revisa cajas y kilos`;
+    return { ok: false, productName: displayName, reason };
+  }
   if (!(item.cost_per_kg >= 0)) return { ok: false, productName: displayName, reason: "coste por kg negativo" };
   const cost = roundHalfUp(item.cost_per_kg, 4);
   if (cost > MAX_COST_PER_KG) return { ok: false, productName: displayName, reason: "coste por kg fuera de rango" };

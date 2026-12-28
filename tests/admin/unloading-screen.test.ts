@@ -142,6 +142,22 @@ describe("the words of the scans", () => {
     for (const page of pages) expect(page).not.toMatch(MACHINE);
   });
 
+  it("show a line left out as a line not saved, not as a file that could not be read", () => {
+    const message = "Línea «Frambuesa» descartada: salen 0,050 kg por caja. Añádela con «Añadir a mano».";
+    const result = { invoices: [], errors: [{ file: "bosque.jpg", code: "INVALID_LINE", message }] } as unknown as Parameters<typeof InvoiceScanSummary>[0]["result"];
+    const page = text(render(createElement(InvoiceScanSummary, { result, onClose: () => undefined })));
+    expect(page).toContain("Líneas sin guardar");
+    expect(page).toContain(message);
+    expect(page).not.toContain("Archivos que no se han podido leer");
+
+    const fileErrors = [{ file: "bosque.jpg", code: "INVALID_LINE", message }];
+    const refused = { status: "error" as const, code: "NO_SAVED_LINES", message: "No se ha guardado ninguna línea de las facturas.", fileErrors };
+    const failed = text(render(createElement(InvoiceScanNotice, { state: refused, onClose: () => undefined })));
+    expect(failed).toContain("No se ha guardado ninguna línea");
+    expect(failed).toContain(message);
+    expect(failed).not.toContain("No se han podido leer las facturas");
+  });
+
   it("list an invoice as a table, with what to check under the product", () => {
     const line = { invoice_line_id: lettuce.invoice_line_id, product_id: lettuce.product_id, normalized_product_name: "Lechuga", brand_on_invoice: null, crates_bought: 10, total_weight_kg: 80, cost_per_kg: 0.9525, needs_review: true, review_reasons: ["El peso no cuadra con las cajas"] };
     const result = { invoices: [{ invoice_id: invoice.invoice_id, supplier_name: "Frutas Ebro SL", invoice_number: "A-100", duplicate: true, lines: [line] }], errors: [] } as unknown as Parameters<typeof InvoiceScanSummary>[0]["result"];

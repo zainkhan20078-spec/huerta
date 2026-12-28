@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { Notice } from "@/components/ui/Notice";
 import { Toast, TOAST_MS } from "@/components/ui/Toast";
 import { useCheckout } from "@/hooks/useCheckout";
@@ -21,12 +21,13 @@ import type { PosInventoryResponse, SpoilageResponse } from "@/lib/pos/schemas";
 import { spoilageLedgerEvent, spoilageRecordedMessage, type SpoilageTarget } from "@/lib/pos/spoilage-client";
 import { EMPTY_TICKET, MAX_TICKET_LINES, ticketReducer, ticketTotal } from "@/lib/pos/ticket";
 import { checkScaleWeight, checkWeighing, isScaleUnavailable, type WeighingCheck } from "@/lib/pos/weighing";
+import { Weighing } from "@/lib/pos/weighing-guard";
 import type { Shop } from "@/lib/shops";
 import { PosTopBar, type PosTab } from "./PosTopBar";
 import { SaleView, type TapNotice } from "./SaleView";
 import type { SaleTab } from "./sale-tabs";
 import { ScaleSettingsModal } from "./ScaleSettingsModal";
-import { ScaleSimulatorPanel } from "./ScaleSimulatorPanel";
+import { ScaleSimulatorPanel, ShortScreenWeights } from "./ScaleSimulatorPanel";
 import { displayShopName } from "./shop-display-name";
 import { SpoilageConfirmModal } from "./SpoilageConfirmModal";
 import { StockHub } from "./StockHub";
@@ -51,7 +52,11 @@ export interface PosTerminalProps {
  * grid from lg, a bottom panel at most 48dvh tall below lg. The ticket and the toast both read it.
  */
 const TICKET_SIZE = "[--ticket-w:24rem] [--ticket-max-h:48dvh] xl:[--ticket-w:26rem]";
-const TICKET_PANEL_CLASS = "max-h-(--ticket-max-h) border-t lg:max-h-none lg:w-(--ticket-w) lg:shrink-0 lg:border-l lg:border-t-0";
+const TICKET_PANEL_CLASS =
+  "max-h-(--ticket-max-h) border-t tall:lg:max-h-none tall:lg:w-(--ticket-w) tall:lg:shrink-0 tall:lg:border-l tall:lg:border-t-0 short:sticky short:bottom-0 short:z-20 short:max-h-none";
+
+/** Long enough to read why a second tap was ignored and to add it anyway. */
+const REPEAT_NOTICE_MS = 6_000;
 
 /** "Esperando peso estable" and "Pon el producto" pass by themselves; the rest needs the cashier. */
 function weighingNotice(check: Extract<WeighingCheck, { ok: false }>): TapNotice {
@@ -80,6 +85,9 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   const [notice, showNotice, clearNotice] = useTransient<TapNotice>(3_500);
   const [toast, showToast, clearToast] = useTransient<string>(TOAST_MS);
   const [flashProductId, flashProduct] = useTransient<string>(700);
+  // One line per weighing: a double tap on the same product is ignored (see Weighing).
+  const [weighing] = useState(() => new Weighing());
+  useEffect(() => scale.subscribe(() => weighing.observe(scale.getSnapshot().grams)), [scale, weighing]);
   const lineCount = ticket.lines.length;
   const { confirm: confirmSpoilage } = spoilage;
   const { clearError: clearCheckoutError } = checkout;
@@ -105,7 +113,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
 
   // Stable between taps, so the memoised grid re-renders only when the mode or the line count changes.
   const handleProductTap = useCallback(
-    (product: Product) => {
+    (product: Product, again = false) => {
       unlockAudio();
       // The weight at this instant: later readings never change the line or the merma.
       const reading = scale.getSnapshot();
@@ -134,13 +142,20 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         showNotice({ tone: "error", text: `Máximo ${MAX_TICKET_LINES} líneas por ticket. Cobra y empieza otro.` });
         return;
       }
+      if (!again && weighing.has(product.id)) {
+        playErrorTone();
+        const text = `${product.name} ya está en el ticket con este peso. No se ha añadido otra vez.`;
+        showNotice({ tone: "warn", text, again: product }, REPEAT_NOTICE_MS);
+        return;
+      }
       const price = product.current_retail_price_per_kg;
       dispatch({ type: "add", line: { line_id: randomUuid(), product_id: product.id, name: product.name, grams: check.grams, price_per_kg: price } });
+      weighing.add(product.id, check.grams);
       playAddChime();
       flashProduct(product.id);
       clearCheckoutError();
     },
-    [scale, spoilageActive, tillOn, simulatorOn, confirmSpoilage, lineCount, showNotice, clearNotice, flashProduct, clearCheckoutError],
+    [scale, weighing, spoilageActive, tillOn, simulatorOn, confirmSpoilage, lineCount, showNotice, clearNotice, flashProduct, clearCheckoutError],
   );
 
   const handleCheckout = async () => {
@@ -169,7 +184,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   if (!tillOn && !wasteOn && !stockOn) return <TillOff shopId={shopId} shopName={displayShopName(shops, shopId)} queue={queue} />;
 
   const screen = (
-    <div className={cn("flex h-dvh flex-col overflow-hidden bg-canvas text-ink", TICKET_SIZE)}>
+    // Under 600 px high the page scrolls: a fixed frame would leave no room for the products.
+    <div className={cn("flex min-h-dvh flex-col bg-canvas text-ink tall:h-dvh tall:overflow-hidden", TICKET_SIZE)}>
       <PosTopBar
         shopId={shopId}
         shopName={displayShopName(shops, shopId)}
@@ -194,13 +210,16 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
       )}
 
       {shownTab === "venta" ? (
-        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col tall:lg:flex-row">
           <SaleView
             products={products}
             inventory={catalog.inventory}
             shopId={shopId}
             category={shownCategory}
-            onCategoryChange={setCategory}
+            onCategoryChange={(next) => {
+              clearNotice();
+              setCategory(next);
+            }}
             popular={popular}
             spoilageActive={spoilageActive}
             tillOff={!tillOn}
@@ -208,6 +227,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
             notice={notice}
             flashProductId={flashProductId}
             onSelect={handleProductTap}
+            onAddAgain={(product) => handleProductTap(product, true)}
+            lead={<ShortScreenWeights controller={scale} />}
             neverLoaded={initialLoadFailed && catalog.lastSyncAt === null}
           />
           {tillOn && (
@@ -217,8 +238,15 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
               total={ticketTotal(ticket.lines)}
               payment={method}
               onPaymentChange={setPayment}
-              onRemove={(lineId) => dispatch({ type: "remove", lineId })}
-              onClear={() => dispatch({ type: "clear" })}
+              onRemove={(lineId) => {
+                const line = ticket.lines.find((l) => l.line_id === lineId);
+                if (line) weighing.forget(line.product_id);
+                dispatch({ type: "remove", lineId });
+              }}
+              onClear={() => {
+                weighing.reset();
+                dispatch({ type: "clear" });
+              }}
               onCheckout={() => void handleCheckout()}
               checkingOut={checkout.checkingOut}
               paidAmount={checkout.paidAmount}

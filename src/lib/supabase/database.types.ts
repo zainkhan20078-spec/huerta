@@ -757,6 +757,24 @@ export type Database = {
           },
         ];
       };
+      manual_item_requests: {
+        Row: {
+          request_id: string;
+          result: Json;
+          created_at: string;
+        };
+        Insert: {
+          request_id: string;
+          result: Json;
+          created_at?: string;
+        };
+        Update: {
+          request_id?: string;
+          result?: Json;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       v_shop_live_inventory: {
@@ -988,6 +1006,10 @@ export type Database = {
       };
       till_snapshot: {
         Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      create_manual_item_once: {
+        Args: { p_request_id: string; p_payload: Json };
         Returns: Json;
       };
     };

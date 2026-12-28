@@ -38,9 +38,14 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** A product card of the grid, named "{product}, {price} €/kg[, oferta], {stock}". */
+/**
+ * A product card of the grid, named as drawn: "[Oferta, ]{price} €/kg, {product}[, {stock}]" with
+ * a photo, "{product}, [oferta, ]{price} €/kg[, {stock}]" without one.
+ */
 export function productButton(page: Page, product: string): Locator {
-  return page.getByRole("button", { name: new RegExp(`^${escapeRegExp(product)}, [\\d.]+,\\d{2}\\s€/kg`) });
+  const name = escapeRegExp(product);
+  const price = "[\\d.]+,\\d{2}\\s€/kg";
+  return page.getByRole("button", { name: new RegExp(`^(${name}, (oferta, )?${price}|(Oferta, )?${price}, ${name}(,|$))`) });
 }
 
 /** The price the till charges for a product right now, in cents per kg, read from its card. */
@@ -50,9 +55,14 @@ export async function centsPerKg(page: Page, product: string): Promise<number> {
   return centsIn(label);
 }
 
-/** Puts `grams` on the simulated scale and taps the product: one ticket line (or one merma). */
+/**
+ * Lifts off what was on the simulated scale, puts `grams` on it and taps the product: one
+ * ticket line (or one merma).
+ */
 export async function weighAndTap(page: Page, product: string, grams: number): Promise<void> {
-  await page.getByRole("slider", { name: "Peso simulado" }).fill(String(grams));
+  const pan = page.getByRole("slider", { name: "Peso simulado" });
+  await pan.fill("0");
+  await pan.fill(String(grams));
   await productButton(page, product).click();
 }
 

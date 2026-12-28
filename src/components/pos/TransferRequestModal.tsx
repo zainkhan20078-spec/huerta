@@ -2,6 +2,7 @@
 
 import { ArrowRightLeft, X } from "lucide-react";
 import { useState } from "react";
+import { InEnglish } from "@/components/demo/InEnglish";
 import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { Modal } from "@/components/ui/Modal";
@@ -10,7 +11,9 @@ import { NumberStepper } from "@/components/ui/NumberStepper";
 import { useMutation } from "@/hooks/useMutation";
 import { loginHref } from "@/lib/auth/login-href";
 import { MAX_CRATES_PER_TRANSFER, type Product, type ShopId } from "@/lib/contracts";
-import { CRATE_WORDS, formatCratesCount, formatStockKg, gramsToCrates } from "@/lib/money";
+import { CRATE_WEIGHT_RANGE, crateGramsOrNull } from "@/lib/crates";
+import { useFeature } from "@/lib/features/client";
+import { CRATE_WORDS, formatCount, formatCratesCount, formatKg, formatStockKg, gramsToCrates } from "@/lib/money";
 import { submitTransferRequest, transferRequestedMessage } from "@/lib/pos/transfer-client";
 import { shopName, type Shop } from "@/lib/shops";
 
@@ -24,6 +27,7 @@ export interface TransferTarget {
  * Mount with a key per (product, shop) so the form state starts fresh each time.
  * Stored and the owner alerted: onDone(message) and the till shows the toast. Stored but
  * the alert failed: the dialog stays open with the warning, so the cashier calls the owner.
+ * The public demo alerts nobody by design: there a stored request is a success.
  */
 export function TransferRequestModal({
   target,
@@ -42,16 +46,22 @@ export function TransferRequestModal({
 }) {
   const [crates, setCrates] = useState(1);
   const [unalerted, setUnalerted] = useState<string | null>(null);
+  /** The demo: the request is stored and waits for the manager in Resumen. */
+  const [asked, setAsked] = useState(false);
   const send = useMutation(submitTransferRequest);
   const { product, fromShopId } = target;
-  const availableCrates = gramsToCrates(availableGrams, product.default_crate_weight_grams);
+  const crate = crateGramsOrNull(product.default_crate_weight_grams);
   const fromName = shopName(shops, fromShopId);
+  // A shop with a till cannot give more than it has: the database refuses the approval.
+  const fromHasTill = useFeature("till", fromShopId);
+  const tooMany = crate !== null && crates * crate > availableGrams;
 
   const submit = async () => {
     const outcome = await send.run({ from_shop_id: fromShopId, to_shop_id: toShopId, product_id: product.id, crates_requested: crates });
     if (!outcome.ok) return;
     const message = transferRequestedMessage(outcome.data, product.name, fromName);
     if (outcome.data.notification.delivered) onDone(message);
+    else if (process.env.PUBLIC_DEMO === "1") setAsked(true);
     else setUnalerted(message);
   };
 
@@ -60,9 +70,9 @@ export function TransferRequestModal({
       open
       onClose={onClose}
       dismissible={!send.pending}
-      title="Pedir traspaso"
+      title={asked ? "Traspaso pedido" : "Pedir traspaso"}
       footer={
-        unalerted !== null ? (
+        asked || unalerted !== null || crate === null ? (
           <Button fullWidth size="xl" icon={<X className="size-7" aria-hidden />} onClick={onClose}>
             Cerrar
           </Button>
@@ -80,12 +90,29 @@ export function TransferRequestModal({
         <div>
           <p className="text-2xl font-bold">{product.name}</p>
           <p className="text-ink-muted">
-            Disponible en {fromName}: <span className="num font-bold text-ink">{formatCratesCount(availableCrates)}</span> (
-            <span className="num">{formatStockKg(availableGrams)}</span>)
+            Disponible en {fromName}:{" "}
+            {crate === null ? (
+              <span className="num font-bold text-ink">{formatKg(availableGrams)}</span>
+            ) : (
+              <>
+                <span className="num font-bold text-ink">{formatCratesCount(gramsToCrates(availableGrams, crate))}</span> (<span className="num">{formatKg(availableGrams)}</span>)
+              </>
+            )}
           </p>
         </div>
 
-        {unalerted !== null ? (
+        {crate === null ? (
+          <Notice tone="error" title="No se pueden pedir cajas">
+            El peso por caja de {product.name} está mal ({formatKg(product.default_crate_weight_grams)}): una caja pesa {CRATE_WEIGHT_RANGE}. Avisa al encargado para que lo corrija.
+          </Notice>
+        ) : asked ? (
+          <div className="flex flex-col gap-2">
+            <Notice tone="success">
+              {formatCount(crates, CRATE_WORDS)} de {product.name}, de {fromName} a {shopName(shops, toShopId)}. Falta que el encargado {crates === 1 ? "la" : "las"} apruebe en Resumen.
+            </Notice>
+            <InEnglish>Requested. The manager approves it in Resumen, on the start page.</InEnglish>
+          </div>
+        ) : unalerted !== null ? (
           <Notice tone="warn" title="Traspaso guardado, pero sin avisar">
             {unalerted}
           </Notice>
@@ -93,13 +120,14 @@ export function TransferRequestModal({
           <div className="flex flex-col gap-2">
             <span className="text-lg font-semibold">Cajas a pedir</span>
             <NumberStepper value={crates} onChange={setCrates} min={1} max={MAX_CRATES_PER_TRANSFER} label="Cajas a pedir" unit={CRATE_WORDS} size="lg" disabled={send.pending} />
-            <p className="num text-sm text-ink-muted">≈ {formatStockKg(crates * product.default_crate_weight_grams)}</p>
+            <p className="num text-sm text-ink-muted">unos {formatStockKg(crates * crate)}</p>
           </div>
         )}
 
-        {unalerted === null && crates > availableCrates && (
+        {!asked && unalerted === null && tooMany && (
           <Notice tone="warn">
-            Pides más cajas de las que tiene {fromName} (<span className="num">{formatCratesCount(availableCrates)}</span>). El encargado decidirá.
+            Pides más de lo que tiene {fromName} (<span className="num">{formatKg(availableGrams)}</span>).{" "}
+            {fromHasTill ? "El encargado no podrá aprobarlo." : "El encargado decidirá."}
           </Notice>
         )}
 

@@ -28,13 +28,13 @@ function StateLabel({ indicator }: { indicator: Indicator }) {
   const alert = ALERTS[indicator];
   if (alert) {
     return (
-      <Badge tone={alert.tone} size="md" icon={<alert.Icon aria-hidden />} className="max-sm:gap-1 max-sm:py-0 max-sm:text-sm max-sm:[&>svg]:size-4">
+      <Badge tone={alert.tone} size="md" icon={<alert.Icon aria-hidden />} className="max-sm:gap-1 max-sm:py-0 max-sm:text-sm max-sm:[&>svg]:size-4 low:gap-1 low:py-0 low:text-sm low:[&>svg]:size-4">
         {LABELS[indicator]}
       </Badge>
     );
   }
   return (
-    <span className={cn("inline-flex items-center gap-2 text-base font-semibold whitespace-nowrap max-sm:gap-1.5 max-sm:text-sm", indicator === "stable" ? "text-primary-press" : "text-ink-muted")}>
+    <span className={cn("inline-flex items-center gap-2 text-base font-semibold whitespace-nowrap max-sm:gap-1.5 max-sm:text-sm low:gap-1.5 low:text-sm", indicator === "stable" ? "text-primary-press" : "text-ink-muted")}>
       {indicator === "stable" ? <span className="size-2.5 rounded-full bg-primary" aria-hidden /> : <Unplug className="size-5 max-sm:size-4" aria-hidden />}
       {LABELS[indicator]}
     </span>
@@ -52,9 +52,9 @@ export function WeightDisplay({ controller, className }: { controller: ScaleCont
   const dim = indicator === "no-signal";
   const bad = indicator === "overload" || scale.grams < 0;
   return (
-    <div className={cn("flex min-w-0 items-center gap-4 max-sm:flex-col max-sm:items-start max-sm:gap-0", className)} aria-label={`Peso: ${formatKg(scale.grams)}, ${LABELS[indicator]}`} role="group">
-      <output aria-live="off" className={cn("num cartel text-readout whitespace-nowrap max-sm:text-4xl max-sm:leading-none lg:text-readout-lg", dim ? "text-ink-faint" : bad ? "text-alert-ink" : "text-ink")}>
-        {formatKgNumber(scale.grams)} <span className="text-3xl max-sm:text-2xl">kg</span>
+    <div className={cn("flex min-w-0 items-center gap-4 max-sm:flex-col max-sm:items-start max-sm:gap-0 low:flex-col low:items-start low:gap-0", className)} aria-label={`Peso: ${formatKg(scale.grams)}, ${LABELS[indicator]}`} role="group">
+      <output aria-live="off" className={cn("num cartel text-readout whitespace-nowrap max-sm:text-4xl max-sm:leading-none lg:text-readout-lg low:text-4xl low:leading-none", dim ? "text-ink-faint" : bad ? "text-alert-ink" : "text-ink")}>
+        {formatKgNumber(scale.grams)} <span className="text-3xl max-sm:text-2xl low:text-2xl">kg</span>
       </output>
       <StateLabel indicator={indicator} />
     </div>

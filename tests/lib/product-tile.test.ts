@@ -25,6 +25,12 @@ describe("ProductTile without a photo", () => {
     expect(html).not.toContain("OFERTA");
   });
 
+  it("writes no name on a photo-less face when the caller prints it by the tile", () => {
+    const html = render({ size: "card", name: "Acelga", category: "Hortaliza", imageUrl: null, pricePerKg: 1.89, nameElsewhere: true });
+    expect(html).not.toContain("Acelga");
+    expect(html).toContain(">1,89</span>");
+  });
+
   it("treats an unsafe URL as no photo", () => {
     const html = render({ size: "card", name: "Nuez", category: "Frutos Secos", imageUrl: "javascript:alert(1)", pricePerKg: 7.9 });
     expect(html).not.toContain("<img");

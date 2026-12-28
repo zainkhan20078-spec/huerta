@@ -161,7 +161,7 @@ describe("a visitor", () => {
     expect(drafts.length).toBeGreaterThan(3);
     const items = drafts.map((d) => ({ invoice_line_id: d.invoice_line_id, markup_percent: 40, final_retail_price_per_kg: 4.5, is_promo: false }));
     expect(await publishDrafts({ items })).toMatchObject({ ok: true });
-    const typed = { product_name: "Kumquat <b>de casa</b>", category_bracket: "Fruta", cost_per_kg: 2, total_weight_kg: 12, crate_weight_kg: 6, crates_by_shop: { "1": 1, "2": 1, "3": 0 }, markup_percent: 50, final_retail_price_per_kg: 3.13, is_promo: false, supplier_name: null } as const;
+    const typed = { product_name: "Kumquat <b>de casa</b>", category_bracket: "Fruta", cost_per_kg: 2, total_weight_kg: 12, crate_weight_kg: 6, crates_by_shop: { "1": 1, "2": 1, "3": 0 }, markup_percent: 50, final_retail_price_per_kg: 3.13, is_promo: false, supplier_name: null, request_id: "7c1f0c52-6a2e-4a0b-8f0d-2b3c4d5e6f70" } as const;
     expect(await createManualItem(typed)).toMatchObject({ ok: true });
     expect(await saveClosingDays({ shops: [{ shop_id: 1, weekdays: [0] }, { shop_id: 2, weekdays: [0, 1] }, { shop_id: 3, weekdays: [] }] })).toMatchObject({ ok: true });
     const { revision } = await loadFeatureMenu(5);

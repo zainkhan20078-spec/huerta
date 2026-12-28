@@ -5,7 +5,7 @@ import { AppError } from "@/lib/errors";
 import { log } from "@/lib/log";
 import type { Shop } from "@/lib/shops";
 import { readRows } from "@/lib/supabase/read";
-import { callRpc } from "@/lib/supabase/rpc-errors";
+import { callRpc, TransferShortfallSchema, type TransferShortfall } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { loadShopsOrLabels } from "@/lib/supabase/shops";
 import { DbId } from "@/lib/supabase/values";
@@ -23,9 +23,14 @@ export type WebhookSource = "telegram" | "twilio";
 export type TransferRpcResult = TransferResolution;
 
 /** Codes the bot reports. RPC_ERROR covers every other failure (database down, unknown code, unexpected shape). */
-export type TransferFailureCode = "TRANSFER_NOT_FOUND" | "TRANSFER_ALREADY_REJECTED" | "TRANSFER_ALREADY_APPROVED" | "RPC_ERROR";
+export type TransferFailureCode = "TRANSFER_NOT_FOUND" | "TRANSFER_ALREADY_REJECTED" | "TRANSFER_ALREADY_APPROVED" | "TRANSFER_EXCEEDS_STOCK" | "RPC_ERROR";
 
-export type TransferActionResult = { ok: true; data: TransferRpcResult } | { ok: false; code: TransferFailureCode };
+export type TransferFailure =
+  | { ok: false; code: Exclude<TransferFailureCode, "TRANSFER_EXCEEDS_STOCK"> }
+  /** The giving shop holds less than asked (null: the database did not say how much). */
+  | { ok: false; code: "TRANSFER_EXCEEDS_STOCK"; shortfall: TransferShortfall | null };
+
+export type TransferActionResult = { ok: true; data: TransferRpcResult } | TransferFailure;
 
 export interface TransferStore {
   /** true the first time (source, eventId) is seen. Throws on DB failure. */
@@ -50,6 +55,9 @@ async function resolveTransfer(run: () => Promise<TransferRpcResult>, fn: string
   try {
     return { ok: true, data: await run() };
   } catch (err) {
+    if (err instanceof AppError && err.code === "TRANSFER_EXCEEDS_STOCK") {
+      return { ok: false, code: err.code, shortfall: TransferShortfallSchema.safeParse(err.details).data ?? null };
+    }
     const code = knownFailure(err);
     if (code) return { ok: false, code };
     log.error("bot.transfer_rpc_failed", { rpc: fn }, err);

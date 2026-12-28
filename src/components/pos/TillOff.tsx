@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft } from "lucide-react";
+import { InEnglish } from "@/components/demo/InEnglish";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import type { ShopId } from "@/lib/contracts";
@@ -19,9 +20,18 @@ export function TillOff({ shopId, shopName, queue }: { shopId: ShopId; shopName:
       <p className="max-w-[40rem] text-lg text-ink-muted">
         El encargado ha apagado la venta, la merma y el stock en esta tablet. Las ventas ya cobradas se siguen enviando.
       </p>
-      <SyncStatus queue={queue} shopId={shopId} />
+      <InEnglish className="-mt-2">Selling, waste and stock are switched off on this tablet. Sales already charged are still sent.</InEnglish>
+      {/* Its own row: the alarm's key would otherwise drift to the far right. */}
+      <div className="flex">
+        <SyncStatus queue={queue} shopId={shopId} />
+      </div>
       <ButtonLink href="/" size="lg" icon={<ArrowLeft className="size-6" aria-hidden />}>
-        Volver al inicio
+        <span className="flex flex-col items-start leading-tight">
+          Volver al inicio
+          <InEnglish as="small" className="leading-tight">
+            Back to the start
+          </InEnglish>
+        </span>
       </ButtonLink>
     </main>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import { PackagePlus } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createManualItem } from "@/app/admin/unloading/actions";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { Button } from "@/components/ui/Button";
@@ -14,6 +14,7 @@ import { useMutation } from "@/hooks/useMutation";
 import { totalCrates } from "@/lib/admin/drafts";
 import { buildManualItemInput, initialManualItemForm, setManualCost, type ManualItemFieldErrors, type ManualItemForm } from "@/lib/admin/manual-item";
 import { CATEGORY_BRACKETS, type CategoryBracket } from "@/lib/contracts";
+import { randomUuid } from "@/lib/pos/device";
 import { CRATE_WORDS, formatInt, formatStockKg, kgToGrams, parseDecimalInput } from "@/lib/money";
 import { categoryLabel } from "@/lib/day-close/ledger";
 import type { Shop } from "@/lib/shops";
@@ -37,6 +38,8 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
   const [form, setForm] = useState<ManualItemForm>(initialManualItemForm);
   const [errors, setErrors] = useState<ManualItemFieldErrors>({});
   const create = useMutation(createManualItem);
+  // One id per content: "Añadir" again after a lost answer adds nothing, a changed form is new.
+  const sent = useRef<{ content: string; id: string } | null>(null);
 
   const update = (patch: Partial<ManualItemForm>) => setForm((f) => ({ ...f, ...patch }));
   const crateTotal = totalCrates(form.crates);
@@ -48,7 +51,9 @@ export function ManualItemModal({ shops, onClose, onDone }: ManualItemModalProps
     const built = buildManualItemInput(form);
     setErrors(built.ok ? {} : built.fieldErrors);
     if (!built.ok) return;
-    const outcome = await create.run(built.input);
+    const content = JSON.stringify(built.input);
+    if (sent.current?.content !== content) sent.current = { content, id: randomUuid() };
+    const outcome = await create.run({ ...built.input, request_id: sent.current.id });
     if (outcome.ok) onDone(`${built.input.product_name} añadido`);
   };
 

@@ -1,3 +1,4 @@
+import { DEFAULT_CRATE_GRAMS, isCrateWeight } from "@/lib/crates";
 import { gramsToCrates, roundHalfUp, toCents } from "@/lib/money";
 import { addDays, daysBetween, weekdayOf } from "@/lib/time";
 import type { ClosureDay, ForecastReason } from "./messages";
@@ -195,7 +196,9 @@ export function forecastProduct(date: string, row: ForecastInputRow, events: rea
   const weekday = weekdayOf(date);
   const dowPct = dayOfWeekFactorPercent(weekday);
   const openDays = Math.max(1, row.open_days_7d);
-  const crateWeight = Math.max(1, row.default_crate_weight_grams);
+  // A stored weight no crate can have would ask for hundreds of crates: the usual 10 kg instead.
+  const crateKnown = isCrateWeight(row.default_crate_weight_grams);
+  const crateWeight = crateKnown ? row.default_crate_weight_grams : DEFAULT_CRATE_GRAMS;
   const sold = Math.max(0, row.grams_sold_7d);
   const stock = Math.max(0, row.current_stock_grams);
   // Nothing is worked out: neither the weekday nor a fiesta says anything of a usual order.
@@ -224,6 +227,7 @@ export function forecastProduct(date: string, row: ForecastInputRow, events: rea
     alertReasons.includes("baseline_delta") || alertReasons.includes("fiesta") ? "action" : alertReasons.length > 0 ? "info" : "none";
 
   const reasons: ForecastReason[] = [];
+  if (!crateKnown) reasons.push({ kind: "bad_crate", grams: row.default_crate_weight_grams });
   const stockCratesWhole = roundHalfUp(stock / crateWeight, 0);
   if (stockCratesWhole >= 1) reasons.push({ kind: "stock", crates: stockCratesWhole });
   if (sold === 0 && !onlyUsual) reasons.push({ kind: "no_sales" });

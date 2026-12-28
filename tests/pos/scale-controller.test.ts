@@ -391,7 +391,7 @@ describe("the public demo's counter scale", () => {
     expect(seen.every((r) => !r.stable && r.grams % 5 === 0)).toBe(true);
     expect(new Set(seen.map((r) => r.grams)).size).toBeGreaterThan(2);
     vi.advanceTimersByTime(100);
-    expect(reading(ctl)).toEqual({ grams: 1_015, stable: true, overload: false });
+    expect(reading(ctl)).toEqual({ grams: 1_005, stable: true, overload: false });
   });
 
   it("refuses a tap while moving, as with a real scale, and takes it once still", () => {
@@ -399,7 +399,7 @@ describe("the public demo's counter scale", () => {
     ctl.setSimulatedGrams(500);
     expect(checkScaleWeight(ctl.getSnapshot(), { simulator: true })).toMatchObject({ ok: false, problem: "unstable" });
     vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
-    expect(checkScaleWeight(ctl.getSnapshot(), { simulator: true })).toEqual({ ok: true, grams: 510 });
+    expect(checkScaleWeight(ctl.getSnapshot(), { simulator: true })).toEqual({ ok: true, grams: 500 });
   });
 
   it("returns to zero when the goods are lifted off", () => {
@@ -426,19 +426,28 @@ describe("the public demo's counter scale", () => {
   it("settles at once with reduced motion", () => {
     const ctl = simulated({ reducedMotion: () => true });
     ctl.setSimulatedGrams(750);
-    expect(reading(ctl)).toEqual({ grams: 760, stable: true, overload: false });
+    expect(reading(ctl)).toEqual({ grams: 750, stable: true, overload: false });
   });
 
-  it("weighs uneven amounts, the same every run", () => {
-    const amounts = () => {
-      const ctl = simulated({ reducedMotion: () => true });
-      return [500, 1_000, 500, 2_000].map((grams) => {
-        ctl.setSimulatedGrams(grams);
-        return reading(ctl).grams;
-      });
-    };
-    expect(amounts()).toEqual([510, 995, 525, 2_000]);
-    expect(amounts()).toEqual([510, 995, 525, 2_000]);
+  it("rests exactly on the chosen weight, however often it is chosen", () => {
+    const ctl = simulated({ reducedMotion: () => true });
+    const readings = [500, 1_000, 500, 2_000, 2_000].map((grams) => {
+      ctl.setSimulatedGrams(grams);
+      return reading(ctl).grams;
+    });
+    expect(readings).toEqual([500, 1_000, 500, 2_000, 2_000]);
+  });
+
+  it.each([true, false])("lifts and puts back the same weight chosen again (reduced motion: %s), a new weighing", (reduced) => {
+    const ctl = simulated({ reducedMotion: () => reduced });
+    ctl.setSimulatedGrams(1_000);
+    vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
+    const seen: number[] = [];
+    ctl.subscribe(() => seen.push(ctl.getSnapshot().grams));
+    ctl.setSimulatedGrams(1_000);
+    vi.advanceTimersByTime(SIMULATOR_SETTLE_MS);
+    expect(seen[0]).toBe(0);
+    expect(reading(ctl)).toEqual({ grams: 1_000, stable: true, overload: false });
   });
 
   it("keeps the chosen amount for the slider while the reading swings around it", () => {
@@ -451,17 +460,6 @@ describe("the public demo's counter scale", () => {
       vi.advanceTimersByTime(100);
     }
     expect(new Set(readings).size).toBeGreaterThan(2);
-  });
-
-  it("tells the slider about a new choice even when the reading stays the same", () => {
-    const ctl = simulated({ reducedMotion: () => true });
-    ctl.setSimulatedGrams(500); // reads 510
-    const told = vi.fn();
-    ctl.subscribe(told);
-    ctl.setSimulatedGrams(515); // reads 510 again
-    expect(reading(ctl).grams).toBe(510);
-    expect(ctl.getSimulatorGrams()).toBe(515);
-    expect(told).toHaveBeenCalled();
   });
 
   it("stops moving when switched off", () => {

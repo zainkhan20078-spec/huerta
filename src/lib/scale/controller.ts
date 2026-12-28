@@ -26,8 +26,6 @@ export const SIMULATOR_SETTLE_MS = 500;
 const SIMULATOR_STEP_MS = 100;
 /** Fractions of the placed weight shown while the pan is still moving. */
 const SETTLE_CURVE = [0.6, 1.12, 0.94, 1.02] as const;
-/** What produce put on the pan "weighs" around the chosen amount, in turn (grams). */
-const VARIATION_GRAMS = [10, -5, 25, 0, -15, 5, 20] as const;
 
 function toDivision(grams: number): number {
   return Math.round(grams / SIMULATOR_DIVISION_GRAMS) * SIMULATOR_DIVISION_GRAMS;
@@ -127,10 +125,7 @@ export class ScaleController {
   private started = false;
   private simulated = false;
   private simulatedGrams = 0;
-  /** What the simulated pan reads once still (the chosen grams; a counter scale reads a little off). */
-  private settledGrams = 0;
   private counterScale = false;
-  private placements = 0;
   private motion: ReturnType<typeof setTimeout>[] = [];
   /** Set by an explicit "Desconectar": suppresses auto-reconnect until the next manual connect. */
   private userDisconnected = false;
@@ -317,25 +312,21 @@ export class ScaleController {
     const g = this.counterScale ? toDivision(asked) : asked;
     const chosen = g !== this.simulatedGrams;
     this.simulatedGrams = g;
-    let settled = g;
-    if (g > 0 && g <= SIMULATOR_MAX_GRAMS && this.counterScale) {
-      settled = Math.max(SIMULATOR_DIVISION_GRAMS, g + VARIATION_GRAMS[this.placements % VARIATION_GRAMS.length]);
-      // The variation alone never tips the pan into overload.
-      settled = Math.min(settled, SIMULATOR_MAX_GRAMS);
-      this.placements += 1;
-    }
-    const moved = settled !== this.settledGrams;
-    this.settledGrams = settled;
     if (!this.simulated) return;
-    if (!this.counterScale) this.showSimulated(settled, true);
-    else if (moved) this.settle();
-    // The slider shows the choice even when the reading stays the same (see useSimulatorGrams).
+    if (!this.counterScale) this.showSimulated(g, true);
+    else if (chosen) this.settle();
+    else if (g > 0) {
+      // The same weight chosen again is a new bag: lifted off and put back.
+      this.showSimulated(0, false);
+      this.settle();
+    }
+    // The slider shows the choice even while the reading still swings.
     if (chosen) this.notify();
   };
 
   /**
-   * Public demo: the practice scale moves before it settles and reads a little more or less than
-   * the chosen amount, as real produce does.
+   * Public demo: the practice scale moves before it settles on the chosen amount, as a real
+   * scale does.
    */
   readonly useCounterScale = (): void => {
     this.counterScale = true;
@@ -369,7 +360,7 @@ export class ScaleController {
   private enterSimulation(): void {
     this.set({ status: "simulated", stale: false, error: null, portLabel: null });
     // A weight still settling keeps moving.
-    if (this.motion.length === 0) this.showSimulated(this.settledGrams, true);
+    if (this.motion.length === 0) this.showSimulated(this.simulatedGrams, true);
   }
 
   private showSimulated(grams: number, still: boolean): void {
@@ -385,7 +376,7 @@ export class ScaleController {
   /** The reading swings, unstable, then settles (at once with reduced motion). */
   private settle(): void {
     this.stopMotion();
-    const target = this.settledGrams;
+    const target = this.simulatedGrams;
     if (this.deps.reducedMotion()) {
       this.showSimulated(target, true);
       return;

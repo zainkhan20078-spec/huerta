@@ -1,7 +1,7 @@
 import { eventLabel } from "@/lib/calendar-names";
 import type { ProductForecast } from "@/lib/forecast/advisor";
 import type { ForecastReason } from "@/lib/forecast/messages";
-import { CRATE_WORDS, formatCount } from "@/lib/money";
+import { CRATE_WORDS, formatCount, formatKg } from "@/lib/money";
 import { addDays, daysBetween, weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
 
 /**
@@ -39,6 +39,7 @@ export function rowReason(p: ProductForecast, about: { day: string; today: strin
   if (about.nothingKnown) return "–";
   const change = p.delta_crates;
   const weekday = p.day_of_week_factor;
+  if (p.reasons.some((r) => r.kind === "bad_crate")) return "Peso por caja mal";
   if (p.fiesta !== null && p.fiesta_multiplier > 1 && p.fiesta.event_name !== about.categoryFiesta) return `${eventLabel(p.fiesta.event_name)} ${onDay(p.fiesta.event_date, about.today)}`;
   if (p.grams_sold_7d === 0) return p.usual_part_grams > 0 ? "Lo de siempre" : "Sin ventas en 7 días";
   if (about.stockKnown && p.recommended_crates === 0 && p.current_stock_grams > 0) return "Hay de sobra";
@@ -59,6 +60,8 @@ export function reasonText(reason: ForecastReason, day: string, today: string, {
       return `${reason.crates === 1 ? "Queda" : "Quedan"} ${formatCount(reason.crates, CRATE_WORDS)} en stock`;
     case "no_sales":
       return "Sin ventas en 7 días";
+    case "bad_crate":
+      return `Peso por caja mal (${formatKg(reason.grams)}): se cuentan cajas de 10 kg`;
     case "weekday":
       return `${capital(WEEKDAY_NAMES_ES[reason.weekday])}: se vende ${reason.trend === "busy" ? "más" : "menos"}`;
     case "fiesta": {

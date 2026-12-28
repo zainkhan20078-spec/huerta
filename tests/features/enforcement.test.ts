@@ -120,6 +120,7 @@ async function poll(): Promise<{ inventory: Array<{ shop_id: number }>; transfer
 }
 
 const manualItem = (is_promo = false) => ({
+  request_id: randomUUID(),
   product_name: `Higo de prueba ${randomUUID().slice(0, 6)}`,
   category_bracket: "Fruta" as const,
   cost_per_kg: 1.2,
