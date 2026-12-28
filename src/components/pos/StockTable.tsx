@@ -5,6 +5,7 @@ import { PromoBadge } from "@/components/ui/Badge";
 import { TONE_CLASSES } from "@/components/ui/tones";
 import { cn } from "@/lib/cn";
 import { SHOP_IDS, type Product, type ShopId } from "@/lib/contracts";
+import { useFeature } from "@/lib/features/client";
 import { formatCrates, formatKgNumber, gramsToCrates } from "@/lib/money";
 import { stockGrams, stockLevel, type InventoryGrams, type StockLevel } from "@/lib/pos/catalog";
 import { shopName, type Shop } from "@/lib/shops";
@@ -65,6 +66,7 @@ export function StockTable({
   shops: readonly Shop[];
   onRequestTransfer: (product: Product, fromShopId: ShopId) => void;
 }) {
+  const transfers = useFeature("transfers");
   return (
     // shrink-0: this box sits in StockHub's scrolling column, and overflow-x-auto lets a flex item
     // shrink to nothing (a 2 px strip once the request list below grew). The column scrolls instead.
@@ -97,7 +99,7 @@ export function StockTable({
               </th>
               {SHOP_IDS.map((id) => {
                 const grams = stockGrams(inventory, id, p.id);
-                const canRequest = id !== shopId && grams > 0;
+                const canRequest = transfers && id !== shopId && grams > 0;
                 return (
                   <td key={id} className="px-2 py-2 align-middle">
                     <StockCell

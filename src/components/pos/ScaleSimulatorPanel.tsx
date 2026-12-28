@@ -2,6 +2,7 @@
 
 import { RotateCcw, SlidersHorizontal, Weight } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { Notice } from "@/components/ui/Notice";
 import { useScaleSnapshot } from "@/hooks/useSerialScale";
 import { formatKg } from "@/lib/money";
 import { SIMULATOR_MAX_GRAMS, type ScaleController } from "@/lib/scale/controller";
@@ -22,6 +23,9 @@ export function ScaleSimulatorPanel({ controller }: { controller: ScaleControlle
   if (scale.status !== "simulated") return null;
   return (
     <section aria-label="Simulador de balanza" className="flex flex-wrap items-center gap-3 border-b border-warn/40 bg-warn-soft px-4 py-2">
+      {/* Permanent while simulating: nobody may take these weights for real ones. */}
+      {/* One line: the ticket below keeps its room on a 1024x768 tablet. */}
+      <Notice tone="error" title="SIMULADOR: LOS PESOS SON INVENTADOS. No cobres ni apuntes nada real." className="w-full py-2" />
       <span className="inline-flex items-center gap-2 font-semibold text-warn">
         <SlidersHorizontal className="size-5" aria-hidden />
         Simulador

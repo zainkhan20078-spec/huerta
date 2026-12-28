@@ -6,6 +6,7 @@ import { TransferResolutionSchema, type TransferResolution } from "@/lib/admin/r
 import { TransferDecisionInputSchema, type TransferDecisionInput } from "@/lib/admin/schemas";
 import type { ActionResult, TransferStatus } from "@/lib/contracts";
 import { parseInput } from "@/lib/errors";
+import { requireFeature } from "@/lib/features/server";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
 import { shopName, type Shop } from "@/lib/shops";
 import { callRpc } from "@/lib/supabase/rpc-errors";
@@ -39,6 +40,7 @@ function describe(r: TransferResolution, decision: Decision, shops: readonly Sho
 async function decide(source: string, decision: Decision, input: TransferDecisionInput): Promise<ActionResult<TransferDecisionResult>> {
   return action(source, "owner", async () => {
     const { transfer_id } = parseInput(TransferDecisionInputSchema, input);
+    await requireFeature("transfers");
     const db = getServiceClient();
     const r =
       decision === "approve"

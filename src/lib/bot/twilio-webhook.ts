@@ -13,7 +13,9 @@ import {
   noPendingWithCode,
   notFoundReply,
   rejectionReply,
+  switchedOffReply,
   whatsappHelpText,
+  type BotSwitchOff,
 } from "./messages";
 import type { TransferActionResult, TransferFailureCode, TransferStore } from "./transfer-store";
 
@@ -28,12 +30,15 @@ export interface TwilioWebhookDeps {
   ownerWhatsappTo: string;
   locale: BotLocale;
   store: TransferStore;
+  /** What is switched off in "Funciones", if it stops the bot; absent = nothing. */
+  switchedOff?: () => Promise<BotSwitchOff | null>;
 }
 
 export type TwilioOutcome =
   | { kind: "invalid_payload" }
   | { kind: "not_owner" }
   | { kind: "duplicate" }
+  | { kind: "switched_off" }
   | { kind: "help" }
   | { kind: "no_match"; code: string }
   | { kind: "ambiguous"; code: string; count: number }
@@ -96,6 +101,13 @@ export async function handleTwilioMessage(params: ReadonlyArray<readonly [string
     return { outcome: { kind: "error", stage: "claim" }, reply: errorReply(locale) };
   }
   if (!fresh) return { outcome: { kind: "duplicate" }, reply: null };
+
+  // A switched-off bot changes nothing; only a command gets an answer saying so.
+  const off = await deps.switchedOff?.();
+  if (off) {
+    const asked = parseActionData(msg.ButtonPayload) ?? parseActionData(msg.Body) ?? parseTextCommand(msg.Body);
+    return { outcome: { kind: "switched_off" }, reply: asked ? switchedOffReply(locale, off) : null };
+  }
 
   let command = parseActionData(msg.ButtonPayload) ?? parseActionData(msg.Body);
   if (!command) {

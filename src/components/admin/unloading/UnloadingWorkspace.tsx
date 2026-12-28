@@ -5,6 +5,7 @@ import { Toast } from "@/components/ui/Toast";
 import { useTransient } from "@/hooks/useTransient";
 import { computePublishSummary } from "@/lib/admin/publish-summary";
 import type { DraftWorkspaceDto } from "@/lib/admin/types";
+import { useFeature } from "@/lib/features/client";
 import { CorrectUnloadingModal } from "./CorrectUnloadingModal";
 import { DraftReviewList } from "./DraftReviewList";
 import { ManualItemModal } from "./ManualItemModal";
@@ -27,6 +28,7 @@ const TOAST_MS = 3_500;
  * unloaded (crate scan) but are neither price cards nor part of the publish summary.
  */
 export function UnloadingWorkspace({ drafts, openPublished, shops }: DraftWorkspaceDto) {
+  const crateScanOn = useFeature("crate_scan");
   const { resolved, setPricing, setPromo } = useDraftPriceEdits(drafts);
   const summary = useMemo(() => computePublishSummary(resolved), [resolved]);
   /** Every line that can receive crates: drafts first, then open published lines. */
@@ -48,12 +50,12 @@ export function UnloadingWorkspace({ drafts, openPublished, shops }: DraftWorksp
 
       <ScanPanel lines={unloadable} shops={shops} primary={drafts.length === 0} onAddManual={() => setModal({ kind: "manual" })} onDone={showToast} />
 
-      {openPublished.length > 0 && <OpenPublishedList lines={openPublished} shops={shops} />}
+      {crateScanOn && openPublished.length > 0 && <OpenPublishedList lines={openPublished} shops={shops} />}
 
       <DraftReviewList
         drafts={resolved}
         shops={shops}
-        hasOpenPublished={openPublished.length > 0}
+        hasOpenPublished={crateScanOn && openPublished.length > 0}
         onPricingChange={setPricing}
         onPromoChange={setPromo}
         onCorrect={(invoiceLineId) => setModal({ kind: "correct", invoiceLineId })}

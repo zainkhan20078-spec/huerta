@@ -8,6 +8,7 @@ Spec: `docs/SPEC.md` §S1, §S7.
 | `supabase/migrations/20261216000000_init.sql` | The whole schema. Re-runnable (every statement is guarded). |
 | `supabase/migrations/20261227000000_cost_surcharge_price_check.sql` | Tax-inclusive cost and list price on every sale line, `daily_price_mismatches` (§1, §3). Re-runnable. |
 | `supabase/migrations/20261216000100_calendar.sql` | **Production data**: holiday / fiesta calendar 2026-12 … 2027-12 (§6). Re-runnable. |
+| `supabase/migrations/20261228200000_feature_switches.sql` | The owner's feature switches (§1, §3, §5). Re-runnable, and independent of every later file. |
 | `supabase/seed.sql` | **Demo data only** (fictional suppliers, catalogue, facturas, a week of sales, a transfer, baselines). Never run in production. |
 | `supabase/config.toml` | Supabase CLI config (`supabase start` / `supabase db reset`). |
 | `src/lib/supabase/database.types.ts` | Generated TypeScript mirror — the contract the app compiles against. |
@@ -77,6 +78,10 @@ Triggers: AFTER INSERT → `invoice_lines.crates_unloaded += confirmed_crates` (
 **cron_runs** — `job_name text`, `run_date date`, `status text not null default 'running'`, `started_at timestamptz default now()`, `finished_at timestamptz null`, `details jsonb null`, PK `(job_name, run_date)`.
 
 **auth_pin_attempts** — `id bigint identity PK`, `client_key text not null`, `succeeded boolean not null`, `created_at timestamptz default now()`, index `(client_key, created_at)`, index `(created_at)`.
+
+**feature_settings** — the owner's overrides of the feature registry (`src/lib/features/registry.ts`): `key text not null` (check: snake_case), `shop_id smallint null → shops` (null = every shop), `enabled boolean not null`, `updated_at`, `updated_by text not null`. Unique `(key, shop_id)` **nulls not distinct**. No row = the default. A key the app does not know is stored and ignored.
+
+**feature_setting_changes** — who switched what and when; nothing updates or deletes it. `id bigint identity PK` (the highest id is the settings revision), `key`, `shop_id`, `old_enabled` / `new_enabled` (null = the default), `changed_by text not null`, `changed_from text null` (short id of the device), `changed_at`.
 
 ### Indexes
 **True cost and list price.** `invoice_lines.cost_per_kg` is the supplier price **as printed (ex tax)**. The shops
@@ -154,6 +159,9 @@ authorises the caller first, validates with Zod, then calls them. Every jsonb re
 | `daily_spoilage(p_day)` | rows `{shop_id, product_id, product_name, grams}` | Merma of one Madrid day per shop × product, `grams` positive. Ordered by shop, product name. |
 | `daily_price_mismatches(p_day)` | rows `{shop_id, product_id, product_name, sold_price_per_kg, list_price_per_kg, lines}` | Sale lines of one Madrid day whose price differs from the list price recorded with them, grouped by shop × product × both prices. Lines without a list price are left out. `INVALID_PAYLOAD` on a null day. |
 | `forecast_inputs(p_day)` | rows | Active products. Window = 7 Madrid days before `p_day`; `open_days_7d` excludes `shops_closed` dates (min 1); stock sums active shops, negative shop balances count as 0; historical baseline = avg crates per published invoice day on `p_day`'s weekday in the previous 28 days. |
+| `set_feature_settings(p_changes, p_expected_revision, p_changed_by, p_changed_from?)` | `{revision, overrides}` | The only write of the switches. `p_changes` = `[{key, shop_id\|null, enabled\|null}]` (null = default). Under `pg_advisory_xact_lock(hashtext('feature_settings'))` it applies them only if the revision is still `p_expected_revision` (`SETTINGS_CONFLICT`, nothing written) and records each real change. `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`. The rules (locked features, last payment method) are checked by the server against that revision. |
+| `feature_settings_snapshot(p_history? = 0)` | `{revision, overrides, changes}` | The menu: the newest `p_history` (0..200) changes. |
+| `till_snapshot()` | `inventory_snapshot()` + `features: {revision, overrides} \| null` | What the tills poll, so the switches cost no extra request. `features` is null when they cannot be read: the stock is still returned. **Call with POST**. |
 | `try_start_cron_run(p_job_name, p_run_date)` | boolean | First caller wins. Re-claimable after `finish_cron_run(..., 'failed'|'error')` or after 30 min stuck in `running`. |
 | `finish_cron_run(p_job_name, p_run_date, p_status, p_details?)` | void | Upsert; `p_status` must be terminal (not `running`); details ≤ 256 KB. |
 | `claim_webhook_event(p_source, p_event_id)` | boolean | true the first time; prunes events > 30 days. |
@@ -199,6 +207,8 @@ All three are `security_invoker`: callers only see what their own grants and RLS
   UPDATE/DELETE/TRUNCATE on the ledger.
 - `EXECUTE` revoked from `public, anon, authenticated` on every function, granted to `service_role`.
   **Future migrations must do the same for each new function** (Supabase grants EXECUTE to the API roles on creation).
+- `feature_settings` and `feature_setting_changes`: no role writes them directly, not even `service_role`
+  (SELECT only); the one write is `set_feature_settings()`. No policies: the browser never reads them.
 - Realtime publication `supabase_realtime`: `products`, `inventory_ledger`, `stock_transfers`.
 - Storage buckets: `product-images` (public, 5 MB, webp/jpeg/png), `invoice-scans` (private, 10 MB,
   images + pdf), `unloading-photos` (private, 10 MB, images). Uploads are server-side only.
@@ -214,7 +224,8 @@ supabase db push               # applies migrations to the hosted project (never
 ```
 
 **SQL editor (hosted project)**: paste and run, in this order, `supabase/migrations/20261216000000_init.sql`,
-`supabase/migrations/20261216000100_calendar.sql` and `supabase/migrations/20261227000000_cost_surcharge_price_check.sql`
+`supabase/migrations/20261216000100_calendar.sql`, `supabase/migrations/20261227000000_cost_surcharge_price_check.sql`
+and `supabase/migrations/20261228200000_feature_switches.sql`
 (re-running any of them is harmless). Run `supabase/seed.sql`
 only on a demo/staging project.
 
@@ -291,6 +302,7 @@ concurrent races (`record_sale` replays, duplicate factura uploads) are simulate
 | `reports.test.ts` | §S7 view vs function vs literal query, per-product report (`cost_known_revenue`), `daily_spoilage`, forecast inputs |
 | `ops.test.ts` | cron claims, webhook de-dupe, PIN rate limiting (`begin_pin_attempt` caps, trusted bypass, lock) |
 | `security.test.ts` | RLS, grants, SECURITY DEFINER/search_path, FK indexes, realtime, buckets |
+| `feature-switches.test.ts` | who may touch the switches, `set_feature_settings` (atomic, conflict), `till_snapshot` |
 
 ## 9. Scaling notes
 

@@ -5,6 +5,7 @@ import { actionData } from "@/lib/bot/commands";
 import { transferButtons, transferRequestSummary, transferRequestText, type TransferRequestView } from "@/lib/bot/messages";
 import type { TransferRequestResponse } from "@/lib/contracts";
 import { ConfigError } from "@/lib/env";
+import { featureOn } from "@/lib/features/server";
 import { log } from "@/lib/log";
 import { gramsToCrates } from "@/lib/money";
 import { shopName } from "@/lib/shops";
@@ -21,7 +22,7 @@ import { DbId, DbInt } from "@/lib/supabase/values";
 export type DeliveredChannel = "telegram" | "whatsapp";
 
 /** Why the owner was not notified (callers switch on it exhaustively). */
-export type NotifyFailureReason = "not_configured" | "not_found" | "not_pending" | "load_failed" | "internal";
+export type NotifyFailureReason = "switched_off" | "not_configured" | "not_found" | "not_pending" | "load_failed" | "internal";
 
 export type NotifyResult =
   | { delivered: true; channel: DeliveredChannel }
@@ -33,6 +34,7 @@ export type NotifyResult =
 export type NotificationSummary = TransferRequestResponse["notification"];
 
 const REASON_CODES: Record<NotifyFailureReason, string> = {
+  switched_off: "FEATURE_OFF",
   not_configured: "NOT_CONFIGURED",
   not_found: "TRANSFER_NOT_FOUND",
   not_pending: "TRANSFER_NOT_PENDING",
@@ -121,6 +123,8 @@ export interface NotifyDeps {
   resolveChannel: () => OwnerChannel | null;
   fetchImpl?: typeof fetch;
   now?: () => Date;
+  /** The "Avisos" switch; absent = on. */
+  alertsOn?: () => Promise<boolean>;
 }
 
 /** Same as notifyTransferRequest with injectable dependencies (tests). Never throws. */
@@ -129,6 +133,7 @@ export async function notifyTransferRequestWith(transferId: string, deps: Notify
   if (!id.success) return { delivered: false, reason: "not_found" };
   const transferIdNorm = id.data.toLowerCase();
   try {
+    if (deps.alertsOn && !(await deps.alertsOn())) return { delivered: false, reason: "switched_off" };
     const channel = deps.resolveChannel();
     if (!channel) return { delivered: false, reason: "not_configured" };
     const client = deps.getClient();
@@ -170,5 +175,5 @@ async function recordNotification(client: ServiceClient, transferId: string, cha
 
 /** Sends the interactive approve/reject message for a pending transfer. Never throws. */
 export async function notifyTransferRequest(transferId: string): Promise<NotifyResult> {
-  return notifyTransferRequestWith(transferId, { getClient: getServiceClient, resolveChannel: resolveOwnerChannel });
+  return notifyTransferRequestWith(transferId, { getClient: getServiceClient, resolveChannel: resolveOwnerChannel, alertsOn: () => featureOn("owner_messages") });
 }

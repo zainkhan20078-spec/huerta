@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { GramsSchema, InventoryRowSchema, ProductSchema, ShopIdSchema, StockTransferSchema, UuidSchema } from "@/lib/contracts";
+import { FeatureOverrideSchema } from "@/lib/features/resolve";
 import { DbInt } from "@/lib/supabase/values";
 
 /**
@@ -8,12 +9,16 @@ import { DbInt } from "@/lib/supabase/values";
  * poll responses and Realtime payloads (both untrusted shapes).
  */
 
-/** jsonb result of rpc inventory_snapshot(). max_ledger_id is null on an empty ledger. */
+/**
+ * jsonb result of rpc till_snapshot() (inventory_snapshot() plus the feature switches).
+ * max_ledger_id is null on an empty ledger. Unreadable switches never fail the stock.
+ */
 export const InventorySnapshotSchema = z.object({
   max_ledger_id: DbInt.nullable()
     .transform((id) => id ?? 0)
     .pipe(z.number().nonnegative()),
   rows: z.array(InventoryRowSchema),
+  features: z.object({ overrides: z.array(FeatureOverrideSchema) }).nullish().catch(null),
 });
 export type InventorySnapshot = z.infer<typeof InventorySnapshotSchema>;
 
@@ -23,6 +28,8 @@ export const PosInventoryResponseSchema = z.object({
   inventory: z.array(InventoryRowSchema),
   max_ledger_id: z.number().int().nonnegative(),
   transfers: z.array(StockTransferSchema),
+  /** The owner's feature switches; absent when the database could not say (the till keeps its own). */
+  features: z.array(FeatureOverrideSchema).optional().catch(undefined),
 });
 export type PosInventoryResponse = z.infer<typeof PosInventoryResponseSchema>;
 

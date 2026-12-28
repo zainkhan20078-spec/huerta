@@ -12,9 +12,11 @@ import {
   errorReply,
   rejectionReply,
   resultLine,
+  switchedOffReply,
   telegramHelpText,
   transferRequestHeadline,
   unauthorizedText,
+  type BotSwitchOff,
   type ResultLineKind,
   type ToastKind,
   type TransferShops,
@@ -34,12 +36,15 @@ export interface TelegramWebhookDeps {
   locale: BotLocale;
   api: TelegramApi;
   store: TransferStore;
+  /** What is switched off in "Funciones", if it stops the bot; absent = nothing. */
+  switchedOff?: () => Promise<BotSwitchOff | null>;
 }
 
 export type TelegramOutcome =
   | { kind: "invalid_update" }
   | { kind: "ignored"; reason: "unsupported_update" | "not_owner" }
   | { kind: "unauthorized" }
+  | { kind: "switched_off" }
   | { kind: "duplicate" }
   | { kind: "help_sent" }
   | { kind: "unknown_action" }
@@ -83,6 +88,7 @@ async function claim(deps: TelegramWebhookDeps, updateId: number): Promise<boole
 async function handleMessage(updateId: number, msg: TelegramMessage, deps: TelegramWebhookDeps): Promise<TelegramOutcome> {
   // Strangers get no answer at all (no information leak, no spam amplification).
   if (!isOwner(deps.ownerChatId, msg.from?.id, msg.chat.id)) return { kind: "ignored", reason: "not_owner" };
+  if (await deps.switchedOff?.()) return { kind: "switched_off" };
   const fresh = await claim(deps, updateId);
   if (fresh === "error") return { kind: "error", stage: "claim" };
   if (!fresh) return { kind: "duplicate" };
@@ -158,6 +164,13 @@ async function handleCallback(updateId: number, cq: TelegramCallbackQuery, deps:
   if (!isOwner(deps.ownerChatId, cq.from.id, chatId)) {
     await attempt("answerCallbackQuery(unauthorized)", () => api.answerCallbackQuery({ callbackQueryId: cq.id, text: unauthorizedText(locale) }));
     return { kind: "unauthorized" };
+  }
+
+  // Buttons of older messages stay tappable: a switched-off bot changes nothing.
+  const off = await deps.switchedOff?.();
+  if (off) {
+    await attempt("answerCallbackQuery(switched_off)", () => api.answerCallbackQuery({ callbackQueryId: cq.id, text: switchedOffReply(locale, off), showAlert: true }));
+    return { kind: "switched_off" };
   }
 
   const fresh = await claim(deps, updateId);

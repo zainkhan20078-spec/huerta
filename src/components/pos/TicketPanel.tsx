@@ -9,6 +9,8 @@ import { Notice } from "@/components/ui/Notice";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { cn } from "@/lib/cn";
 import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from "@/lib/contracts";
+import { useFeatures } from "@/lib/features/client";
+import { PAYMENT_FEATURE } from "@/lib/features/registry";
 import { formatCount, formatEur, formatKg, formatPricePerKg } from "@/lib/money";
 import type { TicketLine } from "@/lib/pos/ticket";
 
@@ -39,6 +41,8 @@ export interface TicketPanelProps {
 
 export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, onClear, onCheckout, checkingOut, paidAmount, error, storageWarning, className }: TicketPanelProps) {
   const [confirmClear, setConfirmClear] = useState(false);
+  const on = useFeatures();
+  const paymentOptions = PAYMENT_OPTIONS.filter((option) => on(PAYMENT_FEATURE[option.value]));
   const empty = lines.length === 0;
 
   return (
@@ -89,7 +93,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
           <span className="text-lg font-semibold text-ink-muted">Total</span>
           <span className="num text-readout font-bold">{formatEur(total)}</span>
         </div>
-        <SegmentedControl<PaymentMethod> label="Forma de pago" fullWidth size="lg" value={payment} onChange={onPaymentChange} options={PAYMENT_OPTIONS} />
+        <SegmentedControl<PaymentMethod> label="Forma de pago" fullWidth size="lg" value={payment} onChange={onPaymentChange} options={paymentOptions} />
         <Button variant="primary" size="xl" fullWidth icon={<Receipt className="size-7" aria-hidden />} disabled={empty} loading={checkingOut} onClick={onCheckout}>
           Cobrar
         </Button>

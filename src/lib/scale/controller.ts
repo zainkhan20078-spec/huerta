@@ -108,6 +108,8 @@ export class ScaleController {
   private simulatedGrams = 0;
   /** Set by an explicit "Desconectar": suppresses auto-reconnect until the next manual connect. */
   private userDisconnected = false;
+  /** What "Funciones" allows: the serial scale and the simulator. */
+  private allowed = { serial: true, simulator: true };
 
   private port: PortLike | null = null;
   /** Bumped on every open/close so callbacks from an old connection are ignored. */
@@ -191,8 +193,25 @@ export class ScaleController {
 
   // -- public commands ------------------------------------------------------
 
+  /** A source switched off is closed at once; the scale switched back on reconnects by itself. */
+  readonly allowSources = (next: { serial: boolean; simulator: boolean }): void => {
+    const prev = this.allowed;
+    if (prev.serial === next.serial && prev.simulator === next.simulator) return;
+    this.allowed = { serial: next.serial, simulator: next.simulator };
+    if (!next.simulator) this.disableSimulation();
+    if (!next.serial) {
+      void this.runOp(async () => {
+        await this.closePort();
+        if (!this.simulated) this.set({ ...this.zeroReading(), status: this.serial ? "idle" : "unsupported", error: null, portLabel: null });
+      });
+    } else if (!prev.serial && this.started && !this.simulated) {
+      void this.runOp(() => this.autoReconnect());
+    }
+  };
+
   /** Must be called from a user gesture: requestPort() needs transient activation. */
   readonly connect = (): void => {
+    if (!this.allowed.serial) return;
     const serial = this.serial ?? this.deps.getSerial();
     if (!serial) {
       this.set({ status: "unsupported" });
@@ -213,7 +232,7 @@ export class ScaleController {
         const name = errorName(err);
         if (name === "NotFoundError") {
           // Chooser dismissed: back to where we were, no error banner.
-          if (previous === "simulated") {
+          if (previous === "simulated" && this.allowed.simulator) {
             this.simulated = true;
             this.enterSimulation();
           } else {
@@ -241,6 +260,7 @@ export class ScaleController {
   };
 
   readonly enableSimulation = (): void => {
+    if (!this.allowed.simulator) return;
     this.simulated = true;
     void this.runOp(async () => {
       await this.closePort();
@@ -302,7 +322,7 @@ export class ScaleController {
   }
 
   private async autoReconnect(): Promise<void> {
-    if (!this.serial || this.port || this.simulated || this.userDisconnected || !this.started) return;
+    if (!this.allowed.serial || !this.serial || this.port || this.simulated || this.userDisconnected || !this.started) return;
     let ports: PortLike[];
     try {
       ports = await this.serial.getPorts();
@@ -335,7 +355,7 @@ export class ScaleController {
   };
 
   private async openPort(port: PortLike): Promise<void> {
-    if (this.simulated || !this.started) return;
+    if (!this.allowed.serial || this.simulated || !this.started) return;
     const info = port.getInfo();
     this.set({ status: "connecting", error: null, portLabel: describePort(info) });
     try {

@@ -9,6 +9,7 @@ import { OPEN_PUBLISHED_WINDOW_DAYS } from "@/lib/admin/drafts";
 import { PRICING_ISSUE_MESSAGES } from "@/lib/admin/pricing";
 import type { PublishSummary } from "@/lib/admin/publish-summary";
 import type { DraftLineDto } from "@/lib/admin/types";
+import { useFeature } from "@/lib/features/client";
 import { CRATE_WORDS, formatCount, formatInt, formatKg, formatPercent, LOW_MARKUP_THRESHOLD_PERCENT } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
 import { UNLOADING_SIGN_IN } from "./sign-in";
@@ -36,6 +37,8 @@ function Stat({ value, label }: { value: number; label: string }) {
 /** What "Approve & Push to All 3 Cajas" will do, per shop, with warnings and blockers; "Publicar" runs it. */
 export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }: PublishConfirmModalProps) {
   const { publish, pending, error } = usePublish(drafts);
+  const offers = useFeature("offers");
+  const crateScanOn = useFeature("crate_scan");
 
   const confirm = async () => {
     if (!summary.canPublish) return;
@@ -105,13 +108,20 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
         <div className="grid grid-cols-3 gap-2">
           <Stat value={summary.priceChanges} label="precios cambian" />
           <Stat value={summary.newProducts} label="productos nuevos" />
-          <Stat value={summary.promoCount} label="en OFERTA" />
+          {offers && <Stat value={summary.promoCount} label="en OFERTA" />}
         </div>
 
         {summary.unassigned.length > 0 && (
           <Notice tone="warn" title="Cajas sin asignar a ninguna tienda">
-            Siguen en la furgoneta y no entran ahora en ningún inventario. Después de publicar podrás descargarlas con «Scan Crates» durante{" "}
-            <span className="num">{formatInt(OPEN_PUBLISHED_WINDOW_DAYS)}</span> días: entrarán al momento en el inventario de esa tienda.
+            Siguen en la furgoneta y no entran ahora en ningún inventario.{" "}
+            {crateScanOn ? (
+              <>
+                Después de publicar podrás descargarlas con «Scan Crates» durante <span className="num">{formatInt(OPEN_PUBLISHED_WINDOW_DAYS)}</span> días:
+                entrarán al momento en el inventario de esa tienda.
+              </>
+            ) : (
+              "Para descargarlas después, enciende «Escanear cajas» en Funciones."
+            )}
             <ul className="mt-1 list-disc pl-5">
               {summary.unassigned.map((u) => (
                 <li key={u.invoice_line_id}>
@@ -143,7 +153,7 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
 
         {summary.canPublish && (
           <Notice tone="info">
-            Se publicarán <span className="num font-bold">{formatCount(summary.items.length, { one: "producto", other: "productos" })}</span>: precios, OFERTA y
+            Se publicarán <span className="num font-bold">{formatCount(summary.items.length, { one: "producto", other: "productos" })}</span>: precios{offers ? ", OFERTA" : ""} y
             fotos nuevas aparecerán al momento en las cajas de las 3 tiendas.
           </Notice>
         )}

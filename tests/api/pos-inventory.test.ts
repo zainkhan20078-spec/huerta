@@ -79,7 +79,9 @@ describe("GET /api/pos/inventory", () => {
       max_ledger_id: 4242,
       transfers: [transferRow],
     });
-    expect(fake.rpcCalls.map((c) => c.fn)).toEqual(["inventory_snapshot"]);
+    // One call for the stock and the feature switches: the poll makes no extra request.
+    expect(fake.rpcCalls.map((c) => c.fn)).toEqual(["till_snapshot"]);
+    expect(fake.queries.map((q) => q.table).sort()).toEqual(["products", "stock_transfers"]);
     const products = fake.queries.find((q) => q.table === "products") as QueryCall;
     expect(opArgs(products, "eq")).toContainEqual(["is_active", true]);
     expect(orFilter(fake.queries)).toMatch(/^status\.eq\.pending,resolved_at\.gte\."\d{4}-\d{2}-\d{2}T/);

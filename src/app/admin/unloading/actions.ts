@@ -16,6 +16,7 @@ import {
 import { PublishDraftsActionSchema, UndoUnloadingInputSchema, type UndoUnloadingInput } from "@/lib/admin/schemas";
 import { ConfirmUnloadingInputSchema, type ActionResult, type ConfirmUnloadingInput, type ManualItemInput, type PublishDraftsInput, type ShopId } from "@/lib/contracts";
 import { parseInput } from "@/lib/errors";
+import { featureOn, requireFeature } from "@/lib/features/server";
 import { log } from "@/lib/log";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc, rpcAppError } from "@/lib/supabase/rpc-errors";
@@ -76,6 +77,8 @@ async function attachProposedImage(db: ServiceClient, invoiceLineId: string, raw
  */
 export async function confirmUnloading(input: ConfirmUnloadingInput): Promise<ActionResult<ConfirmUnloadingResult>> {
   return action("admin/confirmUnloading", "owner", async () => {
+    // The write half of the crate scan ("Escanear cajas").
+    await requireFeature("crate_scan");
     const v = parseInput(ConfirmUnloadingInputSchema, input);
     const db = getServiceClient();
     const r = await callRpc(
@@ -106,6 +109,19 @@ export async function confirmUnloading(input: ConfirmUnloadingInput): Promise<Ac
   });
 }
 
+const LineOfferRowsSchema = z.array(z.object({ id: DbId, products: z.object({ is_promo: z.boolean() }).nullable() }));
+
+/** "Ofertas" off: each product keeps the flag it has stored, so switching back on brings the offers back. */
+async function keepOfferFlags(db: ServiceClient, items: PublishDraftsInput["items"]): Promise<PublishDraftsInput["items"]> {
+  const query = db
+    .from("invoice_lines")
+    .select("id, products(is_promo)")
+    .in("id", items.map((item) => item.invoice_line_id));
+  const lines = readRows("invoice_lines.offer_flags", LineOfferRowsSchema, await query);
+  const flags = new Map(lines.map((line) => [line.id.toLowerCase(), line.products?.is_promo ?? false]));
+  return items.map((item) => ({ ...item, is_promo: flags.get(item.invoice_line_id.toLowerCase()) ?? false }));
+}
+
 /** "Corregir" -> delete one unposted unloading event. */
 export async function undoUnloading(input: UndoUnloadingInput): Promise<ActionResult<{ invoice_line_id: string; crates_unloaded: number }>> {
   return action("admin/undoUnloading", "owner", async () => {
@@ -127,7 +143,8 @@ export interface PublishDraftsResult {
 export async function publishDrafts(input: PublishDraftsInput): Promise<ActionResult<PublishDraftsResult>> {
   return action("admin/publishDrafts", "owner", async () => {
     const v = parseInput(PublishDraftsActionSchema, input, "Hay precios no válidos. Revisa las tarjetas marcadas.");
-    const r = await callRpc(getServiceClient(), "publish_invoice_lines", { p_items: v.items }, PublishResultSchema);
+    const items = (await featureOn("offers")) ? v.items : await keepOfferFlags(getServiceClient(), v.items);
+    const r = await callRpc(getServiceClient(), "publish_invoice_lines", { p_items: items }, PublishResultSchema);
 
     revalidateAdmin();
     return {
@@ -140,8 +157,10 @@ export async function publishDrafts(input: PublishDraftsInput): Promise<ActionRe
 /** "+ Add Manual Item" -> create_manual_item (draft line + one unloading event per shop). */
 export async function createManualItem(input: ManualItemInput): Promise<ActionResult<{ invoice_line_id: string; product_id: string }>> {
   return action("admin/createManualItem", "owner", async () => {
+    await requireFeature("manual_items");
     const v = parseInput(ManualItemFormSchema, input);
-    const r = await callRpc(getServiceClient(), "create_manual_item", { p_payload: toCreateManualItemPayload(v) }, ManualItemResultSchema);
+    const item = { ...v, is_promo: v.is_promo && (await featureOn("offers")) };
+    const r = await callRpc(getServiceClient(), "create_manual_item", { p_payload: toCreateManualItemPayload(item) }, ManualItemResultSchema);
 
     revalidateAdmin();
     return { invoice_line_id: r.invoice_line_id, product_id: r.product_id };

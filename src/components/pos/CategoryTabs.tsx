@@ -3,6 +3,7 @@
 import { BadgePercent, LayoutGrid } from "lucide-react";
 import { CategoryIcon } from "@/components/product/CategoryIcon";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { useFeature } from "@/lib/features/client";
 import { POS_CATEGORIES, type PosCategory } from "@/lib/pos/catalog";
 
 // Icons only on wide screens so the five tabs fit next to the ticket at 1024 px.
@@ -15,6 +16,7 @@ function TabIcon({ tab }: { tab: PosCategory }) {
 }
 
 export function CategoryTabs({ value, onChange, label = "Categoría" }: { value: PosCategory; onChange: (value: PosCategory) => void; label?: string }) {
+  const offers = useFeature("offers");
   return (
     <SegmentedControl
       label={label}
@@ -23,7 +25,7 @@ export function CategoryTabs({ value, onChange, label = "Categoría" }: { value:
       fullWidth
       size="lg"
       className="overflow-x-auto"
-      options={POS_CATEGORIES.map((c) => ({ value: c, label: c, icon: <TabIcon tab={c} /> }))}
+      options={POS_CATEGORIES.filter((c) => offers || c !== "Ofertas").map((c) => ({ value: c, label: c, icon: <TabIcon tab={c} /> }))}
     />
   );
 }

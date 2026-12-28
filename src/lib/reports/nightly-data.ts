@@ -120,12 +120,13 @@ async function loadSoldInventory(client: ServiceClient, productIds: readonly str
   return pages.flat();
 }
 
-export async function loadNightlyInputs(client: ServiceClient, date: string): Promise<NightlyInputs> {
+/** `priceMismatches: false` (the switch "Aviso de precios distintos" is off) leaves that section out. */
+export async function loadNightlyInputs(client: ServiceClient, date: string, options: { priceMismatches?: boolean } = {}): Promise<NightlyInputs> {
   const [sales, daily, spoilage, priceMismatches, shops] = await Promise.all([
     callRpc(client, "report_sales_by_product_shop", { p_day: date }, SalesRowsSchema),
     callRpc(client, "daily_shop_sales", { p_from: date, p_to: date }, DailyRowsSchema),
     callRpc(client, "daily_spoilage", { p_day: date }, SpoilageRowsSchema),
-    callRpc(client, "daily_price_mismatches", { p_day: date }, PriceMismatchRowsSchema),
+    options.priceMismatches === false ? Promise.resolve([]) : callRpc(client, "daily_price_mismatches", { p_day: date }, PriceMismatchRowsSchema),
     loadShops(client),
   ]);
 

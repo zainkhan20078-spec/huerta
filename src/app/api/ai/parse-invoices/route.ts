@@ -2,6 +2,7 @@ import { parseInvoiceFiles } from "@/lib/ai/parse-invoices";
 import { requireOwner } from "@/lib/auth/session";
 import { UPLOAD_LIMITS } from "@/lib/contracts";
 import { AppError } from "@/lib/errors";
+import { requireFeature } from "@/lib/features/server";
 import { jsonOk, route } from "@/lib/http";
 import { declaredContentLength, isFileEntry, readMultipart } from "@/lib/storage/incoming";
 
@@ -38,6 +39,7 @@ async function readInvoiceFiles(request: Request): Promise<File[]> {
 export const POST = route("ai/parse-invoices", async (request) => {
   const startedAt = Date.now();
   await requireOwner();
+  await requireFeature("invoice_scan");
   const files = await readInvoiceFiles(request);
   const body = await parseInvoiceFiles(files, { deadlineAt: startedAt + AI_BUDGET_MS });
   return jsonOk(body);

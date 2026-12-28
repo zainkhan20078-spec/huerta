@@ -8,6 +8,8 @@ import { RefreshButton } from "@/components/admin/RefreshButton";
 import { Badge } from "@/components/ui/Badge";
 import { loadDashboard } from "@/lib/admin/queries";
 import { requireOwnerPage } from "@/lib/auth/page-auth";
+import { isOn } from "@/lib/features/resolve";
+import { pageFeatureOverrides } from "@/lib/features/server";
 import { formatInt } from "@/lib/money";
 import { formatDateMadrid } from "@/lib/time";
 
@@ -20,22 +22,34 @@ export const metadata: Metadata = { title: "Resumen" };
  */
 export default async function AdminDashboardPage() {
   await requireOwnerPage("/admin");
-  const { today, shops, days, priceMismatches, pendingTransfers, draftCount } = await loadDashboard();
+  const overrides = await pageFeatureOverrides();
+  const transfersOn = isOn(overrides, "transfers");
+  const mismatchesOn = isOn(overrides, "price_mismatch");
+  const { today, shops, days, priceMismatches, pendingTransfers, draftCount } = await loadDashboard(new Date(), {
+    transfers: transfersOn,
+    priceMismatches: mismatchesOn,
+  });
 
   return (
     <div className="flex flex-col gap-8 pb-8">
-      <section aria-labelledby="transfers-heading" className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 id="transfers-heading" className="text-xl font-bold">
-            Traspasos pendientes{" "}
-            <Badge tone="neutral" className="align-middle">
-              {formatInt(pendingTransfers.length)}
-            </Badge>
-          </h2>
+      {transfersOn ? (
+        <section aria-labelledby="transfers-heading" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="transfers-heading" className="text-xl font-bold">
+              Traspasos pendientes{" "}
+              <Badge tone="neutral" className="align-middle">
+                {formatInt(pendingTransfers.length)}
+              </Badge>
+            </h2>
+            <RefreshButton />
+          </div>
+          <PendingTransfers transfers={pendingTransfers} shops={shops} today={today} />
+        </section>
+      ) : (
+        <div className="flex justify-end">
           <RefreshButton />
         </div>
-        <PendingTransfers transfers={pendingTransfers} shops={shops} today={today} />
-      </section>
+      )}
 
       <UnloadingLink draftCount={draftCount} />
 
@@ -46,15 +60,17 @@ export default async function AdminDashboardPage() {
         <TodayShopCards day={days[0]} shops={shops} />
       </section>
 
-      <section aria-labelledby="mismatch-heading" className="flex flex-col gap-3">
-        <h2 id="mismatch-heading" className="text-xl font-bold">
-          Precios distintos hoy{" "}
-          <Badge tone="neutral" className="align-middle">
-            {formatInt(priceMismatches.reduce((acc, m) => acc + m.lines, 0))}
-          </Badge>
-        </h2>
-        <PriceMismatches mismatches={priceMismatches} shops={shops} />
-      </section>
+      {mismatchesOn && (
+        <section aria-labelledby="mismatch-heading" className="flex flex-col gap-3">
+          <h2 id="mismatch-heading" className="text-xl font-bold">
+            Precios distintos hoy{" "}
+            <Badge tone="neutral" className="align-middle">
+              {formatInt(priceMismatches.reduce((acc, m) => acc + m.lines, 0))}
+            </Badge>
+          </h2>
+          <PriceMismatches mismatches={priceMismatches} shops={shops} />
+        </section>
+      )}
 
       <section aria-labelledby="week-heading" className="flex flex-col gap-3">
         <h2 id="week-heading" className="text-xl font-bold">

@@ -14,6 +14,16 @@ beforeEach(() => {
 });
 
 describe("Twilio inbound handling", () => {
+  it("answers a command without moving anything while switched off in Funciones", async () => {
+    const store = createFakeStore({});
+    const deps = { ownerWhatsappTo: OWNER, locale: "es" as const, store, switchedOff: async () => "transfers" as const };
+    const res = await handleTwilioMessage(inbound({ ButtonPayload: `approve:${TRANSFER_ID}` }), deps);
+    expect(res.outcome).toEqual({ kind: "switched_off" });
+    expect(res.reply).toBe("Los traspasos están apagados en Funciones. No se ha hecho nada.");
+    expect((await handleTwilioMessage(inbound({ Body: "hola" }), deps)).reply).toBeNull();
+    expect(store.approveCalls).toHaveLength(0);
+  });
+
   it("ignores senders other than OWNER_WHATSAPP_TO", async () => {
     const store = createFakeStore({});
     const res = await handleTwilioMessage(inbound({ From: "whatsapp:+34611111111", Body: "APROBAR 3f2c1a4b" }), { ownerWhatsappTo: OWNER, locale: "es", store });

@@ -88,6 +88,7 @@ src/lib/                      shared and server code
   ai/, storage/               Gemini extraction, crate analysis, uploads and file sniffing
   pos/, offline/, scale/, audio/   till logic, offline sale queue, serial scale, chime
   admin/                      owner-screen queries and pricing
+  features/                   the switches of "Funciones": registry, rules, server and client helpers (§4.9)
   bot/, notifications/, reports/, forecast/   owner bot, transfer alerts, nightly report, buying advisor, cron runner
   demo/                       local demo backend (docs/DEMO.md); never active in production
 supabase/migrations/          the schema (frozen baseline + later files), supabase/seed.sql (demo only)
@@ -209,7 +210,7 @@ parks 4xx sales and retries 5xx ones.
 | `POST /api/pos/sales` | staff of the shop / owner | `RecordSaleRequest` | 200 `RecordSaleResponse` (`duplicate: true` on replays). 404 `SHOP_NOT_FOUND`/`UNKNOWN_PRODUCT`, 409 `SALE_ID_CONFLICT`, 422 `SALE_TOO_OLD`/`INVALID_PAYLOAD` |
 | `POST /api/pos/spoilage` | staff of the shop / owner | `{ event_id uuid, shop_id, product_id uuid, grams int 1..100000, note? ≤ 200 }` | 201 `{ ledger_id, duplicate, remaining_grams }`; 200 when `duplicate`. 404 `SHOP_NOT_FOUND`/`UNKNOWN_PRODUCT`, 409 `SPOILAGE_ID_CONFLICT`, 422 `INVALID_PAYLOAD` |
 | `POST /api/pos/transfers` | staff of `to_shop_id` / owner | `TransferRequestInput` (1..`MAX_CRATES_PER_TRANSFER` = 50 crates) | 201 `{ transfer, duplicate: false, notification }`; 200 for a double-tap replay (not notified again). 404 `SHOP_NOT_FOUND`/`UNKNOWN_PRODUCT`, 422 `INVALID_PAYLOAD` |
-| `GET /api/pos/inventory` | any session | — | `{ products, inventory, max_ledger_id, transfers }` (polling fallback and reconciliation; one `inventory_snapshot()`) |
+| `GET /api/pos/inventory` | any session | — | `{ products, inventory, max_ledger_id, transfers, features? }` (polling fallback and reconciliation; one `till_snapshot()`, which carries the switches) |
 | `POST /api/ai/parse-invoices` | owner | multipart `files`: jpeg, png, webp, heic, heif or pdf, ≤ `UPLOAD_LIMITS.bytesPerFile` (4 MB) each, and per request at most `filesPerRequest` (8) files and `bytesPerRequest` (4 MB). The browser (`uploadBatches`/`parseInvoices`, `src/lib/client/ai-api.ts`) splits a bigger selection into such requests, sends them one after another and merges the answers | 200 `ParseInvoicesResponse` (per-file `errors[]`). 413 `PAYLOAD_TOO_LARGE` "Demasiados datos en un envío (máximo 4 MB)…", 422 `NO_READABLE_INVOICES`, AI errors (§4.3) |
 | `POST /api/ai/analyze-crate-photo` | owner | multipart `photo` (1 image ≤ 4 MB) and optional `invoice_line_ids` (JSON array of uuids: the drafts plus the published lines with crates left). Absent, empty or longer than `MAX_DRAFT_CANDIDATES` (200, `contracts.ts`): the server's default set, every draft plus the lines published in the last 7 days with crates left. At most `MAX_DRAFT_CANDIDATES` candidates either way | 200 `AnalyzeCratePhotoResponse`. 413 `FILE_TOO_LARGE`, 422 `UNREADABLE_PHOTO` (Spanish reason), 409 `NO_DRAFT_LINES`, AI errors. It never writes `proposed_image_url`: `confirmUnloading` attaches the crop |
 | `POST /api/notifications/transfer-request` | session (owner, or staff of the requesting shop) or `Bearer INTERNAL_API_SECRET` | `{ transfer_id }` | 200 `{ delivered, channel, error? }` (also when no bot is configured: `delivered: false, channel: "none", error: "NOT_CONFIGURED"`); 502 with the same body when the provider failed. 404 `TRANSFER_NOT_FOUND`, 409 `TRANSFER_NOT_PENDING`, 500 `NOTIFY_FAILED` |
@@ -226,7 +227,35 @@ multipart overhead. Server actions accept 1 MB.
 ### 4.7 Server actions (owner only unless noted)
 `src/app/admin/unloading/actions.ts`: `confirmUnloading`, `undoUnloading`, `publishDrafts`,
 `createManualItem`. `src/app/admin/actions.ts`: `approveTransfer`, `rejectTransfer`.
+`src/app/admin/ajustes/actions.ts`: `changeFeatureSwitches`, `restoreFeatureDefaults`.
 `src/app/login/actions.ts`: `loginWithPin` (public). All Zod-validated with the schemas in `contracts.ts`.
+
+### 4.9 Feature switches ("Funciones", `/admin/ajustes`)
+Every feature the owner can switch is one entry in `src/lib/features/registry.ts` (name, one Spanish sentence,
+group, default, per shop, `requires`, `locked`, warnings, keep-one rule). The menu, the storage (overrides
+only, DATABASE.md §3), the tills and the change history read the entry. **To add a feature**, add the entry
+and guard its call sites:
+
+```ts
+// src/lib/features/registry.ts
+loyalty_points: { name: "Puntos", description: "Suma puntos a cada venta; apagado, no se suman.", group: "caja", defaultOn: true, perShop: true, affectsTills: true },
+// route or action: 403 FEATURE_OFF when off
+await requireFeature("loyalty_points", shopId);
+// job or message
+if (await featureOn("loyalty_points")) …
+// component under a <FeaturesProvider>
+const on = useFeature("loyalty_points");
+// scheduled job: { name, feature: "loyalty_points", compute }
+```
+
+- Off is enforced on the server and only hides on screen; nothing is deleted.
+- `POST /api/pos/sales` never reads the switches: a sale made or queued offline is always accepted.
+- Reading never fails: the last switches the server read, then the registry defaults. A till also remembers
+  the last ones it received, and applies a change only between tickets.
+- The scale simulator is off unless the owner switches it on, except in `DEMO_MODE` (`isDemoInstallation()`
+  in `server.ts`, the seam for a public demo). A simulated weight is refused where weights are accepted
+  (`checkScaleWeight`); the server cannot tell a simulated sale from a real one.
+- `settingsStore()` is the only reader and writer: a demo where visitors change only their own view goes there.
 
 ### 4.8 Owner notification contract (`src/lib/notifications/transfer.ts`)
 ```ts

@@ -36,6 +36,7 @@ export async function submitTransferRequest(input: TransferRequestInput, fetchIm
 /** Did the owner get the Telegram/WhatsApp alert? */
 export function describeNotification(n: TransferRequestResponse["notification"]): string {
   if (n.delivered) return n.channel === "whatsapp" ? "Aviso enviado al encargado por WhatsApp." : "Aviso enviado al encargado por Telegram.";
+  if (n.error === "FEATURE_OFF") return "Los avisos automáticos están apagados: díselo al encargado para que lo apruebe.";
   return "No se pudo avisar al encargado automáticamente: llámale para que lo apruebe.";
 }
 
