@@ -10,10 +10,16 @@ import { centsIn } from "./money";
  */
 export const TILL_SYNC_TIMEOUT = 2 * POLLING_RECONCILE_MS + 4_000;
 
-/** The Shop 1 till: the page the staff session (auth.setup.ts) unlocks. */
+/** Every product on screen: the till opens on "Más vendidos", which may not hold the one a test needs. */
+export async function showAllProducts(page: Page): Promise<void> {
+  await page.getByRole("radiogroup", { name: "Categoría" }).getByRole("radio", { name: "Todo" }).click();
+}
+
+/** The Shop 1 till: the page the staff session (auth.setup.ts) unlocks, on the "Todo" tab. */
 export async function openTill(page: Page): Promise<void> {
   await page.goto("/pos/1");
-  await expect(page.getByRole("heading", { level: 1, name: /^Caja · / })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Caja / })).toBeVisible();
+  await showAllProducts(page);
 }
 
 /**
@@ -32,9 +38,14 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** A product card of the grid, named "{product}, {price} €/kg[, oferta]". */
+/**
+ * A product card of the grid, named as drawn: "[Oferta, ]{price} €/kg, {product}[, {stock}]" with
+ * a photo, "{product}, [oferta, ]{price} €/kg[, {stock}]" without one.
+ */
 export function productButton(page: Page, product: string): Locator {
-  return page.getByRole("button", { name: new RegExp(`^${escapeRegExp(product)}, [\\d.]+,\\d{2}\\s€/kg`) });
+  const name = escapeRegExp(product);
+  const price = "[\\d.]+,\\d{2}\\s€/kg";
+  return page.getByRole("button", { name: new RegExp(`^(${name}, (oferta, )?${price}|(Oferta, )?${price}, ${name}(,|$))`) });
 }
 
 /** The price the till charges for a product right now, in cents per kg, read from its card. */
@@ -44,9 +55,14 @@ export async function centsPerKg(page: Page, product: string): Promise<number> {
   return centsIn(label);
 }
 
-/** Puts `grams` on the simulated scale and taps the product: one ticket line (or one merma). */
+/**
+ * Lifts off what was on the simulated scale, puts `grams` on it and taps the product: one
+ * ticket line (or one merma).
+ */
 export async function weighAndTap(page: Page, product: string, grams: number): Promise<void> {
-  await page.getByRole("slider", { name: "Peso simulado" }).fill(String(grams));
+  const pan = page.getByRole("slider", { name: "Peso simulado" });
+  await pan.fill("0");
+  await pan.fill(String(grams));
   await productButton(page, product).click();
 }
 

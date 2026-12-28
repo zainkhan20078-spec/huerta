@@ -1,4 +1,7 @@
 import { CATEGORY_BRACKETS, SHOP_IDS, type AnalyzeCratePhotoResponse, type CategoryBracket } from "@/lib/contracts";
+import { formatInt } from "@/lib/money";
+import type { Shop } from "@/lib/shops";
+import { formatLongDayEs } from "@/lib/time";
 import { initPricing, pricingFromInputs, withCost, type PricingSource, type PricingState } from "./pricing";
 import type { CratesByShop, DraftLineDto, UnloadingEventDto } from "./types";
 
@@ -45,13 +48,20 @@ export function gramsForCrates(line: Pick<DraftLineDto, "crates_bought" | "total
 // Display
 // ---------------------------------------------------------------------------
 
-/** "Frutas Ebro SL · Marca Huerta Sol · Factura A-100" (supplier always, brand and number when known). */
-export function draftLineSubtitle(line: Pick<DraftLineDto, "supplier_name" | "invoice_source" | "brand_name" | "invoice_number">): string {
+/** Which delivery a line came with: "Frutas Ebro SL, factura A-100, del 28 de diciembre" (the number when known). */
+export function deliveryLabel(line: Pick<DraftLineDto, "supplier_name" | "invoice_source" | "invoice_number" | "invoice_date">): string {
   const supplier = line.supplier_name ?? (line.invoice_source === "manual" ? "Entrada manual" : "Proveedor desconocido");
-  const parts = [supplier];
-  if (line.brand_name) parts.push(`Marca ${line.brand_name}`);
-  if (line.invoice_number) parts.push(`Factura ${line.invoice_number}`);
-  return parts.join(" · ");
+  const day = formatLongDayEs(line.invoice_date);
+  // Without the weekday: "28 de diciembre".
+  return `${supplier}${line.invoice_number ? `, factura ${line.invoice_number}` : ""}, del ${day.slice(day.indexOf(" ") + 1)}`;
+}
+
+/** Where a line's crates are, only the shops that have some: "Tienda 1: 8, sin asignar: 12". */
+export function crateSplit(line: Pick<DraftLineDto, "crates_by_shop" | "crates_bought" | "crates_unloaded">, shops: readonly Shop[]): string {
+  const left = remainingCrates(line);
+  const parts = shops.filter((s) => line.crates_by_shop[s.id] > 0).map((s) => `${s.name}: ${formatInt(line.crates_by_shop[s.id])}`);
+  if (left > 0) parts.push(`${parts.length === 0 ? "Sin" : "sin"} asignar: ${formatInt(left)}`);
+  return parts.join(", ");
 }
 
 /** Picture of a draft card: the proposed crate crop, else the product's current POS image. */
@@ -156,10 +166,10 @@ export function otherChoices(drafts: readonly DraftLineDto[], excludeIds: Readon
  */
 export function pickLineNotice(analysis: AnalyzeCratePhotoResponse, drafts: readonly DraftLineDto[]): string {
   if (analysis.matched_invoice_line_id === null || analysis.confidence_score < AUTO_MATCH_MIN_CONFIDENCE) {
-    return "La IA no está segura de qué producto es. Elige la línea de la factura correcta.";
+    return "En la foto no queda claro qué producto es. Elígelo en la factura.";
   }
-  if (autoMatchedLineId(analysis, drafts) !== null) return "Elige la línea de la factura correcta.";
-  return "La línea que ha detectado la IA ya no tiene cajas pendientes. Elige otra línea.";
+  if (autoMatchedLineId(analysis, drafts) !== null) return "Elige el producto de la factura.";
+  return "Esa línea ya no tiene cajas pendientes. Elige otra.";
 }
 
 export interface InitialCrateCount {

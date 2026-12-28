@@ -22,7 +22,11 @@ export interface SpoilageTarget {
   product: Product;
   /** Captured at the tap; later scale changes do not affect it. */
   grams: number;
+  /** Typed in kilos because no live scale was there: stored with the merma as its note. */
+  typed?: boolean;
 }
+
+export const TYPED_WEIGHT_NOTE = "Peso escrito a mano";
 
 export async function submitSpoilage(input: SpoilageRequest, opts: { online?: boolean; fetchImpl?: FetchLike } = {}): Promise<ApiResult<SpoilageResponse>> {
   const parsed = SpoilageRequestSchema.safeParse(input);

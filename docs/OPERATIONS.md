@@ -39,25 +39,26 @@ Vercel → Project → Logs. The server writes one JSON line per event:
 
 ## 3. The till during an outage
 
-The pill at the top right of every till:
+The status at the right of every till's second row (phones hide it while all is well, and show the
+others as an icon with the number of sales):
 
-| Pill | What it means | What staff do |
+| Status | What it means | What staff do |
 | --- | --- | --- |
-| Online • Sincronizado | Every sale reached the server. | Nothing. |
-| Online • Sincronizando (n) | n sales are being sent. | Nothing. |
-| Modo Offline • Pendiente (n) | No connection; n sales are stored on this tablet and are sent by themselves when the connection returns. | **Keep selling. Do not reload the page or close the browser.** |
-| Modo Offline • Sincronizado | No connection, nothing waiting. | Keep selling; do not reload. |
-| Error de sincronización (n) | The server refused n sales. | Tap the pill: each sale shows the reason, with **Reintentar** and **Descartar**. Tell the owner. |
-| Sesión caducada | The PIN session ended. | Tap the pill and enter the PIN; waiting sales are kept and sent after. |
+| En línea y al día | Every sale reached the server. | Nothing. |
+| Enviando ventas | Sales are being sent. | Nothing. |
+| Sin conexión: n ventas por enviar | No connection; n sales are stored on this tablet and are sent by themselves when the connection returns. | **Keep selling. Do not reload the page or close the browser.** |
+| Sin conexión, nada pendiente | No connection, nothing waiting. | Keep selling; do not reload. |
+| n ventas sin enviar: revisar (red key) | The server refused n sales. | Tap it: each sale shows the reason, with **Reintentar** and **Descartar**. Tell the owner. |
+| Sesión caducada (red key) | The PIN session ended. | Tap it and enter the PIN; waiting sales are kept and sent after. |
 
 - **Why no reload**: the products and prices live in the open page. Queued sales are saved on the
   tablet and survive a reload, but a reload while the server is unreachable shows no products
   until it is back.
 - **Sales older than 30 days are refused** (`SALE_TOO_OLD`): a tablet that stays offline for a
-  month must reconnect before then. Refused sales stay in the "Error de sincronización" list on that
+  month must reconnect before then. Refused sales stay in the "Ventas sin enviar" list on that
   tablet until someone retries or discards them.
-- On the "Stock Otras Tiendas" tab, **En directo** means live updates; **Actualización periódica**
-  means the till refreshes every few seconds instead (no `SUPABASE_JWT_SECRET`, or the live
+- On the "Otras tiendas" tab, **En directo** means live updates; **Se actualiza cada pocos segundos**
+  means the till asks again every few seconds instead (no `SUPABASE_JWT_SECRET`, or the live
   connection dropped).
 - If Vercel or Supabase is down, the owner screens show an error with a "Ref." (§2) and the tills
   queue sales as above.
@@ -94,7 +95,11 @@ Change the value in Vercel (Production), then redeploy. What else each one needs
 - **Holiday calendar, every year before December.** The buying advice needs next year's closures
   and fiestas. Add a new migration with next year's rows, as described in
   [DATABASE.md §6](DATABASE.md#6-applying), push it, and check
-  `/api/cron/morning-forecast?dry_run=1&date=<a fiesta date next year>`.
+  `/api/cron/morning-forecast?dry_run=1&date=<a fiesta date next year>`. The calendar now ends on
+  31 December 2027. From three months before, the owner reads it in **Compra**, `npm run check` ends
+  with a warning (it never fails for this, so an urgent fix can go out), and every Monday the job
+  **Holiday calendar** on GitHub fails and says what to add. In a public repository GitHub stops
+  that job after 60 days without activity: do not rely on it alone. The public demo follows the same one, from its next deployment on.
 - **New domain.** Update `PUBLIC_BASE_URL` (WhatsApp), redeploy, then register the Telegram webhook
   again with the new URL (DEPLOYMENT.md step 13) or change the Twilio inbound URL.
 - **Backups.** Weekly off-site dump and the quarterly restore drill:

@@ -4,7 +4,7 @@ import { AnalyzeCratePhotoResponseSchema, type AnalyzeCratePhotoResponse } from 
 import { AppError } from "../errors";
 import { log, zodSummary } from "../log";
 import { roundHalfUp } from "../money";
-import { cropProductImage, isUsableBox, MIN_ANALYSIS_SIDE, normalizeImageForAnalysis, type Box2d } from "../storage/crop";
+import { cropProductImage, imageLibrary, isUsableBox, MIN_ANALYSIS_SIDE, normalizeImageForAnalysis, type Box2d } from "../storage/crop";
 import { readIncomingFile, type IncomingFile } from "../storage/incoming";
 import { IMAGE_MIMES } from "../storage/sniff";
 import { datedObjectPath, storageRef, uploadObject } from "../storage/upload";
@@ -19,6 +19,7 @@ import {
 } from "./crate-analysis";
 import { aiAppError, isAiError, type AiError } from "./errors";
 import { assertAiConfigured, generateStructured } from "./gemini";
+import { isPublicDemo } from "../public-demo/config";
 import { rankCandidates, resolveMatch } from "./matching";
 import { loadDraftCandidates, type DraftCandidate } from "./repository";
 import { cleanOptional } from "./text";
@@ -53,7 +54,7 @@ function unreadable(reason: UnreadableReason): AppError {
 
 /** AI failures as the route answers them; a refused or undecodable photo is "take another photo". */
 function crateAiError(err: AiError): AppError {
-  if (err.code === "AI_BLOCKED") return new AppError(422, "UNREADABLE_PHOTO", "La IA no pudo analizar esta foto. Haz otra foto solo de las cajas.");
+  if (err.code === "AI_BLOCKED") return new AppError(422, "UNREADABLE_PHOTO", "No se ha podido leer esta foto. Haz otra solo de las cajas.");
   if (err.code === "AI_INVALID_INPUT") return unreadable("undecodable");
   return aiAppError(err.code);
 }
@@ -66,7 +67,17 @@ function toBox(values: readonly number[] | null): Box2d | null {
 
 type PreparedImage = { ok: true; analysis: { data: Buffer; mime: string }; cropSource: Buffer } | { ok: false; reason: "undecodable" | "too_small" };
 
+/** 503 when this server cannot open any photo: taking another one would not help. */
+async function requireImageLibrary(): Promise<void> {
+  try {
+    await imageLibrary();
+  } catch (err) {
+    throw new AppError(503, "PHOTOS_UNAVAILABLE", "El servidor no puede leer fotos ahora mismo. No se ha guardado nada: cuenta las cajas y apúntalas a mano.", undefined, { cause: err });
+  }
+}
+
 async function prepareImage(photo: IncomingFile): Promise<PreparedImage> {
+  await requireImageLibrary();
   try {
     const normalized = await normalizeImageForAnalysis(photo.bytes);
     if (Math.min(normalized.width, normalized.height) < MIN_ANALYSIS_SIDE) return { ok: false, reason: "too_small" };
@@ -149,7 +160,11 @@ export async function analyzeCratePhoto(
     throw new AppError(409, "NO_DRAFT_LINES", "No hay líneas de factura pendientes de descargar. Escanea primero las facturas.");
   }
 
-  const image = await prepareImage(incoming.file);
+  // Public demo: a stranger's image is neither decoded nor stored; the answer is canned anyway.
+  const demo = isPublicDemo();
+  const image: PreparedImage = demo
+    ? { ok: true, analysis: { data: incoming.file.bytes, mime: incoming.file.mime }, cropSource: incoming.file.bytes }
+    : await prepareImage(incoming.file);
   if (!image.ok) throw unreadable(image.reason);
 
   let analysis: CrateAnalysis;
@@ -171,8 +186,8 @@ export async function analyzeCratePhoto(
   // would otherwise replace a good POS photo on publish.
   const produceBox = produce !== null ? toBox(analysis.produce_box_2d) : null;
   const [photoRef, productImageUrl] = await Promise.all([
-    uploadRawPhoto(client, incoming.file, now),
-    produceBox ? cropAndUpload(client, image.cropSource, produceBox, matched?.product_id ?? null) : Promise.resolve(null),
+    demo ? Promise.resolve(null) : uploadRawPhoto(client, incoming.file, now),
+    produceBox && !demo ? cropAndUpload(client, image.cropSource, produceBox, matched?.product_id ?? null) : Promise.resolve(null),
   ]);
 
   const body: AnalyzeCratePhotoResponse = {

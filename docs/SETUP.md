@@ -61,6 +61,7 @@ the dev server and run `npm run demo:reset` ([DEMO.md, Start over](DEMO.md#start
 | `npm run check` | **The quality gate**, the same as CI: typecheck, lint (0 warnings), unit and SQL tests, `db:types:check`, `next build`. Run it before every push. |
 | `npm run test:e2e` | Playwright suite in the installed Microsoft Edge. It reuses the `npm run dev:demo` server (or starts it) and **writes to your `.demo/` data**: sales, a merma, a factura, a product, a transfer ([DEMO.md](DEMO.md#the-e2e-suite)). Needs `CRON_SECRET` in `.env.local`. `npm run demo:reset` brings the seed back. |
 | `npm run check:all` | `check`, then `test:e2e`. |
+| `npm run test:demo` | Playwright suite of the hosted public demo, on two servers that run its production build. Needs that build first ([ARCHITECTURE.md §10](../ARCHITECTURE.md#10-the-public-demo)). |
 | `npm run test` / `npm run test:watch` | Vitest only (`tests/**`). SQL suites run Postgres in-process. |
 | `npm run typecheck`, `npm run lint` | `tsc --noEmit`; ESLint with `--max-warnings 0`. |
 | `npm run db:types` / `npm run db:types:check` | Regenerate `src/lib/supabase/database.types.ts` from the migrations / fail when it is out of date. |
@@ -72,12 +73,15 @@ the dev server and run `npm run demo:reset` ([DEMO.md, Start over](DEMO.md#start
 Two workflows run on every push to `main` and on every pull request:
 
 - [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): job **check** runs `npm run check`
-  and then fails if PGlite (`@electric-sql/pglite`) appears in the production file trace of the demo
-  route. Job **migrations are append-only** (pull requests only) fails if an existing file in
+  and then fails if the build of a shop contains anything of the public demo. Job **public demo**
+  builds that demo and tests it as it is hosted. Job **migrations are append-only** (pull requests only) fails if an existing file in
   `supabase/migrations/` was edited, renamed or deleted, or if a new migration does not sort after
   the last one.
 - [`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml): the Playwright suite in Chromium,
   against a throwaway demo database.
+
+A third, [`calendar.yml`](../.github/workflows/calendar.yml), runs every Monday. It fails when fewer than three
+months of holidays are known and says what to add. It blocks nothing.
 
 To create a repository from a copy that has no git history yet:
 
@@ -90,7 +94,8 @@ gh repo create <owner>/huerta --private --source . --push
 ```
 
 Then, on GitHub: **Settings → Branches → Add rule** for `main`: require a pull request and the
-status checks **check** and **migrations are append-only** (from `.github/workflows/ci.yml`).
+status checks **check**, **public demo** and **migrations are append-only** (from
+`.github/workflows/ci.yml`).
 Connect the repository to Vercel ([DEPLOYMENT.md](DEPLOYMENT.md)) so production deploys only come
 from `main`.
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RecordSaleRequestSchema } from "@/lib/contracts";
 import { roundHalfUp } from "@/lib/money";
 import { createTicketLine, EMPTY_TICKET, MAX_TICKET_LINES, ticketReducer, ticketTotal, toRecordSaleRequest, type NewTicketLine, type TicketState } from "@/lib/pos/ticket";
-import { checkScaleWeight, checkWeighing, type WeighingInput } from "@/lib/pos/weighing";
+import { checkScaleWeight, checkWeighing, isScaleUnavailable, parseTypedWeight, type WeighingInput } from "@/lib/pos/weighing";
 
 const P1 = "11111111-1111-4111-8111-111111111111";
 const P2 = "22222222-2222-4222-8222-222222222222";
@@ -126,7 +126,14 @@ describe("checkWeighing", () => {
 
   it("accepts a stable positive weight and captures the grams", () => {
     expect(checkWeighing(ok, 2.99)).toEqual({ ok: true, grams: 1230 });
-    expect(checkWeighing({ ...ok, status: "simulated" }, 2.99)).toEqual({ ok: true, grams: 1230 });
+    expect(checkWeighing({ ...ok, status: "simulated" }, 2.99, { simulator: true })).toEqual({ ok: true, grams: 1230 });
+  });
+
+  it("never accepts a simulated weight unless the simulator is switched on", () => {
+    const simulated: WeighingInput = { ...ok, status: "simulated" };
+    for (const check of [checkWeighing(simulated, 2.99), checkScaleWeight(simulated, { simulator: false })]) {
+      expect(check).toEqual({ ok: false, problem: "simulator-off", message: "El simulador está apagado: pesa en la balanza" });
+    }
   });
 
   it.each([
@@ -156,6 +163,13 @@ describe("checkWeighing", () => {
     const r = checkWeighing(ok, 0);
     expect(r.ok ? null : r.problem).toBe("no-price");
   });
+
+  it("refuses a weight so small that the line would come to 0,00 €", () => {
+    expect(checkWeighing({ ...ok, grams: 5 }, 0.99)).toEqual({ ok: false, problem: "no-amount", message: "Muy poco peso: saldría a 0,00 €" });
+    expect(checkWeighing({ ...ok, grams: 6 }, 0.99)).toEqual({ ok: true, grams: 6 });
+    // Waste has no price: any gram counts.
+    expect(checkScaleWeight({ ...ok, grams: 1 })).toEqual({ ok: true, grams: 1 });
+  });
 });
 
 describe("checkScaleWeight (merma)", () => {
@@ -177,5 +191,33 @@ describe("checkScaleWeight (merma)", () => {
   ])("rejects %o with %s", (input, problem) => {
     const r = checkScaleWeight(input);
     expect(r.ok ? null : r.problem).toBe(problem);
+  });
+});
+
+describe("a weight typed in kilos (merma without a live scale)", () => {
+  it.each([
+    ["0,350", 350],
+    ["0.350", 350],
+    ["1", 1000],
+    ["12,5", 12_500],
+    [" 0,001 ", 1],
+    ["100", 100_000],
+  ])("accepts %j as %i g", (raw, grams) => {
+    expect(parseTypedWeight(raw)).toEqual({ ok: true, grams });
+  });
+
+  it.each(["", "0", "0,000", "-1", "100,001", "1.000,5", "0,0005", "dos", "1,2,3"])("refuses %j with a reason", (raw) => {
+    const result = parseTypedWeight(raw);
+    expect(result.ok ? "" : result.message).not.toBe("");
+    expect(result.ok).toBe(false);
+  });
+
+  it("is offered only when there is no live reading to use", () => {
+    const reading: WeighingInput = { status: "connected", grams: 0, stable: true, overload: false, stale: false };
+    expect(isScaleUnavailable(checkScaleWeight({ ...reading, status: "idle" }))).toBe(true);
+    expect(isScaleUnavailable(checkScaleWeight({ ...reading, stale: true }))).toBe(true);
+    expect(isScaleUnavailable(checkScaleWeight({ ...reading, status: "simulated" }))).toBe(true);
+    expect(isScaleUnavailable(checkScaleWeight(reading))).toBe(false);
+    expect(isScaleUnavailable(checkScaleWeight({ ...reading, grams: 500, stable: false }))).toBe(false);
   });
 });

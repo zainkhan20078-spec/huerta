@@ -1,11 +1,12 @@
 "use client";
 
-import { Settings, SlidersHorizontal, Usb } from "lucide-react";
+import { LoaderCircle, Settings, SlidersHorizontal, Usb } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
 import { TONE_CLASSES, type Tone } from "@/components/ui/tones";
 import { useScaleSnapshot } from "@/hooks/useSerialScale";
 import { cn } from "@/lib/cn";
+import { useFeature } from "@/lib/features/client";
 import type { ScaleController } from "@/lib/scale/controller";
 import type { ScaleSnapshot } from "@/lib/scale/types";
 
@@ -27,26 +28,49 @@ export function scaleStatusText(scale: Pick<ScaleSnapshot, "status" | "error" | 
   }
 }
 
+/** "Balanza conectada" switched off: the till neither searches for a scale nor shows its state. */
+export const SCALE_OFF_STATUS: { text: string; tone: Tone } = { text: "Balanza apagada en Funciones", tone: "neutral" };
+
 /**
  * Top-bar scale status, the one action the current state needs, and the settings button.
- * "Conectar balanza" is secondary: "Cobrar" stays the till's only green action.
+ * "Conectar balanza" is secondary: "Cobrar" stays the till's only green action. Phones show the
+ * actions as icon keys with the same names.
  */
-export function ScaleControls({ controller, onOpenSettings }: { controller: ScaleController; onOpenSettings: () => void }) {
+export function ScaleControls({ controller, onOpenSettings, demo = false }: { controller: ScaleController; onOpenSettings: () => void; demo?: boolean }) {
   const scale = useScaleSnapshot(controller);
-  const status = scaleStatusText(scale);
-  const needsConnect = scale.status === "idle" || scale.status === "error" || scale.status === "connecting";
+  const serialOn = useFeature("scale");
+  const simulatorOn = useFeature("scale_simulator");
+  const status = serialOn || scale.status === "simulated" ? scaleStatusText(scale) : SCALE_OFF_STATUS;
+  // The demo's simulator is not something to look at; a real shop's is.
+  if (demo && scale.status === "simulated") status.tone = "neutral";
+  const needsConnect = serialOn && (scale.status === "idle" || scale.status === "error" || scale.status === "connecting");
+  const connecting = scale.status === "connecting";
   return (
     <div className="flex items-center gap-2">
-      <p className={cn("hidden max-w-56 text-sm font-semibold leading-tight xl:block", TONE_CLASSES[status.tone].text)}>{status.text}</p>
+      <p className={cn("hidden max-w-56 text-sm leading-tight font-semibold xl:block low:hidden", TONE_CLASSES[status.tone].text)}>{status.text}</p>
       {needsConnect && (
-        <Button icon={<Usb className="size-6 text-warn" aria-hidden />} loading={scale.status === "connecting"} onClick={controller.connect}>
-          Conectar balanza
-        </Button>
+        <>
+          <Button icon={<Usb className="size-6 text-warn" aria-hidden />} loading={connecting} onClick={controller.connect} className="max-sm:hidden low:hidden">
+            Conectar balanza
+          </Button>
+          <IconButton
+            label="Conectar balanza"
+            variant="secondary"
+            icon={connecting ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden /> : <Usb className="text-warn" aria-hidden />}
+            disabled={connecting}
+            aria-busy={connecting || undefined}
+            onClick={controller.connect}
+            className="sm:hidden low:inline-flex"
+          />
+        </>
       )}
-      {scale.status === "unsupported" && (
-        <Button icon={<SlidersHorizontal className="size-6" aria-hidden />} onClick={controller.enableSimulation}>
-          Usar simulador
-        </Button>
+      {simulatorOn && scale.status !== "simulated" && (scale.status === "unsupported" || !serialOn) && (
+        <>
+          <Button icon={<SlidersHorizontal className="size-6" aria-hidden />} onClick={controller.enableSimulation} className="max-sm:hidden low:hidden">
+            Usar simulador
+          </Button>
+          <IconButton label="Usar simulador" variant="secondary" icon={<SlidersHorizontal aria-hidden />} onClick={controller.enableSimulation} className="sm:hidden low:inline-flex" />
+        </>
       )}
       <IconButton label="Ajustes de la balanza" variant="secondary" icon={<Settings aria-hidden />} onClick={onOpenSettings} />
     </div>

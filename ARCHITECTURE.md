@@ -2,7 +2,8 @@
 
 Till, stock and supplier-invoice system for **3 shops in Zaragoza** (Shop 1, Shop 2, Shop 3):
 AI-assisted wholesale unloading, owner price review, touchscreen POS with a serial scale,
-inter-shop transfers approved from Telegram/WhatsApp, nightly reports and a 04:30 buying advisor.
+inter-shop transfers approved from Telegram/WhatsApp, the day close, nightly reports, and buying advice
+(on screen and at 04:30).
 The owner's brief is [docs/SPEC.md](docs/SPEC.md).
 
 This document is for the people who maintain the code: how it is organised, the rules every
@@ -40,7 +41,8 @@ When the code and this file disagree, fix whichever is wrong in the same change.
 - `next dev` writes to `.next/dev`, so `next build` can run next to it, but only one `next dev` per folder.
 
 **Rules (every change):**
-1. **Zero `any`** (explicit or `as any`). Use `unknown` + Zod. No `@ts-ignore`/`@ts-expect-error`/`eslint-disable`.
+1. **Zero `any`** (explicit or `as any`). Use `unknown` + Zod. No `@ts-ignore`/`@ts-expect-error`/`eslint-disable`, but
+   for `no-require-imports` on a `require()` behind `process.env.PUBLIC_DEMO === "1"`, which keeps a module out of a shop's build (§10).
 2. **Parse once at the boundary.** Every mutation input is Zod-validated (`parseInput`/`parseBody`);
    every database, RPC, Realtime and AI value is Zod-parsed when it arrives (`readRows`, `callRpc`, `DbNum`).
 3. Never read `process.env` at module top level: use the lazy getters in `src/lib/env.ts`.
@@ -51,9 +53,12 @@ When the code and this file disagree, fix whichever is wrong in the same change.
    The browser never writes to Supabase.
 5. Money and weight math only through `src/lib/money.ts` (integer sub-units, half-up). Grams are integers everywhere.
 6. Business dates are **Europe/Madrid** days (`src/lib/time.ts`; SQL: `(ts AT TIME ZONE 'Europe/Madrid')::date`).
-7. User-facing text in **Spanish**, except strings the spec quotes verbatim (kept as written: "Scan Facturas",
-   "Scan Crates (Descarga)", "Approve & Push to All 3 Cajas", "Detected … crates of …", "+ Add Manual Item",
-   "Stock Otras Tiendas", "Pedir Traspaso", "Cobrar", "OFERTA", status pill texts).
+7. User-facing text in plain **Spanish**, sentence case, one name per action. "Caja" is a crate or one
+   till ("Caja Tienda 1"); the three tills together are "tiendas". The spec's English labels are now:
+   "Escanear facturas", "Escanear cajas", "Publicar en las 3 tiendas", "¿Cuántas cajas de …?" + "¿En qué
+   tienda descargas?", "Añadir a mano", "Otras tiendas", "Pedir traspaso", "Margen sobre coste (%)",
+   "Precio de venta (€/kg)"; "Cobrar" and "OFERTA" are unchanged. Bot messages and reports keep their
+   own wording.
 8. **One rhythm per kind of work.** Route handlers use `route()`, server actions `action()`, the browser
    `requestJson()` / `useMutation()` (§4, §7). Expected failures are thrown as `AppError`; nothing returns error objects.
 9. **One logger: `src/lib/log.ts`** (§4.5). Nothing else in `src/` calls `console.*` (ESLint `no-console`
@@ -67,15 +72,17 @@ When the code and this file disagree, fix whichever is wrong in the same change.
 ```
 src/app/                      pages and layouts (App Router)
   page.tsx, login/            launcher, PIN sign-in (login/actions.ts: loginWithPin)
-  pos/[shopId]/               the till (page, error, loading); pos/layout.tsx turns pinch-zoom off
-  admin/                      owner dashboard and unloading/pricing (actions.ts, unloading/actions.ts)
+  pos/[shopId]/               the till (page, error, loading)
+  admin/                      owner dashboard, unloading/pricing (actions.ts, unloading/actions.ts), the day
+                              close (cierre/), what to buy (compra/) and the switches (ajustes/)
   api/                        route handlers (§4.6), all through route()
   error.tsx, global-error.tsx, not-found.tsx
 src/instrumentation.ts        production env check at start; onRequestError logging
 src/proxy.ts                  optimistic access gate (§5)
 src/components/ui/            design-system primitives (§8.2)
 src/components/product/       ProductTile, CategoryIcon (shared by till and owner screens)
-src/components/pos/, admin/   screens of each module
+src/components/pos/, admin/   screens of each module (admin/ holds day-close/, purchase/ and settings/ too)
+src/components/demo/          what only the demos show: the strip, "Empezar de nuevo", the English help lines
 src/hooks/                    client hooks (§7.3): useMutation, useTransient, useSaleQueue, useCheckout,
                               useSpoilageMode, useLiveCatalog, useSerialScale / useScaleSnapshot
 src/lib/                      shared and server code
@@ -88,14 +95,22 @@ src/lib/                      shared and server code
   ai/, storage/               Gemini extraction, crate analysis, uploads and file sniffing
   pos/, offline/, scale/, audio/   till logic, offline sale queue, serial scale, chime
   admin/                      owner-screen queries and pricing
-  bot/, notifications/, reports/, forecast/   owner bot, transfer alerts, nightly report, buying advisor, cron runner
-  demo/                       local demo backend (docs/DEMO.md); never active in production
+  day-close/, purchase/       /admin/cierre and /admin/compra: loader, pure view model, CSV
+  features/                   the switches of "Funciones": registry, rules, server and client helpers (§4.9)
+  bot/, notifications/, reports/, forecast/   owner bot, transfer alerts, nightly report, buying advice (message and /admin/compra), cron runner
+  demo/                       local demo backend (docs/DEMO.md); its route answers 404 in production
+  public-demo/                the hosted demo (§10); not in a shop's build
 supabase/migrations/          the schema (frozen baseline + later files), supabase/seed.sql (demo only)
 supabase/local-stubs.sql      Supabase stand-ins for local copies (SQL tests, types, demo); never pushed
-scripts/                      gen-db-types.mjs, demo-reset.mjs, lib/schema.mjs (schemaScripts(): stubs + migrations)
-tests/                        Vitest: api/, app/, auth/, lib/, pos/, admin/, ai/, automation/, sql/, demo/, ops/
-e2e/                          Playwright suite against the demo backend (§9; support/ holds the fixtures)
-.github/workflows/            CI (ci.yml) and e2e (e2e.yml)
+supabase/demo/                the public demo's invented shop and settable clock (§10); never run on a real project
+scripts/                      gen-db-types.mjs, demo-reset.mjs, lib/schema.mjs (schemaScripts(): stubs + migrations),
+                              build-public-demo.mjs, serve-public-demo.mjs, check-build.mjs (§10), check-calendar.mjs
+design/demo-artwork/          the source of the product pictures of the demos (its STYLE.md says how to draw one)
+tests/                        Vitest: api/, app/, auth/, lib/, pos/, admin/, ai/, automation/, features/, ui/, ops/,
+                              sql/, demo/, public-demo/; support/ holds the shared helpers, load/ the simulations (§9)
+e2e/                          Playwright suite against the demo backend (§9; support/ holds the fixtures);
+                              public-demo/ is the hosted demo's own (§10)
+.github/workflows/            CI (ci.yml), e2e (e2e.yml) and the weekly holiday-calendar check (calendar.yml)
 ```
 
 ---
@@ -177,6 +192,10 @@ AI failures come from `aiAppError()` (`src/lib/ai/errors.ts`): 504 `AI_TIMEOUT`,
 ### 4.4 Database access (`src/lib/supabase/`)
 - `getServiceClient()` (server only, bypasses RLS): queries abort after 8 s, any request (Storage
   included) after 15 s. Bucket names only from `STORAGE_BUCKETS`.
+- **No answer is not a refusal.** The database may finish after those 8 s. A write is safe to ask for again only when
+  the database does it once however often it is asked (sales, waste, manual items and transfers by their id): the till's
+  queue asks until it hears, and `decideTransfer()` (`src/lib/admin/decide-transfer.ts`) asks once more, so an approval that
+  went through is never told as a failure. When nobody knows, the screen says so.
 - Reads: `readRows(source, schema, await query)` returns the parsed rows or throws `DbError`.
   Single row: `schema.nullable()` + `.maybeSingle()`; `null` means not found (throw a 404 `AppError`).
 - RPCs: `callRpc(db, fn, args, schema)` (§3.6). Use `z.unknown()` for void functions.
@@ -206,10 +225,10 @@ parks 4xx sales and retries 5xx ones.
 
 | Route | Auth | Request | Answer |
 |---|---|---|---|
-| `POST /api/pos/sales` | staff of the shop / owner | `RecordSaleRequest` | 200 `RecordSaleResponse` (`duplicate: true` on replays). 404 `SHOP_NOT_FOUND`/`UNKNOWN_PRODUCT`, 409 `SALE_ID_CONFLICT`, 422 `SALE_TOO_OLD`/`INVALID_PAYLOAD` |
+| `POST /api/pos/sales` | staff of the shop / owner | `RecordSaleRequest` | 200 `RecordSaleResponse` (`duplicate: true` on replays). 400 for a sale that comes to 0,00 € (`NewSaleSchema`). 404 `SHOP_NOT_FOUND`/`UNKNOWN_PRODUCT`, 409 `SALE_ID_CONFLICT`, 422 `SALE_TOO_OLD`/`INVALID_PAYLOAD` |
 | `POST /api/pos/spoilage` | staff of the shop / owner | `{ event_id uuid, shop_id, product_id uuid, grams int 1..100000, note? ≤ 200 }` | 201 `{ ledger_id, duplicate, remaining_grams }`; 200 when `duplicate`. 404 `SHOP_NOT_FOUND`/`UNKNOWN_PRODUCT`, 409 `SPOILAGE_ID_CONFLICT`, 422 `INVALID_PAYLOAD` |
 | `POST /api/pos/transfers` | staff of `to_shop_id` / owner | `TransferRequestInput` (1..`MAX_CRATES_PER_TRANSFER` = 50 crates) | 201 `{ transfer, duplicate: false, notification }`; 200 for a double-tap replay (not notified again). 404 `SHOP_NOT_FOUND`/`UNKNOWN_PRODUCT`, 422 `INVALID_PAYLOAD` |
-| `GET /api/pos/inventory` | any session | — | `{ products, inventory, max_ledger_id, transfers }` (polling fallback and reconciliation; one `inventory_snapshot()`) |
+| `GET /api/pos/inventory` | any session | — | `{ products, inventory, max_ledger_id, transfers, features? }` (polling fallback and reconciliation; one `till_snapshot()`, which carries the switches) |
 | `POST /api/ai/parse-invoices` | owner | multipart `files`: jpeg, png, webp, heic, heif or pdf, ≤ `UPLOAD_LIMITS.bytesPerFile` (4 MB) each, and per request at most `filesPerRequest` (8) files and `bytesPerRequest` (4 MB). The browser (`uploadBatches`/`parseInvoices`, `src/lib/client/ai-api.ts`) splits a bigger selection into such requests, sends them one after another and merges the answers | 200 `ParseInvoicesResponse` (per-file `errors[]`). 413 `PAYLOAD_TOO_LARGE` "Demasiados datos en un envío (máximo 4 MB)…", 422 `NO_READABLE_INVOICES`, AI errors (§4.3) |
 | `POST /api/ai/analyze-crate-photo` | owner | multipart `photo` (1 image ≤ 4 MB) and optional `invoice_line_ids` (JSON array of uuids: the drafts plus the published lines with crates left). Absent, empty or longer than `MAX_DRAFT_CANDIDATES` (200, `contracts.ts`): the server's default set, every draft plus the lines published in the last 7 days with crates left. At most `MAX_DRAFT_CANDIDATES` candidates either way | 200 `AnalyzeCratePhotoResponse`. 413 `FILE_TOO_LARGE`, 422 `UNREADABLE_PHOTO` (Spanish reason), 409 `NO_DRAFT_LINES`, AI errors. It never writes `proposed_image_url`: `confirmUnloading` attaches the crop |
 | `POST /api/notifications/transfer-request` | session (owner, or staff of the requesting shop) or `Bearer INTERNAL_API_SECRET` | `{ transfer_id }` | 200 `{ delivered, channel, error? }` (also when no bot is configured: `delivered: false, channel: "none", error: "NOT_CONFIGURED"`); 502 with the same body when the provider failed. 404 `TRANSFER_NOT_FOUND`, 409 `TRANSFER_NOT_PENDING`, 500 `NOTIFY_FAILED` |
@@ -226,6 +245,9 @@ multipart overhead. Server actions accept 1 MB.
 ### 4.7 Server actions (owner only unless noted)
 `src/app/admin/unloading/actions.ts`: `confirmUnloading`, `undoUnloading`, `publishDrafts`,
 `createManualItem`. `src/app/admin/actions.ts`: `approveTransfer`, `rejectTransfer`.
+`src/app/admin/ajustes/actions.ts`: `changeFeatureSwitches`, `restoreFeatureDefaults`.
+`src/components/admin/day-close/actions.ts`: `markShopNotOpened`, `restartShopStock`.
+`src/components/admin/settings/actions.ts`: `saveClosingDays`.
 `src/app/login/actions.ts`: `loginWithPin` (public). All Zod-validated with the schemas in `contracts.ts`.
 
 ### 4.8 Owner notification contract (`src/lib/notifications/transfer.ts`)
@@ -239,6 +261,38 @@ notificationSummary(result: NotifyResult): { delivered: boolean; channel: "teleg
 ```
 `POST /api/pos/transfers` calls it right after creating the pending transfer; a failed alert is
 reported in `notification`, never as a failed request.
+
+### 4.9 Feature switches ("Funciones", `/admin/ajustes`)
+Every feature the owner can switch is one entry in `src/lib/features/registry.ts` (name, one Spanish sentence,
+group, default, per shop, `requires`, `locked`, warnings, keep-one rule). The menu, the storage (overrides
+only, DATABASE.md §3), the tills and the change history read the entry. **To add a feature**, add the entry
+and guard its call sites:
+
+```ts
+// src/lib/features/registry.ts
+loyalty_points: { name: "Puntos", description: "Suma puntos a cada venta; apagado, no se suman.", group: "caja", defaultOn: true, perShop: true, affectsTills: true },
+// route or action: 403 FEATURE_OFF when off
+await requireFeature("loyalty_points", shopId);
+// job or message
+if (await featureOn("loyalty_points")) …
+// component under a <FeaturesProvider>
+const on = useFeature("loyalty_points");
+// scheduled job: { name, feature: "loyalty_points", compute }
+```
+
+- Off is enforced on the server and only hides on screen; nothing is deleted.
+- `POST /api/pos/sales` never reads the switches: a sale made or queued offline is always accepted.
+- Reading never fails: the last switches the server read, then the registry defaults. A till also remembers
+  the last ones it received, and applies a change only between tickets.
+- An installation's own defaults are `baseline` rows in its database, so the app and the functions of the
+  database (a transfer never takes a shop below zero while its till is on) go by the same switches. The two demos
+  store theirs like any shop: `supabase/seed.sql`, `supabase/demo/catalogue.sql`.
+- The scale simulator is off unless the owner switches it on, except in those demos. A simulated weight is refused where weights are accepted
+  (`checkScaleWeight`); the server cannot tell a simulated sale from a real one.
+- `src/lib/features/server.ts` is the only reader and writer. The public demo uses the same tables, in each
+  visitor's own copy of the shop (§10).
+- The weekly closing days are edited in "Funciones" too: the day close and the buying screen need them, and
+  either can be switched off.
 
 ---
 
@@ -291,7 +345,7 @@ reported in `notification`, never as a failed request.
 - **`next.config.ts`**: security headers (including a report-only Content-Security-Policy built from
   `NEXT_PUBLIC_SUPABASE_URL`, docs/OPERATIONS.md §7), the image allow-list (only this project's public
   `product-images` bucket, and none for a plain-http project such as the demo, §8.3), server-action body
-  limit, and the trace exclusion that keeps PGlite out of the demo route's function.
+  limit, whether this build is a shop or the public demo, and which files its functions get (§10).
 - **`vercel.json`**: region `fra1` and the cron schedules (docs/AUTOMATION.md §4).
 
 ---
@@ -332,44 +386,60 @@ reported in `notification`, never as a failed request.
 
 ## 8. Design system (touchscreen POS standard)
 
-### 8.1 Palette and rules
-- Palette (tokens in `globals.css`): canvas `#F4F4F5` (`bg-canvas`), cards `#FFFFFF` (`bg-surface`),
-  borders `1px solid #E4E4E7` (`border-line`), primary actions `#15803D` (`bg-primary`), alerts
-  `#DC2626` (`text-alert`/`bg-alert`), ink `#18181B`, muted `#52525B`, warning (offline) `#B45309`.
-- **Type scale** (`@theme` in `globals.css`, which names the role of each step): the only font sizes.
-  Tailwind's defaults are cleared (`--text-*: initial`), so `text-xs` or `text-5xl` generate nothing.
-  Steps: `text-sm` (14 px, the floor), `text-base`, `text-lg` (till body copy), `text-xl`, `text-2xl`,
-  `text-3xl`, `text-4xl`, and the till readouts `text-readout` (48 px: ticket total, live weight) and
-  `text-readout-lg` (60 px: live weight from `lg` up). Weight follows the role, not the size:
-  `font-bold` for headings and figures, `font-semibold` for controls and labels, none for body copy.
-- **Forbidden:** gradients, glassmorphism / `backdrop-blur`, decorative emojis, `hover:`-dependent UI
-  (no hover-only affordances, no tooltips), native `<select>`/dropdowns, decorative shadows, dark mode,
-  **text smaller than `text-sm` and arbitrary font sizes** (`text-[13px]`).
-- **Required:** `num` (or `tabular-nums`) on **every** weight, price, percentage and counter;
-  `lucide-react` icons on buttons and navigation; at least **64 px** height on every action (`min-h-16`;
-  the primitives comply); press feedback `active:scale-[0.98]`; segmented controls instead of
-  dropdowns; steppers for counts.
-- Status colours come from `src/components/ui/tones.ts` (`Tone`, `TONE_CLASSES`, `toneClass`), never
-  from local maps.
+One idea: Huerta shows its sums. On the till the price card is loud; on the owner's screens the day's
+sum is loud; everything else is quiet. Nothing moves under a finger.
+
+### 8.1 Palette, type and rules
+- Tokens in `globals.css`: canvas `#F4F4F5`, cards white, lines `#E4E4E7` (decorative), ink `#18181B`,
+  muted `#52525B`, field borders `#8A8A93`, key edge `#CFCFD4`, price card and day sum `#1F2623`
+  (`bg-pizarra`, unit in `text-tiza`), OFERTA `#FFD21F` (`bg-cartel`), green `#15803D`, red `#DC2626`
+  (text `#B91C1C`), amber text `#92400E` on `#FEF3C7`.
+- **Colour is state.** Green the next step or confirmed; red impossible, rejected or delete; amber
+  needs a look, nothing lost; yellow OFERTA only. Normal has no colour: a sold-out tile is grey with a
+  muted "Sin stock" (the till still sells it). Categories have no colour.
+- **Type** is Archivo with its width axis: normal width for the interface, *cartel* (the `cartel`
+  utility, 75 % and weight 800) for prices, the weight, totals and names on tiles and shop keys.
+- **Type scale** (`@theme`, `--text-*: initial`, checked by `tests/ui/type-scale.test.ts`): `text-sm`
+  (14/20, the floor), `text-base` (16/24), `text-lg` (18/24: keys, navigation, ticket lines),
+  `text-xl` (20/28: h2, tile names), `text-2xl` (24/32: h1 on phones), `text-3xl` (30/36: h1, price),
+  `text-4xl`, `text-readout` (56) and `text-readout-lg` (64: the scale).
+- **One left edge per page:** 24 px from `lg`, 16 px below. Only dialogs and the PIN pad are centred.
+- **Radius by role:** 4 price card and tag, 8 panel and tile, 10 key, 16 dialog. Keys that act now
+  have a 2 px lower edge (primary 3 px) that goes while pressed; a chooser is flat and joined, the
+  selected part ink (red for "Merma"). One green key per view at most.
+- At least **64 px** both ways for every action, no hover-only affordance, no sideways scroll at
+  390 px, `num` on every figure, press `scale .98` for 75 ms (none with reduced motion).
+- **Forbidden:** gradients, glass, shadows under still things, coloured stripes, decorative icons,
+  cards in cards, floating centred pages, "Shop 1" (a shop without a name is "Tienda 1" on screen).
 
 ### 8.2 Primitives (`src/components/ui/`)
-`Button` (+ `buttonClass`), `ButtonLink` (a button-looking `next/link`), `IconButton` (64 px square,
-required `label`), `Badge` / `PromoBadge` / `StatusPill`, `Card` (`tone='alert'` for an invalid card),
-`Notice`, `ErrorNotice` (shows "Introducir PIN" for session errors when given `signInHref`), `Toast`
-(with `useTransient`; required `placement`: `"bottom"` on the till so the live weight readout stays
-visible, `"below-header"` on owner screens so the tabs and the fixed Publicar bar stay clear), `Modal` (sizes md/lg/xl; full-width sheet on phones), `SegmentedControl`
-(+ `segmentGroupClass` / `segmentClass`), `TextField`, `NumberStepper` (`unit` is a fixed text such as
-"kg" or a `CountWords` such as `CRATE_WORDS`, which agrees with the number: "1 caja", "2 cajas"; the stepper keeps one width as the word changes),
-`Toggle`, `PinPad`, `Spinner`, `ErrorScreen`. Product visuals: `src/components/product/ProductTile` and
-`CategoryIcon`.
+`Button` (+ `buttonClass`; worded keys are at least 96 px wide), `ButtonLink`, `IconButton`,
+`Badge` / `PromoBadge` / `StatusPill` (muted words while all is well), `BrandMark` (the "La coma"
+wordmark; icons in `src/app/icon.svg`, `apple-icon.png`, `manifest.ts`), `Card`, `Notice`,
+`ErrorNotice`, `Toast` (ink, on the page's left edge, at most 560 px, `TOAST_MS`; placements
+`bottom`, `ticket-header`, `owner`), `Modal`, `SegmentedControl` (joined; `tone: "danger"` option),
+`TextField`, `NumberStepper`, `Toggle`, `PinPad` (circles or a message in one 48 px row, a slot for
+"Volver"), `Spinner`, `Blank` (loading placeholder at final size), `ErrorScreen`.
+`cn()` does **not** resolve Tailwind conflicts: change a primitive with its variant props.
 
-`cn()` joins classes but does **not** resolve Tailwind conflicts: change a primitive's look with its
-variant props; `className` is for layout only (margin, width, grid placement, `shrink-0`, padding on `Card`).
-
-### 8.3 POS cards and product images
-- POS product cards are **4:3** (`ProductTile size="card"`): with a photo, a dark scrim band with the
-  name and the `€/kg` price in `text-xl font-bold` (20 px); without a photo, the category tint, the
-  name and a solid `bg-ink` price band. `OFERTA` is `<PromoBadge />` when `is_promo`.
+### 8.3 Entrance and till
+- **Launcher and PIN** (`src/app/page.tsx`, `login/`, `entrance-styles.ts`): wordmark, shops and the
+  manager's keys on one edge. In the public demo each shop is a crate with its seasonal picture
+  (`src/lib/public-demo/entrance.ts`; the ground colour names the shop all year) and the PIN screen
+  shows the same crate and one green key with the published PIN. A real shop has the same keys in
+  white. A shop with its till off says "Vende en la balanza"; a switched-off owner screen has no key.
+  The demo's launcher ends with a quiet "Empezar de nuevo" (`components/demo/RestartDemo.tsx`), which asks first.
+- **Demo:** a 32 px strip on every screen (`components/demo/DemoBanner.tsx`, height in `--demo-strip`);
+  the till shows a tag beside the shop's name instead, and no simulator warning (real shops keep it).
+- **Till:** Venta, Otras tiendas and Merma in one chooser; one status, the worst first (session, sales
+  refused, offline, stock not refreshing, fine). Tabs (`components/pos/sale-tabs.ts`): "Más vendidos"
+  first (the 24 most sold in the previous seven days, fixed for the visit; the first twelve on the
+  first screen), Fruta, Verdura, Hortaliza, "Secos y otros", Ofertas, Todo; long lists offer "A–Z".
+  Choosing a tab goes back to the top. "Otras tiendas" has the same tabs, a search over every
+  product, and no simulator; rows this shop is short of and another has come first.
+- **Tiles** are 4:3 plus one 32 px line, all one height: the price card bottom left, the name in that
+  line (photo tiles) or above the price card (without one), the stock only under one crate.
+- **Ticket:** × on the left, the whole name, amounts, total and "Cobrar" on one edge.
 - Only https public objects of **this project's `product-images` bucket** (the host of
   `NEXT_PUBLIC_SUPABASE_URL`) are optimised by `/_next/image` (`isOptimizableProductImage` in
   `src/lib/images.ts`, mirrored by `images.remotePatterns` in `next.config.ts` and checked by
@@ -383,11 +453,17 @@ rule (`Intl.PluralRules`): `formatCount(n, CRATE_WORDS)` → "1 caja" / "2 cajas
 for the noun alone; the words are a `CountWords` (`{ one, other }`, e.g. `CRATE_WORDS`).
 `parseDecimalInput` rejects grouped input, so never pre-fill an input with a formatted value ≥ 1000.
 
-### 8.5 Error and loading screens
+Screens round for reading at a glance; bot messages and reports keep the exact forms above.
+`formatStockKg` (stock and intake: "3,8 kg", "39 kg"), `formatCratesCount` ("2 cajas", "0,8 cajas"),
+`formatPercentWhole` (margins) and `formatPriceNumber` (the price card). The scale, the ticket and
+merma always show grams (`formatKg`). "Otras tiendas" shows crates with one decimal and grams under them.
+
+### 8.5 Error, empty and loading screens
 Boundaries: root `not-found.tsx`, `error.tsx`, `global-error.tsx`; `pos/[shopId]/error.tsx` and
-`loading.tsx`; `admin/error.tsx` and `loading.tsx`. Every error screen is `<ErrorScreen>` (it shows only
-the digest as "Ref.", logged by `onRequestError`), every loading state `<Spinner label="Cargando…" />`.
-Only `/pos/*` disables pinch-zoom (`src/app/pos/layout.tsx`).
+`loading.tsx`; `admin/error.tsx` and `loading.tsx`. `<ErrorScreen>`: on the left edge, what failed,
+what is safe, one key; no codes (`onRequestError` logs the digest). Loading draws the real frame with
+`<Blank>` at final size; empty states are one muted sentence where the content would start.
+Every screen allows pinch-zoom; `touch-action: manipulation` stops double-tap zoom on the till.
 
 ---
 
@@ -395,7 +471,8 @@ Only `/pos/*` disables pinch-zoom (`src/app/pos/layout.tsx`).
 
 - `npm run check` is the gate, locally and in CI (`.github/workflows/ci.yml`, Node 24): `typecheck`,
   `lint` (0 warnings), `test` (Vitest), `db:types:check`, `build` with no env vars. CI also checks
-  that PGlite stays out of the demo route's trace, and that pull requests only add migrations.
+  that a shop's build has nothing of the public demo in it, builds and tests that demo on Linux (§10),
+  and checks that pull requests only add migrations.
 - `npm run test:e2e`: Playwright against the demo backend. On a laptop it reuses (or starts) the
   `npm run dev:demo` server and writes to its `.demo/` data, in the installed Microsoft Edge; CI
   (`.github/workflows/e2e.yml`) starts its own server on a throwaway data folder, in Chromium
@@ -412,3 +489,83 @@ Only `/pos/*` disables pinch-zoom (`src/app/pos/layout.tsx`).
 - Pure logic (scale parsing, pricing, forecast, report formatting, bot parsing, signatures, offline
   queue classification) has unit tests. `tests/ops/` covers the health route, instrumentation and the
   platform config.
+- `tests/load/` simulates whole days and many people at once, and compares every figure with a book of its own.
+  Started by hand, against this machine only; neither `npm run check` nor CI nor a build looks at it (`tsconfig.json`,
+  `eslint.config.mjs`). `node tests/load/day/day.mjs` is a day of the three shops and `node tests/load/run.mjs` their
+  rush hours, both on a demo backend they start themselves; after `PUBLIC_DEMO=1 npm run build`,
+  `node tests/load/demo/crowd.mjs` sends visitors to the public demo. The head of each file lists its settings.
+
+---
+
+## 10. The public demo
+
+A hosted copy of the app for strangers ([docs/PUBLIC_DEMO.md](docs/PUBLIC_DEMO.md) is the owner's guide).
+It runs the real screens, routes and SQL, with Postgres in the server's memory (PGlite) and no database,
+key or outside service.
+
+**The build decides.** `PUBLIC_DEMO=1` makes `npm run build` produce the demo: `scripts/build-public-demo.mjs`
+runs the migrations and `supabase/demo/catalogue.sql` into a data folder, `next.config.ts` packs it into every
+function and writes the flag into the code. So:
+
+- a shop's build has none of the demo's code or invented data in it (a few texts of shared screens stay, never
+  shown), and starting it with the flag does nothing. It does know the demo's two published PINs, to refuse them:
+  a shop that uses one does not start (`src/lib/env.ts`), and on Vercel is not even built;
+- the demo's build has no client for a real database, and is not made at all beside any other variable of
+  `.env.example` (`src/lib/public-demo/shop-variables.mjs`). A server that finds one forgets it (`lockdown.ts`).
+
+Everything that decides reads the flag through `src/lib/public-demo/flag.mjs`: spaces and capitals do not matter,
+and a value that is neither yes nor no stops the build. `node scripts/check-build.mjs shop|demo` checks a finished build. Where a module or a value must stay out of a
+shop's build, write `process.env.PUBLIC_DEMO === "1"` out; anywhere else use `isPublicDemo()`.
+
+**A visitor's changes live in the visitor's browser** (`visitor.ts`): the list of database functions they called,
+compressed and signed in two cookies. Every request brings the list, and whichever server answers applies it in a
+transaction that is never committed (`engine.ts`). Applying it twice gives the same rows, because
+`supabase/demo/clock.sql` makes the clock and the random ids follow the change. A new RPC that writes must be added
+to `VISITOR_RPCS`, or its change is lost at once.
+
+- The browser keeps the last answer. Of two changes made at the same instant in two tabs one is lost, whole, and
+  the next load or poll shows the shop without it.
+- A full list forgets its oldest sales and waste first; with none left the RPC fails with `DEMO_FULL` (422). It is
+  full when the cookie is, or when it would take a server too long to apply (`costOf`, some 0.2 s).
+- A cookie that was signed but cannot be read counts as no changes.
+
+**All visitors of a server share one database and one thread** (`DemoShop` in `engine.ts`;
+`tests/public-demo/attack.test.ts` holds what an attack found):
+
+- Requests wait in one queue in which internet addresses take turns (`x-forwarded-for`, which Vercel writes itself),
+  so a flood from one address holds up that address. The next turn goes to whoever was served or came longest ago.
+  (The address is known only while a request waits, and another proxy in front of Vercel would hide it.) At most 300 wait. One more, and the newest of the address with
+  most waiting hears `DEMO_BUSY` (503) at once: the till sends it again, the screens explain it. There is no limit in
+  seconds, because that turns ordinary visitors away from a slow server.
+- Each upload route takes four photos at a time (`uploads.ts`) and answers the rest with `DEMO_BUSY`.
+- A feature switch that cannot be read is an error here, never a default (`src/lib/features/server.ts`).
+- While changes are being applied the open copy belongs to nobody, so a failure half-way never shows one
+  visitor's rows to the next.
+- What undone changes leave behind is cleared away (`vacuum` and `checkpoint`) whenever the log has grown by 16 MB.
+- Only a failure of the database itself replaces it, at most every ten seconds. Whatever is replaced is closed once
+  its last request is answered, because an open one keeps some 100 MB. Never let anything a visitor sends lead there.
+
+**The trade is a pure function of the day** (`trade.ts`, `product-day.ts`): every server invents the same week up to
+this minute and goes on with the clock. A day that is over stays as it was, because nothing in it depends on the day
+it is looked at from; `tests/public-demo/past-days.test.ts` compares every day of the calendar. So give any new event a
+random sequence of its own, and carry nothing over from further back than the last count (`product-day.ts`). The two
+requests of a day can be approved at any hour, and those nobody answers are turned down when the shops open again (an
+approval from before that still counts: end of `supabase/demo/catalogue.sql`). A visitor who switches a till off gets
+no more invented tickets there. After the last day of the holiday calendar it trades on holidays too. The first screens
+do not wait for it: their rows are made by the build (`first-screens.json`), and the shop opens once the first screen
+has been sent (`DemoShell`).
+
+To run it, build it once (PowerShell: `$env:PUBLIC_DEMO = "1"` first, and `Remove-Item Env:PUBLIC_DEMO` after):
+
+```bash
+PUBLIC_DEMO=1 npm run build
+node scripts/serve-public-demo.mjs 3200   # as hosted: only the packed files
+npm run test:demo                         # two such servers and a browser
+PUBLIC_DEMO=1 npm run dev                 # to work on its screens
+```
+
+A test that needs another day or hour takes its `test` from `e2e/public-demo/moments.ts`: a server of its own,
+at that moment. Give a new state of an owner screen such a test: the unit tests draw a page without the split
+between server and browser, so they pass on a page that the built app cannot draw. `tests/app/server-stubs.test.ts`
+finds the usual cause: code drawn on the server that uses a hook, a function or a constant of a "use client" file.
+Before a release, `node tests/load/demo/kinds-of-day.mjs` asks the built demo for every screen on 22 kinds of day.

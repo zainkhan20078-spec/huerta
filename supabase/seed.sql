@@ -17,6 +17,29 @@
 begin;
 
 -- -----------------------------------------------------------------------------
+-- Shops: Spanish demo names (the migration's rows are "Shop 1" to "Shop 3")
+-- -----------------------------------------------------------------------------
+update public.shops set name = 'Tienda ' || id where name like 'Shop %';
+
+-- -----------------------------------------------------------------------------
+-- "Funciones" as this demo starts: Tienda 1 and 2 sell on the tablet, Tienda 3 on its
+-- own scales, and every tablet has the simulated scale. Stored as an installation's own
+-- defaults (the owner's choices win over them), so that the app and the functions of the
+-- database go by the same switches. The tests of an update load this file into a schema that
+-- has no switches yet: there the migration decides, as in a shop that was already selling.
+-- -----------------------------------------------------------------------------
+do $$
+begin
+  if to_regclass('public.feature_settings') is not null then
+    insert into public.feature_settings (key, shop_id, enabled, updated_by, baseline)
+    select d.key, s.id, d.every_shop or s.id <= 2, 'demo', true
+      from public.shops s, (values ('till', false), ('scale_simulator', true)) as d (key, every_shop)
+    on conflict (key, shop_id, baseline) do update set enabled = excluded.enabled, updated_by = excluded.updated_by;
+  end if;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- Suppliers (fictional)
 -- -----------------------------------------------------------------------------
 insert into public.suppliers (id, name, tax_id) values
@@ -57,6 +80,13 @@ values
   -- New product of the draft factura: stays inactive until the owner publishes it.
   ('b1000000-0000-4000-8000-000000000024', 'Caqui Persimon',           'Fruta',         5000,  2.03, false)
 on conflict do nothing;
+
+-- Pictures: public/demo/products/<name>.webp, named by the rule of scripts/build-public-demo.mjs
+-- ("Plátano de Canarias" -> platano-de-canarias). Every product above has its file
+-- (tests/sql/migration.test.ts).
+update public.products p
+   set image_url = '/demo/products/' || trim(both '-' from regexp_replace(translate(lower(p.name), 'áéíóúüñ', 'aeiouun'), '[^a-z0-9]+', '-', 'g')) || '.webp'
+ where p.id::text like 'b1000000-%' and p.image_url is null;
 
 -- -----------------------------------------------------------------------------
 -- PUBLISHED factura (8 days ago), unloaded across the 3 shops, then published.
@@ -244,11 +274,11 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
--- Pending transfer: Shop 1 asks Shop 3 for 2 crates of Tomate Daniela.
+-- Pending transfer: Tienda 1 asks Tienda 3 for 2 crates of Tomate Daniela.
 -- -----------------------------------------------------------------------------
 insert into public.stock_transfers (id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, requested_at, requested_by)
 select 'e1000000-0000-4000-8000-000000000001', 3, 1, p.id, 2, 2 * p.default_crate_weight_grams::bigint,
-       now() - interval '20 minutes', 'Demo · Caja Shop 1'
+       now() - interval '20 minutes', 'Caja Tienda 1'
   from public.products p
  where p.id = 'b1000000-0000-4000-8000-000000000014'
 on conflict do nothing;

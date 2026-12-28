@@ -1,23 +1,23 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Toast } from "@/components/ui/Toast";
+import { Toast, TOAST_MS } from "@/components/ui/Toast";
 import { useTransient } from "@/hooks/useTransient";
 import { computePublishSummary } from "@/lib/admin/publish-summary";
 import type { DraftWorkspaceDto } from "@/lib/admin/types";
+import { cn } from "@/lib/cn";
+import { useFeature } from "@/lib/features/client";
 import { CorrectUnloadingModal } from "./CorrectUnloadingModal";
-import { DraftReviewList } from "./DraftReviewList";
+import { DraftList } from "./DraftList";
 import { ManualItemModal } from "./ManualItemModal";
 import { OpenPublishedList } from "./OpenPublishedList";
 import { PublishBar } from "./PublishBar";
 import { PublishConfirmModal } from "./PublishConfirmModal";
-import { ScanPanel } from "./ScanPanel";
+import { UnloadingHead } from "./UnloadingHead";
 import { useDraftPriceEdits } from "./useDraftPriceEdits";
 
-/** The one modal of the workspace that is open (the crate scan's AssignShopModal lives in ScanPanel). */
+/** The one modal of the workspace that is open (the crate scan's AssignShopModal lives in UnloadingHead). */
 type OpenModal = { kind: "manual" } | { kind: "publish" } | { kind: "correct"; invoiceLineId: string } | null;
-
-const TOAST_MS = 3_500;
 
 /**
  * /admin/unloading client root (§S3): scan facturas and crates, review and edit prices,
@@ -27,6 +27,7 @@ const TOAST_MS = 3_500;
  * unloaded (crate scan) but are neither price cards nor part of the publish summary.
  */
 export function UnloadingWorkspace({ drafts, openPublished, shops }: DraftWorkspaceDto) {
+  const crateScanOn = useFeature("crate_scan");
   const { resolved, setPricing, setPromo } = useDraftPriceEdits(drafts);
   const summary = useMemo(() => computePublishSummary(resolved), [resolved]);
   /** Every line that can receive crates: drafts first, then open published lines. */
@@ -43,23 +44,24 @@ export function UnloadingWorkspace({ drafts, openPublished, shops }: DraftWorksp
   const correctLine = modal?.kind === "correct" ? drafts.find((d) => d.invoice_line_id === modal.invoiceLineId) : undefined;
 
   return (
-    <div className="flex flex-col gap-6 pb-44">
-      <Toast text={toast} onDismiss={clearToast} placement="below-header" />
+    <div className={cn("flex flex-col gap-8", drafts.length > 0 && "pb-24")}>
+      <Toast text={toast} onDismiss={clearToast} placement="owner" />
 
-      <ScanPanel lines={unloadable} shops={shops} primary={drafts.length === 0} onAddManual={() => setModal({ kind: "manual" })} onDone={showToast} />
+      <UnloadingHead lines={unloadable} shops={shops} hasDrafts={drafts.length > 0} onAddManual={() => setModal({ kind: "manual" })} onDone={showToast} />
 
-      {openPublished.length > 0 && <OpenPublishedList lines={openPublished} shops={shops} />}
+      {drafts.length > 0 && (
+        <DraftList
+          drafts={resolved}
+          shops={shops}
+          onPricingChange={setPricing}
+          onPromoChange={setPromo}
+          onCorrect={(invoiceLineId) => setModal({ kind: "correct", invoiceLineId })}
+        />
+      )}
 
-      <DraftReviewList
-        drafts={resolved}
-        shops={shops}
-        hasOpenPublished={openPublished.length > 0}
-        onPricingChange={setPricing}
-        onPromoChange={setPromo}
-        onCorrect={(invoiceLineId) => setModal({ kind: "correct", invoiceLineId })}
-      />
+      {crateScanOn && openPublished.length > 0 && <OpenPublishedList lines={openPublished} shops={shops} />}
 
-      {drafts.length > 0 && <PublishBar count={drafts.length} blocked={summary.blocked.length} onOpen={() => setModal({ kind: "publish" })} />}
+      {drafts.length > 0 && <PublishBar summary={summary} onOpen={() => setModal({ kind: "publish" })} />}
 
       {modal?.kind === "manual" && <ManualItemModal shops={shops} onClose={close} onDone={closeWith} />}
       {modal?.kind === "publish" && <PublishConfirmModal summary={summary} drafts={drafts} shops={shops} onClose={close} onDone={closeWith} />}

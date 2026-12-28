@@ -1,5 +1,7 @@
-import type { z } from "zod";
+import { z } from "zod";
+import { CRATE_WEIGHT_RANGE } from "../crates";
 import { AppError } from "../errors";
+import { formatCratesCount, formatKg, formatStockKg, gramsToCrates } from "../money";
 import type { Database } from "./database.types";
 import { DbError, readRows } from "./read";
 import type { ServiceClient } from "./server";
@@ -19,6 +21,9 @@ import type { ServiceClient } from "./server";
 /** Exactly the codes the migrations raise (tests/lib/supabase/rpc-errors.test.ts checks it). */
 export const RPC_ERROR_CODES = [
   "CRATES_EXCEED_REMAINING",
+  "CRATE_WEIGHT_INVALID",
+  "DAY_HAS_TICKETS",
+  "DAY_NOT_ALLOWED",
   "INVALID_PAYLOAD",
   "INVOICE_LINE_NOT_FOUND",
   "INVOICE_LINE_NOT_PUBLISHED",
@@ -27,11 +32,13 @@ export const RPC_ERROR_CODES = [
   "PIN_ATTEMPT_NOT_FOUND",
   "SALE_ID_CONFLICT",
   "SALE_TOO_OLD",
+  "SETTINGS_CONFLICT",
   "SHOP_NOT_FOUND",
   "SPOILAGE_ID_CONFLICT",
   "TRANSFER_ALREADY_APPROVED",
   "TRANSFER_ALREADY_REJECTED",
   "TRANSFER_ALREADY_RESOLVED",
+  "TRANSFER_EXCEEDS_STOCK",
   "TRANSFER_NOT_FOUND",
   "UNKNOWN_PRODUCT",
   "UNLOADING_ALREADY_POSTED",
@@ -47,35 +54,85 @@ export interface RpcErrorEntry {
 }
 
 export const RPC_ERRORS = {
+  CRATE_WEIGHT_INVALID: { status: 422, message: `El peso por caja tiene que estar ${CRATE_WEIGHT_RANGE}.` },
   CRATES_EXCEED_REMAINING: { status: 422, message: "No quedan tantas cajas pendientes en esa factura. Baja el número de cajas." },
+  DAY_HAS_TICKETS: { status: 409, message: "Ese día tiene tickets: la tienda abrió. Actualiza la pantalla." },
+  DAY_NOT_ALLOWED: { status: 422, message: "Ese día todavía no ha llegado." },
   INVALID_PAYLOAD: { status: 422, message: "Los datos no son válidos. Revísalos e inténtalo de nuevo." },
   INVOICE_LINE_NOT_FOUND: { status: 404, message: "Esa línea de factura ya no existe. Actualiza la pantalla." },
   INVOICE_LINE_NOT_PUBLISHED: { status: 409, message: "Esa línea todavía no está publicada." },
   INVOICE_LINE_PUBLISHED: { status: 409, message: "Esa línea ya está publicada y no se puede cambiar." },
-  LEDGER_APPEND_ONLY: { status: 409, message: "Los movimientos de inventario no se pueden cambiar ni borrar." },
+  LEDGER_APPEND_ONLY: { status: 409, message: "Los movimientos de stock no se pueden cambiar ni borrar." },
   PIN_ATTEMPT_NOT_FOUND: { status: 404, message: "Ese intento de PIN ya no existe. Vuelve a introducir el PIN." },
   SALE_ID_CONFLICT: { status: 409, message: "Este identificador de venta ya existe en otra tienda." },
   SALE_TOO_OLD: { status: 422, message: "La venta tiene más de 30 días y no se puede registrar." },
+  SETTINGS_CONFLICT: { status: 409, message: "Las funciones han cambiado en otro dispositivo. Revísalas y vuelve a intentarlo." },
   SHOP_NOT_FOUND: { status: 404, message: "La tienda no existe o está desactivada." },
   SPOILAGE_ID_CONFLICT: { status: 409, message: "Esta merma ya se registró con otros datos. Vuelve a pesar y regístrala de nuevo." },
   TRANSFER_ALREADY_APPROVED: { status: 409, message: "Ese traspaso ya estaba aprobado." },
   TRANSFER_ALREADY_REJECTED: { status: 409, message: "Ese traspaso ya estaba rechazado." },
   TRANSFER_ALREADY_RESOLVED: { status: 409, message: "Ese traspaso ya está resuelto." },
+  TRANSFER_EXCEEDS_STOCK: { status: 422, message: "La tienda que da no tiene tanto stock." },
   TRANSFER_NOT_FOUND: { status: 404, message: "Esa solicitud de traspaso ya no existe." },
   UNKNOWN_PRODUCT: { status: 404, message: "El producto ya no existe. Actualiza la pantalla." },
-  UNLOADING_ALREADY_POSTED: { status: 409, message: "Esa descarga ya está en el inventario y no se puede deshacer." },
+  UNLOADING_ALREADY_POSTED: { status: 409, message: "Esa descarga ya está en el stock y no se puede deshacer." },
   UNLOADING_EVENT_IMMUTABLE: { status: 409, message: "Esa descarga ya no se puede modificar." },
   UNLOADING_EVENT_NOT_FOUND: { status: 404, message: "Esa descarga ya no existe. Actualiza la pantalla." },
 } as const satisfies Record<RpcErrorCode, RpcErrorEntry>;
+
+/** The figures TRANSFER_EXCEEDS_STOCK carries in its `detail`. */
+export const TransferShortfallSchema = z.object({
+  shop: z.string(),
+  product: z.string(),
+  available_grams: z.number().int(),
+  requested_grams: z.number().int(),
+  crate_grams: z.number().int().positive(),
+});
+export type TransferShortfall = z.infer<typeof TransferShortfallSchema>;
+
+const CrateDetailSchema = z.object({ product: z.string(), crate_grams: z.number() });
+
+/** An amount in crates: "1 caja". */
+function inCrates(grams: number, crateGrams: number): string {
+  return formatCratesCount(gramsToCrates(grams, crateGrams));
+}
+
+/** Codes whose message states figures the database sends as JSON in `detail`. */
+const DETAILED: Partial<Record<RpcErrorCode, (detail: unknown) => string | null>> = {
+  TRANSFER_EXCEEDS_STOCK: (detail) => {
+    const s = TransferShortfallSchema.safeParse(detail).data;
+    if (!s) return null;
+    return `${s.shop} solo tiene ${formatStockKg(s.available_grams)} de ${s.product} (${inCrates(s.available_grams, s.crate_grams)}) y se piden ${formatStockKg(s.requested_grams)} (${inCrates(s.requested_grams, s.crate_grams)}).`;
+  },
+  CRATE_WEIGHT_INVALID: (detail) => {
+    const s = CrateDetailSchema.safeParse(detail).data;
+    if (!s) return null;
+    return `El peso por caja de ${s.product} no puede ser ${formatKg(s.crate_grams)}: una caja pesa ${CRATE_WEIGHT_RANGE}.`;
+  },
+};
+
+function parseDetail(text: string | undefined): unknown {
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
 
 export function isRpcErrorCode(value: string): value is RpcErrorCode {
   return (RPC_ERROR_CODES as readonly string[]).includes(value);
 }
 
-/** AppError for a code the migrations raise, with the status and message of RPC_ERRORS. */
-export function rpcAppError(code: RpcErrorCode): AppError {
+/**
+ * AppError for a code the migrations raise, with the status and message of RPC_ERRORS; a code
+ * with figures (DETAILED) says them when the database sent them, as `details`.
+ */
+export function rpcAppError(code: RpcErrorCode, detailText?: string): AppError {
   const entry: RpcErrorEntry = RPC_ERRORS[code];
-  return new AppError(entry.status, code, entry.message);
+  const detail = DETAILED[code] ? parseDetail(detailText) : undefined;
+  const message = detail === undefined ? null : DETAILED[code]?.(detail);
+  return message ? new AppError(entry.status, code, message, detail) : new AppError(entry.status, code, entry.message);
 }
 
 /** Errors Postgres / PostgREST raise themselves (not our functions), by SQLSTATE / PGRST code. */
@@ -85,16 +142,19 @@ const SQLSTATE_ERRORS: Readonly<Record<string, { status: number; code: string; m
   "23505": { status: 409, code: "DUPLICATE", message: "Ese registro ya existe." },
   "22P02": { status: 422, code: "INVALID_PAYLOAD", message: RPC_ERRORS.INVALID_PAYLOAD.message },
   "22003": { status: 422, code: "OUT_OF_RANGE", message: "Algún número está fuera de rango." },
+  // The public demo keeps a visitor's changes in the browser (src/lib/public-demo/visitor.ts).
+  DEMO_FULL: { status: 422, code: "DEMO_FULL", message: "Demo: ya no caben más cambios en tu navegador. Pulsa «Empezar de nuevo» en la pantalla de inicio." },
   PGRST202: { status: 503, code: "NOT_DEPLOYED", message: "La base de datos no tiene esta función. Aplica las migraciones." },
 };
 
 interface PostgrestErrorLike {
   code?: string;
   message?: string;
+  details?: string;
 }
 
 function toThrowable(fn: string, error: PostgrestErrorLike): AppError | DbError {
-  if (error.code === "P0001" && error.message !== undefined && isRpcErrorCode(error.message)) return rpcAppError(error.message);
+  if (error.code === "P0001" && error.message !== undefined && isRpcErrorCode(error.message)) return rpcAppError(error.message, error.details);
   const known = error.code === undefined ? undefined : SQLSTATE_ERRORS[error.code];
   if (known) return new AppError(known.status, known.code, known.message);
   return new DbError(`rpc:${fn}`, error);
@@ -112,4 +172,34 @@ export async function callRpc<F extends RpcName, S extends z.ZodType>(db: Servic
   const { data, error } = await db.rpc(fn, args);
   if (error) throw toThrowable(fn, error);
   return readRows(`rpc:${fn}`, schema, { data, error: null });
+}
+
+/**
+ * callRpc() for a function that returns rows. PostgREST cuts any answer at max_rows (1000,
+ * supabase/config.toml) without an error, so when the exact count says rows are missing the
+ * rest is read page by page. The function must order its rows totally, so that pages follow
+ * one order; `keyOf` drops a row read twice when rows were added between two pages. Under
+ * the cap this is one request, exactly as callRpc().
+ */
+export async function callRpcAllRows<F extends RpcName, Row>(
+  db: ServiceClient,
+  fn: F,
+  args: Functions[F]["Args"],
+  schema: z.ZodType<Row[]>,
+  keyOf: (row: Row) => string,
+): Promise<Row[]> {
+  const first = await db.rpc(fn, args, { count: "exact" });
+  if (first.error) throw toThrowable(fn, first.error);
+  const rows = readRows(`rpc:${fn}`, schema, { data: first.data, error: null });
+  const cap = rows.length;
+  if (typeof first.count !== "number" || cap === 0 || cap >= first.count) return rows;
+
+  const byKey = new Map(rows.map((r) => [keyOf(r), r]));
+  for (let from = cap; ; from += cap) {
+    const next = await db.rpc(fn, args).range(from, from + cap - 1);
+    if (next.error) throw toThrowable(fn, next.error);
+    const page = readRows(`rpc:${fn}`, schema, { data: next.data, error: null });
+    for (const r of page) byKey.set(keyOf(r), r);
+    if (page.length < cap) return [...byKey.values()];
+  }
 }

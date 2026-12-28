@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+// Feature switches have their own tests (tests/features/): here everything is on.
+vi.mock("@/lib/features/server", () => ({ requireFeature: vi.fn(async () => undefined) }));
 vi.mock("next/headers", async () => (await import("../support/session")).nextHeadersMock());
 
 /** db.from("shops").select(...).order(...) resolves to mocks.shops. */
@@ -60,7 +62,7 @@ describe("approveTransfer", () => {
         transfer_id: id,
         status: "approved",
         already_resolved: false,
-        message: "Traspaso aprobado: 2 cajas de Tomate Daniela de Centro a Delicias. Inventarios de ambas tiendas actualizados.",
+        message: "Traspaso aprobado: 2 cajas de Tomate Daniela de Centro a Delicias.",
       },
     });
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin");
@@ -71,7 +73,7 @@ describe("approveTransfer", () => {
     mocks.rpc.mockResolvedValue({ data: resolution(id), error: null });
     mocks.shops = { data: null, error: { message: "timeout" } };
     const res = await approveTransfer({ transfer_id: id });
-    expect(res).toMatchObject({ ok: true, data: { message: "Traspaso aprobado: 2 cajas de Tomate Daniela de Shop 3 a Shop 1. Inventarios de ambas tiendas actualizados." } });
+    expect(res).toMatchObject({ ok: true, data: { message: "Traspaso aprobado: 2 cajas de Tomate Daniela de Tienda 3 a Tienda 1." } });
     expect(JSON.parse(String(vi.mocked(console.warn).mock.calls[0][0]))).toMatchObject({ event: "shops.names_unavailable", source: "admin/approveTransfer" });
   });
 

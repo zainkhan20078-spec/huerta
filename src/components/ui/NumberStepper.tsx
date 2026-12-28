@@ -28,6 +28,9 @@ function unitText(unit: string | CountWords, shown: number): string {
  * Integer stepper with big − / + buttons and a directly editable center field.
  * Replaces tiny number spinners and dropdowns on touch screens.
  */
+/** − and +. Their focus ring is drawn inside: the group clips anything outside them. */
+const STEP_KEY = "inline-flex items-center justify-center bg-canvas text-ink focus-visible:-outline-offset-4 active:scale-[0.98] active:bg-line disabled:opacity-40";
+
 export function NumberStepper({ value, onChange, min = 0, max = Number.MAX_SAFE_INTEGER, step = 1, label, unit, size = "md", disabled, className }: NumberStepperProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const clamp = (n: number) => Math.min(max, Math.max(min, n));
@@ -42,13 +45,13 @@ export function NumberStepper({ value, onChange, min = 0, max = Number.MAX_SAFE_
   };
 
   return (
-    <div role="group" aria-label={label} className={cn("inline-flex items-stretch overflow-hidden rounded-2xl border border-line bg-surface", className)}>
+    <div role="group" aria-label={label} className={cn("inline-flex items-stretch overflow-hidden rounded-key border border-field bg-surface shadow-key", className)}>
       <button
         type="button"
         aria-label={`Restar ${step}`}
         disabled={disabled || value <= min}
         onClick={() => onChange(clamp(value - step))}
-        className={cn("inline-flex items-center justify-center bg-canvas text-ink active:scale-[0.98] active:bg-line disabled:opacity-40", big ? "min-h-20 w-20" : "min-h-16 w-16")}
+        className={cn(STEP_KEY, big ? "min-h-20 w-20" : "min-h-16 w-16")}
       >
         <Minus className={big ? "size-8" : "size-6"} aria-hidden />
       </button>
@@ -64,7 +67,7 @@ export function NumberStepper({ value, onChange, min = 0, max = Number.MAX_SAFE_
           onKeyDown={(e) => {
             if (e.key === "Enter") commit(e.currentTarget.value);
           }}
-          className={cn("num w-full min-w-0 bg-transparent text-center font-bold outline-none", big ? "text-4xl" : "text-2xl")}
+          className={cn("num w-full min-w-0 bg-transparent text-center font-bold", big ? "text-4xl" : "text-2xl")}
         />
         {unit && (
           // Both forms also sit invisibly in the same grid cell, so the stepper keeps one width while
@@ -85,7 +88,7 @@ export function NumberStepper({ value, onChange, min = 0, max = Number.MAX_SAFE_
         aria-label={`Sumar ${step}`}
         disabled={disabled || value >= max}
         onClick={() => onChange(clamp(value + step))}
-        className={cn("inline-flex items-center justify-center bg-canvas text-ink active:scale-[0.98] active:bg-line disabled:opacity-40", big ? "min-h-20 w-20" : "min-h-16 w-16")}
+        className={cn(STEP_KEY, big ? "min-h-20 w-20" : "min-h-16 w-16")}
       >
         <Plus className={big ? "size-8" : "size-6"} aria-hidden />
       </button>

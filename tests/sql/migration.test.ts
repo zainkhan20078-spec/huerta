@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -34,14 +36,25 @@ async function fingerprint(target: PGlite): Promise<Record<string, number>> {
 
 describe("migration", () => {
   it("applies the init schema first, then the production calendar", () => {
-    expect(migrationFiles()).toEqual([SQL_FILES.init, SQL_FILES.calendar, "supabase/migrations/20261227000000_cost_surcharge_price_check.sql"]);
+    expect(migrationFiles()).toEqual([
+      SQL_FILES.init,
+      SQL_FILES.calendar,
+      "supabase/migrations/20261227000000_cost_surcharge_price_check.sql",
+      "supabase/migrations/20261228100000_day_close.sql",
+      "supabase/migrations/20261228100100_stock_history.sql",
+      "supabase/migrations/20261228100190_count_movements.sql",
+      "supabase/migrations/20261228100200_closing_days_and_current_stock.sql",
+      "supabase/migrations/20261228200000_feature_switches.sql",
+      "supabase/migrations/20261228210000_calendar_2027_official.sql",
+      "supabase/migrations/20261228220000_till_fixes.sql",
+    ]);
   });
 
   it("is re-runnable: applying every migration again changes nothing", async () => {
     const fresh = await createTestDb();
     try {
       const before = await fingerprint(fresh);
-      expect(before).toMatchObject({ shops: 3, buckets: 3, policies: 5, calendar: 33, products: 0, ledger: 0 });
+      expect(before).toMatchObject({ shops: 3, buckets: 3, policies: 5, calendar: 34, products: 0, ledger: 0 });
       await applyMigrations(fresh);
       expect(await fingerprint(fresh)).toEqual(before);
     } finally {
@@ -49,11 +62,12 @@ describe("migration", () => {
     }
   });
 
+  // The migration creates "Shop 1" to "Shop 3"; the demo seed gives them Spanish names.
   it("seeds the three shops", async () => {
     expect(await rows(db(), "select id, name, address, is_active from public.shops order by id")).toEqual([
-      { id: 1, name: "Shop 1", address: "Zaragoza", is_active: true },
-      { id: 2, name: "Shop 2", address: "Zaragoza", is_active: true },
-      { id: 3, name: "Shop 3", address: "Zaragoza", is_active: true },
+      { id: 1, name: "Tienda 1", address: "Zaragoza", is_active: true },
+      { id: 2, name: "Tienda 2", address: "Zaragoza", is_active: true },
+      { id: 3, name: "Tienda 3", address: "Zaragoza", is_active: true },
     ]);
   });
 
@@ -106,6 +120,12 @@ describe("demo seed", () => {
     expect(await value<number>(db(), "(select count(*)::int from public.sale_items where cost_per_kg_snapshot is null)")).toBe(0);
   });
 
+  it("gives every product a picture that is in public/demo/products", async () => {
+    const products = await rows<{ name: string; image_url: string | null }>(db(), "select name, image_url from public.products where id::text like 'b1000000-%' order by name");
+    expect(products).toHaveLength(24);
+    expect(products.filter((p) => !p.image_url?.startsWith("/demo/products/") || !existsSync(join(ROOT, "public", p.image_url)))).toEqual([]);
+  });
+
   it("has a partly unloaded draft, a pending transfer, baselines and the holiday calendar", async () => {
     expect(
       await one(
@@ -123,7 +143,7 @@ describe("demo seed", () => {
 
     // The calendar is production data (20261216000100_calendar.sql): the seed adds no rows,
     // and the grapes rule resolves to the demo 'Uva Blanca' by name pattern.
-    expect(await value<number>(db(), "(select count(*)::int from public.calendar_events)")).toBe(33);
+    expect(await value<number>(db(), "(select count(*)::int from public.calendar_events)")).toBe(34);
     expect(await value<number>(db(), "(select count(*)::int from public.calendar_events where cardinality(affected_product_ids) > 0)")).toBe(0);
     const grapes = await rows<{ day: string; multiplier: string; products: string[]; closed: boolean }>(
       db(),

@@ -1,15 +1,19 @@
 "use client";
 
-import { Send, Store } from "lucide-react";
+import { CheckCheck } from "lucide-react";
+import type { ReactNode } from "react";
+import { displayShopName } from "@/components/pos/shop-display-name";
 import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { Modal } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
 import { OPEN_PUBLISHED_WINDOW_DAYS } from "@/lib/admin/drafts";
+import { figure, int, keepTogether, kg } from "@/lib/admin/figures";
 import { PRICING_ISSUE_MESSAGES } from "@/lib/admin/pricing";
-import type { PublishSummary } from "@/lib/admin/publish-summary";
+import { publishSentence, type PublishSummary } from "@/lib/admin/publish-summary";
 import type { DraftLineDto } from "@/lib/admin/types";
-import { CRATE_WORDS, formatCount, formatInt, formatKg, formatPercent, LOW_MARKUP_THRESHOLD_PERCENT } from "@/lib/money";
+import { useFeature } from "@/lib/features/client";
+import { CRATE_WORDS, formatCount, formatInt, formatPercent, LOW_MARKUP_THRESHOLD_PERCENT } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
 import { UNLOADING_SIGN_IN } from "./sign-in";
 import { usePublish } from "./usePublish";
@@ -24,18 +28,92 @@ export interface PublishConfirmModalProps {
   onDone: (message: string) => void;
 }
 
-function Stat({ value, label }: { value: number; label: string }) {
+/** What goes into the stock of each shop, by the average weight of a crate in each invoice. */
+function IntakeTable({ summary, shops }: { summary: PublishSummary; shops: readonly Shop[] }) {
+  const head = "h-9 text-sm font-semibold text-ink-muted";
+  const cell = "h-9 border-t border-line text-right";
   return (
-    <div className="rounded-2xl border border-line bg-canvas p-3 text-center">
-      <p className="num text-2xl font-bold">{formatInt(value)}</p>
-      <p className="text-sm font-semibold text-ink-muted">{label}</p>
-    </div>
+    <table className="num w-full border-separate border-spacing-0">
+      <caption className="mb-1 text-left font-semibold">Entra en el stock de cada tienda</caption>
+      <thead>
+        <tr>
+          <th scope="col" className={`${head} text-left`}>
+            Tienda
+          </th>
+          <th scope="col" className={`${head} text-right`}>
+            Productos
+          </th>
+          <th scope="col" className={`${head} text-right`}>
+            Cajas
+          </th>
+          <th scope="col" className={`${head} text-right`}>
+            Kilos, aprox.
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {shops.map((s) => {
+          const intake = summary.perShop[s.id];
+          return (
+            <tr key={s.id}>
+              <th scope="row" className="h-9 border-t border-line text-left font-semibold">
+                {displayShopName(shops, s.id)}
+              </th>
+              <td className={cell}>{figure(intake.lines, int)}</td>
+              <td className={cell}>{figure(intake.crates, int)}</td>
+              <td className={cell}>{figure(intake.grams, kg)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 
-/** What "Approve & Push to All 3 Cajas" will do, per shop, with warnings and blockers; "Publicar" runs it. */
+/** What deserves a look before publishing, in one notice. */
+function Doubts({ summary, crateScanOn }: { summary: PublishSummary; crateScanOn: boolean }) {
+  const doubts: Array<{ key: string; text: ReactNode }> = [];
+  if (summary.unassigned.length > 0) {
+    const crates = summary.unassigned.reduce((acc, u) => acc + u.crates, 0);
+    doubts.push({
+      key: "unassigned",
+      text: (
+        <>
+          {formatCount(crates, CRATE_WORDS)} sin asignar a ninguna tienda: {summary.unassigned.map((u) => `${u.product_name} ${formatInt(u.crates)}`).join(", ")}.{" "}
+          {crates === 1 ? "Sigue" : "Siguen"} en la furgoneta y no {crates === 1 ? "entra" : "entran"} ahora en el stock de ninguna tienda.{" "}
+          {crateScanOn
+            ? `Después de publicar podrás descargarlas con «Escanear cajas» durante ${formatInt(OPEN_PUBLISHED_WINDOW_DAYS)} días.`
+            : "Para descargarlas después, enciende «Escanear cajas» en Funciones."}
+        </>
+      ),
+    });
+  }
+  if (summary.lowMarkup.length > 0) {
+    doubts.push({
+      key: "low",
+      text: `Con un margen sobre coste por debajo del ${formatPercent(LOW_MARKUP_THRESHOLD_PERCENT)}: ${summary.lowMarkup.map((l) => `${l.product_name}, ${formatPercent(l.markup)}`).join("; ")}.`,
+    });
+  }
+  if (summary.needsReview.length > 0) {
+    doubts.push({ key: "review", text: `Revisa estos, no se leyeron bien: ${summary.needsReview.map((n) => n.product_name).join(", ")}.` });
+  }
+  if (doubts.length === 0) return null;
+  return (
+    <Notice tone="warn">
+      <ul className="num flex flex-col gap-2">
+        {doubts.map((d) => (
+          <li key={d.key}>{typeof d.text === "string" ? keepTogether(d.text) : d.text}</li>
+        ))}
+      </ul>
+    </Notice>
+  );
+}
+
+/** What "Publicar en las 3 tiendas" will do: what enters each shop, what changes and what to look at first. "Publicar" runs it. */
 export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }: PublishConfirmModalProps) {
   const { publish, pending, error } = usePublish(drafts);
+  const offers = useFeature("offers");
+  const crateScanOn = useFeature("crate_scan");
 
   const confirm = async () => {
     if (!summary.canPublish) return;
@@ -49,13 +127,13 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
       size="lg"
       dismissible={!pending}
       onClose={onClose}
-      title="Publicar en las 3 cajas"
+      title="Publicar en las 3 tiendas"
       footer={
-        <div className="grid grid-cols-2 gap-3">
-          <Button variant="secondary" size="lg" disabled={pending} onClick={onClose}>
+        <div className="grid grid-cols-2 gap-3 sm:flex sm:justify-end">
+          <Button size="lg" disabled={pending} onClick={onClose}>
             Cancelar
           </Button>
-          <Button variant="primary" size="lg" icon={<Send className="size-6" aria-hidden />} loading={pending} disabled={!summary.canPublish} onClick={confirm}>
+          <Button variant="primary" size="lg" icon={<CheckCheck className="size-6" aria-hidden />} loading={pending} disabled={!summary.canPublish} onClick={confirm}>
             Publicar
           </Button>
         </div>
@@ -76,77 +154,11 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
           </Notice>
         )}
 
-        <section aria-labelledby="publish-intake" className="flex flex-col gap-2">
-          <h3 id="publish-intake" className="text-base font-bold">
-            Entra en el inventario de cada tienda
-          </h3>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {shops.map((s) => {
-              const intake = summary.perShop[s.id];
-              return (
-                <div key={s.id} className="flex items-center justify-between gap-3 rounded-2xl border border-line p-3 sm:flex-col sm:items-start">
-                  <p className="flex items-center gap-2 font-bold">
-                    <Store className="size-5 text-primary" aria-hidden />
-                    {s.name}
-                  </p>
-                  <p className="text-right sm:text-left">
-                    <span className="num block text-xl font-bold">{formatKg(intake.grams)}</span>
-                    <span className="num block text-sm text-ink-muted">
-                      {formatCount(intake.crates, CRATE_WORDS)} · {formatCount(intake.lines, { one: "producto", other: "productos" })}
-                    </span>
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-          <p className="text-sm text-ink-muted">Kilos estimados según el peso medio por caja de cada factura.</p>
-        </section>
-
-        <div className="grid grid-cols-3 gap-2">
-          <Stat value={summary.priceChanges} label="precios cambian" />
-          <Stat value={summary.newProducts} label="productos nuevos" />
-          <Stat value={summary.promoCount} label="en OFERTA" />
-        </div>
-
-        {summary.unassigned.length > 0 && (
-          <Notice tone="warn" title="Cajas sin asignar a ninguna tienda">
-            Siguen en la furgoneta y no entran ahora en ningún inventario. Después de publicar podrás descargarlas con «Scan Crates» durante{" "}
-            <span className="num">{formatInt(OPEN_PUBLISHED_WINDOW_DAYS)}</span> días: entrarán al momento en el inventario de esa tienda.
-            <ul className="mt-1 list-disc pl-5">
-              {summary.unassigned.map((u) => (
-                <li key={u.invoice_line_id}>
-                  {u.product_name}: <span className="num font-bold">{formatCount(u.crates, CRATE_WORDS)}</span>
-                </li>
-              ))}
-            </ul>
-          </Notice>
-        )}
-
-        {summary.lowMarkup.length > 0 && (
-          <Notice tone="warn" title={`Markup por debajo del ${formatPercent(LOW_MARKUP_THRESHOLD_PERCENT)}`}>
-            Calculado sobre el coste con IVA + recargo.
-            <ul className="mt-1 list-disc pl-5">
-              {summary.lowMarkup.map((l) => (
-                <li key={l.invoice_line_id}>
-                  {l.product_name}: <span className="num font-bold text-alert">{formatPercent(l.markup)}</span>
-                </li>
-              ))}
-            </ul>
-          </Notice>
-        )}
-
-        {summary.needsReview.length > 0 && (
-          <Notice tone="warn" title="Marcados para revisar por la IA">
-            {summary.needsReview.map((n) => n.product_name).join(", ")}
-          </Notice>
-        )}
-
-        {summary.canPublish && (
-          <Notice tone="info">
-            Se publicarán <span className="num font-bold">{formatCount(summary.items.length, { one: "producto", other: "productos" })}</span>: precios, OFERTA y
-            fotos nuevas aparecerán al momento en las cajas de las 3 tiendas.
-          </Notice>
-        )}
+        <IntakeTable summary={summary} shops={shops} />
+        <p className="num">
+          <span className="font-semibold">{publishSentence(summary, offers)}</span> Los precios{offers ? ", las ofertas" : ""} y las fotos nuevas salen al momento en las 3 tiendas.
+        </p>
+        <Doubts summary={summary} crateScanOn={crateScanOn} />
       </div>
     </Modal>
   );

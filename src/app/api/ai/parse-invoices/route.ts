@@ -2,7 +2,9 @@ import { parseInvoiceFiles } from "@/lib/ai/parse-invoices";
 import { requireOwner } from "@/lib/auth/session";
 import { UPLOAD_LIMITS } from "@/lib/contracts";
 import { AppError } from "@/lib/errors";
+import { requireFeature } from "@/lib/features/server";
 import { jsonOk, route } from "@/lib/http";
+import { fewUploads } from "@/lib/public-demo/uploads";
 import { declaredContentLength, isFileEntry, readMultipart } from "@/lib/storage/incoming";
 
 export const maxDuration = 60;
@@ -35,10 +37,11 @@ async function readInvoiceFiles(request: Request): Promise<File[]> {
  * POST /api/ai/parse-invoices — owner only. 200 ParseInvoicesResponse (per-file errors[]
  * included); 422 NO_READABLE_INVOICES; 413 PAYLOAD_TOO_LARGE; AI failures (src/lib/ai/errors.ts).
  */
-export const POST = route("ai/parse-invoices", async (request) => {
+export const POST = route("ai/parse-invoices", fewUploads(async (request) => {
   const startedAt = Date.now();
   await requireOwner();
+  await requireFeature("invoice_scan");
   const files = await readInvoiceFiles(request);
   const body = await parseInvoiceFiles(files, { deadlineAt: startedAt + AI_BUDGET_MS });
   return jsonOk(body);
-});
+}));

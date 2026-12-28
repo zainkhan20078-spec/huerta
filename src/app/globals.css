@@ -1,57 +1,77 @@
 @import "tailwindcss";
 
 /*
- * Industrial POS design tokens (see ARCHITECTURE.md §8).
- * Light, high-contrast only. No gradients, no glassmorphism, no backdrop blur.
+ * Huerta design tokens (see ARCHITECTURE.md §8). One idea: Huerta shows its sums. On the till
+ * the price card is loud, on the owner's screens the day's sum; everything else is quiet. Light
+ * only, no gradients, no glassmorphism, no backdrop blur. Colour means state: green the next
+ * step or saved, red stopped, amber needs a look, yellow OFERTA. Categories have no colour.
  */
 @theme {
+  /* Canvas, cards, borders and ink. Spec §S6 pins canvas, surface, line, primary and alert. */
   --color-canvas: #f4f4f5;
   --color-surface: #ffffff;
-  --color-line: #e4e4e7;
-  --color-line-strong: #a1a1aa;
+  --color-line: #e4e4e7; /* card borders: decorative only, 1.27:1 */
   --color-ink: #18181b;
-  --color-ink-muted: #52525b;
-  --color-ink-faint: #71717a;
+  --color-ink-muted: #52525b; /* 7.73 on white, 7.03 on canvas */
+  --color-ink-faint: #71717a; /* 4.83 on white, 4.40 on canvas: white backgrounds only */
 
   --color-primary: #15803d;
   --color-primary-press: #166534;
   --color-primary-soft: #dcfce7;
   --color-on-primary: #ffffff;
 
-  --color-alert: #dc2626;
+  --color-alert: #dc2626; /* red fills and borders */
+  --color-alert-ink: #b91c1c; /* red text: 6.47 on white, 5.30 on alert-soft */
   --color-alert-press: #b91c1c;
   --color-alert-soft: #fee2e2;
 
-  --color-warn: #b45309;
+  --color-warn: #b45309; /* amber borders and marks */
+  --color-warn-ink: #92400e; /* amber text: 6.37 on warn-soft */
   --color-warn-soft: #fef3c7;
+
+  --color-field: #8a8a93; /* borders of inputs, steppers, the toggle and PIN dots: 3.42 on white */
+  --color-edge: #cfcfd4; /* lower edge of pressable keys */
+
+  --color-pizarra: #1f2623; /* price card: white on it 15.4 */
+  --color-tiza: #cfd8d2; /* "€/kg" on the price card */
+  /* OFERTA price card and badge. To bring back the red badge: #dc2626 and #ffffff. */
+  --color-cartel: #ffd21f;
+  --color-on-cartel: #18181b;
 
   --color-scrim: rgb(9 9 11 / 0.72);
 
-  /*
-   * Category tints for photo-less product tiles (src/components/product/CategoryIcon.tsx).
-   * Soft background + dark ink of the same hue; every pair keeps text contrast ≥ 4.5:1.
-   */
-  --color-cat-fruta: #fef3c7;
-  --color-cat-fruta-ink: #b45309;
-  --color-cat-frutos-secos: #fef3c7;
-  --color-cat-frutos-secos-ink: #b45309;
-  --color-cat-verdura: #dcfce7;
-  --color-cat-verdura-ink: #166534;
-  --color-cat-hortaliza: #dcfce7;
-  --color-cat-hortaliza-ink: #166534;
-  --color-cat-otros: #f4f4f5;
-  --color-cat-otros-ink: #3f3f46;
+  /* Radius by role: price cards and badges, static cards, anything pressable, dialogs. */
+  --radius-tag: 4px;
+  --radius-card: 8px;
+  --radius-key: 10px;
+  --radius-sheet: 16px;
 
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  /*
+   * Static content is flat. Only pressable keys get a lower edge (removed while pressed) and
+   * only floating layers cast a shadow. To drop the key edges: set the three key shadows to
+   * "0 0 #0000".
+   */
+  --shadow-key: 0 2px 0 var(--color-edge);
+  --shadow-key-primary: 0 3px 0 #0f5f2d;
+  --shadow-key-danger: 0 3px 0 #991b1b;
+  --shadow-sheet: 0 16px 48px rgb(24 24 27 / 0.24);
+  --shadow-toast: 0 8px 24px rgb(24 24 27 / 0.2);
+
+  /* Archivo with its width axis (next/font, src/app/layout.tsx). */
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
 
   /*
    * Type scale (ARCHITECTURE.md §8.1): the only font sizes in the app. Tailwind's default
    * sizes are cleared, so text-xs, text-5xl and the like generate nothing. Never go below
    * text-sm, and never use arbitrary sizes such as text-[13px].
    * Steps used by several roles keep their size name; the till readouts are named by role.
-   * Sizes and line heights are Tailwind's own values. Body copy is text-base (the inherited
-   * default), or text-lg on the till.
+   * Body copy is text-base (the inherited default), or text-lg on the till.
+   *
+   * One family, two voices:
+   *   caja   (normal width)  interface, names and labels.
+   *   cartel (`cartel`: 75 % width, weight 800)  prices, the weight, totals, and the name on a
+   *                          tile without a photo.
    *
    * Weight follows the role, never the size:
    *   font-bold      headings (h1-h3; modal, notice and card titles) and figures: a price,
@@ -69,31 +89,56 @@
   /* 16 px: body copy, md buttons and segments, md pills. */
   --text-base: 1rem;
   --text-base--line-height: calc(1.5 / 1);
-  /* 18 px: till body copy, card headings (h3), labels beside steppers, lg buttons and segments. */
+  /* 18 px: keys and navigation, ticket lines, card headings (h3). 24 px line. */
   --text-lg: 1.125rem;
-  --text-lg--line-height: calc(1.75 / 1.125);
-  /* 20 px: section headings (h2), modal titles, prices and line totals, xl buttons, md inputs. */
+  --text-lg--line-height: calc(1.5 / 1.125);
+  /* 20 px: section headings (h2), modal titles, xl buttons, md inputs. */
   --text-xl: 1.25rem;
   --text-xl--line-height: calc(1.75 / 1.25);
-  /* 24 px: page headings (h1), key figures in cards and modals, md stepper, lg inputs. */
+  /* 24 px: line totals, page headings (h1), key figures in cards and modals, lg inputs. */
   --text-2xl: 1.5rem;
   --text-2xl--line-height: calc(2 / 1.5);
-  /* 30 px: launcher heading, dashboard revenue, PIN keys. */
+  /* 30 px: the price card, launcher heading, PIN keys. */
   --text-3xl: 1.875rem;
   --text-3xl--line-height: calc(2.25 / 1.875);
-  /* 36 px: lg stepper value (crates to transfer on the till). */
+  /* 36 px: lg stepper value (crates to transfer), the weight on phones. */
   --text-4xl: 2.25rem;
   --text-4xl--line-height: calc(2.5 / 2.25);
-  /* 48 px: till readouts, the ticket total and the live scale weight. */
-  --text-readout: 3rem;
+  /* 56 px: the ticket total and the scale weight below lg. */
+  --text-readout: 3.5rem;
   --text-readout--line-height: 1;
-  /* 60 px: the live scale weight from lg up. */
-  --text-readout-lg: 3.75rem;
+  /* 64 px: the scale weight from lg up. */
+  --text-readout-lg: 4rem;
   --text-readout-lg--line-height: 1;
+}
+
+/*
+ * The till's layouts by the window's height as well as its width. "compact" (narrow, or under
+ * 600 px high: a phone on its side, a laptop at 200 %): the ticket is a bar at the bottom;
+ * "roomy" is the rest. "tall": the till fills the screen and only its lists scroll; "short"
+ * (under 600 px high): the whole page scrolls. "low" (480 px or less): the header is one row, and
+ * the practice keys share the tabs' row, so a row of products shows above "Cobrar".
+ */
+@custom-variant compact {
+  @media (width < 40rem), (height < 37.5rem) {
+    @slot;
+  }
+}
+@custom-variant short (@media (height < 37.5rem));
+@custom-variant tall (@media (height >= 37.5rem));
+@custom-variant low (@media (height <= 30rem));
+@custom-variant roomy (@media (width >= 40rem) and (height >= 37.5rem));
+
+/* The cartel voice: condensed, heavy figures, like a price card or a crate stencil. */
+@utility cartel {
+  font-stretch: 75%;
+  font-weight: 800;
 }
 
 :root {
   color-scheme: light;
+  /* Height of the public demo's strip; 0 everywhere else. DemoBanner sets it while it shows. */
+  --demo-strip: 0px;
 }
 
 html,
@@ -141,7 +186,22 @@ input[type="number"] {
   appearance: textfield;
 }
 
-:focus-visible {
-  outline: 3px solid var(--color-primary);
-  outline-offset: 2px;
+/*
+ * The focus ring of every control. In the base layer, so that a component's own outline classes
+ * win: unlayered, this rule beat them all. So `outline-none` really removes the ring; give such an
+ * element another one (TextField rings its whole box).
+ */
+@layer base {
+  :focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* A press shrinks a key by 2 % for 75 ms; with reduced motion it stays still. */
+@media (prefers-reduced-motion: reduce) {
+  :active {
+    scale: none !important;
+    transform: none !important;
+  }
 }

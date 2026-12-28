@@ -26,7 +26,7 @@ export interface AiRequestOptions {
 type InvoiceFileError = ParseInvoicesResponse["errors"][number];
 type ApiFailure<T> = Extract<ApiResult<T>, { ok: false }>;
 
-const AI_TIMEOUT_MESSAGE = "La IA está tardando demasiado. Revisa la cobertura e inténtalo de nuevo.";
+const AI_TIMEOUT_MESSAGE = "La lectura está tardando demasiado. Revisa la cobertura e inténtalo de nuevo.";
 
 const InvoiceFileErrorsSchema = z.object({ errors: ParseInvoicesResponseSchema.shape.errors });
 

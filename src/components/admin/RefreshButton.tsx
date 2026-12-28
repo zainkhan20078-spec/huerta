@@ -10,7 +10,7 @@ export function RefreshButton() {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   return (
-    <Button variant="secondary" loading={pending} icon={<RefreshCw className="size-5" aria-hidden />} onClick={() => startTransition(() => router.refresh())}>
+    <Button size="lg" loading={pending} icon={<RefreshCw className="size-5" aria-hidden />} onClick={() => startTransition(() => router.refresh())}>
       Actualizar
     </Button>
   );

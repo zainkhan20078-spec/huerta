@@ -1,5 +1,6 @@
-import type { CategoryBracket, InvoiceStatus, ShopId } from "@/lib/contracts";
+import type { CategoryBracket, InvoiceStatus, ShopId, TransferStatus } from "@/lib/contracts";
 import type { Shop } from "@/lib/shops";
+import type { DashboardDay } from "./dashboard";
 
 /**
  * Serializable DTOs passed from the admin server components (queries.ts) to the
@@ -57,7 +58,7 @@ export interface DraftLineDto {
 }
 
 export interface DraftWorkspaceDto {
-  /** Draft lines: the price cards, and everything "Approve & Push" sends. */
+  /** Draft lines: the price cards, and everything "Publicar en las 3 tiendas" sends. */
   drafts: DraftLineDto[];
   /**
    * Recently published lines that still have crates on the van. They can still be
@@ -74,25 +75,12 @@ export interface DailyShopSalesDto {
   tickets: number;
   revenue: number;
   avg_basket: number;
-  gross_margin_eur: number;
+  /** Over the lines that have a cost; null when none has one. */
+  gross_margin_eur: number | null;
 }
 
-export interface SalesTotalsDto {
-  tickets: number;
-  revenue: number;
-  avg_basket: number;
-  gross_margin_eur: number;
-  /** gross margin / revenue × 100, null without revenue. */
-  gross_margin_percent: number | null;
-}
-
-export interface DashboardDayDto {
-  day: string;
-  byShop: Record<ShopId, DailyShopSalesDto>;
-  total: SalesTotalsDto;
-}
-
-export interface PendingTransferDto {
+/** A transfer on the dashboard: one that waits for the owner, or that was decided a moment ago. */
+export interface TransferDto {
   id: string;
   from_shop_id: ShopId;
   to_shop_id: ShopId;
@@ -102,6 +90,7 @@ export interface PendingTransferDto {
   grams_amount: number;
   requested_at: string;
   requested_by: string | null;
+  status: TransferStatus;
 }
 
 /** Today's lines of one shop × product charged at another price than the list price. */
@@ -116,10 +105,11 @@ export interface PriceMismatchDto {
 
 export interface DashboardDto {
   today: string;
+  /** ISO time of the figures. */
+  asOf: string;
   shops: Shop[];
-  /** Newest first, exactly 7 entries (today … today − 6), zero-filled. */
-  days: DashboardDayDto[];
+  /** Newest first: today and the seven days before it, every shop in each. */
+  days: DashboardDay[];
   priceMismatches: PriceMismatchDto[];
-  pendingTransfers: PendingTransferDto[];
   draftCount: number;
 }

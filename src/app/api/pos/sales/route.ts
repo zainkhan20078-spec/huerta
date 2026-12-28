@@ -1,5 +1,5 @@
 import { assertShopAccess, requireSession } from "@/lib/auth/session";
-import { RecordSaleRequestSchema, RecordSaleResponseSchema } from "@/lib/contracts";
+import { NewSaleSchema, RecordSaleResponseSchema } from "@/lib/contracts";
 import { jsonOk, parseBody, route } from "@/lib/http";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import { getServiceClient } from "@/lib/supabase/server";
@@ -11,7 +11,7 @@ import { getServiceClient } from "@/lib/supabase/server";
  */
 export const POST = route("pos/sales", async (request) => {
   const session = await requireSession();
-  const sale = await parseBody(request, RecordSaleRequestSchema, "Venta no válida");
+  const sale = await parseBody(request, NewSaleSchema, "Venta no válida");
   assertShopAccess(session, sale.shop_id);
   const result = await callRpc(
     getServiceClient(),

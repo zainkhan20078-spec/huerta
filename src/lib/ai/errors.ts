@@ -38,13 +38,13 @@ export function isAiError(err: unknown): err is AiError {
 
 /** User-facing (Spanish) explanation for each AI failure, used in per-file errors and HTTP bodies. */
 export const AI_ERROR_MESSAGES_ES: Record<AiErrorCode, string> = {
-  AI_TIMEOUT: "La IA tardó demasiado en responder. Vuelve a intentarlo.",
-  AI_RATE_LIMITED: "El servicio de IA está saturado. Espera un minuto y vuelve a intentarlo.",
-  AI_BLOCKED: "La IA se negó a analizar este archivo. Comprueba que es la foto correcta.",
-  AI_BAD_OUTPUT: "La IA devolvió una respuesta no válida. Vuelve a intentarlo.",
-  AI_UNAVAILABLE: "El servicio de IA no está disponible ahora mismo. Inténtalo en unos minutos.",
-  AI_NOT_CONFIGURED: "La IA no está configurada (falta GEMINI_API_KEY).",
-  AI_INVALID_INPUT: "La IA no pudo abrir este archivo. Haz una foto nueva o expórtalo de nuevo.",
+  AI_TIMEOUT: "La lectura ha tardado demasiado. Vuelve a intentarlo.",
+  AI_RATE_LIMITED: "Hay demasiadas lecturas a la vez. Espera un minuto y vuelve a intentarlo.",
+  AI_BLOCKED: "No se ha podido leer este archivo. Comprueba que es la foto correcta.",
+  AI_BAD_OUTPUT: "La lectura no ha salido bien. Vuelve a intentarlo.",
+  AI_UNAVAILABLE: "Ahora mismo no se pueden leer fotos. Inténtalo en unos minutos.",
+  AI_NOT_CONFIGURED: "La lectura de fotos no está configurada (falta GEMINI_API_KEY).",
+  AI_INVALID_INPUT: "No se ha podido abrir este archivo. Haz una foto nueva o expórtalo de nuevo.",
 };
 
 /** HTTP answer of each AI failure, shared by both AI routes (the crate scan words two of them for photos). */

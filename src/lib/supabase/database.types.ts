@@ -22,6 +22,8 @@ export type Database = {
           address: string;
           is_active: boolean;
           created_at: string;
+          closed_weekdays: number[] | null;
+          closed_weekdays_since: string | null;
         };
         Insert: {
           id: number;
@@ -29,6 +31,8 @@ export type Database = {
           address?: string;
           is_active?: boolean;
           created_at?: string;
+          closed_weekdays?: number[] | null;
+          closed_weekdays_since?: string | null;
         };
         Update: {
           id?: number;
@@ -36,6 +40,8 @@ export type Database = {
           address?: string;
           is_active?: boolean;
           created_at?: string;
+          closed_weekdays?: number[] | null;
+          closed_weekdays_since?: string | null;
         };
         Relationships: [];
       };
@@ -623,6 +629,152 @@ export type Database = {
         };
         Relationships: [];
       };
+      shop_closed_days: {
+        Row: {
+          shop_id: number;
+          day: string;
+          marked_at: string;
+        };
+        Insert: {
+          shop_id: number;
+          day: string;
+          marked_at?: string;
+        };
+        Update: {
+          shop_id?: number;
+          day?: string;
+          marked_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "shop_closed_days_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      shop_stock_restarts: {
+        Row: {
+          shop_id: number;
+          day: string;
+          restarted_at: string;
+        };
+        Insert: {
+          shop_id: number;
+          day: string;
+          restarted_at?: string;
+        };
+        Update: {
+          shop_id?: number;
+          day?: string;
+          restarted_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "shop_stock_restarts_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      feature_settings: {
+        Row: {
+          key: string;
+          shop_id: number | null;
+          enabled: boolean;
+          updated_at: string;
+          updated_by: string;
+          baseline: boolean;
+        };
+        Insert: {
+          key: string;
+          shop_id?: number | null;
+          enabled: boolean;
+          updated_at?: string;
+          updated_by: string;
+          baseline?: boolean;
+        };
+        Update: {
+          key?: string;
+          shop_id?: number | null;
+          enabled?: boolean;
+          updated_at?: string;
+          updated_by?: string;
+          baseline?: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "feature_settings_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      feature_setting_changes: {
+        Row: {
+          id: number;
+          key: string;
+          shop_id: number | null;
+          old_enabled: boolean | null;
+          new_enabled: boolean | null;
+          changed_by: string;
+          changed_from: string | null;
+          changed_at: string;
+        };
+        Insert: {
+          id?: never;
+          key: string;
+          shop_id?: number | null;
+          old_enabled?: boolean | null;
+          new_enabled?: boolean | null;
+          changed_by: string;
+          changed_from?: string | null;
+          changed_at?: string;
+        };
+        Update: {
+          id?: never;
+          key?: string;
+          shop_id?: number | null;
+          old_enabled?: boolean | null;
+          new_enabled?: boolean | null;
+          changed_by?: string;
+          changed_from?: string | null;
+          changed_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "feature_setting_changes_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      manual_item_requests: {
+        Row: {
+          request_id: string;
+          result: Json;
+          created_at: string;
+        };
+        Insert: {
+          request_id: string;
+          result: Json;
+          created_at?: string;
+        };
+        Update: {
+          request_id?: string;
+          result?: Json;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       v_shop_live_inventory: {
@@ -810,11 +962,61 @@ export type Database = {
           lines: number;
         }[];
       };
+      daily_costed_sales: {
+        Args: { p_from: string; p_to: string };
+        Returns: {
+          day: string;
+          shop_id: number;
+          cost_known_revenue: number;
+          margin: number;
+          lines_without_cost: number;
+        }[];
+      };
+      day_close: {
+        Args: { p_day: string; p_report_time?: string };
+        Returns: Json;
+      };
+      stock_history: {
+        Args: { p_from: string; p_to: string };
+        Returns: Json;
+      };
+      set_shop_closed_weekdays: {
+        Args: { p_shop_id: number; p_weekdays: number[] };
+        Returns: undefined;
+      };
+      mark_shop_not_opened: {
+        Args: { p_shop_id: number; p_day: string; p_did_not_open: boolean };
+        Returns: undefined;
+      };
+      restart_shop_stock: {
+        Args: { p_shop_id: number };
+        Returns: Json;
+      };
+      stock_currency: {
+        Args: { p_day: string };
+        Returns: Json;
+      };
+      feature_settings_snapshot: {
+        Args: { p_history?: number };
+        Returns: Json;
+      };
+      set_feature_settings: {
+        Args: { p_changes: Json; p_expected_revision: number; p_changed_by: string; p_changed_from?: string };
+        Returns: Json;
+      };
+      till_snapshot: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      create_manual_item_once: {
+        Args: { p_request_id: string; p_payload: Json };
+        Returns: Json;
+      };
     };
     Enums: {
       product_category: "Fruta" | "Verdura" | "Hortaliza" | "Frutos Secos" | "Otros";
       invoice_status: "draft" | "published";
-      movement_type: "unloading" | "sale" | "transfer_in" | "transfer_out" | "spoilage";
+      movement_type: "unloading" | "sale" | "transfer_in" | "transfer_out" | "spoilage" | "count";
       transfer_status: "pending" | "approved" | "rejected";
       payment_method: "cash" | "card" | "bizum";
     };

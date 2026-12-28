@@ -4,14 +4,15 @@ import { ArrowLeft, Camera } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 import { confirmUnloading } from "@/app/admin/unloading/actions";
+import { displayShopName } from "@/components/pos/shop-display-name";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { useMutation } from "@/hooks/useMutation";
 import { autoMatchedLineId, initialCrateCount, remainingCrates } from "@/lib/admin/drafts";
 import type { DraftLineDto } from "@/lib/admin/types";
 import type { AnalyzeCratePhotoResponse, ShopId } from "@/lib/contracts";
-import { CRATE_WORDS, formatCount, formatInt, formatPercent, roundHalfUp } from "@/lib/money";
-import { shopName, type Shop } from "@/lib/shops";
+import { CRATE_WORDS, formatCount } from "@/lib/money";
+import type { Shop } from "@/lib/shops";
 import { CrateCountStep } from "./CrateCountStep";
 import { ProductPickStep } from "./ProductPickStep";
 
@@ -28,32 +29,28 @@ export interface AssignShopModalProps {
   onDone: (message: string) => void;
 }
 
-function CratePhotoSummary({ analysis, photoUrl }: { analysis: AnalyzeCratePhotoResponse; photoUrl: string }) {
-  const facts = [
-    ["Marca detectada", analysis.detected_crate_brand ?? "—"],
-    ["Producto visto", analysis.detected_produce ?? "—"],
-    ["Cajas contadas", formatInt(analysis.detected_crate_count)],
-    ["Confianza", formatPercent(roundHalfUp(analysis.confidence_score * 100, 0))],
-  ] as const;
+/** What the photo shows, to be checked against the crates in front of you: "En la foto se ven 3 cajas de Naranja, marca Huerta del Ebro." */
+function seenInPhoto({ detected_crate_count: count, detected_produce: produce, detected_crate_brand: brand }: AnalyzeCratePhotoResponse): string {
+  if (count <= 0) return "En la foto no se ven cajas.";
+  return `En la foto se ${count === 1 ? "ve" : "ven"} ${formatCount(count, CRATE_WORDS)}${produce ? ` de ${produce}` : ""}${brand ? `, marca ${brand}` : ""}.`;
+}
+
+function CratePhotoSummary({ analysis, photoUrl, counting }: { analysis: AnalyzeCratePhotoResponse; photoUrl: string; counting: boolean }) {
   return (
-    <div className="flex gap-3">
-      <div className="relative aspect-[4/3] w-32 shrink-0 overflow-hidden rounded-xl border border-line bg-canvas">
+    <div className="flex items-center gap-3">
+      <div className="relative aspect-[4/3] w-32 shrink-0 overflow-hidden rounded-card border border-line bg-canvas">
         <Image src={photoUrl} alt="Foto de las cajas" fill sizes="128px" unoptimized className="object-cover" />
       </div>
-      <dl className="grid min-w-0 content-start gap-1 text-sm">
-        {facts.map(([label, value]) => (
-          <div key={label}>
-            <dt className="inline font-semibold text-ink-muted">{label}: </dt>
-            <dd className="num inline font-bold">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <p className="num min-w-0">
+        {seenInPhoto(analysis)}
+        {counting && analysis.detected_crate_count > 0 && " Comprueba el número."}
+      </p>
     </div>
   );
 }
 
 /**
- * After "Scan Crates (Descarga)": confirm the product (ProductPickStep, when the AI is
+ * After "Escanear cajas": confirm the product (ProductPickStep, when the AI is
  * unsure), then the crate count and the shop being unloaded at (CrateCountStep), which
  * runs confirmUnloading (record_unloading_event).
  */
@@ -91,8 +88,8 @@ export function AssignShopModal({ analysis, photoUrl, lines, shops, onClose, onR
     });
     setPendingShop(null);
     if (!outcome.ok) return;
-    const posted = outcome.data.posted_to_ledger ? " · ya en inventario" : "";
-    onDone(`${formatCount(crateValue, CRATE_WORDS)} → ${shopName(shops, shopId)}${posted}`);
+    const posted = outcome.data.posted_to_ledger ? ", ya en el stock" : "";
+    onDone(`${formatCount(crateValue, CRATE_WORDS)} en ${displayShopName(shops, shopId)}${posted}`);
   };
 
   return (
@@ -129,7 +126,7 @@ export function AssignShopModal({ analysis, photoUrl, lines, shops, onClose, onR
       }
     >
       <div className="flex flex-col gap-5">
-        <CratePhotoSummary analysis={analysis} photoUrl={photoUrl} />
+        <CratePhotoSummary analysis={analysis} photoUrl={photoUrl} counting={line !== null} />
         {line === null ? (
           <ProductPickStep analysis={analysis} lines={lines} onPick={pick} />
         ) : (

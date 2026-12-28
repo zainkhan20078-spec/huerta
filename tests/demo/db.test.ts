@@ -7,6 +7,10 @@ import { ROOT } from "./helpers";
 
 /** Bootstrap, persistence and the schema-hash rebuild, on a throwaway project root. */
 
+// The one file that builds real databases on disk (about 1,000 files each): 3 to 6 s per test, but
+// 100 s was measured on a laptop with every core busy. The limit is for a hang, not for speed.
+vi.setConfig({ testTimeout: 240_000 });
+
 let root: string;
 let dataDir: string;
 const migrationsDir = () => path.join(root, "supabase", "migrations");

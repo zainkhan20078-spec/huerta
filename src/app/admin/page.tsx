@@ -1,67 +1,63 @@
 import type { Metadata } from "next";
+import { Suspense, type ComponentProps } from "react";
+import { DashboardLoading } from "@/components/admin/dashboard/DashboardLoading";
+import { DashboardScreen } from "@/components/admin/dashboard/DashboardScreen";
 import { PendingTransfers } from "@/components/admin/dashboard/PendingTransfers";
-import { PriceMismatches } from "@/components/admin/dashboard/PriceMismatches";
-import { TodayShopCards } from "@/components/admin/dashboard/TodayShopCards";
-import { UnloadingLink } from "@/components/admin/dashboard/UnloadingLink";
-import { WeekSalesTable } from "@/components/admin/dashboard/WeekSalesTable";
-import { RefreshButton } from "@/components/admin/RefreshButton";
-import { Badge } from "@/components/ui/Badge";
-import { loadDashboard } from "@/lib/admin/queries";
+import { loadDashboard, loadTransfers } from "@/lib/admin/queries";
+import type { DashboardDto } from "@/lib/admin/types";
 import { requireOwnerPage } from "@/lib/auth/page-auth";
-import { formatInt } from "@/lib/money";
-import { formatDateMadrid } from "@/lib/time";
+import { DAY_CLOSE_PATH } from "@/lib/day-close/day";
+import { isOn, type FeatureOverride } from "@/lib/features/resolve";
+import { pageFeatureOverrides } from "@/lib/features/server";
+import { purchaseHref } from "@/lib/purchase/day";
+import { loadPartDays, tillOffShops } from "@/lib/shop-facts";
+import { getServiceClient } from "@/lib/supabase/server";
+import { addDays, madridToday } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Resumen" };
 
+async function Day({ sales, ...screen }: { sales: Promise<DashboardDto> } & Omit<ComponentProps<typeof DashboardScreen>, "data">) {
+  return <DashboardScreen data={await sales} {...screen} />;
+}
+
+/** Today without a ticket is unknown where the till is off, or was for part of the day. */
+async function loadDay(now: Date, overrides: readonly FeatureOverride[], priceMismatches: boolean): Promise<DashboardDto> {
+  const switched = (await loadPartDays(getServiceClient(), overrides)).filter((p) => p.day === madridToday(now)).map((p) => p.shop_id);
+  return loadDashboard(now, { priceMismatches, tillOff: [...tillOffShops(overrides), ...switched] });
+}
+
 /**
- * Owner dashboard. What waits on the owner comes first (pending transfers, drafts to
- * publish), then §S7: today's sales per shop and the last 7 days. A failed read throws
- * to src/app/admin/error.tsx.
+ * Owner dashboard (§S7): what waits on the owner, today's sales per shop and the last 7 days.
+ * The transfers come with the page and the rest follows under them, in its frame: nobody can say
+ * beforehand how many wait, so a frame drawn without them would move when they arrive. For that
+ * reason this screen has no loading.tsx, and the navigation shows that it is on its way (AdminNav).
+ * A failed read throws to src/app/admin/error.tsx.
  */
 export default async function AdminDashboardPage() {
   await requireOwnerPage("/admin");
-  const { today, shops, days, priceMismatches, pendingTransfers, draftCount } = await loadDashboard();
-
+  const overrides = await pageFeatureOverrides();
+  const showTransfers = isOn(overrides, "transfers");
+  const showMismatches = isOn(overrides, "price_mismatch");
+  const now = new Date();
+  const today = madridToday(now);
+  // Read side by side. Should it fail first, it is <Day> that throws it.
+  const sales = loadDay(now, overrides, showMismatches);
+  sales.catch(() => undefined);
+  const { shops, transfers } = showTransfers ? await loadTransfers(now) : { shops: [], transfers: [] };
   return (
-    <div className="flex flex-col gap-8 pb-8">
-      <section aria-labelledby="transfers-heading" className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 id="transfers-heading" className="text-xl font-bold">
-            Traspasos pendientes{" "}
-            <Badge tone="neutral" className="align-middle">
-              {formatInt(pendingTransfers.length)}
-            </Badge>
-          </h2>
-          <RefreshButton />
-        </div>
-        <PendingTransfers transfers={pendingTransfers} shops={shops} today={today} />
-      </section>
-
-      <UnloadingLink draftCount={draftCount} />
-
-      <section aria-labelledby="today-heading" className="flex flex-col gap-3">
-        <h2 id="today-heading" className="text-xl font-bold">
-          Hoy · <span className="num">{formatDateMadrid(`${today}T12:00:00Z`)}</span>
-        </h2>
-        <TodayShopCards day={days[0]} shops={shops} />
-      </section>
-
-      <section aria-labelledby="mismatch-heading" className="flex flex-col gap-3">
-        <h2 id="mismatch-heading" className="text-xl font-bold">
-          Precios distintos hoy{" "}
-          <Badge tone="neutral" className="align-middle">
-            {formatInt(priceMismatches.reduce((acc, m) => acc + m.lines, 0))}
-          </Badge>
-        </h2>
-        <PriceMismatches mismatches={priceMismatches} shops={shops} />
-      </section>
-
-      <section aria-labelledby="week-heading" className="flex flex-col gap-3">
-        <h2 id="week-heading" className="text-xl font-bold">
-          Últimos 7 días
-        </h2>
-        <WeekSalesTable days={days} shops={shops} today={today} />
-      </section>
+    <div className="flex flex-col gap-8">
+      <PendingTransfers transfers={transfers} shops={shops} today={today} />
+      <Suspense fallback={<DashboardLoading />}>
+        <Day
+          sales={sales}
+          showMismatches={showMismatches}
+          nothingWaits={showTransfers && transfers.every((t) => t.status !== "pending")}
+          next={{
+            dayClose: isOn(overrides, "day_close") ? DAY_CLOSE_PATH : null,
+            buying: isOn(overrides, "tomorrow_buying") ? purchaseHref(addDays(today, 1), now) : null,
+          }}
+        />
+      </Suspense>
     </div>
   );
 }

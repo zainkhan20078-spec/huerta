@@ -1,4 +1,6 @@
-import { crateWord, plural } from "@/lib/bot/format";
+import { shopsObject } from "@/lib/admin/shop-words";
+import { crateWord, fmtKg, plural } from "@/lib/bot/format";
+import { NOT_OPENED_NAME } from "@/lib/closing-days";
 import type { BotLocale } from "@/lib/env";
 import { WEEKDAY_NAMES_EN, WEEKDAY_NAMES_ES } from "@/lib/time";
 
@@ -15,7 +17,9 @@ export type ForecastReason =
   | { kind: "weekday"; weekday: number; trend: "slow" | "busy" }
   /** trend: "busy" when the event's multiplier is above 1.00, "slow" when below (demand-reducing event). */
   | { kind: "fiesta"; eventName: string; daysUntil: number; shopsClosed: boolean; trend: "slow" | "busy" }
-  | { kind: "no_sales" };
+  | { kind: "no_sales" }
+  /** The stored crate weight is a mistake: the crates counted are 10 kg ones. */
+  | { kind: "bad_crate"; grams: number };
 
 export interface ForecastLineInput {
   productName: string;
@@ -50,6 +54,10 @@ export function forecastReasonText(locale: BotLocale, r: ForecastReason): string
       return locale === "es" ? `pico de ${r.eventName} ${when(locale, r.daysUntil)}` : `${r.eventName} spike ${when(locale, r.daysUntil)}`;
     case "no_sales":
       return locale === "es" ? "sin ventas en 7 días" : "no sales in 7 days";
+    case "bad_crate":
+      return locale === "es"
+        ? `peso por caja mal (${fmtKg(r.grams, locale)}): cuento cajas de 10 kg`
+        : `crate weight is wrong (${fmtKg(r.grams, locale)}): counted as 10 kg crates`;
   }
 }
 
@@ -123,21 +131,77 @@ export function forecastTitle(locale: BotLocale, dateLabel: string, weekday: num
 }
 
 export function forecastClosedNote(locale: BotLocale, eventName: string): { title: string; body: string } {
+  const nobody = eventName === NOT_OPENED_NAME;
   return locale === "es"
-    ? { title: "Hoy cerrado", body: `(${eventName}). No hay recomendaciones de compra.` }
-    : { title: "Closed today", body: `(${eventName}). No buying recommendations.` };
+    ? { title: "Hoy cerrado", body: `(${nobody ? "no abre ninguna tienda" : eventName}). No hay recomendaciones de compra.` }
+    : { title: "Closed today", body: `(${nobody ? "no shop opens" : eventName}). No buying recommendations.` };
 }
 
-export function forecastNoChanges(locale: BotLocale): string {
+/** What could not be worked out from the shops' own sales and stock (adviceFor), with the shops by name. */
+export interface ForecastGaps {
+  /** Shops with too few sales per product: each gets its part of the usual order. */
+  onUsual: readonly string[];
+  /** No shop has them: the whole advice is the usual order. */
+  nothingKnown: boolean;
+  /** Shops with sales of their own whose stock nobody knows. */
+  stockUnknown: readonly string[];
+  /** The shops whose stock was taken off; null for all three. */
+  stockOf: readonly string[] | null;
+  /** With `nothingKnown`: the fiestas ahead that the usual order does not know of. */
+  fiestas: ReadonlyArray<{ name: string; daysUntil: number }>;
+}
+
+export const NO_GAPS: ForecastGaps = { onUsual: [], nothingKnown: false, stockUnknown: [], stockOf: null, fiestas: [] };
+
+const inEnglish = (names: readonly string[]) => new Intl.ListFormat("en-GB", { type: "conjunction" }).format(names);
+
+/** Said before the list, one sentence each: whose figures are not worked out, and what stands in for them. */
+export function forecastGapNotes(locale: BotLocale, { onUsual, nothingKnown, stockUnknown, fiestas }: ForecastGaps, hasUsual: boolean): string[] {
+  const es = locale === "es";
+  if (nothingKnown) {
+    if (!hasUsual) return [es ? "Faltan ventas por producto y no hay pedido habitual: no se puede calcular la compra." : "Not enough sales per product and no usual order: there is nothing to work out."];
+    return [
+      es ? "Faltan ventas por producto para calcular la compra: pide lo de siempre." : "Not enough sales per product to work out the order: order as usual.",
+      ...fiestas.map((f) => (es ? `${f.name} ${when(locale, f.daysUntil)}: tu pedido habitual no lo cuenta.` : `${f.name} ${when(locale, f.daysUntil)}: your usual order does not count on it.`)),
+    ];
+  }
+  const notes: string[] = [];
+  if (onUsual.length > 0) {
+    const one = onUsual.length === 1;
+    notes.push(
+      es
+        ? `Faltan ventas por producto de ${shopsObject(onUsual)}: ${one ? "va" : "van"} con su parte de tu pedido habitual, y su stock no se resta.`
+        : `Not enough sales per product for ${inEnglish(onUsual)}: ${one ? "it gets its" : "they get their"} share of your usual order, and ${one ? "its" : "their"} stock is not subtracted.`,
+    );
+  }
+  if (stockUnknown.length > 0) {
+    notes.push(
+      es
+        ? `No se sabe el stock de ${shopsObject(stockUnknown)}: no se resta, así que puede sobrar.`
+        : `The stock of ${inEnglish(stockUnknown)} is not known: it is not subtracted, so some may be left over.`,
+    );
+  }
+  return notes;
+}
+
+/** A line of the usual order: "6 cajas de Pera". */
+export function forecastUsualLine(locale: BotLocale, crates: number, productName: string): string {
+  return `${crates} ${crateWord(crates, locale)} ${locale === "es" ? "de" : "of"} ${productName}`;
+}
+
+/** `all`: every shop's demand was worked out. With one that was not, nobody can say that the usual order covers it. */
+export function forecastNoChanges(locale: BotLocale, all = true): string {
+  if (!all) return locale === "es" ? "Sin cambios: pide lo de siempre." : "No changes: order as usual.";
   return locale === "es"
     ? "Sin cambios: el pedido habitual cubre la demanda prevista."
     : "No changes: your usual order covers the expected demand.";
 }
 
-export function forecastFootnote(locale: BotLocale): string {
-  return locale === "es"
-    ? "Media de 7 días × día de la semana × fiestas, +10 % de seguridad, menos el stock de las 3 tiendas."
-    : "7-day average × weekday × fiestas, +10% safety buffer, minus stock across the 3 shops.";
+export function forecastFootnote(locale: BotLocale, stockOf: readonly string[] | null = null): string {
+  const base = locale === "es" ? "Media de 7 días × día de la semana × fiestas, +10 % de seguridad" : "7-day average × weekday × fiestas, +10% safety buffer";
+  if (stockOf === null) return locale === "es" ? `${base}, menos el stock de las 3 tiendas.` : `${base}, minus stock across the 3 shops.`;
+  if (stockOf.length === 0) return locale === "es" ? `${base}, sin restar stock.` : `${base}, with no stock subtracted.`;
+  return locale === "es" ? `${base}, menos el stock de ${shopsObject(stockOf)}.` : `${base}, minus the stock of ${inEnglish(stockOf)}.`;
 }
 
 export function forecastMore(locale: BotLocale, count: number): string {

@@ -2,6 +2,7 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import { headers } from "next/headers";
 import { z } from "zod";
+import { isPublicDemo } from "../public-demo/config";
 import { callRpc } from "../supabase/rpc-errors";
 import type { ServiceClient } from "../supabase/server";
 import type { TrustedDevice } from "./device-token";
@@ -54,6 +55,8 @@ export interface ReservedAttempt {
  * active, and then only for STAFF_PIN. Throws 429 LOCKED or 503 UNAVAILABLE.
  */
 export async function reserveAttempt(db: ServiceClient, key: string, device: TrustedDevice | null): Promise<ReservedAttempt> {
+  // The demo's PINs are published: there is nothing to guess.
+  if (isPublicDemo()) return { attemptId: 0, staffPinOnly: false };
   let attempt = await beginAttempt(db, key, device?.scope === "owner");
   let staffPinOnly = false;
   if (attempt.locked === "global" && device?.scope === "staff") {
@@ -67,6 +70,7 @@ export async function reserveAttempt(db: ServiceClient, key: string, device: Tru
 
 /** A correct PIN: the attempt must be recorded as a success before any cookie is issued. */
 export async function markSucceeded(db: ServiceClient, attemptId: number): Promise<void> {
+  if (isPublicDemo()) return;
   try {
     await callRpc(db, "mark_pin_attempt_succeeded", { p_attempt_id: attemptId }, z.unknown());
   } catch (err) {

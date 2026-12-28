@@ -1,4 +1,5 @@
 import { assertShopAccess, requireSession } from "@/lib/auth/session";
+import { requireFeature } from "@/lib/features/server";
 import { jsonOk, parseBody, route } from "@/lib/http";
 import { SpoilageRequestSchema, SpoilageResponseSchema } from "@/lib/pos/schemas";
 import { callRpc } from "@/lib/supabase/rpc-errors";
@@ -14,6 +15,7 @@ export const POST = route("pos/spoilage", async (request) => {
   const session = await requireSession();
   const input = await parseBody(request, SpoilageRequestSchema, "Merma no válida");
   assertShopAccess(session, input.shop_id);
+  await requireFeature("waste", input.shop_id);
   const result = await callRpc(
     getServiceClient(),
     "record_spoilage",

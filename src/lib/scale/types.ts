@@ -9,7 +9,7 @@ export type BaudRate = (typeof BAUD_RATES)[number];
  * Request command sent every 200 ms for scales that only answer when asked.
  *  - none: continuous-output scales
  *  - W:    "W\r\n" (CAS / Toledo style)
- *  - ENQ:  single 0x05 byte (Dibal / Epelsa style)
+ *  - ENQ:  single 0x05 byte (not tested with a Dibal scale)
  */
 export const POLL_COMMANDS = ["none", "W", "ENQ"] as const;
 export type PollCommand = (typeof POLL_COMMANDS)[number];

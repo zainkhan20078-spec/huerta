@@ -10,7 +10,11 @@ export interface SegmentOption<T extends string | number> {
   /** Small count / status rendered at the end of the segment (e.g. number of items). */
   badge?: ReactNode;
   disabled?: boolean;
+  /** "danger": red while selected (the till's "Merma" mode). */
+  tone?: SegmentTone;
 }
+
+export type SegmentTone = "ink" | "danger";
 
 export interface SegmentedControlProps<T extends string | number> {
   options: ReadonlyArray<SegmentOption<T>>;
@@ -23,18 +27,21 @@ export interface SegmentedControlProps<T extends string | number> {
   className?: string;
 }
 
-/** The track around the segments. Also for segment-styled links or toggle buttons (AdminNav, markup presets). */
+/**
+ * A chooser is flat and joined: one white box with a line between its parts, the selected part
+ * ink. Also for segment-styled links or toggle buttons (AdminNav, markup presets).
+ */
 export function segmentGroupClass({ fullWidth }: { fullWidth?: boolean }): string {
-  return cn("gap-1 rounded-2xl border border-line bg-canvas p-1", fullWidth ? "flex w-full" : "inline-flex");
+  return cn("items-stretch divide-x divide-line rounded-key border border-line bg-surface", fullWidth ? "flex w-full" : "inline-flex");
 }
 
-/** One segment: ≥64 px tall, black when selected. */
-export function segmentClass({ selected, size = "md", fullWidth }: { selected: boolean; size?: "md" | "lg"; fullWidth?: boolean }): string {
+/** One part, ≥64 px tall. The focus ring is drawn inside it, so no neighbour or scroll box cuts it. */
+export function segmentClass({ selected, size = "md", fullWidth, tone = "ink" }: { selected: boolean; size?: "md" | "lg"; fullWidth?: boolean; tone?: SegmentTone }): string {
   return cn(
-    "inline-flex min-h-16 select-none items-center justify-center gap-2 rounded-xl border px-4 font-semibold transition-transform duration-75 active:scale-[0.98] disabled:opacity-40",
+    "inline-flex min-h-16 min-w-16 select-none items-center justify-center gap-2 px-4 font-semibold transition-transform duration-75 first:rounded-l-[9px] last:rounded-r-[9px] focus-visible:-outline-offset-4 active:scale-[0.98] disabled:opacity-40 [&>svg]:shrink-0",
     size === "lg" ? "text-lg" : "text-base",
     fullWidth && "flex-1",
-    selected ? "border-ink bg-ink text-white" : "border-transparent bg-transparent text-ink-muted active:bg-line",
+    selected ? cn("text-white focus-visible:outline-white", tone === "danger" ? "bg-alert" : "bg-ink") : "bg-surface text-ink active:bg-canvas",
   );
 }
 
@@ -82,7 +89,7 @@ export function SegmentedControl<T extends string | number>({ options, value, on
             tabIndex={tabbable ? 0 : -1}
             disabled={opt.disabled}
             onClick={() => onChange(opt.value)}
-            className={segmentClass({ selected, size, fullWidth })}
+            className={segmentClass({ selected, size, fullWidth, tone: opt.tone })}
           >
             {opt.icon}
             <span>{opt.label}</span>

@@ -1,10 +1,14 @@
 "use client";
 
-import { ShoppingCart, Store, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/Button";
-import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { House, ShoppingCart, Store, Trash2 } from "lucide-react";
+import { InEnglish } from "@/components/demo/InEnglish";
+import { ButtonLink } from "@/components/ui/ButtonLink";
+import { SegmentedControl, type SegmentOption } from "@/components/ui/SegmentedControl";
+import { useLeaveTill } from "@/hooks/useLeaveTill";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
+import type { RequestError } from "@/lib/client/request";
 import type { ShopId } from "@/lib/contracts";
+import { useFeature } from "@/lib/features/client";
 import type { ScaleController } from "@/lib/scale/controller";
 import { ScaleControls } from "./ScaleControls";
 import { SyncStatus } from "./SyncStatus";
@@ -12,14 +16,20 @@ import { WeightDisplay } from "./WeightDisplay";
 
 export type PosTab = "venta" | "stock";
 
-const TABS = [
-  { value: "venta" as const, label: "Venta", icon: <ShoppingCart className="size-6" aria-hidden /> },
-  { value: "stock" as const, label: "Stock Otras Tiendas", icon: <Store className="size-6" aria-hidden /> },
+/** The screen keys: "Merma" is the selling screen in waste mode, so only one key is ever lit. */
+type ScreenKey = PosTab | "merma";
+
+// Phones drop the icons so the three keys of the second row fit.
+const SCREENS: SegmentOption<ScreenKey>[] = [
+  { value: "venta", label: "Venta", icon: <ShoppingCart className="size-6 max-sm:hidden low:hidden" aria-hidden /> },
+  { value: "stock", label: "Otras tiendas", icon: <Store className="size-6 max-sm:hidden low:hidden" aria-hidden /> },
+  { value: "merma", label: "Merma", icon: <Trash2 className="size-6 max-sm:hidden low:hidden" aria-hidden />, tone: "danger" },
 ];
 
+
 /**
- * Row 1: "Caja · Shop 1", the live weight and the scale controls.
- * Row 2: the screen switch, the "Merma" mode switch (selling screen only) and the sync pill.
+ * Row 1: "Caja Tienda 1" (with the demo tag in the public demo), the live weight and the
+ * scale controls. Row 2: Venta, Otras tiendas and Merma, and the one status that matters.
  */
 export function PosTopBar({
   shopId,
@@ -31,6 +41,10 @@ export function PosTopBar({
   onOpenScaleSettings,
   spoilageActive,
   onToggleSpoilage,
+  demo,
+  catalogError,
+  neverLoaded,
+  onStay,
 }: {
   shopId: ShopId;
   shopName: string;
@@ -41,30 +55,79 @@ export function PosTopBar({
   onOpenScaleSettings: () => void;
   spoilageActive: boolean;
   onToggleSpoilage: () => void;
+  demo: boolean;
+  /** The stock could not be refreshed. */
+  catalogError: RequestError | null;
+  neverLoaded: boolean;
+  /** A way out of the till was tapped without a network. */
+  onStay: () => void;
 }) {
+  const leave = useLeaveTill(onStay);
+  const till = useFeature("till");
+  const otherShopStock = useFeature("other_shop_stock");
+  const waste = useFeature("waste");
+  const [venta, stock, merma] = SCREENS;
+  // With the till off the product screen is the merma, so it comes first and stays selected.
+  const keys = [...(till ? [venta] : waste ? [merma] : []), ...(otherShopStock ? [stock] : []), ...(till && waste ? [merma] : [])];
+  const screen: ScreenKey = tab === "stock" ? "stock" : spoilageActive || !till ? "merma" : "venta";
+  // "Merma" turns the mode on (a second tap turns it off); any other key leaves it.
+  const choose = (key: ScreenKey) => {
+    if (key === "merma") {
+      onTabChange("venta");
+      if (till) onToggleSpoilage();
+      return;
+    }
+    if (till && spoilageActive) onToggleSpoilage();
+    onTabChange(key);
+  };
   return (
-    <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <h1 className="shrink-0 text-2xl font-bold leading-tight">Caja · {shopName}</h1>
-        <WeightDisplay controller={scale} className="flex-1" />
-        <ScaleControls controller={scale} onOpenSettings={onOpenScaleSettings} />
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <SegmentedControl<PosTab> label="Pantalla" size="lg" value={tab} onChange={onTabChange} options={TABS} />
-        {tab === "venta" && (
-          <Button
-            size="lg"
-            variant={spoilageActive ? "danger" : "secondary"}
-            aria-pressed={spoilageActive}
-            icon={<Trash2 className="size-6" aria-hidden />}
-            onClick={onToggleSpoilage}
-          >
-            Merma
-          </Button>
-        )}
-        <div className="ml-auto">
-          <SyncStatus queue={queue} shopId={shopId} />
+    // In a window 480 px high or less (low), both rows are one: name, weight, screens, keys.
+    <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1 max-sm:px-3 max-sm:py-1 low:flex-row low:flex-wrap low:items-center low:gap-2 low:px-2 low:py-1">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:flex-nowrap max-sm:gap-x-2 low:contents">
+        {/* The demo tag sits beside the heading, never inside it (the h1 stays "Caja Tienda 1").
+            With the till off the shop's name alone says it. */}
+        <div className="flex shrink-0 items-center gap-3 max-sm:w-16 max-sm:flex-col max-sm:items-start max-sm:gap-1 low:w-16 low:flex-col low:items-start low:gap-1">
+          <h1 className="text-2xl leading-tight font-bold max-sm:line-clamp-2 max-sm:text-sm low:line-clamp-2 low:text-sm">
+            {till && <span className="max-sm:sr-only low:sr-only">Caja </span>}
+            {shopName}
+          </h1>
+          {demo && (
+            <p data-demo-tag className="shrink-0 rounded-tag border border-field px-2 text-sm font-semibold">
+              <span aria-hidden>
+                Demo<span className="max-lg:hidden low:hidden">: datos inventados</span>
+              </span>
+              <span className="sr-only">Demo pública: datos inventados, no es una tienda real.</span>
+            </p>
+          )}
         </div>
+        {/* From sm up the keys drop to a second line rather than over the weight. */}
+        <WeightDisplay controller={scale} className="flex-1 sm:min-w-fit" />
+        {/* The two keys, last of the one row when low. */}
+        <div className="contents low:order-last low:flex low:gap-2">
+          <ScaleControls controller={scale} onOpenSettings={onOpenScaleSettings} demo={demo} />
+          {/* The demo's way back to the start page; a shop's tablet stays on its till. */}
+          {demo && (
+            <ButtonLink href="/" onNavigate={leave("/")} icon={<House className="size-6" aria-hidden />} className="shrink-0 max-lg:size-16 max-lg:px-0 low:size-16 low:min-w-16 low:px-0">
+              <span className="flex flex-col items-start leading-tight max-lg:sr-only low:sr-only">
+                Inicio
+                <InEnglish as="small" className="leading-tight">
+                  Home
+                </InEnglish>
+              </span>
+            </ButtonLink>
+          )}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 max-sm:flex-nowrap low:contents">
+        <SegmentedControl<ScreenKey>
+          label="Pantalla"
+          size="lg"
+          value={screen}
+          onChange={choose}
+          options={keys}
+          className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight low:min-w-0 low:*:px-2.5 low:*:text-base low:*:leading-tight"
+        />
+        <SyncStatus queue={queue} shopId={shopId} catalogError={catalogError} neverLoaded={neverLoaded} onStay={onStay} />
       </div>
     </header>
   );

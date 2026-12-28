@@ -1,0 +1,250 @@
+import { addDays, madridParts } from "../time";
+import { AFTERNOON, dayNumber, diceFor, OPENING, productDays, SLOTS, type DemoEvent, type DemoProduct, type ProductDay } from "./product-day";
+
+/**
+ * The invented trade of the public demo: a pure function of the catalogue, the holiday calendar
+ * and the day. The same day always gives the same rows, so every server instance shows the same
+ * shop, any day of any year can be made on the spot, and a day that is over stays as it was
+ * (./product-day.ts says how, tests/public-demo/past-days.test.ts checks every day).
+ *
+ * Trade follows the real calendar (closed days have nothing), 09:00-14:00 and 17:00-20:30:
+ * Friday and Saturday +30 %, Monday and Tuesday -15 %, and more in the days before a fiesta. Each
+ * open morning the shops restock; at midday and at closing there is waste, a sell-out or two, one
+ * count below zero and a sale at an old price, so that there is something to look at when
+ * closing the day. Weights are multiples of 5 g.
+ *
+ * The rows are what record_sale, create_manual_item + publish_invoice_lines, record_spoilage and
+ * the transfer functions would have written (tests/public-demo/shop.test.ts checks it). What the
+ * shops had before the first day is written as counted, the evening before.
+ */
+
+export interface DemoShopData {
+  shops: ReadonlyArray<{ id: number; name: string }>;
+  products: readonly DemoProduct[];
+  events: readonly DemoEvent[];
+  /** Their ids, by name. */
+  suppliers: Readonly<Record<string, string>>;
+}
+
+/** Who sells what: an invoice has only products of its supplier's categories. The names are those of supabase/demo/catalogue.sql. */
+export const SUPPLIER_OF: Readonly<Record<string, string>> = {
+  Fruta: "Frutas Valdecierzo S.L.",
+  Hortaliza: "Hortalizas Riomolinar S.A.",
+  Verdura: "Hortalizas Riomolinar S.A.",
+  "Frutos Secos": "Secos y Legumbres Peñazafrán S.L.",
+  Otros: "Secos y Legumbres Peñazafrán S.L.",
+};
+
+/** The number of a supplier's invoice of `day` ("2026/1187"): they start again each year. */
+export const invoiceNumberOn = (day: string): number => 104 + 3 * Math.round((Date.parse(day) - Date.parse(`${day.slice(0, 4)}-01-01`)) / 86_400_000);
+
+/** Tables in the order their rows must be loaded, with the columns of each row. */
+export const TRADE_COLUMNS = {
+  invoices: "id, supplier_id, invoice_date, source, status, created_at, updated_at",
+  invoice_lines:
+    "id, invoice_id, supplier_id, product_id, raw_product_name, crates_bought, crates_unloaded, total_weight_grams, cost_per_kg, markup_percent, final_retail_price_per_kg, is_promo, status, created_at, updated_at, published_at",
+  unloading_events: "id, invoice_line_id, shop_id, confirmed_crates, created_at, posted_to_ledger_at",
+  stock_transfers: "id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, status, requested_at, resolved_at, requested_by",
+  sales: "id, shop_id, total_amount, payment_method, created_at, received_at",
+  sale_items: "id, sale_id, product_id, grams_sold, price_per_kg_snapshot, cost_per_kg_snapshot, line_total, created_at, list_price_per_kg",
+  inventory_ledger: "id, shop_id, product_id, grams_delta, movement_type, reference_id, note, created_at",
+} as const;
+
+export type TradeTable = keyof typeof TRADE_COLUMNS;
+type Cell = string | number | boolean | null;
+export type TradeRows = Record<TradeTable, Cell[][]>;
+
+export const emptyRows = (): TradeRows => ({ invoices: [], invoice_lines: [], unloading_events: [], stock_transfers: [], sales: [], sale_items: [], inventory_ledger: [] });
+
+/** History shown before the current day. */
+export const HISTORY_DAYS = 7;
+/** When the delivery is in the shops, and when the two requests for the manager were made: before the doors open. */
+const DELIVERED_AT = 8 * 60 + 30;
+const ASKED_AT = [8 * 60 + 42, 8 * 60 + 55] as const;
+const COUNTED_AT = 21 * 60;
+const PAYMENTS = ["cash", "cash", "card", "card", "bizum"] as const;
+
+/** Every row has a number, that of its row in the ledger: the day's own, wherever the history starts. */
+const NUMBERS_A_DAY = 10_000;
+
+/** Looks random, and is never the same twice: it ends in the row's number. */
+function idOf(kind: string, number: number): string {
+  const dice = diceFor(`${kind} ${number}`);
+  const part = () => dice(65_536).toString(16).padStart(4, "0");
+  return `${part()}${part()}-${part()}-4${part().slice(1)}-8${part().slice(1)}-${number.toString(16).padStart(12, "0")}`;
+}
+
+const euros = (cents: number): string => (cents / 100).toFixed(2);
+
+/** Milliseconds of a Madrid wall-clock minute of `day` (the shops are shut when clocks change). */
+function madridTime(day: string, minutes: number): number {
+  const noon = Date.parse(`${day}T12:00:00Z`);
+  const offsetHours = madridParts(new Date(noon)).hour - 12;
+  return Date.parse(`${day}T00:00:00Z`) + (minutes - offsetHours * 60) * 60_000;
+}
+
+export const isClosed = (events: readonly DemoEvent[], day: string): boolean => events.some((e) => e.closed && e.date === day);
+
+/** The latest day whose shops have already opened at `now`. Until the next opening it is "the current day". */
+export function currentTradingDay(events: readonly DemoEvent[], now: number): string {
+  let day = madridParts(new Date(now)).date;
+  while (isClosed(events, day) || madridTime(day, OPENING[0][0]) > now) day = addDays(day, -1);
+  return day;
+}
+
+export interface TradeSlot {
+  /** When it happens (epoch ms). */
+  at: number;
+  rows: TradeRows;
+}
+
+type Line = { product: DemoProduct; slot: number; grams: number; cents: number };
+interface Ticket {
+  shop: number;
+  slot: number;
+  payment: string;
+  lines: Line[];
+}
+
+/** What a shop sells in a day, as tickets: each takes one to five of the purchases that follow one another. */
+function ticketsOf(day: string, shop: number, lives: readonly ProductDay[]): Ticket[] {
+  const dice = diceFor(`${day} tickets ${shop}`);
+  const bought = lives.flatMap(({ product, taken }) =>
+    taken.flatMap(({ shop: where, slot, grams, cents }) => (where === shop && cents !== null ? [{ product, slot, grams, cents, place: dice(1_000) }] : [])),
+  );
+  bought.sort((a, b) => a.slot - b.slot || a.place - b.place);
+  const tickets: Ticket[] = [];
+  let lines: Line[] = [];
+  let most = 0;
+  for (const line of bought) {
+    const [before] = lines;
+    if (!before || lines.length >= most || before.slot >= AFTERNOON !== line.slot >= AFTERNOON || lines.some((l) => l.product === line.product)) {
+      lines = [];
+      most = 1 + dice(5);
+      tickets.push({ shop, slot: line.slot, payment: PAYMENTS[dice(PAYMENTS.length)], lines });
+    }
+    lines.push(line);
+    tickets[tickets.length - 1].slot = line.slot;
+  }
+  return tickets;
+}
+
+interface Request {
+  product: DemoProduct;
+  from: number;
+  to: number;
+  crates: number;
+}
+
+/**
+ * Two requests for the manager: a shop asks for what it has least of for the day, from the shop with
+ * most. That one still has it when it closes, and a few baskets over, so they can be approved at any
+ * hour. Never for something that was moved between shops that morning.
+ */
+function requestsOf(lives: readonly ProductDay[]): Request[] {
+  const wanted = lives.flatMap(({ product, demand, moved, opens, closes }) => {
+    const [to, , from] = opens.map((_, shop) => shop).sort((a, b) => opens[a] - opens[b]);
+    const spare = Math.floor((closes[from] - 3 * product.basketGrams) / product.crateGrams);
+    return moved || opens[to] >= product.crateGrams || spare < 1 ? [] : [{ product, from, to, spare, lasts: opens[to] / demand }];
+  });
+  wanted.sort((a, b) => a.lasts - b.lasts);
+  return wanted.slice(0, ASKED_AT.length).map(({ product, from, to, spare }, k) => ({ product, from, to, crates: Math.min(1 + k, spare) }));
+}
+
+/** Everything that happens from `history` days before `current` to the end of it, slot by slot. */
+export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData, current: string, history = HISTORY_DAYS): Generator<TradeSlot, void> {
+  const trade = productDays(products, events, shops.length);
+  const first = addDays(current, -history);
+  const left = trade.products.map((p) => trade.stockBefore(p, first));
+
+  let rows = emptyRows();
+  let number = 0;
+  const move = (shop: number, p: DemoProduct, grams: number, type: string, reference: string | null, note: string | null, at: string) => {
+    rows.inventory_ledger.push([++number, shops[shop].id, p.id, grams, type, reference, note, at]);
+  };
+  /** With this number a row goes into the ledger next. */
+  const next = () => number + 1;
+
+  // What was there before the history begins.
+  const before = addDays(first, -1);
+  number = dayNumber(before) * NUMBERS_A_DAY;
+  const countedAt = new Date(madridTime(before, COUNTED_AT)).toISOString();
+  trade.products.forEach((p, i) => left[i].forEach((grams, shop) => grams !== 0 && move(shop, p, grams, "count", null, "recuento", countedAt)));
+
+  for (let day = first; day <= current; day = addDays(day, 1)) {
+    if (trade.isClosed(day)) continue;
+    number = dayNumber(day) * NUMBERS_A_DAY;
+    const lives = trade.products.flatMap((p, i) => {
+      if (!trade.inSeason(p, day)) return [];
+      const life = trade.live(p, day, left[i]);
+      left[i] = life.closes;
+      return [life];
+    });
+
+    const morning = new Date(madridTime(day, DELIVERED_AT)).toISOString();
+    for (const { product: p, crates, moved } of lives) {
+      const bought = crates.reduce((a, b) => a + b, 0);
+      if (bought > 0) {
+        const [invoiceId, lineId] = [idOf("invoice", next()), idOf("line", next())];
+        const markup = Math.min(999.99, (p.priceCents / 100 / trueCost(p) - 1) * 100).toFixed(2);
+        const supplier = suppliers[SUPPLIER_OF[p.category]];
+        rows.invoices.push([invoiceId, supplier, day, "manual", "published", morning, morning]);
+        rows.invoice_lines.push([lineId, invoiceId, supplier, p.id, p.name, bought, bought, bought * p.crateGrams, p.cost, markup, euros(p.priceCents), p.isPromo, "published", morning, morning, morning]);
+        crates.forEach((count, shop) => {
+          if (count === 0) return;
+          const eventId = idOf("unloading", next());
+          rows.unloading_events.push([eventId, lineId, shops[shop].id, count, morning, morning]);
+          move(shop, p, count * p.crateGrams, "unloading", eventId, `invoice_line:${lineId}`, morning);
+        });
+      }
+      if (moved) {
+        const { from, to } = moved;
+        const [id, grams] = [idOf("transfer", next()), moved.crates * p.crateGrams];
+        rows.stock_transfers.push([id, shops[from].id, shops[to].id, p.id, moved.crates, grams, "approved", morning, morning, `Caja ${shops[to].name}`]);
+        move(from, p, -grams, "transfer_out", id, `Traspaso a tienda ${shops[to].id}`, morning);
+        move(to, p, grams, "transfer_in", id, `Traspaso desde tienda ${shops[from].id}`, morning);
+      }
+    }
+    // They wait until the shops open again. What nobody has answered by then is turned down: nothing moves.
+    const answered = day === current ? null : new Date(madridTime(trade.nextOpen(day), OPENING[0][0])).toISOString();
+    requestsOf(lives).forEach(({ product: p, from, to, crates }, k) => {
+      const id = idOf("request", (dayNumber(day) + 1) * NUMBERS_A_DAY - 1 - k); // no row in the ledger: the day's last numbers
+      const askedAt = new Date(madridTime(day, ASKED_AT[k])).toISOString();
+      rows.stock_transfers.push([id, shops[from].id, shops[to].id, p.id, crates, crates * p.crateGrams, answered ? "rejected" : "pending", askedAt, answered, `Caja ${shops[to].name}`]);
+    });
+
+    const sold: Ticket[][] = SLOTS.map(() => []);
+    for (const shop of shops.keys()) for (const ticket of ticketsOf(day, shop, lives)) sold[ticket.slot].push(ticket);
+    const thrownAway = lives.flatMap(({ product, taken }) => taken.filter((t) => t.cents === null).map((t) => ({ ...t, product })));
+    const midnight = madridTime(day, 0);
+    for (const [slot, minute] of SLOTS.entries()) {
+      const at = midnight + minute * 60_000;
+      const now = new Date(at).toISOString();
+      for (const { shop, payment, lines } of sold[slot]) {
+        const saleId = idOf("sale", next());
+        let totalCents = 0;
+        for (const { product: p, grams, cents } of lines) {
+          const itemId = idOf("item", next());
+          const lineCents = Math.floor((grams * cents + 500) / 1000);
+          totalCents += lineCents;
+          rows.sale_items.push([itemId, saleId, p.id, grams, euros(cents), trueCost(p).toFixed(4), euros(lineCents), now, euros(p.priceCents)]);
+          move(shop, p, -grams, "sale", itemId, null, now);
+        }
+        rows.sales.push([saleId, shops[shop].id, euros(totalCents), payment, now, now]);
+      }
+      for (const { shop, product, grams } of thrownAway.filter((t) => t.slot === slot)) move(shop, product, -grams, "spoilage", idOf("waste", next()), null, now);
+      yield { at, rows };
+      rows = emptyRows();
+    }
+  }
+}
+
+/** Cost with 4 % IVA + 0,5 % recargo, 4 decimals (private.true_cost_per_kg). */
+function trueCost(p: Pick<DemoProduct, "cost">): number {
+  return Math.floor((Math.round(p.cost * 100) * 10_450 + 50) / 100) / 10_000;
+}
+
+/** `rows` as COPY text: tab-separated, \N for null. No value has a tab, newline or backslash. */
+export function copyText(rows: readonly Cell[][]): string {
+  return rows.map((row) => row.map((cell) => (cell === null ? "\\N" : String(cell))).join("\t")).join("\n") + "\n";
+}

@@ -1,4 +1,5 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig } from "@playwright/test";
+import { SPANISH_TABLET, suiteBrowser } from "./e2e/browser";
 import { e2eEnv } from "./e2e/env";
 
 /**
@@ -14,13 +15,11 @@ import { e2eEnv } from "./e2e/env";
  */
 const env = e2eEnv();
 
-/** Bundled Chromium in CI; the Microsoft Edge already installed on a Windows laptop. */
-const browser = env.ci ? { name: "chromium", device: devices["Desktop Chrome"] } : { name: "edge", device: { ...devices["Desktop Edge"], channel: "msedge" } };
-// The device sets a 1280x720 window; the till is designed for 1280x800 tablets.
-const browserUse = { ...browser.device, viewport: { width: 1280, height: 800 } };
+const browser = suiteBrowser(env.ci);
 
 export default defineConfig({
   testDir: "e2e",
+  testIgnore: "public-demo/**", // the hosted demo has its own (playwright.demo.config.ts)
   fullyParallel: false,
   workers: 1,
   forbidOnly: env.ci,
@@ -30,13 +29,11 @@ export default defineConfig({
   reporter: env.ci ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: env.baseURL,
-    locale: "es-ES",
-    timezoneId: "Europe/Madrid",
-    trace: "retain-on-failure",
+    ...SPANISH_TABLET,
   },
   projects: [
-    { name: "setup", testMatch: /auth\.setup\.ts/, use: browserUse },
-    { name: browser.name, dependencies: ["setup"], use: browserUse },
+    { name: "setup", testMatch: /auth\.setup\.ts/, use: browser.use },
+    { name: browser.name, dependencies: ["setup"], use: browser.use },
   ],
   webServer: {
     command: `npx next dev --port ${env.port}`,

@@ -1,0 +1,211 @@
+import { eur, kg } from "@/lib/admin/figures";
+import { shortShops } from "@/lib/admin/shop-words";
+import { CRATE_WORDS, formatCount, formatPercent } from "@/lib/money";
+import type { Unit } from "@/lib/quantity";
+import type { DayCloseProduct, DayCloseView, Figures, Source } from "./types";
+
+/**
+ * "Por revisar": every exception of the day as one list, worst first, each with its reason
+ * in words. Records that do not match come first, then what cannot be checked, negative stock,
+ * unpublished crates, high waste, off-list prices and, as one item, what sold out. Last, the
+ * closing days nobody has set: without them a day off reads as a day without data.
+ */
+
+export type ReviewKind = "money" | "difference" | "no_detail" | "negative" | "unpublished" | "high_waste" | "off_list" | "sold_out" | "closing_days";
+
+/** The screen where it is put right, when there is one. */
+export type ReviewTarget = "unloading" | "buying" | "closing_days";
+
+export interface ReviewItem {
+  kind: ReviewKind;
+  /** "error": the records contradict each other or stock below zero; "warn": needs a look. */
+  tone: "error" | "warn";
+  title: string;
+  reason: string;
+  /** The figure that goes with it: a quantity or money, signed. */
+  amount: { unit: Unit; amount: number } | { cents: number } | null;
+  productId: string | null;
+  shopIndex: number | null;
+  goesTo: ReviewTarget | null;
+}
+
+const TICKET_WORDS = { one: "ticket", other: "tickets" } as const;
+
+export const SOURCE_TEXT: Record<Source, { record: string; ledger: string }> = {
+  sold: { record: "vendido según los tickets", ledger: "según el stock" },
+  received: { record: "recibido según las descargas publicadas", ledger: "según el stock" },
+  transferIn: { record: "traspasos aprobados que entran", ledger: "según el stock" },
+  transferOut: { record: "traspasos aprobados que salen", ledger: "según el stock" },
+};
+
+type Input = Omit<DayCloseView, "review">;
+
+interface Hit {
+  product: DayCloseProduct;
+  i: number;
+  f: Figures;
+}
+
+const hits = (view: Input, pick: (p: DayCloseProduct) => number[]): Hit[] =>
+  view.products.flatMap((product) => pick(product).map((i) => ({ product, i, f: product.shops[i] })));
+
+/** Sales at another price than the list's: "5 ventas a 1,59 €/kg. En la lista, a 1,79." */
+export function offListReason({ lines, soldPriceCents, listPriceCents }: { lines: number; soldPriceCents: number; listPriceCents: number }): string {
+  return `${formatCount(lines, { one: "venta", other: "ventas" })} a ${eur(soldPriceCents)} €/kg. En la lista, a ${eur(listPriceCents)}.`;
+}
+
+export function reviewItems(view: Input): ReviewItem[] {
+  const shop = (i: number) => view.shops[i].name;
+  const item = (kind: ReviewKind, tone: ReviewItem["tone"], h: Hit, reason: string, amount: ReviewItem["amount"], goesTo: ReviewTarget | null = null): ReviewItem => ({
+    kind,
+    tone,
+    title: `${h.product.name}, ${shop(h.i)}`,
+    reason,
+    amount,
+    productId: h.product.id,
+    shopIndex: h.i,
+    goesTo,
+  });
+  const quantity = (h: Hit, amount: number) => ({ unit: h.product.unit, amount });
+
+  const money: ReviewItem[] = view.checks.moneyGaps.map((m) => ({
+    kind: "money",
+    tone: "error",
+    title: `${shop(m.shopIndex)}: los cobros no coinciden con las ventas`,
+    reason: `Ventas ${eur(m.revenueCents)} € en ${formatCount(m.tickets, TICKET_WORDS)}; cobros ${eur(m.paidCents)} € en ${m.paidTickets}.`,
+    amount: { cents: m.paidCents - m.revenueCents },
+    productId: null,
+    shopIndex: m.shopIndex,
+    goesTo: null,
+  }));
+
+  const differences = view.products
+    .flatMap((product) =>
+      product.shops.flatMap((f, i) => {
+        const gaps = product.gaps.filter((g) => g.shopIndex === i);
+        const difference = view.shops[i].salesKnown ? f.difference : 0;
+        return difference !== 0 || gaps.length > 0 ? [{ h: { product, i, f }, gaps, difference }] : [];
+      }),
+    )
+    .sort((a, b) => Math.abs(b.difference) - Math.abs(a.difference))
+    .map(({ h, gaps, difference }) => {
+      const reasons = gaps.map((g) => `${SOURCE_TEXT[g.source].record}: ${kg(g.records)}; ${SOURCE_TEXT[g.source].ledger}: ${kg(g.ledger)}.`);
+      const reason = reasons.length > 0 ? reasons.join(" ") : "Las entradas y salidas registradas no dan el stock final.";
+      return item("difference", "error", h, reason.charAt(0).toUpperCase() + reason.slice(1), difference === 0 ? null : quantity(h, difference));
+    });
+
+  // A shop with its till on that has not sold yet today is "not_yet", not missing.
+  const noDetail: ReviewItem[] = view.shops.flatMap((s, i) =>
+    s.state === "total" || s.state === "missing"
+      ? [
+          {
+            kind: "no_detail" as const,
+            tone: "warn" as const,
+            title: `${s.name}: faltan las ventas por producto`,
+            reason:
+              s.state === "total"
+                ? "La balanza solo ha dado el total. Sin ellas no se sabe qué queda."
+                : s.tillOff
+                  ? "Con la caja apagada no se registran sus ventas. Sin ellas no se sabe qué queda."
+                  : s.partDay
+                    ? "La caja estuvo apagada parte del día: lo vendido entonces no está apuntado. Sin ello no se sabe qué queda."
+                    : "No hay ventas registradas ese día. Sin ellas no se sabe qué queda.",
+            amount: null,
+            productId: null,
+            shopIndex: i,
+            goesTo: null,
+          },
+        ]
+      : [],
+  );
+
+  const negative = hits(view, (p) => p.negative)
+    .sort((a, b) => a.f.closing - b.f.closing)
+    .map((h) => {
+      const had = h.f.opening + h.f.received + h.f.transferIn - h.f.transferOut;
+      const gone = h.f.waste > 0 ? `se vendieron ${kg(h.f.sold)} y se tiraron ${kg(h.f.waste)}` : `se vendieron ${kg(h.f.sold)}`;
+      const crates = h.product.unpublishedCrates[h.i];
+      const why = crates > 0 ? `Hay ${formatCount(crates, CRATE_WORDS)} ${crates === 1 ? "descargada" : "descargadas"} sin publicar.` : "Puede faltar una entrada.";
+      const start = had < 0 ? "Ya empezó el día en negativo" : `Había ${kg(had)}`;
+      const what = h.f.sold > 0 || h.f.waste > 0 ? `${start} y ${gone}.` : "Sigue en negativo, sin ventas ese día.";
+      return item("negative", "error", h, `${what} ${why}`, quantity(h, h.f.closing), crates > 0 ? "unloading" : null);
+    });
+
+  const negativeKeys = new Set(hits(view, (p) => p.negative).map((h) => `${h.product.id}:${h.i}`));
+  const byId = new Map(view.products.map((p) => [p.id, p]));
+  const unpublished: ReviewItem[] = view.unpublished
+    .filter((u) => !negativeKeys.has(`${u.productId}:${u.shopIndex}`))
+    .sort((a, b) => b.crates - a.crates || a.name.localeCompare(b.name, "es"))
+    .map((u) => ({
+      kind: "unpublished",
+      tone: "warn",
+      title: `${u.name}, ${shop(u.shopIndex)}`,
+      reason: `${formatCount(u.crates, CRATE_WORDS)} ${u.crates === 1 ? "descargada" : "descargadas"} sin publicar. No ${u.crates === 1 ? "cuenta" : "cuentan"} como stock hasta publicar su precio.`,
+      amount: null,
+      productId: byId.has(u.productId) ? u.productId : null,
+      shopIndex: u.shopIndex,
+      goesTo: "unloading",
+    }));
+
+  const waste = hits(view, (p) => p.highWaste)
+    .sort((a, b) => b.f.waste - a.f.waste)
+    .map((h) => {
+      // A share only of something there, and never more than all of it.
+      const had = h.f.opening + h.f.received + h.f.transferIn;
+      const reason =
+        had <= 0
+          ? "Merma sin stock registrado."
+          : h.f.waste > had
+            ? "Merma mayor que el stock registrado."
+            : `Merma: el ${formatPercent(Math.round((h.f.waste * 100) / had))} de lo que había.`;
+      return item("high_waste", "warn", h, reason, quantity(h, h.f.waste));
+    });
+
+  const offList: ReviewItem[] = [...view.offList]
+    .sort((a, b) => a.differenceCents - b.differenceCents || a.name.localeCompare(b.name, "es"))
+    .map((o) => ({
+      kind: "off_list",
+      tone: "warn",
+      title: `${o.name}, ${shop(o.shopIndex)}`,
+      reason: offListReason(o),
+      amount: { cents: o.differenceCents },
+      productId: o.productId,
+      shopIndex: o.shopIndex,
+      goesTo: null,
+    }));
+
+  const out = view.products.filter((p) => p.soldOut.length > 0).sort((a, b) => b.total.revenueCents - a.total.revenueCents || a.name.localeCompare(b.name, "es"));
+  const named = out.slice(0, 3).map((p) => `${p.name} en ${shortShops(p.soldOut.map(shop))}`);
+  const soldOut: ReviewItem[] =
+    out.length === 0
+      ? []
+      : [
+          {
+            kind: "sold_out",
+            tone: "warn",
+            title: formatCount(out.length, { one: "producto agotado en alguna tienda", other: "productos agotados en alguna tienda" }),
+            reason: `${named.join(", ")}${out.length > named.length ? ` y ${out.length - named.length} más` : ""}.`,
+            amount: null,
+            productId: null,
+            shopIndex: null,
+            goesTo: "buying",
+          },
+        ];
+
+  const closingDays: ReviewItem[] = view.closingDaysUnset
+    ? [
+        {
+          kind: "closing_days",
+          tone: "warn",
+          title: "Di qué días cierra cada tienda",
+          reason: "Sin eso, un día de descanso se lee como un día sin datos de ventas.",
+          amount: null,
+          productId: null,
+          shopIndex: null,
+          goesTo: "closing_days",
+        },
+      ]
+    : [];
+
+  return [...money, ...differences, ...noDetail, ...negative, ...unpublished, ...waste, ...offList, ...soldOut, ...closingDays];
+}

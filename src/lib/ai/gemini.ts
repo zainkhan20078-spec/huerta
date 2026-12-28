@@ -1,8 +1,9 @@
 import "server-only";
 import { GoogleGenAI, type GenerateContentParameters, type Part } from "@google/genai";
 import type { z } from "zod";
-import { demoStructuredOutput } from "../demo/ai-responder";
+import type { DemoAiRequest } from "../demo/ai-responder";
 import { isDemoAi } from "../demo/config";
+import { isPublicDemo } from "../public-demo/config";
 import { ConfigError, getGeminiEnv } from "../env";
 import { log, zodSummary } from "../log";
 import { AiError } from "./errors";
@@ -20,7 +21,8 @@ export { AiError, isAiError, AI_ERROR_MESSAGES_ES, type AiErrorCode } from "./er
  * - Every failure surfaces as a typed AiError; every success is Zod-validated.
  * - Never logs request parts (image bytes) or model output.
  * - Demo mode without GEMINI_API_KEY (isDemoAi, never in production) answers with the
- *   canned results of src/lib/demo/ai-responder.ts, validated like a real answer.
+ *   canned results of src/lib/demo/ai-responder.ts, validated like a real answer. So does the
+ *   public demo (src/lib/public-demo).
  */
 
 export const DEFAULT_TIMEOUT_MS = 40_000;
@@ -65,7 +67,7 @@ export function getGenAI(): GoogleGenAI {
 
 /** Fails fast (before reading uploads or calling the DB) when Gemini is not configured. */
 export function assertAiConfigured(): void {
-  if (isDemoAi()) return;
+  if (isDemoAi() || isPublicDemo()) return;
   readGeminiEnv();
 }
 
@@ -229,12 +231,20 @@ async function callOnce<S extends z.ZodType>(
   }
 }
 
+/** What a demo answers in Gemini's place. The conditions are written out so that a real shop's build leaves the invented answers out. */
+async function demoAnswer(request: DemoAiRequest): Promise<{ output: unknown } | null> {
+  if (process.env.PUBLIC_DEMO === "1") return { output: await (await import("../public-demo/scan")).publicDemoStructuredOutput(request) };
+  if (process.env.NODE_ENV !== "production" && isDemoAi()) return { output: (await import("../demo/ai-responder")).demoStructuredOutput(request) };
+  return null;
+}
+
 /**
  * Calls Gemini with a strict response JSON schema and returns the Zod-validated object.
  * Throws AiError on every failure.
  */
 export async function generateStructured<S extends z.ZodType>(opts: GenerateStructuredOptions<S>, deps: GenerateStructuredDeps = {}): Promise<z.infer<S>> {
-  if (deps.client === undefined && isDemoAi()) return validateOutput(demoStructuredOutput(opts), opts.zodSchema, opts.label);
+  const demo = deps.client === undefined ? await demoAnswer(opts) : null;
+  if (demo) return validateOutput(demo.output, opts.zodSchema, opts.label);
   const client = deps.client ?? getGenAI();
   const model = deps.model ?? readGeminiEnv().model;
   const sleep = deps.sleep ?? defaultSleep;

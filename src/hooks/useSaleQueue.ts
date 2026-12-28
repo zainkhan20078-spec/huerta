@@ -34,6 +34,11 @@ function getServerOnline(): boolean {
   return true;
 }
 
+/** navigator.onLine, kept current (true while rendering on the server). */
+function useOnline(): boolean {
+  return useSyncExternalStore(subscribeOnline, getOnline, getServerOnline);
+}
+
 // Stable module-level commands (the queue is a per-tab singleton).
 const enqueueSale = (request: RecordSaleRequest): Promise<void> => getBrowserSaleQueue().enqueue(request);
 const flushSoon = (): Promise<FlushResult> => getBrowserSaleQueue().flush();
@@ -65,7 +70,7 @@ export interface SaleQueueApi extends SaleQueueSnapshot {
  */
 export function useSaleQueue(): SaleQueueApi {
   const snapshot = useSyncExternalStore(subscribeQueue, getQueueSnapshot, getServerQueueSnapshot);
-  const online = useSyncExternalStore(subscribeOnline, getOnline, getServerOnline);
+  const online = useOnline();
 
   useEffect(() => {
     const queue = getBrowserSaleQueue();

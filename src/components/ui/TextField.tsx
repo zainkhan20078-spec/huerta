@@ -16,6 +16,8 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
   numeric?: boolean;
   /** lg: the big price/markup inputs of the review screen. */
   size?: "md" | "lg";
+  /** Classes for the input itself (`className` is the whole field). */
+  inputClassName?: string;
 }
 
 const SIZES = {
@@ -24,7 +26,7 @@ const SIZES = {
 } as const;
 
 /** 64 px text input with label, optional leading slot, unit suffix and inline error or hint. */
-export function TextField({ id, label, value, onValueChange, suffix, leading, error, hint, numeric, size = "md", className, ...rest }: TextFieldProps) {
+export function TextField({ id, label, value, onValueChange, suffix, leading, error, hint, numeric, size = "md", className, inputClassName, ...rest }: TextFieldProps) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   const type = SIZES[size];
   return (
@@ -34,8 +36,8 @@ export function TextField({ id, label, value, onValueChange, suffix, leading, er
       </label>
       <div
         className={cn(
-          "flex min-h-16 items-center gap-2 rounded-xl border bg-surface px-4 focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary",
-          error ? "border-alert" : "border-line",
+          "flex min-h-16 items-center gap-2 rounded-key border bg-surface px-4 focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-primary",
+          error ? "border-alert" : "border-field",
         )}
       >
         {leading && <span className="flex shrink-0 items-center text-ink-muted">{leading}</span>}
@@ -46,13 +48,14 @@ export function TextField({ id, label, value, onValueChange, suffix, leading, er
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           autoComplete="off"
-          className={cn("w-full min-w-0 bg-transparent text-ink outline-none", type.value, numeric && "num")}
+          // As tall as the box, so a tap anywhere in it types.
+          className={cn("-my-px w-full min-w-0 self-stretch bg-transparent text-ink outline-none", type.value, numeric && "num", inputClassName)}
           {...rest}
         />
         {suffix && <span className={cn("shrink-0 text-ink-muted", type.suffix)}>{suffix}</span>}
       </div>
       {error ? (
-        <p id={`${id}-error`} className="text-sm font-semibold text-alert">
+        <p id={`${id}-error`} className="text-sm font-semibold text-alert-ink">
           {error}
         </p>
       ) : (

@@ -3,8 +3,9 @@ import {
   assignableDrafts,
   autoMatchedLineId,
   candidateChoices,
+  crateSplit,
+  deliveryLabel,
   draftImageUrl,
-  draftLineSubtitle,
   emptyCratesByShop,
   gramsForCrates,
   groupDraftsByCategory,
@@ -17,6 +18,7 @@ import {
   toDraftEdit,
 } from "@/lib/admin/drafts";
 import { initPricing, setPrice } from "@/lib/admin/pricing";
+import { normalizeShops } from "@/lib/shops";
 import { makeAnalysis, makeDraft, makeEvent } from "./fixtures";
 
 describe("crates", () => {
@@ -48,10 +50,18 @@ describe("card display", () => {
     expect(draftImageUrl({ proposed_image_url: null, product_image_url: null })).toBeNull();
   });
 
-  it("names the supplier always, and the brand and factura when known", () => {
-    expect(draftLineSubtitle(makeDraft())).toBe("Frutas Ebro SL · Marca Huerta Sol · Factura A-100");
-    expect(draftLineSubtitle(makeDraft({ supplier_name: null, brand_name: null, invoice_number: null, invoice_source: "manual" }))).toBe("Entrada manual");
-    expect(draftLineSubtitle(makeDraft({ supplier_name: null, invoice_number: null }))).toBe("Proveedor desconocido · Marca Huerta Sol");
+  it("names the delivery: the supplier always, the factura when known, and its day", () => {
+    expect(deliveryLabel(makeDraft())).toBe("Frutas Ebro SL, factura A-100, del 16 de diciembre");
+    expect(deliveryLabel(makeDraft({ supplier_name: null, invoice_number: null, invoice_source: "manual" }))).toBe("Entrada manual, del 16 de diciembre");
+    expect(deliveryLabel(makeDraft({ supplier_name: null, invoice_number: null }))).toBe("Proveedor desconocido, del 16 de diciembre");
+  });
+
+  it("says in which shops the crates are, and how many are in none", () => {
+    const shops = normalizeShops([1, 2, 3].map((id) => ({ id, name: `Tienda ${id}` })));
+    const events = [makeEvent({ shop_id: 1, confirmed_crates: 8 }), makeEvent({ shop_id: 3, confirmed_crates: 2 })];
+    expect(crateSplit(makeDraft({ crates_bought: 20, events }), shops)).toBe("Tienda 1: 8, Tienda 3: 2, sin asignar: 10");
+    expect(crateSplit(makeDraft({ crates_bought: 10, events }), shops)).toBe("Tienda 1: 8, Tienda 3: 2");
+    expect(crateSplit(makeDraft({ crates_bought: 6 }), shops)).toBe("Sin asignar: 6");
   });
 });
 
@@ -133,10 +143,10 @@ describe("crate photo matching", () => {
 
   it("explains why the owner has to pick the line", () => {
     // AI unsure (no match, or below the auto-match threshold).
-    expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: null }), drafts)).toMatch(/no está segura/);
-    expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: tomato.invoice_line_id, confidence_score: 0.59 }), drafts)).toMatch(/no está segura/);
+    expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: null }), drafts)).toMatch(/no queda claro/);
+    expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: tomato.invoice_line_id, confidence_score: 0.59 }), drafts)).toMatch(/no queda claro/);
     // Confident match that still has crates: the owner tapped "Cambiar producto".
-    expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: tomato.invoice_line_id, confidence_score: 0.9 }), drafts)).toBe("Elige la línea de la factura correcta.");
+    expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: tomato.invoice_line_id, confidence_score: 0.9 }), drafts)).toBe("Elige el producto de la factura.");
     // Confident match on a line with no crates left (or no longer offered).
     expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: done.invoice_line_id, confidence_score: 0.9 }), drafts)).toMatch(/ya no tiene cajas pendientes/);
     expect(pickLineNotice(makeAnalysis({ matched_invoice_line_id: makeDraft().invoice_line_id, confidence_score: 0.9 }), drafts)).toMatch(/ya no tiene cajas pendientes/);

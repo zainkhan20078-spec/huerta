@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { DEMO_PINS, demoSecret } from "./public-demo/config";
+import { PUBLISHED_PINS } from "./public-demo/flag.mjs";
 
 /**
  * Lazy, per-feature environment access.
@@ -76,7 +78,10 @@ function parseEnv<T extends z.ZodType>(feature: string, schema: T, values: EnvVa
 }
 
 const nonEmpty = z.string().trim().min(1);
-const pin4 = z.string().regex(/^\d{4}$/, "must be exactly 4 digits");
+const pin4 = z
+  .string()
+  .regex(/^\d{4}$/, "must be exactly 4 digits")
+  .refine((pin) => !isProduction() || !PUBLISHED_PINS.includes(pin), "is a PIN of the public demo, printed in its guide, so anybody can know it: choose another PIN");
 const atLeast = (minLength: number) => z.string().min(minLength, `must be at least ${minLength} characters`);
 
 /** Safe for client bundles (inlined at build time by Next.js). */
@@ -127,6 +132,7 @@ export function getGeminiEnv(): { apiKey: string; model: string } {
 }
 
 export function getAuthEnv(): { authSecret: string; ownerPin: string; staffPin: string } {
+  if (process.env.PUBLIC_DEMO === "1") return { authSecret: demoSecret(), ...DEMO_PINS };
   return parseEnv(
     "auth",
     z
@@ -146,12 +152,15 @@ export function getAuthEnv(): { authSecret: string; ownerPin: string; staffPin: 
 
 /** Only the signing secret (session.ts and proxy.ts), so the proxy does not fail on unrelated PIN config. */
 export function getAuthSecret(): string {
+  if (process.env.PUBLIC_DEMO === "1") return demoSecret();
   return parseEnv("auth-secret", z.object({ authSecret: atLeast(32) }), {
     authSecret: process.env.AUTH_SECRET,
   }).authSecret;
 }
 
 export function getCronSecret(): string {
+  // Nobody knows it: the scheduled jobs of vercel.json are refused in the demo.
+  if (process.env.PUBLIC_DEMO === "1") return demoSecret();
   return parseEnv("cron", z.object({ cronSecret: atLeast(16) }), {
     cronSecret: process.env.CRON_SECRET,
   }).cronSecret;

@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { CategoryBracketSchema, INVOICE_STATUSES, isShopId, type ShopId } from "@/lib/contracts";
+import { CategoryBracketSchema, INVOICE_STATUSES, isShopId, TRANSFER_STATUSES, type ShopId } from "@/lib/contracts";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
 import { OPEN_PUBLISHED_WINDOW_DAYS, remainingCrates, sumCratesByShop } from "./drafts";
-import type { DailyShopSalesDto, DraftLineDto, PendingTransferDto } from "./types";
+import type { DailyShopSalesDto, DraftLineDto, TransferDto } from "./types";
 
 /**
  * Zod schemas + mappers for the PostgREST rows read by queries.ts. Pure (no I/O) so
@@ -141,8 +141,8 @@ export const DailySalesRowSchema = z.object({
 });
 
 /**
- * Rows of daily_shop_sales(); shops outside 1..3 are ignored. The margin is summed over
- * the lines that have a cost, like the partial sums: a day without any costed line has 0 €.
+ * Rows of daily_shop_sales(); shops outside 1..3 are ignored. The margin is summed over the
+ * lines that have a cost: of a day without any, it is not known (null), never 0 €.
  */
 export function mapDailySalesRows(rows: ReadonlyArray<z.infer<typeof DailySalesRowSchema>>): DailyShopSalesDto[] {
   const out: DailyShopSalesDto[] = [];
@@ -154,29 +154,30 @@ export function mapDailySalesRows(rows: ReadonlyArray<z.infer<typeof DailySalesR
       tickets: r.tickets,
       revenue: r.revenue,
       avg_basket: r.avg_basket,
-      gross_margin_eur: r.gross_margin_eur ?? 0,
+      gross_margin_eur: r.gross_margin_eur,
     });
   }
   return out;
 }
 
-export const PENDING_TRANSFERS_SELECT = "id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, requested_at, requested_by, products(name)";
+export const TRANSFERS_SELECT = "id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, status, requested_at, requested_by, products(name)";
 
-export const PendingTransferRowSchema = z.object({
+export const TransferRowSchema = z.object({
   id: DbId,
   from_shop_id: DbInt,
   to_shop_id: DbInt,
   product_id: DbId,
   crates_requested: DbInt,
   grams_amount: DbInt,
+  status: z.enum(TRANSFER_STATUSES),
   requested_at: z.string(),
   requested_by: z.string().nullable(),
   products: z.preprocess(firstIfArray, z.object({ name: z.string() }).nullable()).optional(),
 });
 
-/** Pending transfer requests; rows naming a shop outside 1..3 are ignored. */
-export function mapPendingTransferRows(rows: ReadonlyArray<z.infer<typeof PendingTransferRowSchema>>): PendingTransferDto[] {
-  const out: PendingTransferDto[] = [];
+/** Transfer requests; rows naming a shop outside 1..3 are ignored. */
+export function mapTransferRows(rows: ReadonlyArray<z.infer<typeof TransferRowSchema>>): TransferDto[] {
+  const out: TransferDto[] = [];
   for (const r of rows) {
     const from = r.from_shop_id;
     const to = r.to_shop_id;
@@ -191,6 +192,7 @@ export function mapPendingTransferRows(rows: ReadonlyArray<z.infer<typeof Pendin
       grams_amount: r.grams_amount,
       requested_at: r.requested_at,
       requested_by: r.requested_by,
+      status: r.status,
     });
   }
   return out;

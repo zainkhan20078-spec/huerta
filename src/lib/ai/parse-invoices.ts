@@ -3,6 +3,7 @@ import { ParseInvoicesResponseSchema, UPLOAD_LIMITS, type ParseInvoicesResponse 
 import { AppError, describeError } from "../errors";
 import { log, zodSummary } from "../log";
 import { gramsToKg } from "../money";
+import { isPublicDemo } from "../public-demo/config";
 import { readIncomingFile, type IncomingFile } from "../storage/incoming";
 import { INVOICE_MIMES } from "../storage/sniff";
 import { datedObjectPath, storageRef, uploadObject } from "../storage/upload";
@@ -55,6 +56,8 @@ type AcceptedFile = IncomingFile & { index: number };
 type Extraction = { ok: true; document: InvoiceExtraction } | { ok: false; code: string; message: string };
 
 async function uploadOriginal(client: ServiceClient, file: AcceptedFile, now: Date): Promise<string | null> {
+  // Public demo: nothing a visitor uploads is stored.
+  if (isPublicDemo()) return null;
   try {
     const { path } = await uploadObject(STORAGE_BUCKETS.invoiceScans, datedObjectPath(file.ext, now), file.bytes, file.mime, { client });
     return storageRef(STORAGE_BUCKETS.invoiceScans, path);
@@ -158,7 +161,7 @@ function duplicateLinesMessage(invoiceNumber: string | null, notSaved: readonly 
   if (n > MAX_NAMES_IN_DUPLICATE_MESSAGE) names += ` y ${n - MAX_NAMES_IN_DUPLICATE_MESSAGE} más`;
   const invoiceLabel = invoiceNumber ? `La factura nº ${invoiceNumber}` : "Esta factura";
   const lost = n === 1 ? "1 línea leída no se ha guardado" : `${n} líneas leídas no se han guardado`;
-  return `${invoiceLabel} ya estaba registrada y ${lost}: ${names}. ${n === 1 ? "Añádela" : "Añádelas"} con «+ Add Manual Item».`;
+  return `${invoiceLabel} ya estaba registrada y ${lost}: ${names}. ${n === 1 ? "Añádela" : "Añádelas"} con «Añadir a mano».`;
 }
 
 /**
@@ -168,6 +171,10 @@ function duplicateLinesMessage(invoiceNumber: string | null, notSaved: readonly 
 function noInvoicesError(errors: readonly FileError[], ingestFailures: number): AppError {
   const details = { errors };
   if (ingestFailures > 0) return new AppError(500, "INGEST_FAILED", "No se pudieron guardar las facturas leídas. Inténtalo de nuevo.", details);
+  // Read, but every line was refused: not a reading failure, and each line says why.
+  if (errors.length > 0 && errors.every((e) => e.code === "INVALID_LINE")) {
+    return new AppError(422, "NO_SAVED_LINES", "No se ha guardado ninguna línea de las facturas. Añádelas con «Añadir a mano».", details);
+  }
   const transient = errors.map((e) => transientAiCode(e.code));
   if (transient.length > 0 && transient.every((code) => code !== null)) {
     const [first] = transient;
@@ -225,7 +232,7 @@ export async function parseInvoiceFiles(files: readonly File[], options: { deadl
         errors.push({
           file: label,
           code: "INVALID_LINE",
-          message: `Línea «${shortName(outcome.productName)}» descartada: ${outcome.reason}. Añádela con «+ Add Manual Item».`,
+          message: `Línea «${shortName(outcome.productName)}» descartada: ${outcome.reason}. Añádela con «Añadir a mano».`,
           order,
         });
       }

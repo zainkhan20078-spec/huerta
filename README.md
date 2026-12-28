@@ -1,33 +1,152 @@
 # Huerta
 
-**The till, stock and pricing system for three fruit shops in Zaragoza.**
+**The till, stock and buying app for three fruit shops in Zaragoza.**
+
+It sells by weight at the counter, keeps selling when the Wi-Fi drops, closes each day to the gram,
+and says how many crates to buy for tomorrow, and why.
+
+**[Try the demo: huerta-demo.vercel.app](https://huerta-demo.vercel.app)**, with no account. It is the real app with invented
+data, and a key on the PIN screen enters the PIN for you.
 
 [![CI](https://github.com/zainkhan20078-spec/huerta/actions/workflows/ci.yml/badge.svg)](https://github.com/zainkhan20078-spec/huerta/actions/workflows/ci.yml)
 [![e2e](https://github.com/zainkhan20078-spec/huerta/actions/workflows/e2e.yml/badge.svg)](https://github.com/zainkhan20078-spec/huerta/actions/workflows/e2e.yml)
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE.md)
-[![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs)](#tech-stack)
-[![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](#tech-stack)
-[![Supabase Postgres](https://img.shields.io/badge/Supabase-Postgres-3FCF8E?logo=supabase&logoColor=white)](#tech-stack)
 
 <p align="center">
-  <img src="docs/demo/huerta-demo.gif" width="900" alt="Captioned walkthrough of the Huerta till in Shop 1, recorded in the local demo with the scale simulator: the weight streams in, two taps build a ticket of 4,36 euros paid by card, the network drops and a cash sale is charged offline as Pendiente (1), then the connection returns and the queued sale syncs once">
+  <img src="docs/demo/huerta-demo.gif" width="900" alt="Walkthrough of the demo with English captions. At the Tienda 1 till oranges and apples are weighed and charged; the network drops in the middle of the next sale, the till charges it anyway and shows one sale waiting, which is sent when the network returns. Then the day close, with the new sales already in the sums and what needs a look, and the crates to buy for tomorrow, with the sum behind the figure for white grapes.">
 </p>
-<p align="center"><sub>A captioned walkthrough of the local demo (simulated scale, demo data): weighing, charging, and selling through a network drop until the queued sale syncs.<br>The <a href="docs/demo/huerta-demo.mp4">full-quality MP4</a> (63 s) goes on to stock in all three shops, the owner dashboard and pricing a delivery.</sub></p>
+<p align="center"><sub>This is the demo: invented sales and a simulated scale. Huerta is not in use in the shops yet.<br>Also as a <a href="docs/demo/huerta-demo.mp4">video (52 s)</a>.</sub></p>
 
 Huerta is built to run the counter, the stock and the buying for three fruit and vegetable shops
-(fruterías) in Zaragoza. A touchscreen till reads the weight from the shop's scale and keeps
-selling through Wi-Fi drops. Every crate that is unloaded, sold, moved between shops or written off
-is a row in one append-only stock ledger. Gemini reads the supplier invoices, and the owner checks
-and prices every line before anything reaches a till. Transfers between shops are approved from
-Telegram or WhatsApp, which also carry the owner's closing report at 21:30 and buying advice at
-04:30.
+(fruterías). A till on a tablet takes the weight from a scale and records each sale. Every delivery,
+sale, transfer between shops and write-off goes into one stock record, so that the owner can check
+each day and decide what to buy. Google Gemini reads the supplier invoices, and nothing it reads
+reaches a till until the owner has published it.
 
-**Status:** not deployed yet. It is being prepared to run in the owner's three shops; so far it has
-run against a local demo backend and a scale simulator. [What is verified and what is not](#status).
+**How to use it:** the [user guide](docs/GUIDE.md) goes through every screen step by step, and says
+what each key and switch does.
+
+**Status:** the demo is online. Huerta itself is not in use in the shops yet, and it has not been tried
+with a real scale. It is being prepared to run in the owner's three shops; so far it has only run with
+invented data and a scale simulator. [What is verified and what is not](#status).
 
 **Who built it:** Zain Khan, who owns the three shops, set the brief ([docs/SPEC.md](docs/SPEC.md)),
 directed the work and checked the running demo. Claude Code, Anthropic's AI coding agent, wrote the
 code, tests and docs; the commits credit it as co-author. [How it was built](#how-it-was-built).
+
+## What it does
+
+The screens are in Spanish, the shops' language. Every picture is the demo: invented products,
+suppliers and sales.
+
+<p align="center">
+  <img src="docs/screenshots/01-start.jpg" width="700" alt="The demo's first screen: the name Huerta, the question ¿Dónde trabajas hoy?, three shops drawn as fruit crates (an orange for Tienda 1, a pomegranate for Tienda 2, borage for Tienda 3) and, below them, the owner's screens: Cierre del día, Compra para mañana, Resumen, and Descarga y precios. A strip at the top says the data are invented.">
+</p>
+
+### At the counter
+
+One tablet in each shop.
+
+<p align="center">
+  <img src="docs/screenshots/02-till.jpg" width="600" alt="The till in Tienda 1: a weight of 0,500 kg marked Estable, product tiles with their price per kilo, a ticket of three lines totalling 6,43 euros, the choice of cash, card or Bizum, and the green key Cobrar">
+</p>
+<p align="center">
+  <img src="docs/demo/sell.gif" width="260" alt="Steps in the demo at the Tienda 1 till: 1 kg is put on the scale and Banana is tapped, which adds 1,55 euros; a second tap is refused, saying that Banana is already on the ticket with this weight and offering Añadir otra vez; Cobrar then charges 1,55 euros">
+  <img src="docs/demo/offline.gif" width="260" alt="Steps on the ticket side of the tablet till: an avocado line of 2,43 euros; the network drops and the till says Sin conexión, nada pendiente; Cobrar still charges it and the till says Sin conexión, 1 venta por enviar; back online it says En línea y al día and Venta guardada">
+  <img src="docs/screenshots/08-other-shops.jpg" width="260" alt="Otras tiendas: each product's stock in the three shops, in crates and kilos, marked Bajo or Agotado, with arrows on the other shops' figures to ask them for crates">
+</p>
+<p align="center"><sub><b>Sell by weight</b>, <b>keep selling without Wi-Fi</b> and <b>see the other shops</b>.<br>The moving pictures are steps taken from the demo, at phone width; the Wi-Fi one is the ticket side of a tablet till.</sub></p>
+
+- **Sell by weight.** The weight is shown large, the price of each product per kilo. The first tab,
+  *Más vendidos*, holds the best sellers; then Fruta, Verdura, Hortaliza, Secos y otros, Ofertas and
+  Todo. *Cobrar* records how the customer paid; Huerta is not connected to a card terminal or to
+  Bizum.
+- **Keeps selling without Wi-Fi.** A sale is saved on the tablet first and sent in the background.
+  The till says *En línea y al día* or *Sin conexión: 1 venta por enviar*; a sale the server rejects
+  goes to a list where staff can send it again or drop it.
+- **Stock of the other shops and transfers.** *Pedir traspaso* asks another shop for crates, and the
+  owner approves or rejects it on the *Resumen* screen or from a Telegram or WhatsApp message.
+- **Waste.** *Merma* takes what is thrown away off the stock. Sales never wait for the stock figures,
+  so a shop's stock can go below zero until the missing delivery is entered; the day close says so.
+- **A scale over serial or USB.** The till reads it through the browser's Web Serial API, which not
+  every tablet has (an iPad does not). Only the simulator has been used so far.
+
+### Closing the day
+
+<p align="center">
+  <img src="docs/screenshots/05-day-close.jpg" width="520" align="top" alt="The day close of Saturday 26 December: Cuadra al gramo. 1.975,265 kg at opening plus 1.082,500 delivered, minus 1.178,890 sold and 4,930 thrown away, leaves 1.873,945 kg; takings of 2.942,86 euros in cash, card and Bizum; a table by shop and seven things to look at, such as stock below zero">
+  <img src="docs/demo/day-close.gif" width="260" align="top" alt="Steps on a phone through the day close of Saturday 26 December: the day adds up, 1.975,265 kg at opening plus 1.082,500 delivered, minus 1.178,890 sold and 4,930 thrown away, leaves 1.873,945 kg; then the list of things to look at; then the row of Pomelo in Tienda 1, which had 1,860 kg and sold 2,070, so it is below zero">
+</p>
+
+*Cierre* answers one question: does the day add up? For each shop and product, what there was at
+opening, plus deliveries, plus or minus transfers, minus sales and waste, is what should be left,
+to the gram. The takings are split into cash, card and Bizum. Under the sums is a list of what needs
+a look: takings that do not match the sales, stock below zero (often a delivery nobody entered),
+crates unloaded but not yet priced, unusual waste, prices charged that differ from the list, and
+products that ran out. When a shop's stock cannot be known, the owner can say that it did not open
+that day, or start its stock again from zero. The day can be saved as a CSV file. It speaks for what
+was recorded; nobody counts the shelves.
+
+### Buying for tomorrow
+
+<p align="center">
+  <img src="docs/screenshots/06-buying.jpg" width="520" align="top" alt="Buy for tomorrow: 74 crates in all, the days ahead with New Year's Eve and a closed New Year's Day, the list by product and, beside it, the sum for white grapes: 104,640 kg sold in six open days, the Tuesday factor and New Year's Eve grapes times 3.5, ten per cent more, less what is left, makes 12 crates">
+  <img src="docs/demo/buying.gif" width="260" align="top" alt="Steps on a phone through tomorrow's buying list of 74 crates: a tap on white grapes shows the sum behind their 12 crates, down to the rounding up to whole crates; then, at the market, products are ticked off and the count of crates bought goes up">
+</p>
+
+*Compra para mañana* says how many crates of each product to order, and shows the sum behind each
+figure: what sold in the last seven days (days the shop was closed do not count against it), the
+day of the week (Fridays and Saturdays sell more, Mondays and Tuesdays less), the holidays and
+fiestas of Zaragoza and Aragón (white grapes count 3.5 times for New Year's Eve), ten per cent extra,
+less what is already in the shops, rounded up to whole crates. A shop whose till is off has no sales
+to count, so it gets its part of the usual order. The list can be printed or saved as CSV, and with
+a bot set up the same advice reaches the owner by message at 04:30, before the wholesale market. It
+never places an order.
+
+### Switches
+
+<p align="center">
+  <img src="docs/screenshots/07-switches.jpg" width="700" alt="Funciones: a switch for each shop for the till, cash, card, Bizum, the scale and the scale simulator, with Bizum switched off in Tienda 3, and Volver a los ajustes iniciales to undo it">
+</p>
+
+*Funciones* switches features on and off, several of them shop by shop: the till itself, each way of
+paying, the scale, offers, waste, the other shops' stock, transfers, the buying screen and advice,
+the day close, the nightly report, the messages and the invoice and crate scans. Switching off what
+a till uses asks first and says what will stop. Nothing is deleted, and switching it back on brings
+everything back. The server refuses what is off, not only the screen, though a sale already made on
+a tablet is always accepted. The PIN, saving sales and the stock record cannot be switched off.
+
+### The owner's other screens
+
+<table>
+  <tr>
+    <td width="70%" valign="top"><img src="docs/screenshots/10-dashboard.jpg" width="600" alt="The owner's summary: two transfer requests to reject or approve, today's takings by shop, 1.370,90 euros in all, with tickets, average ticket, margin and last Monday, five products waiting to be published and a sale charged at another price than the list"><br><sub><b>Summary.</b> Transfers to approve and today's sales and margin, shop by shop.</sub></td>
+    <td width="30%" valign="top"><img src="docs/screenshots/13-dashboard-phone.jpg" width="220" alt="The summary on a phone: two transfers to approve or reject and today's takings by shop"><br><sub>The same on a phone.</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top"><img src="docs/screenshots/09-unloading.jpg" width="600" alt="Descarga y precios: lines from a demo supplier invoice waiting to be published, with cost, crates, margin and price per kilo; Kumquat is marked Revisar"><br><sub><b>Deliveries and prices.</b> Scanned lines are checked, priced and then published to the three shops.</sub></td>
+  </tr>
+</table>
+
+- **Deliveries and pricing.** *Escanear facturas*: Gemini reads photos or PDFs of supplier invoices
+  into draft lines. *Escanear cajas*: it counts the crates in a photo, matches them to an invoice
+  line and asks which shop they were unloaded at. Each draft shows the supplier's cost, the crates
+  per shop, a *Revisar* flag when the AI's figures look wrong, a markup % (20 / 35 / 50 presets)
+  linked both ways to the price per kilo, and an *OFERTA* switch. *Publicar en las 3 tiendas* sends
+  prices and stock to every till; *Añadir a mano* covers produce without an invoice.
+- **Messages.** With a Telegram or WhatsApp bot set up, transfer requests reach the owner there, to
+  approve or reject, and so do the closing report at 21:30 and the buying advice at 04:30.
+- **PIN sign-in.** A 4-digit owner PIN opens the owner's screens; the shop PIN pairs a tablet to one
+  shop's till for 30 days. Wrong PINs are capped per client and overall.
+
+### For whoever runs it
+
+- **Two demos.** A local one for development and a public one to show the app to people, both
+  running the real app on a built-in database with invented data. In the public one each visitor's
+  changes stay in their own browser ([docs/PUBLIC_DEMO.md](docs/PUBLIC_DEMO.md)).
+- **Health check and runbook.** `GET /api/health` reports whether the database answers and which
+  commit is running; [docs/OPERATIONS.md](docs/OPERATIONS.md) covers logs, outages at the till, a
+  lost tablet and yearly tasks.
 
 ## Why this exists
 
@@ -73,90 +192,12 @@ Shop-floor requirements in his brief, and where the code meets them:
 Huerta was developed under the working name Fruterías, which the brief still uses; internal
 identifiers (IndexedDB and storage keys, the JWT issuer and audiences) keep `fruterias`.
 
-## What it does
-
-The screens are in Spanish, the shops' language; a few button names (*Scan Facturas*, *Approve &
-Push to All 3 Cajas*, *+ Add Manual Item*) are kept exactly as the brief wrote them.
-
-**At the counter** (one tablet per shop)
-
-- **Till with live weight.** A large weight readout, product cards by category (Todo, Fruta,
-  Verdura, Hortaliza, Ofertas) with the €/kg price, one tap to add the weighed line, and **Cobrar**
-  to record the sale as paid by cash, card or Bizum (Huerta records the method; it is not connected
-  to a card terminal or to Bizum).
-- **Offline-safe checkout.** Cobrar saves the sale on the tablet first and syncs it in the
-  background. A pill shows *Online • Sincronizado* or *Modo Offline • Pendiente (n)*; sales the
-  server rejects go to a list where staff can retry or discard them.
-- **Scale connection.** Talks to an RS-232/USB shop scale through the browser's Web Serial API,
-  with the baud rate and poll command set per tablet, and reconnects to the last adapter. A
-  simulator bar stands in when no scale is attached.
-- **Stock in the other shops.** *Stock Otras Tiendas* shows the kg and crates of every product in
-  all three shops, marked *Bajo* or *Agotado*. Tapping another shop's cell requests crates from it
-  (*Pedir Traspaso*): a pending transfer is created and the owner is alerted. Sales never wait on
-  recorded stock, so a shop's stock can go negative until more is booked in: the till screenshots
-  sell 1,250 kg of Aceituna Empeltre marked *Sin stock*, and [the MP4](docs/demo/huerta-demo.mp4)
-  then shows Shop 1 at −1,250 kg.
-- **Merma.** Weighs produce that has gone to waste and, after a confirmation, writes it off that
-  shop's stock. Repeating the request cannot write it off twice.
-- **PIN sign-in.** A 4-digit owner PIN opens the owner screens; the shop PIN pairs a tablet to one
-  shop's till for 30 days. Wrong PINs are capped per client and overall.
-
-**For the owner**
-
-- **Dashboard.** Pending transfers with *Aprobar* / *Rechazar*, the number of products waiting to be
-  published, and today's revenue, tickets, average ticket and gross margin per shop, plus the
-  last 7 days. It has its own phone layout.
-- **Deliveries and pricing.** *Scan Facturas*: Gemini reads photos or PDFs of supplier invoices into
-  draft lines. *Scan Crates (Descarga)*: it counts the crates in a photo, matches them to an invoice
-  line and asks which shop they were unloaded at. Each draft shows the supplier's cost, the crates
-  per shop, a *Revisar* flag when the AI's figures look wrong, a markup % (20 / 35 / 50 presets)
-  linked both ways to the €/kg price, and an *OFERTA* toggle. *Approve & Push to All 3 Cajas*
-  publishes prices and stock to every till; *+ Add Manual Item* covers produce without a factura.
-- **Transfer approvals by message.** A transfer request reaches the owner on Telegram (inline
-  buttons) or on WhatsApp through Twilio (quick replies, or typing `APROBAR <código>`). Approving
-  moves the grams between the two shops' stock. Only the owner's own chat or number is accepted.
-- **Closing report at 21:30.** For each product sold: kg and € in each shop and combined, remaining
-  stock, merma, and revenue and gross margin per shop and in total.
-- **Buying advice at 04:30.** For each active product: the 7-day average sold, a weekday factor,
-  demand multipliers from a Zaragoza and Aragón holiday and fiesta calendar (shipped as data up to
-  December 2027) and the current stock, turned into recommended crates to buy, with an alert when
-  that differs from the owner's usual order.
-
-**For whoever runs it**
-
-- **Demo mode.** The whole app on a laptop with no Supabase project, Docker or cloud account, on an
-  in-process Postgres built from the real migrations and a seed of fictional suppliers and
-  products. Every screenshot and the recording here come from it.
-- **Health check and runbook.** `GET /api/health` reports whether the database answers and which
-  commit is running; [docs/OPERATIONS.md](docs/OPERATIONS.md) covers logs, outages at the till, a
-  lost tablet and yearly tasks.
-
-<table>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/1-till-ticket.jpg" width="380" alt="The Huerta till in Shop 1: a live weight of 0,640 kg marked Estable, product cards with their price per kilo, and a two-line ticket totalling 17,67 euros"><br><sub><b>The till.</b> Live weight from the scale (here the built-in simulator), one tap per product, a two-line ticket of 17,67 €.</sub></td>
-    <td width="50%" valign="top"><img src="docs/screenshots/2-till-charged.jpg" width="380" alt="The till after charging: a green confirmation reads Cobrado 17,67 euros, Venta guardada, Se sincroniza automáticamente"><br><sub><b>Charged.</b> The sale is stored on the tablet before the ticket clears, then synced.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/7-till-offline.jpg" width="380" alt="The till offline: the status pill reads Modo Offline, Pendiente (1), and a green confirmation reads Cobrado 1,29 euros, Venta guardada, Se sincroniza automáticamente"><br><sub><b>Offline.</b> The till keeps charging with no network; the sale waits on the tablet, <i>Pendiente (1)</i>, until it syncs.</sub></td>
-    <td width="50%" valign="top"><img src="docs/screenshots/3-stock-other-shops.jpg" width="380" alt="Stock Otras Tiendas: a table of products with kg and crates in Shop 1, Shop 2 and Shop 3, cells marked Bajo or Agotado"><br><sub><b>Stock Otras Tiendas.</b> Every product in all three shops; tap a cell to request crates.</sub></td>
-  </tr>
-</table>
-<table>
-  <tr>
-    <td rowspan="2" valign="top"><img src="docs/screenshots/6-owner-phone.png" width="200" alt="The owner dashboard on a phone: one pending transfer with Aprobar and Rechazar, five products waiting to be published, today's sales per shop and the last 7 days"><br><sub><b>Owner dashboard on a phone</b> (390 px wide, fictional demo sales).</sub></td>
-    <td valign="top"><img src="docs/screenshots/4-owner-dashboard.jpg" width="560" alt="The owner dashboard on a desktop: a pending transfer request, the unloading link, and today's revenue, tickets, average ticket and gross margin for each shop"><br><sub><b>Owner dashboard.</b> Transfer approvals, unpublished deliveries, today's sales and margin per shop (fictional demo sales).</sub></td>
-  </tr>
-  <tr>
-    <td valign="top"><img src="docs/screenshots/5-unloading-pricing.jpg" width="560" alt="Unloading and pricing: a draft line for Caqui Persimon from a demo factura, flagged Revisar, with the supplier cost, crates unloaded per shop and a 35 percent markup"><br><sub><b>Unloading and pricing.</b> A draft line from a scanned factura, flagged <i>Revisar</i>, with the markup linked to the €/kg price.</sub></td>
-  </tr>
-</table>
-
 ## Architecture
 
 ```mermaid
 flowchart LR
   subgraph shop ["In each shop"]
-    scale["Scale, RS-232 or USB"]
+    scale["Scale, serial or USB"]
     tablet["Till tablet: POS page and IndexedDB sale queue"]
   end
   owner["Owner: phone or browser"]
@@ -178,7 +219,7 @@ flowchart LR
   tablet -->|"sales, merma, transfer requests"| proxy
   owner -->|"pages, photo uploads, actions"| proxy
   proxy -->|"/api/pos, /api/ai, /api/notifications"| api
-  proxy -->|"dashboard, publish, unloading, approve or reject"| actions
+  proxy -->|"dashboard, day close, buying, pricing, switches"| actions
   api -->|"callRpc as service role"| db
   actions -->|"readRows and callRpc as service role"| db
   api -->|"invoice and crate photos, JSON schema"| gemini
@@ -209,7 +250,7 @@ The rules every change follows, the HTTP API and the auth model are in
 | Layer | Choice |
 | --- | --- |
 | App | Next.js 16.5 (App Router, Turbopack), React 19.3, TypeScript 5.9 in strict mode |
-| UI | Tailwind CSS 4.3, lucide-react icons, Geist font |
+| UI | Tailwind CSS 4.3, lucide-react icons, Archivo font |
 | Data | Supabase: Postgres (PG 15 target), Realtime, Storage; `@supabase/supabase-js` 2.120 |
 | Validation | Zod 4.6 |
 | AI | Google Gemini through `@google/genai` (default model `gemini-2.5-flash`), structured JSON output |
@@ -217,8 +258,8 @@ The rules every change follows, the HTTP API and the auth model are in
 | Till | `idb` 8 (IndexedDB sale queue), Web Serial API (scale) |
 | Images | `sharp` 0.35 (normalising photos, 4:3 product crops) |
 | Messaging | Telegram Bot API and Twilio WhatsApp API over plain `fetch` (no SDK) |
-| Hosting (planned) | Vercel, region `fra1`, Vercel Cron |
-| Tests | Vitest 5.1, PGlite 0.6 (in-process Postgres for SQL tests and the demo), Playwright 1.66 |
+| Hosting | Vercel, region `fra1`: the public demo. Planned for the shops, with Vercel Cron |
+| Tests | Vitest 5.1, PGlite 0.6 (in-process Postgres for SQL tests and the demos), Playwright 1.66 |
 | Tooling | Node.js 24, ESLint 10 with `eslint-config-next` |
 
 ## Engineering highlights
@@ -227,8 +268,7 @@ The rules every change follows, the HTTP API and the auth model are in
    written to IndexedDB with strict durability (then localStorage; if neither works, memory, and the
    till shows a warning); the till then sends it in the background. `record_sale` in Postgres is
    idempotent on that UUID, so a retry after a timeout cannot record the sale twice. It also never
-   refuses a sale for lack of recorded stock, because an offline ticket must always be recorded: that
-   is why the till in the screenshots above can sell an item marked *Sin stock*.
+   refuses a sale for lack of recorded stock, because an offline ticket must always be recorded.
    ([useCheckout.ts](src/hooks/useCheckout.ts), [sale-store.ts](src/lib/offline/sale-store.ts),
    [record_sale](supabase/migrations/20261216000000_init.sql#L1227))
 
@@ -282,11 +322,12 @@ The end-to-end tests read as a day in the shops, for example:
 
 - [a sale charged offline waits on the device and reaches the server once the network is back](e2e/pos-offline.spec.ts)
 - [a two-line ticket paid by card is recorded with the till's total and takes the exact grams off the stock](e2e/pos-sale.spec.ts)
-- [Shop 1 asks Shop 3 for a crate, the owner approves it and the crate's grams move between the shops](e2e/transfer.spec.ts)
+- [Tienda 1 asks Tienda 3 for a crate, the owner approves it and the crate's grams move between the shops](e2e/transfer.spec.ts)
 - [a merma of 250 g of Lechuga takes exactly 250 g off the shop's stock](e2e/merma.spec.ts)
+- [the day close adds up and agrees with the nightly report, and the buying screen matches the 04:30 advice](e2e/day-close.spec.ts)
 
 <details>
-<summary><b>Six more:</b> the sync queue's rules per HTTP status, access rules in the database, whole grams and integer cents, the scale driver, the bot and crons acting once, the demo and the quality gate</summary>
+<summary><b>Six more:</b> the sync queue's rules per HTTP status, access rules in the database, whole grams and integer cents, the scale driver, the bot and crons acting once, the demos and the quality gate</summary>
 
 7. **The sync queue acts on what the server actually answered.** No answer, 408, 425, 429 or
    5xx: retry with backoff (2 s, doubling up to 60 s). 401: pause until the PIN is entered again.
@@ -295,11 +336,11 @@ The end-to-end tests read as a day in the shops, for example:
    `sale_id`, and `navigator.locks` keeps two tabs from sending at the same time.
    ([sale-queue.ts](src/lib/offline/sale-queue.ts), [sale-queue.test.ts](tests/pos/sale-queue.test.ts))
 
-8. **Access rules live in the database, and tests keep them there.** All 20 public functions are
-   `SECURITY DEFINER` with an empty `search_path`, and only `service_role` may execute them.
-   Row-level security is on for all 15 tables, with 5 read-only policies for the short-lived
-   Realtime JWT; everything else is denied by default. A SQL test suite checks all of this, plus
-   that every foreign key has an index.
+8. **Access rules live in the database, and tests keep them there.** All database functions are
+   `SECURITY DEFINER` with an empty `search_path`; only `service_role` may execute the 32 public
+   ones, and nobody the private helpers. Row-level security is on for all 20 tables, with 5
+   read-only policies for the short-lived Realtime JWT; everything else is denied by default. A SQL
+   test suite checks all of this, plus that every foreign key has an index.
    ([security.test.ts](tests/sql/security.test.ts), [DATABASE.md](docs/DATABASE.md))
 
 9. **Whole grams and integer cents, end to end.** The scale parser turns the digit string into
@@ -310,10 +351,10 @@ The end-to-end tests read as a day in the shops, for example:
    [record_sale](supabase/migrations/20261216000000_init.sql#L1227))
 
 10. **A scale driver with no React in it, tested without a device.** It reads the Web Serial byte
-    stream, splits it into frames, and parses CAS/Dibal/Epelsa-style (`ST,GS,+001.230kg`) and
-    Mettler MT-SICS frames. It can poll the scale (`W` or ENQ), marks the reading stale after 2 s of
-    silence, runs port operations one at a time and reconnects to the last USB adapter. A product tap
-    is accepted only for a stable, positive, fresh reading of at most 100 kg.
+    stream, splits it into frames and parses two text formats that weighing scales send; neither has
+    been tried with a real scale. It can poll the scale (`W` or ENQ), marks the reading stale after
+    2 s of silence, runs port operations one at a time and reconnects to the last USB adapter. A
+    product tap is accepted only for a stable, positive, fresh reading of at most 100 kg.
     ([controller.ts](src/lib/scale/controller.ts), [parse.ts](src/lib/scale/parse.ts),
     [weighing.ts](src/lib/pos/weighing.ts))
 
@@ -326,81 +367,89 @@ The end-to-end tests read as a day in the shops, for example:
     ([route.ts](src/app/api/webhooks/bot/route.ts), [cron.ts](src/lib/reports/cron.ts),
     [vercel.json](vercel.json))
 
-12. **A demo that runs the real code, and one quality gate.** Demo mode runs the app unchanged: a
+12. **Demos that run the real code, and one quality gate.** The local demo runs the app unchanged: a
     route inside the app imitates Supabase's REST and Storage APIs on an in-process Postgres
-    (PGlite) built from the real migrations and seed. It answers 404 when `NODE_ENV=production`, and
-    CI fails if PGlite shows up in the production file trace. `npm run check` runs strict type
-    checking, ESLint with zero warnings, the unit and SQL suites, a check that the generated
-    database types are current, and `next build` with no environment variables. A pull-request job
-    fails if an existing migration was edited, and a separate workflow runs Playwright against the
-    demo.
+    (PGlite) built from the real migrations and seed, and answers 404 when `NODE_ENV=production`.
+    The [public demo](docs/PUBLIC_DEMO.md) is built with `PUBLIC_DEMO=1`: its own Postgres in
+    memory, no database, no keys, and a private copy of the shops for every visitor. CI fails if a
+    shop's build contains any of the public demo. `npm run check` runs strict type checking, ESLint with zero
+    warnings, the unit and SQL suites, a check that the generated database types are current, and
+    `next build` with no environment variables. A pull-request job fails if an existing migration was
+    edited, and a separate workflow runs Playwright against the local demo.
     ([postgrest.ts](src/lib/demo/postgrest.ts), [config.ts](src/lib/demo/config.ts),
-    [ci.yml](.github/workflows/ci.yml), [e2e.yml](.github/workflows/e2e.yml))
+    [engine.ts](src/lib/public-demo/engine.ts), [ci.yml](.github/workflows/ci.yml),
+    [e2e.yml](.github/workflows/e2e.yml))
 
 </details>
 
 ## By the numbers
 
-Measured on 17 December 2026 on the development laptop (Windows), just before publishing.
+Measured on 28 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Unit, route and SQL tests (Vitest) | **1,072 tests in 82 files, all passed** |
-| SQL test suites among them, running the real migrations on in-process Postgres | 9 |
-| End-to-end tests (Playwright) | **14 in 9 spec files, plus 2 sign-in setup steps; all 16 passed**, in Chromium with the e2e workflow's settings and in Microsoft Edge |
-| Database | 15 tables; row-level security on all 15, with 5 read policies and everything else denied; 48 SQL functions (20 public, 28 private helpers) |
-| `any`, `@ts-ignore`, `@ts-expect-error`, `eslint-disable` in `src/` | 0 |
+| Unit, route and SQL tests (Vitest) | **1,805 tests in 138 files, all passed** |
+| SQL test suites among them, running the real migrations on in-process Postgres | 24 |
+| End-to-end tests (Playwright, local demo) | **29 tests in 12 files, plus 2 sign-in setup steps; all 31 passed** in Microsoft Edge |
+| Public demo tests (Playwright) | **14 tests in 3 files; all passed** |
+| Database | 20 tables; row-level security on all 20, with 5 read policies and everything else denied; 73 SQL functions (32 public, 41 private helpers) |
+| `any`, `@ts-ignore`, `@ts-expect-error` in `src/` | 0 |
 
 <details>
 <summary>Code size, and how these were measured</summary>
 
 | Measure | Value |
 | --- | --- |
-| Application code | 19,854 non-blank lines of TypeScript in 217 files (141 `.ts`, 76 `.tsx`) |
-| Test code | 14,693 non-blank lines in 106 files |
-| SQL | 2,820 non-blank lines: migrations 2,488, demo seed 254, local stubs 78 |
-| App routes | 6 pages and 14 API route handlers (one of them serves only the local demo) |
-| React component files | 59 |
+| Application code | 32,242 non-blank lines of TypeScript in 350 files (215 `.ts`, 135 `.tsx`) |
+| Test code | 25,002 non-blank lines in 177 files, and 2,604 in 18 for the simulations in `tests/load/`, which are started by hand |
+| SQL | 4,299 non-blank lines: migrations 3,672, local demo seed 281, public demo 268, local stubs 78 |
+| App routes | 9 pages and 14 API route handlers (one of them serves only the local demo) |
+| React component files | 110 |
+| `eslint-disable` in `src/` | 4 lines, each on a `require()` that keeps the public demo out of a shop's build |
 
 File and line counts are over git-tracked files, from the repository root. "Non-blank" means not
 empty and not only whitespace; comment lines are included.
 
 ```bash
-npx vitest run                                         # tests and files
+npm test                                               # Vitest tests and files
 git ls-files 'tests/sql/*.test.ts' | wc -l             # SQL suites
-npx playwright test --list                             # "Total: 16 tests in 10 files" = 14 + 2 setup
-npx playwright test                                    # Microsoft Edge: 16 passed
-CI=true npx playwright test                            # bundled Chromium, with e2e.yml's env: 16 passed
+npm run test:e2e                                       # local demo, 31 with the setup steps (needs .env.local)
+PUBLIC_DEMO=1 npm run build && npm run test:demo       # public demo (no .env.local)
 git ls-files 'src/*.ts' 'src/*.tsx' | xargs cat | grep -cv '^[[:space:]]*$'
-git ls-files 'tests/*' 'e2e/*' | xargs cat | grep -cv '^[[:space:]]*$'
+git ls-files 'tests/*' 'e2e/*' ':!tests/load' | xargs cat | grep -cv '^[[:space:]]*$'   # and tests/load
 git ls-files 'supabase/*.sql' | xargs cat | grep -cv '^[[:space:]]*$'
-cat supabase/migrations/*.sql | grep -oiE 'create[[:space:]]+table' | wc -l
+cat supabase/migrations/*.sql | grep -oiE '^[[:space:]]*create[[:space:]]+table' | wc -l
 cat supabase/migrations/*.sql | grep -ciE 'enable[[:space:]]+row[[:space:]]+level[[:space:]]+security'
-cat supabase/migrations/*.sql | grep -oiE 'create[[:space:]]+policy' | wc -l
-cat supabase/migrations/*.sql | grep -oiE 'create[[:space:]]+(or[[:space:]]+replace[[:space:]]+)?function' | wc -l
+cat supabase/migrations/*.sql | grep -oiE '^[[:space:]]*create[[:space:]]+policy' | wc -l
+cat supabase/migrations/*.sql | grep -oiE '^[[:space:]]*create[[:space:]]+(or[[:space:]]+replace[[:space:]]+)?function[[:space:]]+public\.[a-z0-9_]+' | awk '{print $NF}' | sort -u | wc -l   # and private\.
 git ls-files 'src/app/*' | grep -cE '/page\.tsx$'      # and '/route\.ts$'
 git ls-files 'src/components/*.tsx' | wc -l
-git grep -nE '@ts-ignore|@ts-expect-error|eslint-disable' -- src | wc -l
-git grep -nE ': *any([^A-Za-z0-9_]|$)|as any([^A-Za-z0-9_]|$)|<any>' -- src | wc -l
+git grep -nE '@ts-ignore|@ts-expect-error|: *any([^A-Za-z0-9_]|$)|as any([^A-Za-z0-9_]|$)|<any>' -- src | wc -l
+git grep -n 'eslint-disable' -- src
 ```
 
 </details>
 
 ## Status
 
-Huerta is **not deployed yet**. It is being prepared to run in the owner's three shops in Zaragoza.
+The [public demo](https://huerta-demo.vercel.app) is online. Huerta itself is **not in use in the shops yet**: it is
+being prepared to run in the owner's three shops in Zaragoza.
 
-**Verified so far** (on the development laptop, 17 December 2026)
+**Verified so far** (on 28 December 2026, on the development laptop where nothing else is said)
 
-- The Vitest suite passes: 1,072 tests in 82 files, including the 9 SQL suites that run the real
-  migrations on in-process Postgres.
-- The Playwright suite passes against the demo backend: 14 end-to-end tests plus 2 sign-in setup
-  steps, in Microsoft Edge and in Chromium with the e2e workflow's settings.
-- `npm run check`, the CI quality gate, passes with `CI=true` and `TZ=UTC` in a clean copy of the
-  files to be pushed, with no environment file. This was a rehearsal of the CI job on Windows,
-  before the first push; on GitHub the job runs on Linux (`ubuntu-latest`).
-- The whole app runs in demo mode (PGlite backend, built-in scale simulator), where the owner has
-  checked it. Every screenshot and the recording on this page come from there.
+- The Vitest suite passes: 1,805 tests in 138 files, including the 24 SQL
+  suites that run the real migrations on in-process Postgres.
+- The Playwright suite passes against the local demo backend: 29 end-to-end tests plus 2 sign-in
+  setup steps, in Microsoft Edge.
+- The public demo's 14 Playwright tests pass on its production build.
+- The simulations in `tests/load/`: a day of the three shops agrees with an independent record in all 35
+  comparisons, and every screen of the public demo can be drawn on 22 kinds of day, such as the day
+  before a closed one.
+- The public demo runs on Vercel. A sale, the day close and the buying list were tried there, with no
+  error in the browser's console.
+- `npm run check`, the CI quality gate, passes with no environment file.
+- The pictures and the walkthrough on this page were made from the public demo built in production
+  mode.
 
 **On GitHub:** GitHub Actions runs both workflows ([ci.yml](.github/workflows/ci.yml),
 [e2e.yml](.github/workflows/e2e.yml)) on every push to `main` and on every pull request; the CI and
@@ -409,14 +458,14 @@ e2e badges at the top show the latest result.
 **Not verified yet**
 
 - **A real Supabase project.** The app has never run against one. The Realtime path (1 h JWT,
-  `postgres_changes`) is written and unit-tested, but in demo mode Realtime answers 501 and the
-  tills poll every 8 s instead.
+  `postgres_changes`) is written and unit-tested, but in the demos Realtime is off and the tills
+  poll every 8 s instead.
 - **A real scale.** Only the simulator has been used. The frame parser and the scale driver are
   covered by unit tests, not yet by hardware.
-- **Real keys for Gemini, Telegram and Twilio.** Never used. In demo mode the invoice and crate
-  scans return canned results, and no bot message has been sent.
-- **Production hosting.** Nothing is on Vercel yet, so the 21:30 and 04:30 jobs have never run on
-  schedule.
+- **Real keys for Gemini, Telegram and Twilio.** Never used. In the demos the invoice and crate
+  scans return invented results, and no bot message has been sent.
+- **The shops' own installation.** Only the demo is on a server. The shops' system, with its database,
+  is not set up on one, so the 21:30 and 04:30 jobs have never run on schedule.
 - **Content-Security-Policy** is sent as Report-Only for now, not enforced.
 
 Next: the go-live checklist in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), from an empty Supabase
@@ -459,36 +508,52 @@ first request builds the demo database; the console logs `demo.db_created` when 
 Without `GEMINI_API_KEY` the invoice and crate-photo scans return canned results, so every screen
 works with no AI account.
 
+The public demo, as strangers would see it, needs no `.env.local` at all (a folder that has one
+refuses to build it):
+
+```bash
+PUBLIC_DEMO=1 npm run build
+node scripts/serve-public-demo.mjs 3200
+```
+
+Open <http://localhost:3200>. Its PINs, 1234 for the owner and 5678 for a till, are published on
+purpose; a real shop refuses to start with them.
+
 Every npm script, the same `.env.local` written by hand, and the e2e suite:
-[docs/SETUP.md](docs/SETUP.md). Where the demo data lives and how to reset it:
+[docs/SETUP.md](docs/SETUP.md). Where the local demo's data lives and how to reset it:
 [docs/DEMO.md](docs/DEMO.md).
 
 ### Deploy
 
 Going live is a checklist in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), from empty Supabase and
 Vercel projects to the first sale on each till. CI ([ci.yml](.github/workflows/ci.yml)) runs
-`npm run check` on every push to `main` and every pull request, and on pull requests rejects edits
-to existing migrations; [e2e.yml](.github/workflows/e2e.yml) runs Playwright. Branch protection for
+`npm run check` and the public demo on every push to `main` and every pull request, and on pull
+requests rejects edits to existing migrations; [e2e.yml](.github/workflows/e2e.yml) runs Playwright. Branch protection for
 your own copy: [docs/SETUP.md](docs/SETUP.md#put-it-on-github).
 
 ## Project structure
 
 ```
 src/app/            pages, layouts, error and loading screens, API route handlers (src/app/api/)
-src/components/     ui/ (design-system primitives), product/, pos/ (till), admin/ (owner)
+src/components/     ui/ (design-system primitives), product/, pos/ (till), admin/ (owner), demo/
 src/hooks/          client hooks: sale queue, checkout, live catalog, scale, mutations
-src/lib/            server and shared code: auth, money, scale driver, offline queue, AI, bot, reports, demo backend
+src/lib/            server and shared code: auth, money, scale driver, offline queue, day close,
+                    buying, feature switches, AI, bot, reports, the two demo backends
 src/proxy.ts        the PIN-session gate in front of pages and APIs
-supabase/           migrations (the schema), seed.sql (demo data only), local-stubs.sql, config.toml
-scripts/            database type generator, demo reset, the schema loader shared by tests and demo
+supabase/           migrations (the schema), seed.sql (local demo), demo/ (the public demo's invented
+                    shop), local-stubs.sql, config.toml
+scripts/            database type generator, demo reset, public-demo build and server, build and
+                    calendar checks
+design/             the source of the demo's product pictures
 tests/              Vitest: unit, route and SQL suites (SQL on PGlite)
-e2e/                Playwright suite against the demo backend
-docs/               the documents below, the screenshots and the demo recording (docs/demo/)
-.github/workflows/  CI (ci.yml) and e2e (e2e.yml)
+e2e/                Playwright: against the local demo, and e2e/public-demo/ for the public one
+docs/               the documents below, the screenshots and the walkthroughs (docs/demo/)
+.github/workflows/  CI (ci.yml), e2e (e2e.yml) and the weekly look at the holiday calendar (calendar.yml)
 ```
 
 | Document | For |
 | --- | --- |
+| [docs/GUIDE.md](docs/GUIDE.md) | Whoever uses the app: every screen, step by step. |
 | [docs/SPEC.md](docs/SPEC.md) | The owner's brief, verbatim. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Maintainers: rules, request rhythm, API, auth, design system. |
 | [docs/DATABASE.md](docs/DATABASE.md) | Schema, ledger, RPCs, security model, migrations. |
@@ -496,6 +561,7 @@ docs/               the documents below, the screenshots and the demo recording 
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | From empty Supabase and Vercel projects to the first sale; backups. |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Runbook: health check, logs, outages at the till, lost tablet, yearly tasks. |
 | [docs/DEMO.md](docs/DEMO.md) | The local demo backend. |
+| [docs/PUBLIC_DEMO.md](docs/PUBLIC_DEMO.md) | Hosting a public showcase with invented data. |
 | [docs/SETUP.md](docs/SETUP.md) | Local setup in full, every npm script, CI and branch protection. |
 
 ## License

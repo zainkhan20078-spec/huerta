@@ -1,7 +1,7 @@
 import { notAuthorized } from "@/lib/auth/auth-error";
 import { safeEqual } from "@/lib/auth/bearer";
 import { getBotLocale } from "@/lib/bot";
-import { errorReply } from "@/lib/bot/messages";
+import { errorReply, type BotSwitchOff } from "@/lib/bot/messages";
 import { createTelegramApi } from "@/lib/bot/telegram";
 import { handleTelegramUpdate } from "@/lib/bot/telegram-webhook";
 import { createTransferStore } from "@/lib/bot/transfer-store";
@@ -9,6 +9,8 @@ import { handleTwilioMessage } from "@/lib/bot/twilio-webhook";
 import { twilioSignedUrl, twimlMessage, verifyTwilioSignature } from "@/lib/bot/whatsapp";
 import { getTelegramEnv, getTwilioEnv } from "@/lib/env";
 import { AppError } from "@/lib/errors";
+import { loadFeatureOverrides } from "@/lib/features/server";
+import { isOn } from "@/lib/features/resolve";
 import { jsonOk, readJson, route } from "@/lib/http";
 import { log } from "@/lib/log";
 import { getServiceClient } from "@/lib/supabase/server";
@@ -17,6 +19,13 @@ export const maxDuration = 30;
 
 const TELEGRAM_SECRET_HEADER = "x-telegram-bot-api-secret-token";
 const TWILIO_SIGNATURE_HEADER = "x-twilio-signature";
+
+/** The owner switched off the messages or the transfers: old approve/reject buttons do nothing. */
+async function botSwitchedOff(): Promise<BotSwitchOff | null> {
+  const overrides = await loadFeatureOverrides();
+  if (!isOn(overrides, "owner_messages")) return "alerts";
+  return isOn(overrides, "transfers") ? null : "transfers";
+}
 
 /**
  * Owner bot webhook (spec §S5.1). Dispatches on the provider's auth header:
@@ -44,6 +53,7 @@ async function handleTelegram(request: Request): Promise<Response> {
       locale: getBotLocale(),
       api: createTelegramApi({ botToken: env.botToken }),
       store: createTransferStore(getServiceClient()),
+      switchedOff: botSwitchedOff,
     });
     if (outcome.kind === "invalid_update" || outcome.kind === "error" || outcome.kind === "unauthorized") {
       log.warn("webhooks.bot.telegram_not_processed", { kind: outcome.kind });
@@ -75,7 +85,12 @@ async function handleTwilio(request: Request): Promise<Response> {
   const locale = getBotLocale();
   let reply: string | null;
   try {
-    const result = await handleTwilioMessage(params, { ownerWhatsappTo: env.ownerWhatsappTo, locale, store: createTransferStore(getServiceClient()) });
+    const result = await handleTwilioMessage(params, {
+      ownerWhatsappTo: env.ownerWhatsappTo,
+      locale,
+      store: createTransferStore(getServiceClient()),
+      switchedOff: botSwitchedOff,
+    });
     if (result.outcome.kind === "invalid_payload" || result.outcome.kind === "error") {
       log.warn("webhooks.bot.twilio_not_processed", { kind: result.outcome.kind });
     }

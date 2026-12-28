@@ -90,7 +90,7 @@ const PROFILES: Record<string, ProductProfile> = {
 const FALLBACK_PRODUCTS = ["Naranja", "Mandarina", "Manzana Golden", "Lechuga", "Tomate Daniela", "Patata", "Cebolla", "Kiwi"];
 
 /** A product the seed does not know, so the demo also shows the "new product" path. */
-const NEW_PRODUCT = { name: "Granada Mollar", profile: { category: "Fruta", crateKg: 6, costPerKg: 1.9, rawName: "GRANADA MOLLAR ELCHE" } } as const;
+export const NEW_PRODUCT = { name: "Granada Mollar", profile: { category: "Fruta", crateKg: 6, costPerKg: 1.9, rawName: "GRANADA MOLLAR ELCHE" } } as const;
 
 const SUPPLIERS = [
   { name: "Frutas Demo del Ebro S.L.", taxId: "B00000001", brands: ["Ebro Fresh", "Huerta del Ebro", null] },

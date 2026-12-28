@@ -9,13 +9,15 @@ const OWNER = { role: "authenticated", app_role: "owner", shop_id: null };
 const PUBLIC_TABLES = [
   "shops", "suppliers", "products", "invoices", "invoice_lines", "unloading_events", "inventory_ledger", "sales",
   "sale_items", "stock_transfers", "calendar_events", "purchase_baselines", "webhook_events", "cron_runs", "auth_pin_attempts",
+  "feature_settings", "feature_setting_changes", "shop_closed_days", "shop_stock_restarts", "manual_item_requests",
 ];
 /** Every function in `public`, i.e. the whole RPC surface PostgREST exposes. */
 const PUBLIC_RPCS = [
-  "approve_stock_transfer", "begin_pin_attempt", "claim_webhook_event", "create_manual_item", "daily_price_mismatches", "daily_shop_sales", "daily_spoilage",
-  "delete_unloading_event", "finish_cron_run", "forecast_inputs", "ingest_parsed_invoice", "inventory_snapshot",
-  "mark_pin_attempt_succeeded", "publish_invoice_lines", "record_sale", "record_spoilage", "record_unloading_event",
-  "reject_stock_transfer", "report_sales_by_product_shop", "request_stock_transfer", "try_start_cron_run",
+  "approve_stock_transfer", "begin_pin_attempt", "claim_webhook_event", "create_manual_item", "create_manual_item_once", "daily_costed_sales", "daily_price_mismatches", "daily_shop_sales", "daily_spoilage", "day_close",
+  "delete_unloading_event", "feature_settings_snapshot", "finish_cron_run", "forecast_inputs", "ingest_parsed_invoice", "inventory_snapshot",
+  "mark_pin_attempt_succeeded", "mark_shop_not_opened", "publish_invoice_lines", "record_sale", "record_spoilage", "record_unloading_event",
+  "reject_stock_transfer", "report_sales_by_product_shop", "request_stock_transfer", "restart_shop_stock", "set_feature_settings", "set_shop_closed_weekdays",
+  "stock_currency", "stock_history", "till_snapshot", "try_start_cron_run",
 ];
 const APP_READABLE =["shops", "products", "inventory_ledger", "stock_transfers", "calendar_events"];
 const RECORD_SALE = "public.record_sale(smallint, public.payment_method, jsonb, uuid, timestamptz, text)";
@@ -109,7 +111,7 @@ describe("schema hardening", () => {
 describe("RLS for the PIN-derived realtime JWT (role authenticated)", () => {
   it("lets staff and owner read the 5 realtime/catalog tables, the live inventory view and the calendar view", async () => {
     const calendarRows = await value<number>(db(), "(select count(*)::int from public.calendar_events)");
-    expect(calendarRows).toBe(34); // 33 production rows (20261216000100_calendar.sql) + 1 test row
+    expect(calendarRows).toBe(35); // 34 production rows (the calendar migrations) + 1 test row
     for (const claims of [STAFF, OWNER]) {
       const counts = await asRole(db(), "authenticated", claims, async (tx) => {
         const out: Record<string, number> = {};

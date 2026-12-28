@@ -1,8 +1,9 @@
 "use client";
 
-import { Lock, Trash2, Undo2 } from "lucide-react";
+import { Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { undoUnloading } from "@/app/admin/unloading/actions";
+import { displayShopName } from "@/components/pos/shop-display-name";
 import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { Modal } from "@/components/ui/Modal";
@@ -10,7 +11,7 @@ import { Notice } from "@/components/ui/Notice";
 import { useMutation } from "@/hooks/useMutation";
 import type { DraftLineDto, UnloadingEventDto } from "@/lib/admin/types";
 import { CRATE_WORDS, formatCount, formatInt } from "@/lib/money";
-import { shopName, type Shop } from "@/lib/shops";
+import type { Shop } from "@/lib/shops";
 import { formatTimeMadrid } from "@/lib/time";
 import { UNLOADING_SIGN_IN } from "./sign-in";
 
@@ -36,7 +37,7 @@ export function CorrectUnloadingModal({ line, shops, onClose }: CorrectUnloading
     setRemoved(null);
     const outcome = await undo.run({ unloading_event_id: ev.id });
     setArmedId(null);
-    if (outcome.ok) setRemoved(`${formatCount(ev.confirmed_crates, { one: "caja quitada", other: "cajas quitadas" })} de ${shopName(shops, ev.shop_id)}`);
+    if (outcome.ok) setRemoved(`${formatCount(ev.confirmed_crates, { one: "caja quitada", other: "cajas quitadas" })} de ${displayShopName(shops, ev.shop_id)}`);
   };
 
   return (
@@ -45,11 +46,13 @@ export function CorrectUnloadingModal({ line, shops, onClose }: CorrectUnloading
       onClose={onClose}
       dismissible={!undo.pending}
       size="lg"
-      title={`Corregir descargas · ${line.product_name}`}
+      title={`Corregir descargas de ${line.product_name}`}
       footer={
-        <Button variant="secondary" size="lg" fullWidth disabled={undo.pending} onClick={onClose}>
-          Cerrar
-        </Button>
+        <div className="sm:flex sm:justify-end">
+          <Button size="lg" disabled={undo.pending} onClick={onClose} className="max-sm:w-full">
+            Cerrar
+          </Button>
+        </div>
       }
     >
       <div className="flex flex-col gap-3">
@@ -62,30 +65,27 @@ export function CorrectUnloadingModal({ line, shops, onClose }: CorrectUnloading
         {events.length === 0 ? (
           <p className="text-ink-muted">Esta línea no tiene descargas.</p>
         ) : (
-          <ul className="flex flex-col gap-3">
+          <ul className="divide-y divide-line">
             {events.map((ev) => (
-              <li key={ev.id} className="flex flex-col gap-3 rounded-2xl border border-line p-4 sm:flex-row sm:items-center sm:justify-between">
+              <li key={ev.id} className="flex flex-col gap-3 py-3 sm:min-h-20 sm:flex-row sm:items-center sm:justify-between sm:py-2">
                 <div>
-                  <p className="text-lg font-bold">
-                    {shopName(shops, ev.shop_id)} · <span className="num">{formatCount(ev.confirmed_crates, CRATE_WORDS)}</span>
+                  <p className="font-semibold">
+                    <span className="num">{formatCount(ev.confirmed_crates, CRATE_WORDS)}</span> en {displayShopName(shops, ev.shop_id)}
                   </p>
                   <p className="num text-sm text-ink-muted">
-                    {formatTimeMadrid(ev.created_at)}
-                    {ev.ai_detected_crates !== null ? ` · IA: ${formatInt(ev.ai_detected_crates)}` : " · manual"}
+                    A las {formatTimeMadrid(ev.created_at)}
+                    {ev.ai_detected_crates === null ? ", a mano" : `, en la foto se ${ev.ai_detected_crates === 1 ? "contó" : "contaron"} ${formatInt(ev.ai_detected_crates)}`}
                   </p>
                 </div>
                 {ev.posted ? (
-                  <p className="inline-flex min-h-16 items-center gap-2 text-sm font-semibold text-ink-muted">
-                    <Lock className="size-5" aria-hidden />
-                    Ya en inventario
-                  </p>
+                  <p className="flex min-h-16 items-center text-ink-muted">Ya en el stock</p>
                 ) : armedId === ev.id ? (
                   <div className="grid grid-cols-2 gap-2">
                     <Button variant="secondary" disabled={undo.pending} onClick={() => setArmedId(null)}>
                       No
                     </Button>
                     <Button variant="danger" icon={<Trash2 className="size-5" aria-hidden />} loading={undo.pending} onClick={() => remove(ev)}>
-                      Borrar
+                      Sí, deshacer
                     </Button>
                   </div>
                 ) : (

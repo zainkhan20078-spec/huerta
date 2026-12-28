@@ -7,8 +7,8 @@ export default function RootError({ error, retry }: { error: unknown; retry: () 
   return (
     <ErrorScreen
       fullPage
-      title="Algo ha fallado"
-      message="No se ha podido mostrar esta pantalla. Inténtalo de nuevo."
+      title="No se ha podido mostrar esta pantalla"
+      message="Las ventas cobradas siguen guardadas. Vuelve a intentarlo o vuelve al inicio."
       error={error}
       retry={retry}
       homeHref="/"

@@ -10,12 +10,16 @@ import {
   approvalReply,
   conflictReply,
   errorReply,
+  noAnswerReply,
   noPendingWithCode,
+  notEnoughStockReply,
   notFoundReply,
   rejectionReply,
+  switchedOffReply,
   whatsappHelpText,
+  type BotSwitchOff,
 } from "./messages";
-import type { TransferActionResult, TransferFailureCode, TransferStore } from "./transfer-store";
+import type { TransferActionResult, TransferFailure, TransferFailureCode, TransferStore } from "./transfer-store";
 
 /**
  * Twilio WhatsApp inbound logic, after the route verified X-Twilio-Signature.
@@ -28,12 +32,15 @@ export interface TwilioWebhookDeps {
   ownerWhatsappTo: string;
   locale: BotLocale;
   store: TransferStore;
+  /** What is switched off in "Funciones", if it stops the bot; absent = nothing. */
+  switchedOff?: () => Promise<BotSwitchOff | null>;
 }
 
 export type TwilioOutcome =
   | { kind: "invalid_payload" }
   | { kind: "not_owner" }
   | { kind: "duplicate" }
+  | { kind: "switched_off" }
   | { kind: "help" }
   | { kind: "no_match"; code: string }
   | { kind: "ambiguous"; code: string; count: number }
@@ -49,18 +56,20 @@ export interface TwilioHandling {
 const REJECT_REASON = "Rechazado desde WhatsApp";
 
 /** The WhatsApp reply when approving or rejecting failed. */
-function failureReply(locale: BotLocale, code: TransferFailureCode): string {
-  switch (code) {
+function failureReply(locale: BotLocale, failure: TransferFailure): string {
+  switch (failure.code) {
     case "TRANSFER_NOT_FOUND":
       return notFoundReply(locale);
     case "TRANSFER_ALREADY_REJECTED":
       return conflictReply(locale, "rejected");
     case "TRANSFER_ALREADY_APPROVED":
       return conflictReply(locale, "approved");
+    case "TRANSFER_EXCEEDS_STOCK":
+      return notEnoughStockReply(locale, failure.shortfall);
     case "RPC_ERROR":
-      return errorReply(locale);
+      return noAnswerReply(locale);
     default: {
-      const unreachable: never = code;
+      const unreachable: never = failure;
       throw new Error(`unhandled transfer failure ${JSON.stringify(unreachable)}`);
     }
   }
@@ -97,6 +106,13 @@ export async function handleTwilioMessage(params: ReadonlyArray<readonly [string
   }
   if (!fresh) return { outcome: { kind: "duplicate" }, reply: null };
 
+  // A switched-off bot changes nothing; only a command gets an answer saying so.
+  const off = await deps.switchedOff?.();
+  if (off) {
+    const asked = parseActionData(msg.ButtonPayload) ?? parseActionData(msg.Body) ?? parseTextCommand(msg.Body);
+    return { outcome: { kind: "switched_off" }, reply: asked ? switchedOffReply(locale, off) : null };
+  }
+
   let command = parseActionData(msg.ButtonPayload) ?? parseActionData(msg.Body);
   if (!command) {
     const typed = parseTextCommand(msg.Body);
@@ -125,7 +141,7 @@ export async function handleTwilioMessage(params: ReadonlyArray<readonly [string
   }
 
   if (!result.ok) {
-    return { outcome: { kind: "failed", action: command.action, transferId: command.transferId, code: result.code }, reply: failureReply(locale, result.code) };
+    return { outcome: { kind: "failed", action: command.action, transferId: command.transferId, code: result.code }, reply: failureReply(locale, result) };
   }
 
   const outcome: TwilioOutcome = {

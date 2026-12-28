@@ -10,7 +10,7 @@ export default function PosError({ error, retry }: { error: unknown; retry: () =
   return (
     <ErrorScreen
       fullPage
-      title="La caja ha tenido un problema"
+      title="No se ha podido mostrar la caja"
       message="Las ventas cobradas siguen guardadas en este dispositivo. Toca «Recargar» para volver a la caja."
       error={error}
       retry={retry}

@@ -12,9 +12,9 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 /**
- * White card with the 1px #E4E4E7 border. No shadows-as-decoration, no gradients.
+ * Static, flat white card with the 1px #E4E4E7 border: nothing on it says "press me".
  * Pick the border with `tone`; `className` is for padding and layout only.
  */
 export function Card({ tone = "default", className, ...rest }: CardProps) {
-  return <div className={cn("rounded-2xl border bg-surface", TONES[tone], className)} {...rest} />;
+  return <div className={cn("rounded-card border bg-surface", TONES[tone], className)} {...rest} />;
 }

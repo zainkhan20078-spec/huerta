@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { asRole, createProduct, createTestDb, expectPgError, rows, setupTestDb, value } from "./helpers";
 
 /**
- * Production calendar (supabase/migrations/20261216000100_calendar.sql) and
+ * Production calendar (supabase/migrations/20261216000100_calendar.sql, 20261228210000_calendar_2027_official.sql) and
  * public.v_calendar_events (pattern resolution). No seed: this is what a fresh
  * production database looks like before the first factura.
  */
@@ -43,6 +43,7 @@ describe("production calendar migration", () => {
       "2027-04-23 San Jorge (Aragón)",
       "2027-05-01 Fiesta del Trabajo",
       "2027-08-15 Asunción de la Virgen",
+      "2027-08-16 Asunción de la Virgen (traslado)",
       "2027-10-12 Día del Pilar (Fiesta Nacional)",
       "2027-11-01 Todos los Santos",
       "2027-12-06 Día de la Constitución",
@@ -108,7 +109,7 @@ describe("v_calendar_events", () => {
     try {
       const names = (await rows<{ n: string }>(fresh, "select event_name as n from public.v_calendar_events where event_date = '2026-12-31' order by 1")).map((r) => r.n);
       expect(names).toEqual(["Nochevieja"]);
-      expect(await value<number>(fresh, "(select count(*)::int from public.v_calendar_events)")).toBe(31);
+      expect(await value<number>(fresh, "(select count(*)::int from public.v_calendar_events)")).toBe(32);
 
       // The first factura creates the product: the rule appears, resolved to it.
       const grapes = await createProduct(fresh, { name: "Uva Blanca", active: false });

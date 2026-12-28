@@ -21,7 +21,10 @@ export function authFile(role: Role): string {
 function watchPageProblems(context: BrowserContext): () => string[] {
   const problems: string[] = [];
   context.on("console", (message) => {
-    if (message.text().includes("Content Security Policy")) problems.push(message.text());
+    const text = message.text();
+    // Zod asks the browser once whether it may compile its schemas and goes on without. Only a
+    // production page says so: in development 'unsafe-eval' is allowed (next.config.ts).
+    if (text.includes("Content Security Policy") && !text.includes("'unsafe-eval' is not an allowed source")) problems.push(text);
   });
   context.on("weberror", (webError) => problems.push(`Uncaught: ${webError.error().message}`));
   return () => problems;

@@ -1,6 +1,6 @@
 "use client";
 
-import { RotateCcw, Trash2, X } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
@@ -92,7 +92,7 @@ export function FailedSalesModal({ queue, onClose }: { queue: Pick<SaleQueueApi,
     <Modal
       open
       onClose={onClose}
-      title="Ventas con error de sincronización"
+      title="Ventas sin enviar"
       size="lg"
       footer={
         <Button fullWidth size="lg" icon={<X className="size-6" aria-hidden />} onClick={onClose}>
@@ -109,26 +109,24 @@ export function FailedSalesModal({ queue, onClose }: { queue: Pick<SaleQueueApi,
         {sales?.length === 0 && <Notice tone="success">No hay ventas pendientes de revisar.</Notice>}
         <ul className="flex flex-col gap-3">
           {sales?.map((s) => (
-            <li key={s.sale_id} className="flex flex-col gap-3 rounded-2xl border border-line p-4">
+            <li key={s.sale_id} className="flex flex-col gap-3 rounded-card border border-line p-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <p className="text-lg font-bold">
-                  <span className="num">{formatDateMadrid(s.request.sold_at)}</span> · <span className="num">{formatTimeMadrid(s.request.sold_at)}</span>
+                  <span className="num">{formatDateMadrid(s.request.sold_at)}</span> a las <span className="num">{formatTimeMadrid(s.request.sold_at)}</span>
                 </p>
-                <p className="num text-2xl font-bold">{formatEur(saleTotal(s))}</p>
+                <p className="num cartel text-2xl">{formatEur(saleTotal(s))}</p>
               </div>
-              <p className="text-sm text-ink-muted">
-                <span className="num">{formatCount(s.request.items.length, { one: "línea", other: "líneas" })}</span> · {PAYMENT_METHOD_LABELS[s.request.payment_method]}
+              <p className="flex flex-wrap gap-x-4 text-sm text-ink-muted">
+                <span className="num">{formatCount(s.request.items.length, { one: "línea", other: "líneas" })}</span> <span>{PAYMENT_METHOD_LABELS[s.request.payment_method]}</span>
               </p>
-              <p className="font-semibold text-alert">
-                {s.error_message} <span className="num text-sm font-normal text-ink-muted">({s.error_code})</span>
-              </p>
+              {/* The server's code stays in its log; here only the words. */}
+              <p className="font-semibold text-alert-ink">{s.error_message}</p>
               <div className="grid grid-cols-2 gap-3">
                 <Button variant="primary" icon={<RotateCcw className="size-5" aria-hidden />} loading={busyId === s.sale_id && retry.pending} disabled={busyId !== null} onClick={() => void onRetry(s.sale_id)}>
                   Reintentar
                 </Button>
                 <Button
                   variant={confirmDiscard === s.sale_id ? "danger" : "secondary"}
-                  icon={<Trash2 className="size-5" aria-hidden />}
                   loading={busyId === s.sale_id && discard.pending}
                   disabled={busyId !== null}
                   onClick={() => void onDiscard(s.sale_id)}

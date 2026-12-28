@@ -33,6 +33,9 @@ production builds (`NODE_ENV=production`), where the route answers 404 to everyt
 3. Open <http://localhost:3100> and sign in with the `OWNER_PIN` or `STAFF_PIN` from your
    `.env.local`.
 
+Shops 1 and 2 sell on the tablet, with the scale simulator. Shop 3's till is off (it sells on its
+own scales): its tablet does waste and stock. "Funciones" (`/admin/ajustes`) switches it on.
+
 The first request builds the database; when it is ready the console shows the log line
 `{"level":"info","event":"demo.db_created","sql_files":…}`. Later starts reuse it for as long as
 the SQL files are unchanged.
@@ -41,8 +44,10 @@ Without `GEMINI_API_KEY` the AI answers with canned results (`src/lib/demo/ai-re
 `ai-fixtures.ts`), picked by the file's size, not its content: a factura scan returns a sample
 invoice from one of two demo suppliers with 4–6 lines (some files also bring a product the
 catalogue does not have yet), and a crate photo reports 1 to all remaining crates of one candidate
-line. Add a real key to `.env.local` to use Gemini instead. The canned answers exist only in demo
-mode, never in production.
+line. Add a real key to `.env.local` to use Gemini instead. The canned answers exist only here and in
+the [public demo](PUBLIC_DEMO.md), never in a real shop.
+
+The products' pictures are the files in `public/demo/products/` (`supabase/seed.sql` sets their paths).
 
 ## Where the data lives
 
@@ -84,20 +89,28 @@ backend. It reads `OWNER_PIN`, `STAFF_PIN` and `CRON_SECRET` (16+ characters) fr
   **your `.demo/` data**, and every run leaves behind:
   - three Shop 1 sales: 1 kg of Naranja (cash); 500 g of Tomate Daniela (cash, charged offline);
     1230 g of Naranja + 500 g of Tomate Daniela (card);
+  - from the test of what the till says under "Cobrado": two more Shop 1 sales of 500 g (cash), one of
+    Naranja and one of Tomate Daniela;
+  - from the test that the next customer's same bag is a new sale: one more Shop 1 sale of 500 g of
+    Naranja (cash);
+  - one sale of 500 g of Naranja (cash) in each of the three shops, for the day close;
   - a 250 g merma of Lechuga in Shop 1;
+  - from the switch test: one more sale of 500 g of Naranja and a 350 g merma of Lechuga in Shop 1,
+    and a transfer request to Shop 3 left waiting. It puts the switches back to their defaults;
   - one canned factura from the scan, with its draft lines;
   - the manual item `Producto E2E`: 10 kg in 2 crates, one for Shop 1 and one for Shop 3, at
-    2,60 or 2,70 €/kg (it alternates, so every run publishes a price change);
+    2,60 or 2,82 €/kg (it alternates, so every run publishes a price change);
   - a publish of **every** draft on the unloading screen: the two above and any of yours (a draft
     with an invalid price blocks the publish and fails the run);
-  - a Shop 3 → Shop 1 transfer of 1 crate of a product Shop 3 has, approved by the owner;
+  - two Shop 3 → Shop 1 transfers of 1 crate, approved by the owner: one of a product Shop 3 has, one of Naranja;
   - the run's PIN attempts, including one wrong PIN, on a device paired by that run (so they
     never lock `/login`).
 
   The cron checks are dry runs and store nothing. `npm run demo:reset` brings the seed back.
 - **In CI** (`.github/workflows/e2e.yml`) it starts its own server on a throwaway data folder
   (`DEMO_DATA_DIR=.demo-e2e`, new with every checkout).
-- **Browser.** On a laptop it drives the Microsoft Edge installed on the machine (`channel:
+- **Browser.** On a laptop it drives the Microsoft Edge installed on the machine, drawing in software
+  so that a graphics driver that stops answering cannot freeze it (`playwright.config.ts`, `channel:
   "msedge"`); without Edge, `npx playwright install msedge`. CI installs Playwright's Chromium
   (`npx playwright install --with-deps chromium`).
 - A browser console message containing "Content Security Policy" (the policy is report-only, so

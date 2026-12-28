@@ -7,7 +7,7 @@ import { Notice } from "@/components/ui/Notice";
 import { candidateChoices, otherChoices, pickLineNotice, type LineChoice } from "@/lib/admin/drafts";
 import type { DraftLineDto } from "@/lib/admin/types";
 import type { AnalyzeCratePhotoResponse } from "@/lib/contracts";
-import { formatInt, formatPercent, roundHalfUp } from "@/lib/money";
+import { formatInt } from "@/lib/money";
 
 export interface ProductPickStepProps {
   analysis: AnalyzeCratePhotoResponse;
@@ -22,20 +22,18 @@ function ChoiceRow({ choice, onPick }: { choice: LineChoice; onPick: (id: string
       <button
         type="button"
         onClick={() => onPick(choice.invoice_line_id)}
-        className="flex min-h-20 w-full select-none items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-left transition-transform duration-75 active:scale-[0.98] active:bg-canvas"
+        className="flex min-h-20 w-full select-none items-center justify-between gap-3 rounded-key border border-line bg-surface px-4 py-3 text-left shadow-key transition-transform duration-75 active:scale-[0.98] active:bg-canvas active:shadow-none"
       >
         <span className="min-w-0">
           <span className="block text-lg font-semibold">{choice.product_name}</span>
           <span className="block text-sm text-ink-muted">
-            {choice.brand_name ? `Marca ${choice.brand_name}` : "Sin marca"}
-            {choice.supplier_name ? ` · ${choice.supplier_name}` : ""}
-            {choice.score !== null && <span className="num"> · {formatPercent(roundHalfUp(choice.score * 100, 0))}</span>}
+            {[choice.brand_name && `Marca ${choice.brand_name}`, choice.supplier_name && `${choice.brand_name ? "de" : "De"} ${choice.supplier_name}`].filter(Boolean).join(", ")}
           </span>
-          {choice.published && <span className="block text-sm font-semibold text-ink-muted">Ya publicado</span>}
+          {choice.published && <span className="block text-sm text-ink-muted">Ya publicado</span>}
         </span>
         <span className="shrink-0 text-right">
-          <span className="num block text-2xl font-bold">{formatInt(choice.remaining)}</span>
-          <span className="block text-sm font-semibold text-ink-muted">pendientes</span>
+          <span className="num cartel block text-2xl">{formatInt(choice.remaining)}</span>
+          <span className="block text-sm text-ink-muted">{choice.remaining === 1 ? "caja pendiente" : "cajas pendientes"}</span>
         </span>
       </button>
     </li>
@@ -43,8 +41,8 @@ function ChoiceRow({ choice, onPick }: { choice: LineChoice; onPick: (id: string
 }
 
 /**
- * First step of the crate scan when the AI is unsure (or the owner taps "Cambiar
- * producto"): the AI's candidates, then every other line with crates left on demand.
+ * First step of the crate scan when the photo does not settle it (or the owner taps "Cambiar
+ * producto"): the likeliest products first, then every other line with crates left on demand.
  */
 export function ProductPickStep({ analysis, lines, onPick }: ProductPickStepProps) {
   const [showOthers, setShowOthers] = useState(false);

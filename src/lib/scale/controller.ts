@@ -17,6 +17,23 @@ import { DEFAULT_SCALE_SETTINGS, type PollCommand, type ScaleSettings, type Scal
 export const STALE_AFTER_MS = 2_000;
 export const POLL_INTERVAL_MS = 200;
 export const SIMULATOR_MAX_GRAMS = 15_000;
+// The public demo's practice scale behaves like a counter scale: 5 g divisions, a moving
+// reading, and overload past 15 kg.
+export const SIMULATOR_DIVISION_GRAMS = 5;
+export const COUNTER_SCALE_MAX_GRAMS = 15_500;
+/** How long the simulated reading moves before it settles, and how often it changes meanwhile. */
+export const SIMULATOR_SETTLE_MS = 500;
+const SIMULATOR_STEP_MS = 100;
+/** Fractions of the placed weight shown while the pan is still moving. */
+const SETTLE_CURVE = [0.6, 1.12, 0.94, 1.02] as const;
+
+function toDivision(grams: number): number {
+  return Math.round(grams / SIMULATOR_DIVISION_GRAMS) * SIMULATOR_DIVISION_GRAMS;
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 /** Structural subset of SerialPort we rely on (keeps the controller testable with fakes). */
 export interface PortLike {
@@ -42,6 +59,8 @@ export interface ScaleControllerDeps {
   pollIntervalMs?: number;
   loadSavedPort?: () => SavedPortInfo | null;
   savePort?: (info: SavedPortInfo) => void;
+  /** Counter scale only: settle at once instead of moving. */
+  reducedMotion?: () => boolean;
 }
 
 export const SERVER_SCALE_SNAPSHOT: ScaleSnapshot = Object.freeze({
@@ -106,8 +125,12 @@ export class ScaleController {
   private started = false;
   private simulated = false;
   private simulatedGrams = 0;
+  private counterScale = false;
+  private motion: ReturnType<typeof setTimeout>[] = [];
   /** Set by an explicit "Desconectar": suppresses auto-reconnect until the next manual connect. */
   private userDisconnected = false;
+  /** What "Funciones" allows: the serial scale and the simulator. */
+  private allowed = { serial: true, simulator: true };
 
   private port: PortLike | null = null;
   /** Bumped on every open/close so callbacks from an old connection are ignored. */
@@ -129,6 +152,7 @@ export class ScaleController {
       pollIntervalMs: deps.pollIntervalMs ?? POLL_INTERVAL_MS,
       loadSavedPort: deps.loadSavedPort ?? readSavedPort,
       savePort: deps.savePort ?? writeSavedPort,
+      reducedMotion: deps.reducedMotion ?? prefersReducedMotion,
     };
   }
 
@@ -148,6 +172,10 @@ export class ScaleController {
     const changed = (Object.keys(patch) as Array<keyof ScaleSnapshot>).some((k) => next[k] !== this.snap[k]);
     if (!changed) return;
     this.snap = next;
+    this.notify();
+  }
+
+  private notify(): void {
     for (const l of this.listeners) l();
   }
 
@@ -186,13 +214,31 @@ export class ScaleController {
     this.serial?.removeEventListener("disconnect", this.onSerialDisconnect);
     if (this.staleTimer) clearInterval(this.staleTimer);
     this.staleTimer = null;
+    this.stopMotion();
     void this.runOp(() => this.closePort());
   };
 
   // -- public commands ------------------------------------------------------
 
+  /** A source switched off is closed at once; the scale switched back on reconnects by itself. */
+  readonly allowSources = (next: { serial: boolean; simulator: boolean }): void => {
+    const prev = this.allowed;
+    if (prev.serial === next.serial && prev.simulator === next.simulator) return;
+    this.allowed = { serial: next.serial, simulator: next.simulator };
+    if (!next.simulator) this.disableSimulation();
+    if (!next.serial) {
+      void this.runOp(async () => {
+        await this.closePort();
+        if (!this.simulated) this.set({ ...this.zeroReading(), status: this.serial ? "idle" : "unsupported", error: null, portLabel: null });
+      });
+    } else if (!prev.serial && this.started && !this.simulated) {
+      void this.runOp(() => this.autoReconnect());
+    }
+  };
+
   /** Must be called from a user gesture: requestPort() needs transient activation. */
   readonly connect = (): void => {
+    if (!this.allowed.serial) return;
     const serial = this.serial ?? this.deps.getSerial();
     if (!serial) {
       this.set({ status: "unsupported" });
@@ -201,6 +247,7 @@ export class ScaleController {
     this.serial = serial;
     this.userDisconnected = false;
     this.simulated = false;
+    this.stopMotion();
     const previous = this.snap.status;
     this.set({ status: "connecting", error: null });
     // Called synchronously, before any await, to keep the user activation.
@@ -213,7 +260,7 @@ export class ScaleController {
         const name = errorName(err);
         if (name === "NotFoundError") {
           // Chooser dismissed: back to where we were, no error banner.
-          if (previous === "simulated") {
+          if (previous === "simulated" && this.allowed.simulator) {
             this.simulated = true;
             this.enterSimulation();
           } else {
@@ -241,6 +288,7 @@ export class ScaleController {
   };
 
   readonly enableSimulation = (): void => {
+    if (!this.allowed.simulator) return;
     this.simulated = true;
     void this.runOp(async () => {
       await this.closePort();
@@ -252,19 +300,40 @@ export class ScaleController {
   readonly disableSimulation = (): void => {
     if (!this.simulated) return;
     this.simulated = false;
+    this.stopMotion();
     this.set({ ...this.zeroReading(), status: this.serial ? "idle" : "unsupported", portLabel: null, error: null });
     if (this.serial && this.started && !this.userDisconnected) void this.runOp(() => this.autoReconnect());
   };
 
+  /** Puts `grams` on the simulated pan (0 takes everything off). */
   readonly setSimulatedGrams = (grams: number): void => {
-    const g = Math.min(SIMULATOR_MAX_GRAMS, Math.max(0, Math.round(Number.isFinite(grams) ? grams : 0)));
+    const max = this.counterScale ? COUNTER_SCALE_MAX_GRAMS : SIMULATOR_MAX_GRAMS;
+    const asked = Math.min(max, Math.max(0, Math.round(Number.isFinite(grams) ? grams : 0)));
+    const g = this.counterScale ? toDivision(asked) : asked;
+    const chosen = g !== this.simulatedGrams;
     this.simulatedGrams = g;
-    if (this.simulated) this.set({ grams: g, kg: g / 1000, stable: true, overload: false, stale: false });
+    if (!this.simulated) return;
+    if (!this.counterScale) this.showSimulated(g, true);
+    else if (chosen) this.settle();
+    else if (g > 0) {
+      // The same weight chosen again is a new bag: lifted off and put back.
+      this.showSimulated(0, false);
+      this.settle();
+    }
+    // The slider shows the choice even while the reading still swings.
+    if (chosen) this.notify();
   };
 
-  get simulatorGrams(): number {
-    return this.simulatedGrams;
-  }
+  /**
+   * Public demo: the practice scale moves before it settles on the chosen amount, as a real
+   * scale does.
+   */
+  readonly useCounterScale = (): void => {
+    this.counterScale = true;
+  };
+
+  /** The amount chosen on the simulator, still while the reading swings around it. */
+  readonly getSimulatorGrams = (): number => this.simulatedGrams;
 
   /** Baud rate changes reopen the port; poll changes only restart the poll timer. */
   readonly updateSettings = (next: ScaleSettings): void => {
@@ -289,20 +358,44 @@ export class ScaleController {
   }
 
   private enterSimulation(): void {
-    this.set({
-      status: "simulated",
-      grams: this.simulatedGrams,
-      kg: this.simulatedGrams / 1000,
-      stable: true,
-      overload: false,
-      stale: false,
-      error: null,
-      portLabel: null,
-    });
+    this.set({ status: "simulated", stale: false, error: null, portLabel: null });
+    // A weight still settling keeps moving.
+    if (this.motion.length === 0) this.showSimulated(this.simulatedGrams, true);
+  }
+
+  private showSimulated(grams: number, still: boolean): void {
+    const overload = grams > SIMULATOR_MAX_GRAMS;
+    this.set({ grams, kg: grams / 1000, stable: still && !overload, overload, stale: false });
+  }
+
+  private stopMotion(): void {
+    for (const timer of this.motion) clearTimeout(timer);
+    this.motion = [];
+  }
+
+  /** The reading swings, unstable, then settles (at once with reduced motion). */
+  private settle(): void {
+    this.stopMotion();
+    const target = this.simulatedGrams;
+    if (this.deps.reducedMotion()) {
+      this.showSimulated(target, true);
+      return;
+    }
+    // Lifting the goods off: a swing down from what was there.
+    const from = target === 0 ? this.snap.grams : target;
+    const curve = target === 0 ? [0.4, 0.1] : SETTLE_CURVE;
+    this.showSimulated(toDivision(from * curve[0]), false);
+    this.motion = curve.slice(1).map((factor, i) => setTimeout(() => this.showSimulated(toDivision(from * factor), false), (i + 1) * SIMULATOR_STEP_MS));
+    this.motion.push(
+      setTimeout(() => {
+        this.motion = [];
+        this.showSimulated(target, true);
+      }, SIMULATOR_SETTLE_MS),
+    );
   }
 
   private async autoReconnect(): Promise<void> {
-    if (!this.serial || this.port || this.simulated || this.userDisconnected || !this.started) return;
+    if (!this.allowed.serial || !this.serial || this.port || this.simulated || this.userDisconnected || !this.started) return;
     let ports: PortLike[];
     try {
       ports = await this.serial.getPorts();
@@ -335,7 +428,7 @@ export class ScaleController {
   };
 
   private async openPort(port: PortLike): Promise<void> {
-    if (this.simulated || !this.started) return;
+    if (!this.allowed.serial || this.simulated || !this.started) return;
     const info = port.getInfo();
     this.set({ status: "connecting", error: null, portLabel: describePort(info) });
     try {

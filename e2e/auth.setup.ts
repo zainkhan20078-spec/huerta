@@ -8,26 +8,27 @@ import { enterPin } from "./support/login";
  * PIN attempts of earlier runs never count against it.
  */
 
-setup("STAFF_PIN unlocks the Shop 1 till", async ({ page }) => {
+setup("STAFF_PIN unlocks the Tienda 1 till", async ({ page }) => {
   await page.goto("/pos/1");
   await expect(page).toHaveURL(/\/login\?next=%2Fpos%2F1$/);
-  await expect(page.getByRole("heading", { name: "Caja Shop 1 — PIN" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Introduce el PIN" })).toBeVisible();
+  await expect(page.getByText("Caja de Tienda 1", { exact: true })).toBeVisible();
 
   await enterPin(page, e2eEnv().staffPin);
 
   await expect(page).toHaveURL(/\/pos\/1$/);
-  await expect(page.getByRole("heading", { level: 1, name: /^Caja · / })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Caja / })).toBeVisible();
   await page.context().storageState({ path: authFile("staff") });
 });
 
 setup("OWNER_PIN opens the owner area", async ({ page }) => {
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin$/);
-  await expect(page.getByRole("heading", { name: "PIN del encargado" })).toBeVisible();
+  await expect(page.getByText("Acceso del encargado", { exact: true })).toBeVisible();
 
   await enterPin(page, e2eEnv().ownerPin);
 
   await expect(page).toHaveURL(/\/admin$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Encargado" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Secciones del encargado" })).toBeVisible();
   await page.context().storageState({ path: authFile("owner") });
 });

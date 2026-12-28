@@ -48,6 +48,7 @@ Telegram (or WhatsApp).
    ```
 
 7. **Choose the PINs** with the owner: `OWNER_PIN` and `STAFF_PIN`, 4 digits each, different.
+   The app refuses `1234` and `5678`, the public demo's PINs: it is not built and does not start.
    Choose new ones for production: never reuse the demo and CI test PINs (the README's Quick start,
    `.github/workflows/e2e.yml`) or the ones in your local demo `.env.local`.
 8. **Set up the owner's channel**: Telegram ([AUTOMATION.md §2](AUTOMATION.md#2-telegram), steps 1
@@ -100,7 +101,10 @@ built into the pages.
 | `PUBLIC_BASE_URL` | WhatsApp | URL | Exact public origin Twilio calls, e.g. `https://huerta.example.es`. |
 
 Never set `DEMO_MODE` or `DEMO_DATA_DIR` on Vercel (they are for the local demo and are ignored in
-production anyway). Vercel sets `VERCEL_GIT_COMMIT_SHA` itself; `/api/health` reports it.
+production anyway). Never set `PUBLIC_DEMO` on the shop's project: it belongs to the separate
+showcase deployment, in another Vercel team ([PUBLIC_DEMO.md](PUBLIC_DEMO.md)). With it the build
+stops, and the version that is live stays live. Vercel sets `VERCEL_GIT_COMMIT_SHA` itself;
+`/api/health` reports it.
 
 ### Platform limits the code is sized for
 
@@ -140,15 +144,31 @@ production anyway). Vercel sets `VERCEL_GIT_COMMIT_SHA` itself; `/api/health` re
     ```
 
 16. **Load the catalogue.** Production starts with no products. The owner signs in at
-    `https://<domain>/admin` with `OWNER_PIN`, scans the first facturas ("Scan Facturas"), assigns
-    the crates to the shops and presses "Approve & Push to All 3 Cajas".
+    `https://<domain>/admin` with `OWNER_PIN`, scans the first facturas ("Escanear facturas"),
+    assigns the crates to the shops and presses "Publicar en las 3 tiendas".
 17. **Pair each tablet.** On Shop 1's tablet open `https://<domain>/pos/1` and enter `STAFF_PIN`
-    (the tablet stays signed in for 30 days). Connect the scale from the till's settings. Repeat
-    with `/pos/2` and `/pos/3`.
-18. **First sale and a test transfer.** Sell one item on each till: the pill must read
-    "Online • Sincronizado" and the owner dashboard must show the sale. Request one crate from
-    another shop ("Stock Otras Tiendas" → "Pedir Traspaso"): the owner gets the message with
+    (the tablet stays signed in for 30 days). Repeat with `/pos/2` and `/pos/3`.
+    A new installation starts with **every till off**: the tablets do waste, stock and transfers but
+    do not sell. To sell on a tablet, first confirm it with metrology (goods sold by weight) and the
+    gestor (tickets), then switch that shop's till on in `https://<domain>/admin/ajustes`
+    ("Funciones") and connect the scale from the till's settings. An installation that already had
+    sales when `20261228200000_feature_switches.sql` was applied keeps its tills on.
+18. **First sale and a test transfer.** Sell one item on each till that is switched on: its status must
+    read "En línea y al día" and the owner dashboard must show the sale. Request one crate from
+    another shop ("Otras tiendas" → "Pedir traspaso"): the owner gets the message with
     Aprobar / Rechazar; approve it and check both shops' stock.
+
+## Updating a live shop
+
+In this order. The new version needs the new tables; the one that is live goes on working while they
+are added.
+
+1. **Back up the database** when the update brings migrations (below).
+2. **Apply the migrations before the new version goes live:** `supabase db push`. Vercel publishes every
+   push to `main` by itself, so do this before merging there.
+3. **Let the new version go live.** Check `/api/health` and one sale on each till.
+4. **For the next update,** add the migrations you have just published to `PUBLISHED` in
+   `tests/sql/upgrade.test.ts`. It proves that a shop with sales keeps every row and figure.
 
 ## Rollback
 

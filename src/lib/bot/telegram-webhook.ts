@@ -9,18 +9,21 @@ import {
   approvalReply,
   callbackToast,
   conflictReply,
-  errorReply,
+  noAnswerReply,
+  notEnoughStockReply,
   rejectionReply,
   resultLine,
+  switchedOffReply,
   telegramHelpText,
   transferRequestHeadline,
   unauthorizedText,
+  type BotSwitchOff,
   type ResultLineKind,
   type ToastKind,
   type TransferShops,
 } from "./messages";
 import { isMessageNotModified, TelegramUpdateSchema, type TelegramApi, type TelegramCallbackQuery, type TelegramMessage } from "./telegram";
-import type { TransferActionResult, TransferFailureCode, TransferRpcResult, TransferStore } from "./transfer-store";
+import type { TransferActionResult, TransferFailure, TransferFailureCode, TransferRpcResult, TransferStore } from "./transfer-store";
 
 /**
  * Telegram webhook logic, after the secret-token check done by the route:
@@ -34,12 +37,15 @@ export interface TelegramWebhookDeps {
   locale: BotLocale;
   api: TelegramApi;
   store: TransferStore;
+  /** What is switched off in "Funciones", if it stops the bot; absent = nothing. */
+  switchedOff?: () => Promise<BotSwitchOff | null>;
 }
 
 export type TelegramOutcome =
   | { kind: "invalid_update" }
   | { kind: "ignored"; reason: "unsupported_update" | "not_owner" }
   | { kind: "unauthorized" }
+  | { kind: "switched_off" }
   | { kind: "duplicate" }
   | { kind: "help_sent" }
   | { kind: "unknown_action" }
@@ -83,6 +89,7 @@ async function claim(deps: TelegramWebhookDeps, updateId: number): Promise<boole
 async function handleMessage(updateId: number, msg: TelegramMessage, deps: TelegramWebhookDeps): Promise<TelegramOutcome> {
   // Strangers get no answer at all (no information leak, no spam amplification).
   if (!isOwner(deps.ownerChatId, msg.from?.id, msg.chat.id)) return { kind: "ignored", reason: "not_owner" };
+  if (await deps.switchedOff?.()) return { kind: "switched_off" };
   const fresh = await claim(deps, updateId);
   if (fresh === "error") return { kind: "error", stage: "claim" };
   if (!fresh) return { kind: "duplicate" };
@@ -100,7 +107,7 @@ async function runAction(store: TransferStore, action: TransferAction, transferI
 }
 
 /** The action's outcome; a successful one carries the shop names its texts need. */
-type Resolution = { ok: true; data: TransferRpcResult; shops: TransferShops } | { ok: false; code: TransferFailureCode };
+type Resolution = { ok: true; data: TransferRpcResult; shops: TransferShops } | TransferFailure;
 
 async function resolve(store: TransferStore, action: TransferAction, transferId: string): Promise<Resolution> {
   const result = await runAction(store, action, transferId);
@@ -142,10 +149,13 @@ function present(locale: BotLocale, action: TransferAction, result: Resolution):
       return { toast: "conflict", alert: conflictReply(locale, "rejected"), result: "rejected_earlier", reply: null };
     case "TRANSFER_ALREADY_APPROVED":
       return { toast: "conflict", alert: conflictReply(locale, "approved"), result: "approved_earlier", reply: null };
+    case "TRANSFER_EXCEEDS_STOCK":
+      // The buttons stay: stock may arrive. Telegram cuts an alert at 200 characters.
+      return { toast: "error", alert: notEnoughStockReply(locale, result.shortfall).slice(0, 200), result: null, reply: null };
     case "RPC_ERROR":
-      return { toast: "error", alert: errorReply(locale), result: null, reply: null };
+      return { toast: "error", alert: noAnswerReply(locale), result: null, reply: null };
     default: {
-      const unreachable: never = result.code;
+      const unreachable: never = result;
       throw new Error(`unhandled transfer failure ${JSON.stringify(unreachable)}`);
     }
   }
@@ -158,6 +168,13 @@ async function handleCallback(updateId: number, cq: TelegramCallbackQuery, deps:
   if (!isOwner(deps.ownerChatId, cq.from.id, chatId)) {
     await attempt("answerCallbackQuery(unauthorized)", () => api.answerCallbackQuery({ callbackQueryId: cq.id, text: unauthorizedText(locale) }));
     return { kind: "unauthorized" };
+  }
+
+  // Buttons of older messages stay tappable: a switched-off bot changes nothing.
+  const off = await deps.switchedOff?.();
+  if (off) {
+    await attempt("answerCallbackQuery(switched_off)", () => api.answerCallbackQuery({ callbackQueryId: cq.id, text: switchedOffReply(locale, off), showAlert: true }));
+    return { kind: "switched_off" };
   }
 
   const fresh = await claim(deps, updateId);

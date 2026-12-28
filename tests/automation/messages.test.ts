@@ -5,6 +5,7 @@ import {
   callbackToast,
   conflictReply,
   errorReply,
+  noAnswerReply,
   notFoundReply,
   rejectionReply,
   transferButtons,
@@ -93,7 +94,7 @@ describe("resolution texts", () => {
 
   it("reproduces the spec approval reply exactly (en) and in Spanish (es)", () => {
     expect(approvalReply("en", shops)).toBe("Transfer approved. Shop 1 and Shop 3 inventories updated.");
-    expect(approvalReply("es", shops)).toBe("Traspaso aprobado. Inventarios de Shop 1 y Shop 3 actualizados.");
+    expect(approvalReply("es", shops)).toBe("Traspaso aprobado. Stock de Shop 1 y Shop 3 actualizado.");
   });
 
   it("uses the real shop names", () => {
@@ -109,6 +110,7 @@ describe("resolution texts", () => {
     expect(conflictReply("en", "approved")).toContain("Cannot reject");
     expect(notFoundReply("es")).toContain("No encuentro");
     expect(errorReply("en")).toContain("try again");
+    for (const locale of ["es", "en"] as const) expect(noAnswerReply(locale).length).toBeLessThanOrEqual(200); // Telegram cuts an alert there
     expect(unauthorizedText("es")).toBe("No autorizado");
     expect(callbackToast("es", "approved")).toBe("Traspaso aprobado");
     expect(callbackToast("en", "already_approved")).toBe("Already approved");

@@ -9,10 +9,11 @@ import { Toggle } from "@/components/ui/Toggle";
 import { TONE_CLASSES } from "@/components/ui/tones";
 import { useScaleSettings, useScaleSnapshot } from "@/hooks/useSerialScale";
 import { cn } from "@/lib/cn";
+import { useFeature } from "@/lib/features/client";
 import type { ScaleController } from "@/lib/scale/controller";
 import { writeScaleSettings } from "@/lib/scale/settings";
 import { BAUD_RATES, POLL_COMMANDS, type BaudRate, type PollCommand } from "@/lib/scale/types";
-import { scaleStatusText } from "./ScaleControls";
+import { SCALE_OFF_STATUS, scaleStatusText } from "./ScaleControls";
 
 const POLL_LABELS: Record<PollCommand, string> = {
   none: "Continuo",
@@ -24,7 +25,9 @@ const POLL_LABELS: Record<PollCommand, string> = {
 export function ScaleSettingsModal({ controller, onClose }: { controller: ScaleController; onClose: () => void }) {
   const scale = useScaleSnapshot(controller);
   const settings = useScaleSettings();
-  const status = scaleStatusText(scale);
+  const serialOn = useFeature("scale");
+  const simulatorOn = useFeature("scale_simulator");
+  const status = serialOn || scale.status === "simulated" ? scaleStatusText(scale) : SCALE_OFF_STATUS;
   const simulated = scale.status === "simulated";
   return (
     <Modal
@@ -39,35 +42,40 @@ export function ScaleSettingsModal({ controller, onClose }: { controller: ScaleC
       }
     >
       <div className="flex flex-col gap-6">
-        <p className={cn("text-base font-semibold", TONE_CLASSES[status.tone].text)}>{status.text}</p>
+        {/* With the simulator on, the notice below says it. */}
+        {!simulated && <p className={cn("text-base font-semibold", TONE_CLASSES[status.tone].text)}>{status.text}</p>}
 
-        <section className="flex flex-col gap-2">
-          <h3 className="text-lg font-bold">Velocidad (baudios)</h3>
-          <SegmentedControl<BaudRate>
-            label="Velocidad del puerto serie"
-            fullWidth
-            size="lg"
-            value={settings.baudRate}
-            onChange={(baudRate) => writeScaleSettings({ ...settings, baudRate })}
-            options={BAUD_RATES.map((b) => ({ value: b, label: <span className="num">{b}</span> }))}
-          />
-        </section>
+        {serialOn && (
+          <>
+            <section className="flex flex-col gap-2">
+              <h3 className="text-lg font-bold">Velocidad (baudios)</h3>
+              <SegmentedControl<BaudRate>
+                label="Velocidad del puerto serie"
+                fullWidth
+                size="lg"
+                value={settings.baudRate}
+                onChange={(baudRate) => writeScaleSettings({ ...settings, baudRate })}
+                options={BAUD_RATES.map((b) => ({ value: b, label: <span className="num">{b}</span> }))}
+              />
+            </section>
 
-        <section className="flex flex-col gap-2">
-          <h3 className="text-lg font-bold">Petición de peso</h3>
-          <p className="text-sm text-ink-muted">Solo para balanzas que envían el peso cuando se les pide (cada 200 ms).</p>
-          <SegmentedControl<PollCommand>
-            label="Comando de petición de peso"
-            fullWidth
-            size="lg"
-            value={settings.poll}
-            onChange={(poll) => writeScaleSettings({ ...settings, poll })}
-            options={POLL_COMMANDS.map((p) => ({ value: p, label: POLL_LABELS[p] }))}
-          />
-        </section>
+            <section className="flex flex-col gap-2">
+              <h3 className="text-lg font-bold">Petición de peso</h3>
+              <p className="text-sm text-ink-muted">Solo para balanzas que envían el peso cuando se les pide (cada 200 ms).</p>
+              <SegmentedControl<PollCommand>
+                label="Comando de petición de peso"
+                fullWidth
+                size="lg"
+                value={settings.poll}
+                onChange={(poll) => writeScaleSettings({ ...settings, poll })}
+                options={POLL_COMMANDS.map((p) => ({ value: p, label: POLL_LABELS[p] }))}
+              />
+            </section>
+          </>
+        )}
 
         <section className="flex flex-wrap items-center gap-3">
-          {scale.status === "connected" ? (
+          {!serialOn ? null : scale.status === "connected" ? (
             <Button size="lg" icon={<Unplug className="size-6" aria-hidden />} onClick={controller.disconnect}>
               Desconectar
             </Button>
@@ -76,17 +84,19 @@ export function ScaleSettingsModal({ controller, onClose }: { controller: ScaleC
               Conectar balanza
             </Button>
           ) : null}
-          <Toggle
-            label="Usar simulador"
-            tone="primary"
-            checked={simulated}
-            onChange={(on) => (on ? controller.enableSimulation() : controller.disableSimulation())}
-          />
+          {simulatorOn && (
+            <Toggle
+              label="Usar simulador"
+              tone="primary"
+              checked={simulated}
+              onChange={(on) => (on ? controller.enableSimulation() : controller.disableSimulation())}
+            />
+          )}
         </section>
 
-        {scale.status === "unsupported" && (
+        {serialOn && scale.status === "unsupported" && (
           <Notice tone="info" title="Web Serial no disponible">
-            Usa Chrome o Edge en un ordenador o tablet con USB para conectar la balanza. Mientras tanto puedes vender con el simulador.
+            Usa Chrome o Edge en un ordenador o tablet con USB para conectar la balanza.{simulatorOn && " Mientras tanto puedes vender con el simulador."}
           </Notice>
         )}
         {simulated && (
