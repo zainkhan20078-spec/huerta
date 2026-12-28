@@ -1,5 +1,5 @@
 // Patata roja: small round potatoes with a thin rose-red skin, heaped on a wooden scoop, and one
-// cut to show how pale it is inside. (The plain potato comes in its sack, the Agria loose.)
+// cut to show how pale it is inside. (The plain potato is shown half peeled, the Agria loose.)
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";

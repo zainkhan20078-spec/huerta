@@ -14,8 +14,9 @@ const PADRON = [
 const art = {
   ground: INK.indigo,
   draw(r) {
+    // kept light: the heap has to stand off the dark ground even when the tile turns grey
     const green = [INK.verde, INK.hoja, INK.lima];
-    const dark = [INK.bosque, INK.verde, INK.hoja];
+    const dark = [INK.verde, INK.hoja, INK.oliva];
     const pale = [INK.hoja, INK.lima, INK.brote];
     const red = [INK.granate, INK.rojo, INK.coral];
     // [x, y, turn, size, colours], back of the heap first
@@ -26,7 +27,7 @@ const art = {
     ];
     const bowl = smooth([[352, 396, 1], [470, 432], [608, 446], [748, 432], [866, 396, 1], [838, 500], [762, 566], [608, 590], [456, 566], [380, 500]]);
     const mouth = smooth([[352, 396, 1], [420, 326], [608, 296], [798, 326], [866, 396, 1], [748, 432], [608, 446], [470, 432]]);
-    return [
+    const dish = [
       // inside of the dish
       ink(mouth, INK.siena),
       ...heap.map(([x, y, turn, size, inks], i) => pepper(r, i, [x, y], turn, size, inks)),
@@ -42,6 +43,8 @@ const art = {
       ink(brush([[364, 396], [470, 428], [608, 441], [700, 436]], [8, 3], 40), INK.arcilla),
       pepper(r, "over", [806, 470], -50, 1.04, pale),
     ].join("");
+    // set a little up and to the right, clear of the price card
+    return `<g transform="translate(24 -26)">${dish}</g>`;
   },
 };
 
