@@ -10,7 +10,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.paja,
+  ground: INK.bosque,
   draw(r) {
     const [cx, cy] = [506, 232];
     const body = smooth(BODY.map(([x, y]) => [cx + x, cy + y]));

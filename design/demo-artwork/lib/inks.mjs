@@ -1,5 +1,18 @@
 // The ink drawer. Every picture is mixed from these and nothing else, which is
 // what makes 23 separate drawings read as one printed set.
+/**
+ * Yellow and amber are kept for the OFERTA price card, so no picture may stand on
+ * them or anything near: hue between tan and yellow-green, not dark, not grey.
+ */
+export function readsAsYellow(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)];
+  const light = (max + min) / 2;
+  const sat = max === min ? 0 : (max - min) / (1 - Math.abs(max + min - 1));
+  const hue = max === min ? 0 : (60 * (max === r ? (g - b) / (max - min) + 6 : max === g ? (b - r) / (max - min) + 2 : (r - g) / (max - min) + 4)) % 360;
+  return hue >= 28 && hue <= 75 && light >= 0.38 && sat >= 0.35;
+}
+
 export const INK = {
   paper: "#FBF4E4",
   cream: "#F4E3B5",

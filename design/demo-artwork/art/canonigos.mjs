@@ -5,7 +5,7 @@ import { ink } from "../lib/print.mjs";
 import { brush, place, smooth } from "../lib/shapes.mjs";
 
 const art = {
-  ground: INK.paja,
+  ground: INK.rosa,
   draw(r) {
     // [x, y, size, turn]  back to front
     const rosettes = [
