@@ -34,7 +34,8 @@ function effectOf(event: StripEvent): string {
   return event.affected_product_ids.length > 0 ? `algún producto ${change}` : change;
 }
 
-export function countedDay(date: string, calendar: readonly StripEvent[], closedShops: string[]): CountedDay {
+/** `bought`: the order is for this day. Of the others, only the fiestas count for it. */
+export function countedDay(date: string, calendar: readonly StripEvent[], closedShops: string[], bought = false): CountedDay {
   const events = calendar.filter((e) => e.event_date === date);
   const closure = events.find((e) => e.shops_closed);
   if (closure) return { date, closed: closure.event_name, events: [], weekdayEffect: null, closedShops: [] };
@@ -48,8 +49,8 @@ export function countedDay(date: string, calendar: readonly StripEvent[], closed
     date,
     closed: null,
     events: [...byName].map(([name, effects]) => ({ name, effects })),
-    // On a fiesta its own effect is what matters, as in the calculation's explanation.
-    weekdayEffect: weekday === 100 || byName.size > 0 ? null : percentChange(weekday / 100),
+    // On a later fiesta its own effect is what matters; the day bought for multiplies by both.
+    weekdayEffect: weekday === 100 || (byName.size > 0 && !bought) ? null : percentChange(weekday / 100),
     closedShops,
   };
 }

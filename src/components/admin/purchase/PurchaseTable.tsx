@@ -21,9 +21,9 @@ const CELL = "h-16 border-t border-line px-1.5";
 
 /**
  * The order from sm up: one 64 px row per product, which is what is tapped, by category with
- * its crates. The head keeps the totals of the rows shown.
+ * its crates. The head keeps the totals of the rows shown; `changeTotal`: that of the changes too.
  */
-export function PurchaseTable({ view, groups, selected, onSelect }: { view: PurchaseView; groups: readonly PurchaseGroup[]; selected: string | null; onSelect: (row: PurchaseRow) => void }) {
+export function PurchaseTable({ view, groups, changeTotal, selected, onSelect }: { view: PurchaseView; groups: readonly PurchaseGroup[]; changeTotal: boolean; selected: string | null; onSelect: (row: PurchaseRow) => void }) {
   const rows = groups.flatMap((g) => g.rows);
   const crates = rows.reduce((acc, r) => acc + r.crates, 0);
   const change = rows.reduce((acc, r) => acc + (r.deltaCrates ?? 0), 0);
@@ -49,7 +49,7 @@ export function PurchaseTable({ view, groups, selected, onSelect }: { view: Purc
             Motivo
           </th>
           <th scope="col" className={cn(HEAD, "text-right")}>
-            Cambio <span className="block text-base font-bold text-white">{change === 0 ? NOTHING : signed(change, int)}</span>
+            Cambio {changeTotal && <span className="block text-base font-bold text-white">{change === 0 ? NOTHING : signed(change, int)}</span>}
           </th>
           <th scope="col" className={cn(HEAD, "rounded-tr-[7px] pr-4 text-right")}>
             {stockHead(view)}

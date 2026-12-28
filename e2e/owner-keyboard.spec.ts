@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
+import { openUnloading } from "./support/owner";
 
 /**
  * The owner's screens keep things fixed at the edges: sticky heads above, the key bar below. A
@@ -12,8 +13,9 @@ const coveredControl = (page: Page) =>
     const control = document.activeElement;
     if (!(control instanceof HTMLElement) || control.closest("main") === null) return null;
     const box = control.getBoundingClientRect();
-    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-    if (top !== null && (control.contains(top) || top.contains(control))) return null;
+    // The badge of `next dev` is no part of the page, and shows a tooltip when Tab gets to it.
+    const top = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2).find((e) => e.tagName !== "NEXTJS-PORTAL");
+    if (top !== undefined && (control.contains(top) || top.contains(control))) return null;
     return `${control.getAttribute("aria-label") ?? control.textContent?.trim()} at ${Math.round(box.top)}`;
   });
 
@@ -45,3 +47,23 @@ for (const [size, viewport] of [
     }
   });
 }
+
+test("a dialog of text that does not fit the phone is read to its end with the keyboard", async ({ owner }) => {
+  await owner.setViewportSize({ width: 390, height: 480 });
+  await openUnloading(owner);
+  await owner.getByRole("button", { name: /^Publicar en las 3 tiendas/ }).click();
+  const dialog = owner.getByRole("dialog", { name: "Publicar en las 3 tiendas" });
+  const text = dialog.getByRole("group", { name: "Publicar en las 3 tiendas" });
+  await expect(text).toBeVisible();
+  const hidden = () => text.evaluate((box) => Math.round(box.scrollHeight - box.clientHeight - box.scrollTop));
+  expect(await hidden()).toBeGreaterThan(0);
+  // The first stop after the key that closes it.
+  await owner.keyboard.press("Tab");
+  await expect(text).toBeFocused();
+  await owner.keyboard.press("End");
+  await expect.poll(hidden).toBeLessThanOrEqual(1);
+
+  // Whole on a taller screen it needs no stop of its own.
+  await owner.setViewportSize({ width: 390, height: 1000 });
+  await expect(text).toHaveCount(0);
+});

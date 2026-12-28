@@ -20,7 +20,7 @@ import { LoginForm } from "@/app/login/LoginForm";
 import LoginPage from "@/app/login/page";
 import { saveClosingDays } from "@/components/admin/settings/actions";
 import { ErrorScreen } from "@/components/ui/ErrorScreen";
-import { loadDashboard, loadDraftWorkspace } from "@/lib/admin/queries";
+import { loadDraftWorkspace, loadTransfers } from "@/lib/admin/queries";
 import { requireOwner } from "@/lib/auth/session";
 import { ParseInvoicesResponseSchema } from "@/lib/contracts";
 import { demoDefaults, isOn } from "@/lib/features/resolve";
@@ -154,6 +154,8 @@ describe("a visitor", () => {
     const { transfer, notification } = (await asked.json()) as { transfer: { id: string }; notification: { delivered: boolean } };
     expect(notification.delivered).toBe(false);
     expect(await approveTransfer({ transfer_id: transfer.id })).toMatchObject({ ok: true, data: { status: "approved" } });
+    // Its row stays on the dashboard with the answer.
+    expect((await loadTransfers()).transfers.map((t) => [t.id === transfer.id, t.status])).toEqual([[false, "pending"], [false, "pending"], [true, "approved"]]);
 
     const drafts = (await loadDraftWorkspace()).drafts;
     expect(drafts.length).toBeGreaterThan(3);
@@ -207,9 +209,9 @@ describe("a visitor", () => {
   });
 
   it("finds two requests waiting on the dashboard, signed by the shop that asks", async () => {
-    const { pendingTransfers } = await loadDashboard();
-    expect(pendingTransfers.map((t) => t.requested_by)).toEqual(pendingTransfers.map((t) => `Caja Tienda ${t.to_shop_id}`));
-    expect(pendingTransfers).toHaveLength(2);
+    const { transfers } = await loadTransfers();
+    expect(transfers.map((t) => t.requested_by)).toEqual(transfers.map((t) => `Caja Tienda ${t.to_shop_id}`));
+    expect(transfers.map((t) => t.status)).toEqual(["pending", "pending"]);
   });
 });
 

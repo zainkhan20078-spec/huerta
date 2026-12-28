@@ -1,6 +1,7 @@
 import { closureReason } from "@/lib/calendar-names";
 import { cn } from "@/lib/cn";
 import type { CountedDay } from "@/lib/purchase/types";
+import { keepTogether } from "@/lib/admin/figures";
 import { shortShops } from "@/lib/admin/shop-words";
 import { daysBetween, formatLongDayEs, weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
 
@@ -10,13 +11,17 @@ function dayWord(date: string, today: string): string {
   return days === 0 ? "Hoy" : days === 1 ? "Mañana" : "Compra";
 }
 
-/** The days whose fiestas count for the order, one bordered row; as wide as their words where there is no room for equal columns. `bought`: the day it is for. */
-export function CountedDays({ days, bought, today, className }: { days: readonly CountedDay[]; bought: string; today: string; className?: string }) {
-  return (
+/**
+ * The day bought for and the ones whose fiestas count for it, one bordered row; as wide as their
+ * words where there is no room for equal columns. `bought`: the day it is for. `caption`: what of
+ * all this is already in the order (countedCaption).
+ */
+export function CountedDays({ days, bought, today, caption, className }: { days: readonly CountedDay[]; bought: string; today: string; caption?: string; className?: string }) {
+  const row = (
     <ol
-      aria-label="Los días que cuentan"
+      aria-label="Los próximos días"
       style={{ "--days": `repeat(${days.length}, minmax(0, 1fr))` } as React.CSSProperties}
-      className={cn("grid overflow-hidden rounded-card border border-line bg-surface max-[68.74rem]:grid-flow-col min-[68.75rem]:grid-cols-(--days)", className)}
+      className={cn("grid overflow-hidden rounded-card border border-line bg-surface max-[68.74rem]:grid-flow-col min-[68.75rem]:grid-cols-(--days)", caption === undefined && className)}
     >
       {days.map((d) => (
         <li key={d.date} aria-label={formatLongDayEs(d.date)} // The height of a fiesta with two effects, so the strip is as tall for any day.
@@ -47,5 +52,12 @@ export function CountedDays({ days, bought, today, className }: { days: readonly
         </li>
       ))}
     </ol>
+  );
+  if (caption === undefined) return row;
+  return (
+    <div className={className}>
+      <p className="num mb-1.5 text-sm text-ink-muted">{keepTogether(caption)}</p>
+      {row}
+    </div>
   );
 }

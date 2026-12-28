@@ -11,6 +11,7 @@ import { stockKnownAtStart, type ShopGaps } from "@/lib/stock-currency";
 import { addDays, daysBetween, madridToday } from "@/lib/time";
 import { countedDay, percentChange, type StripEvent } from "./counted-days";
 import { stillSelling } from "./day";
+import { openToday } from "./open-today";
 import { reasonText, rowReason } from "./reasons";
 import { outOfStockDays, type StockHistory } from "./stock-outs";
 import { CALENDAR_DAYS_AFTER, type CalendarDay, type PurchaseRow, type PurchaseView } from "./types";
@@ -33,8 +34,6 @@ export interface PurchaseInputs {
   now: Date;
   shops: readonly Shop[];
   forecast: { rows: readonly ForecastInputRow[]; events: readonly CalendarEventRow[] };
-  /** The same for today, while it is still selling and the list is for a later day; otherwise null. */
-  openToday: { rows: readonly ForecastInputRow[]; events: readonly CalendarEventRow[] } | null;
   history: StockHistory;
   /** stock_currency(today): where recorded stock is not current. */
   currency: {
@@ -71,11 +70,11 @@ function doubtOf(row: Omit<PurchaseRow, "doubt">, shops: readonly Shop[], stockU
   return row.outOfStockDays > 1 ? `Agotado ${row.outOfStockDays} de 7 días` : null;
 }
 
-export function buildPurchase({ day, now, shops, forecast, openToday, history, currency, calendar, closingDays }: PurchaseInputs): PurchaseView {
+export function buildPurchase({ day, now, shops, forecast, history, currency, calendar, closingDays }: PurchaseInputs): PurchaseView {
   const today = madridToday(now);
-  const soldToday = new Map<string, number>();
-  for (const d of history.days) if (d.day === today) soldToday.set(d.product_id, (soldToday.get(d.product_id) ?? 0) + d.sold_grams);
-  const result = computeForecast(day, withClosingStock(forecast.rows, openToday && { date: today, ...openToday, sold: soldToday }), forecast.events);
+  // What is still expected to sell today will not be there on a later day.
+  const selling = day > today && stillSelling(now) ? openToday({ today, day, shops, history, calendar, closingDays }) : null;
+  const result = computeForecast(day, withClosingStock(forecast.rows, selling), forecast.events);
   /** The stock now, as the formula reads it: never less than nothing. */
   const stockNow = new Map(forecast.rows.map((r) => [r.product_id, Math.max(0, r.current_stock_grams)]));
 
@@ -191,6 +190,7 @@ export function buildPurchase({ day, now, shops, forecast, openToday, history, c
       addDays(day, i),
       calendar,
       shops.filter((s) => closedShop(s.id, addDays(day, i))).map((s) => s.name),
+      i === 0,
     ),
   );
   const closedLately = averaged.concat(day > today ? [today] : []).flatMap((d) => {
