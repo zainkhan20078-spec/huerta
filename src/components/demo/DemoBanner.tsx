@@ -7,7 +7,8 @@ const STYLES = `.h-dvh{height:calc(100dvh - ${HEIGHT})}.min-h-dvh{min-height:cal
 
 /**
  * Shown on every screen of the public demo, and only there (src/app/layout.tsx). One quiet line:
- * amber and the slate of the price cards keep their meaning. Phones drop the second half.
+ * amber and the slate of the price cards keep their meaning. Phones have room for the first
+ * half in Spanish and the button.
  */
 export function DemoBanner() {
   return (
@@ -20,8 +21,8 @@ export function DemoBanner() {
       <p>
         <strong className="font-bold">Demo:</strong> datos inventados<span className="max-sm:hidden">, no es una tienda real</span>.
       </p>
-      <p lang="en" className="text-ink-muted">
-        Simulated data<span className="max-sm:hidden">, not a real shop</span>.
+      <p lang="en" className="text-ink-muted max-sm:hidden">
+        Simulated data, not a real shop.
       </p>
       {/* Forgets this visitor's changes. */}
       <form action={restartDemo} className="ml-auto">

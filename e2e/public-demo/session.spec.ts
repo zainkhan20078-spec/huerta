@@ -13,6 +13,15 @@ import { DEMO_SERVERS, SHOP_KEYS } from "./servers";
 
 const [, OTHER_SERVER] = DEMO_SERVERS;
 
+/** What a visitor who opens the developer tools reads. Zod's question whether it may compile is no problem (e2e/support/fixtures.ts). */
+function complaintsOf(page: Page): string[] {
+  const complaints: string[] = [];
+  page.on("console", (message) => {
+    if (["warning", "error"].includes(message.type()) && !message.text().includes("'unsafe-eval'")) complaints.push(message.text());
+  });
+  return complaints;
+}
+
 async function openTill(page: Page, shop: number): Promise<void> {
   await page.goto(`/login?next=/pos/${shop}`);
   await enterPin(page, "5678");
@@ -39,6 +48,7 @@ async function closeLastDay(page: Page): Promise<void> {
 const pendingTransfers = (page: Page) => page.getByRole("button", { name: /^Aprobar/ });
 
 test("the first screen of a server that has just started says it is a demo, and leads to a till", async ({ page }) => {
+  const complaints = complaintsOf(page);
   const asked = Date.now();
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "¿Dónde trabajas hoy?" })).toBeVisible();
@@ -46,6 +56,14 @@ test("the first screen of a server that has just started says it is a demo, and 
   await expect(page.getByLabel("Aviso de demostración")).toContainText("datos inventados");
   await openTill(page, 1);
   console.log(`first screen after ${first} ms, till after ${Date.now() - asked} ms`);
+
+  for (const screen of ["/admin", "/admin/unloading", "/admin/cierre", "/admin/compra", "/admin/ajustes"]) {
+    await page.goto(`/login?next=${screen}`);
+    await enterPin(page, "1234");
+    await expect(page).toHaveURL(new RegExp(`${screen}$`));
+    await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
+  }
+  expect(complaints).toEqual([]);
 });
 
 test("a visitor's changes follow them to another server, and no other visitor sees them", async ({ page, context, browser }) => {
