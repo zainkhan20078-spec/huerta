@@ -40,7 +40,7 @@ export function useSerialScale(simulate = false): ScaleController {
   useEffect(() => {
     controller.start();
     if (simulate) {
-      controller.varySimulatedWeights();
+      controller.useCounterScale();
       controller.enableSimulation();
       controller.setSimulatedGrams(SIMULATED_START_GRAMS);
     }

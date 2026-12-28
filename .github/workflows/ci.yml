@@ -35,16 +35,48 @@ jobs:
       # No env vars are set on purpose: the build must pass without any (ARCHITECTURE.md §1, rule 3).
       - run: npm run check
 
-      # Match package files only: the trace always lists Turbopack's small externals stub chunk
-      # ("chunks/[externals]_@electric-sql_pglite_….js"), which is not the package.
-      - name: PGlite is not in the production trace of the demo route
-        run: |
-          trace='.next/server/app/api/demo-supabase/[...path]/route.js.nft.json'
-          test -f "$trace" || { echo "::error::$trace not found: did the build output move?"; exit 1; }
-          if grep -q 'node_modules/@electric-sql' "$trace"; then
-            echo "::error::$trace lists @electric-sql/pglite: check outputFileTracingExcludes in next.config.ts"
-            exit 1
-          fi
+      - name: The build has nothing of the public demo in it
+        run: node scripts/check-build.mjs shop
+
+  # The public demo as it is hosted (docs/PUBLIC_DEMO.md): its production build on Linux, running
+  # from nothing but the files the build packed, on a disk it cannot write to.
+  public-demo:
+    name: public demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUBLIC_DEMO: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json # engines.node
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+      - name: Every function has the invented shop, and none has a way to a real database
+        run: node scripts/check-build.mjs demo
+
+      # Only the browser the suite uses in CI (e2e/browser.ts), with its system libraries.
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          node scripts/serve-public-demo.mjs --prepare
+          chmod -R a-w .next/standalone
+          npm run test:demo
+
+      - name: Upload the report, traces and server logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-demo-report
+          path: |
+            playwright-report/
+            test-results/
+            .next/public-demo-*.log
+          include-hidden-files: true
+          retention-days: 14
 
   migrations:
     name: migrations are append-only

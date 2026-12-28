@@ -19,7 +19,7 @@ import {
 } from "./crate-analysis";
 import { aiAppError, isAiError, type AiError } from "./errors";
 import { assertAiConfigured, generateStructured } from "./gemini";
-import { isPublicDemo } from "../public-demo/state";
+import { isPublicDemo } from "../public-demo/config";
 import { rankCandidates, resolveMatch } from "./matching";
 import { loadDraftCandidates, type DraftCandidate } from "./repository";
 import { cleanOptional } from "./text";
@@ -133,7 +133,7 @@ export async function analyzeCratePhoto(
 ): Promise<AnalyzeCratePhotoResponse> {
   const now = options.now ?? new Date();
   try {
-    if (!(await isPublicDemo())) assertAiConfigured();
+    assertAiConfigured();
   } catch (err) {
     throw isAiError(err) ? crateAiError(err) : err;
   }
@@ -151,7 +151,7 @@ export async function analyzeCratePhoto(
   }
 
   // Public demo: a stranger's image is neither decoded nor stored; the answer is canned anyway.
-  const demo = await isPublicDemo();
+  const demo = isPublicDemo();
   const image: PreparedImage = demo
     ? { ok: true, analysis: { data: incoming.file.bytes, mime: incoming.file.mime }, cropSource: incoming.file.bytes }
     : await prepareImage(incoming.file);

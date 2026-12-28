@@ -95,12 +95,16 @@ src/lib/                      shared and server code
   day-close/, purchase/       /admin/cierre and /admin/compra: loader, pure view model, CSV
   features/                   the switches of "Funciones": registry, rules, server and client helpers (§4.9)
   bot/, notifications/, reports/, forecast/   owner bot, transfer alerts, nightly report, buying advisor, cron runner
-  demo/                       local demo backend (docs/DEMO.md); never active in production
+  demo/                       local demo backend (docs/DEMO.md); its route answers 404 in production
+  public-demo/                the hosted demo (§10); not in a shop's build
 supabase/migrations/          the schema (frozen baseline + later files), supabase/seed.sql (demo only)
 supabase/local-stubs.sql      Supabase stand-ins for local copies (SQL tests, types, demo); never pushed
-scripts/                      gen-db-types.mjs, demo-reset.mjs, lib/schema.mjs (schemaScripts(): stubs + migrations)
-tests/                        Vitest: api/, app/, auth/, lib/, pos/, admin/, ai/, automation/, sql/, demo/, ops/
-e2e/                          Playwright suite against the demo backend (§9; support/ holds the fixtures)
+supabase/demo/                the public demo's invented shop and settable clock (§10); never run on a real project
+scripts/                      gen-db-types.mjs, demo-reset.mjs, lib/schema.mjs (schemaScripts(): stubs + migrations),
+                              build-public-demo.mjs, serve-public-demo.mjs, check-build.mjs (§10)
+tests/                        Vitest: api/, app/, auth/, lib/, pos/, admin/, ai/, automation/, sql/, demo/, public-demo/, ops/
+e2e/                          Playwright suite against the demo backend (§9; support/ holds the fixtures);
+                              public-demo/ is the hosted demo's own (§10)
 .github/workflows/            CI (ci.yml) and e2e (e2e.yml)
 ```
 
@@ -260,9 +264,8 @@ const on = useFeature("loyalty_points");
 - The scale simulator is off unless the owner switches it on, except in the two demos (`demoShops` in the
   registry). A simulated weight is refused where weights are accepted
   (`checkScaleWeight`); the server cannot tell a simulated sale from a real one.
-- `settingsStore()` is the only reader and writer. In the public demo it keeps each visitor's switches in
-  their own browser (`src/lib/public-demo/visitor-switches.ts`): nothing is stored, and a till that sells
-  there stays on.
+- `src/lib/features/server.ts` is the only reader and writer. The public demo uses the same tables, in each
+  visitor's own copy of the shop (§10).
 - The weekly closing days are edited in "Funciones" too: the day close and the buying screen need them, and
   either can be switched off.
 
@@ -329,7 +332,7 @@ reported in `notification`, never as a failed request.
 - **`next.config.ts`**: security headers (including a report-only Content-Security-Policy built from
   `NEXT_PUBLIC_SUPABASE_URL`, docs/OPERATIONS.md §7), the image allow-list (only this project's public
   `product-images` bucket, and none for a plain-http project such as the demo, §8.3), server-action body
-  limit, and the trace exclusion that keeps PGlite out of the demo route's function.
+  limit, whether this build is a shop or the public demo, and which files its functions get (§10).
 - **`vercel.json`**: region `fra1` and the cron schedules (docs/AUTOMATION.md §4).
 
 ---
@@ -455,7 +458,8 @@ Every screen allows pinch-zoom; `touch-action: manipulation` stops double-tap zo
 
 - `npm run check` is the gate, locally and in CI (`.github/workflows/ci.yml`, Node 24): `typecheck`,
   `lint` (0 warnings), `test` (Vitest), `db:types:check`, `build` with no env vars. CI also checks
-  that PGlite stays out of the demo route's trace, and that pull requests only add migrations.
+  that a shop's build has nothing of the public demo in it, builds and tests that demo on Linux (§10),
+  and checks that pull requests only add migrations.
 - `npm run test:e2e`: Playwright against the demo backend. On a laptop it reuses (or starts) the
   `npm run dev:demo` server and writes to its `.demo/` data, in the installed Microsoft Edge; CI
   (`.github/workflows/e2e.yml`) starts its own server on a throwaway data folder, in Chromium
@@ -472,3 +476,46 @@ Every screen allows pinch-zoom; `touch-action: manipulation` stops double-tap zo
 - Pure logic (scale parsing, pricing, forecast, report formatting, bot parsing, signatures, offline
   queue classification) has unit tests. `tests/ops/` covers the health route, instrumentation and the
   platform config.
+
+---
+
+## 10. The public demo
+
+A hosted copy of the app for strangers ([docs/PUBLIC_DEMO.md](docs/PUBLIC_DEMO.md) is the owner's guide).
+It runs the real screens, routes and SQL, with Postgres in the server's memory (PGlite) and no database,
+key or outside service.
+
+**The build decides.** `PUBLIC_DEMO=1` makes `npm run build` produce the demo: `scripts/build-public-demo.mjs`
+runs the migrations and `supabase/demo/catalogue.sql` into a data folder, `next.config.ts` packs it into every
+function and writes the flag into the code. So:
+
+- a shop's build has none of the demo's code, invented data or PINs in it (a few texts of shared screens stay,
+  never shown), and starting it with the flag does nothing;
+- the demo's build has no client for a real database, and is not made at all beside any other variable of
+  `.env.example` (`src/lib/public-demo/shop-variables.mjs`). A server that finds one forgets it (`lockdown.ts`).
+
+`node scripts/check-build.mjs shop|demo` checks a finished build. Where a module or a value must stay out of a
+shop's build, write `process.env.PUBLIC_DEMO === "1"` out; anywhere else use `isPublicDemo()`.
+
+**A visitor's changes live in the visitor's browser** (`visitor.ts`): the list of database functions they called,
+compressed and signed in two cookies. Every request brings the list, and whichever server answers applies it in a
+transaction that is never committed (`engine.ts`). Applying it twice gives the same rows, because
+`supabase/demo/clock.sql` makes the clock and the random ids follow the change. A new RPC that writes must be added
+to `VISITOR_RPCS`, or its change is lost at once.
+
+- The browser keeps the last answer. Of two changes made at the same instant in two tabs one is lost, whole, and
+  the next load or poll shows the shop without it.
+- A full list forgets its oldest sales and waste first; with none left the RPC fails with `DEMO_FULL` (422).
+
+**The trade is a pure function of the day** (`trade.ts`): every server invents the same week up to this minute and
+goes on with the clock. The first screens do not wait for it: their rows are made by the build
+(`first-screens.json`), and the shop opens once the first screen has been sent (`DemoShell`).
+
+To run it, build it once (PowerShell: `$env:PUBLIC_DEMO = "1"` first, and `Remove-Item Env:PUBLIC_DEMO` after):
+
+```bash
+PUBLIC_DEMO=1 npm run build
+node scripts/serve-public-demo.mjs 3200   # as hosted: only the packed files
+npm run test:demo                         # two such servers and a browser
+PUBLIC_DEMO=1 npm run dev                 # to work on its screens
+```

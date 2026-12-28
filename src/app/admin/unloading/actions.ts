@@ -18,7 +18,6 @@ import { ConfirmUnloadingInputSchema, type ActionResult, type ConfirmUnloadingIn
 import { parseInput } from "@/lib/errors";
 import { featureOn, requireFeature } from "@/lib/features/server";
 import { log } from "@/lib/log";
-import { demoConfirmUnloading, demoManualItem, demoPublish, limitDemoWrite } from "@/lib/public-demo/limits";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc, rpcAppError } from "@/lib/supabase/rpc-errors";
 import { getServiceClient, STORAGE_BUCKETS, type ServiceClient } from "@/lib/supabase/server";
@@ -80,7 +79,7 @@ export async function confirmUnloading(input: ConfirmUnloadingInput): Promise<Ac
   return action("admin/confirmUnloading", "owner", async () => {
     // The write half of the crate scan ("Escanear cajas").
     await requireFeature("crate_scan");
-    const v = await demoConfirmUnloading(parseInput(ConfirmUnloadingInputSchema, input));
+    const v = parseInput(ConfirmUnloadingInputSchema, input);
     const db = getServiceClient();
     const r = await callRpc(
       db,
@@ -127,7 +126,6 @@ async function keepOfferFlags(db: ServiceClient, items: PublishDraftsInput["item
 export async function undoUnloading(input: UndoUnloadingInput): Promise<ActionResult<{ invoice_line_id: string; crates_unloaded: number }>> {
   return action("admin/undoUnloading", "owner", async () => {
     const v = parseInput(UndoUnloadingInputSchema, input);
-    await limitDemoWrite();
     const r = await callRpc(getServiceClient(), "delete_unloading_event", { p_event_id: v.unloading_event_id }, DeleteUnloadingResultSchema);
     if (!r.deleted) throw rpcAppError("UNLOADING_EVENT_NOT_FOUND");
 
@@ -145,7 +143,6 @@ export interface PublishDraftsResult {
 export async function publishDrafts(input: PublishDraftsInput): Promise<ActionResult<PublishDraftsResult>> {
   return action("admin/publishDrafts", "owner", async () => {
     const v = parseInput(PublishDraftsActionSchema, input, "Hay precios no válidos. Revisa las tarjetas marcadas.");
-    await demoPublish(v.items);
     const items = (await featureOn("offers")) ? v.items : await keepOfferFlags(getServiceClient(), v.items);
     const r = await callRpc(getServiceClient(), "publish_invoice_lines", { p_items: items }, PublishResultSchema);
 
@@ -161,7 +158,7 @@ export async function publishDrafts(input: PublishDraftsInput): Promise<ActionRe
 export async function createManualItem(input: ManualItemInput): Promise<ActionResult<{ invoice_line_id: string; product_id: string }>> {
   return action("admin/createManualItem", "owner", async () => {
     await requireFeature("manual_items");
-    const v = await demoManualItem(parseInput(ManualItemFormSchema, input));
+    const v = parseInput(ManualItemFormSchema, input);
     const item = { ...v, is_promo: v.is_promo && (await featureOn("offers")) };
     const r = await callRpc(getServiceClient(), "create_manual_item", { p_payload: toCreateManualItemPayload(item) }, ManualItemResultSchema);
 

@@ -1,0 +1,151 @@
+import { readFileSync } from "node:fs";
+import { get } from "node:http";
+import type { Page } from "@playwright/test";
+import { addDays, madridToday } from "@/lib/time";
+import { expect, test } from "../support/fixtures";
+import { enterPin } from "../support/login";
+import { nextPost, productButton, serverStock, showAllProducts, ticket, weighAndTap } from "../support/till";
+import { DEMO_SERVERS, SHOP_KEYS } from "./servers";
+
+/**
+ * A stranger tries the public demo. Two servers answer, as on a serverless platform: whatever
+ * the visitor changes through one, the other must show as well, and nobody else may see it.
+ */
+
+const [, OTHER_SERVER] = DEMO_SERVERS;
+
+/** What a visitor who opens the developer tools reads. Zod's question whether it may compile is no problem (e2e/support/fixtures.ts). */
+function complaintsOf(page: Page): string[] {
+  const complaints: string[] = [];
+  page.on("console", (message) => {
+    if (["warning", "error"].includes(message.type()) && !message.text().includes("'unsafe-eval'")) complaints.push(message.text());
+  });
+  return complaints;
+}
+
+async function openTill(page: Page, shop: number): Promise<void> {
+  await page.goto(`/login?next=/pos/${shop}`);
+  await page.getByRole("button", { name: "Entrar con el PIN 5678" }).click();
+  await showAllProducts(page);
+  await expect(productButton(page, "Naranja")).toBeVisible();
+}
+
+async function openOwnersArea(page: Page): Promise<void> {
+  await page.goto("/login?next=/admin");
+  await enterPin(page, "1234");
+  await expect(page.getByRole("heading", { name: /^Traspasos pendientes/ })).toBeVisible();
+}
+
+/** The last day of trade before today adds up (today has no sales until the shops open; two holidays may come together). */
+async function closeLastDay(page: Page): Promise<void> {
+  const balanced = page.getByText(/cuadra.* según lo registrado/i);
+  for (let back = 1; back <= 3; back++) {
+    await page.goto(`/admin/cierre?dia=${addDays(madridToday(), -back)}`);
+    await expect(page.getByRole("heading", { name: /^Cierre del / })).toBeVisible();
+    if (await balanced.isVisible()) return;
+  }
+  await expect(balanced).toBeVisible();
+}
+
+const pendingTransfers = (page: Page) => page.getByRole("button", { name: /^Aprobar/ });
+
+test("the first screen of a server that has just started says it is a demo, and leads to a till", async ({ page }) => {
+  const complaints = complaintsOf(page);
+  const asked = Date.now();
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: "¿Dónde trabajas hoy?" })).toBeVisible();
+  const first = Date.now() - asked;
+  await expect(page.getByLabel("Aviso de demostración")).toContainText("datos inventados");
+  await openTill(page, 1);
+  console.log(`first screen after ${first} ms, till after ${Date.now() - asked} ms`);
+
+  for (const screen of ["/admin", "/admin/unloading", "/admin/cierre", "/admin/compra", "/admin/ajustes"]) {
+    await page.goto(`/login?next=${screen}`);
+    await enterPin(page, "1234");
+    await expect(page).toHaveURL(new RegExp(`${screen}$`));
+    await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
+  }
+  expect(complaints).toEqual([]);
+});
+
+test("a visitor's changes follow them to another server, and no other visitor sees them", async ({ page, context, browser }) => {
+  await openTill(page, 1);
+  const before = await serverStock(page, 1, "Naranja");
+  await weighAndTap(page, "Naranja", 500);
+  await expect(ticket(page).getByRole("listitem")).toHaveCount(1);
+  const sold = nextPost(page, "/api/pos/sales");
+  await ticket(page).getByRole("button", { name: "Cobrar" }).click();
+  expect((await sold).status()).toBe(200);
+  const after = await serverStock(page, 1, "Naranja");
+  expect(after).toBeLessThan(before);
+
+  // The owner approves one of the two requests that wait, and closes the day.
+  await openOwnersArea(page);
+  await expect(pendingTransfers(page)).toHaveCount(2);
+  await pendingTransfers(page).first().click();
+  await expect(pendingTransfers(page)).toHaveCount(1);
+  await closeLastDay(page);
+  await page.goto("/admin/compra");
+  await expect(page.getByRole("heading", { name: /^Compra para / })).toBeVisible();
+
+  // "Funciones": no waste in Tienda 1 any more.
+  await page.goto("/admin/ajustes");
+  const waste = page.getByRole("article", { name: "Merma" }).getByRole("switch", { name: "Tienda 1" });
+  await expect(waste).toHaveAttribute("aria-checked", "true");
+  await waste.click();
+  await page.getByRole("dialog", { name: "¿Apagar «Merma» en Tienda 1?" }).getByRole("button", { name: "Apagar" }).click();
+  await expect(waste).toHaveAttribute("aria-checked", "false");
+
+  // The same browser, answered by the server that has seen none of this.
+  const elsewhere = await context.newPage();
+  await elsewhere.goto(`${OTHER_SERVER.url}/admin`);
+  await expect(pendingTransfers(elsewhere)).toHaveCount(1);
+  await elsewhere.goto(`${OTHER_SERVER.url}/admin/ajustes`);
+  await expect(elsewhere.getByRole("article", { name: "Merma" }).getByRole("switch", { name: "Tienda 1" })).toHaveAttribute("aria-checked", "false");
+  expect(((await (await elsewhere.request.get(`${OTHER_SERVER.url}/api/pos/inventory`)).json()) as { inventory: { remaining_grams: number }[] }).inventory.map((row) => row.remaining_grams)).toContain(after);
+
+  const stranger = await (await browser.newContext()).newPage();
+  await openTill(stranger, 1);
+  expect(await serverStock(stranger, 1, "Naranja")).toBe(before);
+  await stranger.context().close();
+
+  // "Empezar de nuevo": the shop as it came.
+  await page.getByRole("button", { name: "Empezar de nuevo" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "¿Dónde trabajas hoy?" })).toBeVisible();
+  await page.goto("/admin");
+  await expect(pendingTransfers(page)).toHaveCount(2);
+});
+
+test("a real shop's keys open nothing and are used for nothing", async ({ page, request }) => {
+  for (const job of ["nightly-report", "morning-forecast"]) {
+    for (const secret of [SHOP_KEYS.CRON_SECRET, SHOP_KEYS.INTERNAL_API_SECRET]) {
+      expect((await request.get(`/api/cron/${job}?dry_run=1`, { headers: { Authorization: `Bearer ${secret}` } })).status()).toBe(401);
+    }
+  }
+  await page.goto("/login?next=/admin");
+  await enterPin(page, SHOP_KEYS.OWNER_PIN);
+  await expect(page.getByText("PIN incorrecto.")).toBeVisible();
+  // No address of a real project reaches the browser either.
+  const policy = (await request.get("/")).headers()["content-security-policy-report-only"];
+  expect(policy).toContain("connect-src 'self';");
+});
+
+test("visitors who leave a page before it is complete do no harm", async ({ page, context, baseURL }) => {
+  await openOwnersArea(page);
+  const cookie = (await context.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  /** Asks for a page and hangs up at its first byte, while the server still has reads to do for it. */
+  const leaveEarly = (screen: string) =>
+    new Promise<void>((resolve, reject) => {
+      get(new URL(screen, baseURL), { headers: { cookie }, agent: false }, (answer) => answer.once("data", () => answer.destroy()).once("close", resolve)).once("error", reject);
+    });
+  await Promise.all(Array.from({ length: 8 }, () => ["/admin", "/admin/unloading", "/admin/cierre", "/admin/compra"].map(leaveEarly)).flat());
+  await openOwnersArea(page);
+});
+
+test("no server has logged an error", () => {
+  for (const { log } of DEMO_SERVERS) {
+    const lines = readFileSync(log, "utf8").split("\n");
+    expect(lines.filter((line) => line.includes("public_demo.started"))).toEqual([expect.stringContaining(`"ignored_variables":${Object.keys(SHOP_KEYS).length}`)]);
+    expect(lines.filter((line) => /"level":"(warn|error)"|\bError\b|failed to/.test(line))).toEqual([]);
+  }
+});

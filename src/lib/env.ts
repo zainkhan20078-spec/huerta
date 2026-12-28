@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isPublicDemoRequested, PUBLIC_DEMO_OFF } from "./public-demo/config";
+import { DEMO_PINS, demoSecret } from "./public-demo/config";
 
 /**
  * Lazy, per-feature environment access.
@@ -128,6 +128,7 @@ export function getGeminiEnv(): { apiKey: string; model: string } {
 }
 
 export function getAuthEnv(): { authSecret: string; ownerPin: string; staffPin: string } {
+  if (process.env.PUBLIC_DEMO === "1") return { authSecret: demoSecret(), ...DEMO_PINS };
   return parseEnv(
     "auth",
     z
@@ -147,12 +148,15 @@ export function getAuthEnv(): { authSecret: string; ownerPin: string; staffPin: 
 
 /** Only the signing secret (session.ts and proxy.ts), so the proxy does not fail on unrelated PIN config. */
 export function getAuthSecret(): string {
+  if (process.env.PUBLIC_DEMO === "1") return demoSecret();
   return parseEnv("auth-secret", z.object({ authSecret: atLeast(32) }), {
     authSecret: process.env.AUTH_SECRET,
   }).authSecret;
 }
 
 export function getCronSecret(): string {
+  // Nobody knows it: the scheduled jobs of vercel.json are refused in the demo.
+  if (process.env.PUBLIC_DEMO === "1") return demoSecret();
   return parseEnv("cron", z.object({ cronSecret: atLeast(16) }), {
     cronSecret: process.env.CRON_SECRET,
   }).cronSecret;
@@ -243,23 +247,15 @@ function getSelectedBotEnv(): unknown {
  * problem, so a misconfigured deploy fails at start instead of at the first request.
  */
 export function assertProductionEnv(): void {
-  // A mistyped flag must not be read as "a real shop": that would ask for the shop's own PINs
-  // and bot secrets, and someone would copy them into the public demo. Checked before anything.
-  const flag = process.env.PUBLIC_DEMO;
-  if (flag !== undefined && flag !== "1" && !PUBLIC_DEMO_OFF.includes(flag)) {
-    throw new ConfigError("Production environment is not valid:\n- PUBLIC_DEMO: must be exactly 1 (the public demo), or not set, 0, false or off");
-  }
-  // The public demo (docs/PUBLIC_DEMO.md) calls no Gemini or bot, so it needs none of their
-  // secrets (src/lib/public-demo/startup.ts even refuses them).
-  const demo = isPublicDemoRequested();
   const getters: ReadonlyArray<() => unknown> = [
     getPublicSupabaseEnv,
     getSupabaseServiceEnv,
     getSupabaseJwtSecret,
-    demo ? getAuthSecret : getAuthEnv, // the demo's PINs are constants
+    getAuthEnv,
     getCronSecret,
     getInternalApiSecret,
-    ...(demo ? [] : [getGeminiEnv, getSelectedBotEnv]),
+    getGeminiEnv,
+    getSelectedBotEnv,
   ];
   const problems: string[] = [];
   for (const getter of getters) {

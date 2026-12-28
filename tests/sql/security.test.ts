@@ -111,7 +111,7 @@ describe("schema hardening", () => {
 describe("RLS for the PIN-derived realtime JWT (role authenticated)", () => {
   it("lets staff and owner read the 5 realtime/catalog tables, the live inventory view and the calendar view", async () => {
     const calendarRows = await value<number>(db(), "(select count(*)::int from public.calendar_events)");
-    expect(calendarRows).toBe(34); // 33 production rows (20261216000100_calendar.sql) + 1 test row
+    expect(calendarRows).toBe(35); // 34 production rows (the calendar migrations) + 1 test row
     for (const claims of [STAFF, OWNER]) {
       const counts = await asRole(db(), "authenticated", claims, async (tx) => {
         const out: Record<string, number> = {};

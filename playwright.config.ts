@@ -1,4 +1,5 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig } from "@playwright/test";
+import { SPANISH_TABLET, suiteBrowser } from "./e2e/browser";
 import { e2eEnv } from "./e2e/env";
 
 /**
@@ -14,24 +15,11 @@ import { e2eEnv } from "./e2e/env";
  */
 const env = e2eEnv();
 
-/**
- * Edge draws in software, without its GPU process. That process lists the graphics adapters before
- * the first frame, and on a laptop whose NVIDIA driver has stopped answering the call blocks for
- * minutes (`nvidia-smi` hangs as well). With no frames, a click waits for ever for its button to be
- * "stable" (the PIN screen comes first) and React never swaps "Cargando…" for the page. Both flags
- * are needed: with one of them the GPU process still starts and still lists the adapters.
- */
-const SOFTWARE_DRAWING = { args: ["--disable-gpu", "--disable-software-rasterizer"] };
-
-/** Bundled Chromium in CI; the Microsoft Edge already installed on a Windows laptop. */
-const browser = env.ci
-  ? { name: "chromium", device: devices["Desktop Chrome"] }
-  : { name: "edge", device: { ...devices["Desktop Edge"], channel: "msedge", launchOptions: SOFTWARE_DRAWING } };
-// The device sets a 1280x720 window; the till is designed for 1280x800 tablets.
-const browserUse = { ...browser.device, viewport: { width: 1280, height: 800 } };
+const browser = suiteBrowser(env.ci);
 
 export default defineConfig({
   testDir: "e2e",
+  testIgnore: "public-demo/**", // the hosted demo has its own (playwright.demo.config.ts)
   fullyParallel: false,
   workers: 1,
   forbidOnly: env.ci,
@@ -41,15 +29,11 @@ export default defineConfig({
   reporter: env.ci ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: env.baseURL,
-    locale: "es-ES",
-    timezoneId: "Europe/Madrid",
-    trace: "retain-on-failure",
-    // The simulated scale then reads a weight at once (its movement is unit-tested).
-    contextOptions: { reducedMotion: "reduce" },
+    ...SPANISH_TABLET,
   },
   projects: [
-    { name: "setup", testMatch: /auth\.setup\.ts/, use: browserUse },
-    { name: browser.name, dependencies: ["setup"], use: browserUse },
+    { name: "setup", testMatch: /auth\.setup\.ts/, use: browser.use },
+    { name: browser.name, dependencies: ["setup"], use: browser.use },
   ],
   webServer: {
     command: `npx next dev --port ${env.port}`,

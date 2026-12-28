@@ -16,10 +16,11 @@ import { DEFAULT_SCALE_SETTINGS, type PollCommand, type ScaleSettings, type Scal
 
 export const STALE_AFTER_MS = 2_000;
 export const POLL_INTERVAL_MS = 200;
-// The simulated counter scale: 15 kg in 5 g divisions, and a little past that to show overload.
-export const SIMULATOR_CAPACITY_GRAMS = 15_000;
+export const SIMULATOR_MAX_GRAMS = 15_000;
+// The public demo's practice scale behaves like a counter scale: 5 g divisions, a moving
+// reading, and overload past 15 kg.
 export const SIMULATOR_DIVISION_GRAMS = 5;
-export const SIMULATOR_MAX_GRAMS = 15_500;
+export const COUNTER_SCALE_MAX_GRAMS = 15_500;
 /** How long the simulated reading moves before it settles, and how often it changes meanwhile. */
 export const SIMULATOR_SETTLE_MS = 500;
 const SIMULATOR_STEP_MS = 100;
@@ -60,7 +61,7 @@ export interface ScaleControllerDeps {
   pollIntervalMs?: number;
   loadSavedPort?: () => SavedPortInfo | null;
   savePort?: (info: SavedPortInfo) => void;
-  /** Simulator only: settle at once instead of moving. */
+  /** Counter scale only: settle at once instead of moving. */
   reducedMotion?: () => boolean;
 }
 
@@ -126,9 +127,9 @@ export class ScaleController {
   private started = false;
   private simulated = false;
   private simulatedGrams = 0;
-  /** What the simulated pan reads once still (the chosen grams, or a little off with variation). */
+  /** What the simulated pan reads once still (the chosen grams; a counter scale reads a little off). */
   private settledGrams = 0;
-  private varyWeights = false;
+  private counterScale = false;
   private placements = 0;
   private motion: ReturnType<typeof setTimeout>[] = [];
   /** Set by an explicit "Desconectar": suppresses auto-reconnect until the next manual connect. */
@@ -311,25 +312,33 @@ export class ScaleController {
 
   /** Puts `grams` on the simulated pan (0 takes everything off). */
   readonly setSimulatedGrams = (grams: number): void => {
-    const g = toDivision(Math.min(SIMULATOR_MAX_GRAMS, Math.max(0, Number.isFinite(grams) ? grams : 0)));
+    const max = this.counterScale ? COUNTER_SCALE_MAX_GRAMS : SIMULATOR_MAX_GRAMS;
+    const asked = Math.min(max, Math.max(0, Math.round(Number.isFinite(grams) ? grams : 0)));
+    const g = this.counterScale ? toDivision(asked) : asked;
     const chosen = g !== this.simulatedGrams;
     this.simulatedGrams = g;
     let settled = g;
-    if (g > 0 && this.varyWeights) {
+    if (g > 0 && g <= SIMULATOR_MAX_GRAMS && this.counterScale) {
       settled = Math.max(SIMULATOR_DIVISION_GRAMS, g + VARIATION_GRAMS[this.placements % VARIATION_GRAMS.length]);
+      // The variation alone never tips the pan into overload.
+      settled = Math.min(settled, SIMULATOR_MAX_GRAMS);
       this.placements += 1;
     }
     const moved = settled !== this.settledGrams;
     this.settledGrams = settled;
     if (!this.simulated) return;
-    if (moved) this.settle();
+    if (!this.counterScale) this.showSimulated(settled, true);
+    else if (moved) this.settle();
     // The slider shows the choice even when the reading stays the same (see useSimulatorGrams).
     if (chosen) this.notify();
   };
 
-  /** Public demo: the pan reads a little more or less than the chosen amount, as real produce does. */
-  readonly varySimulatedWeights = (): void => {
-    this.varyWeights = true;
+  /**
+   * Public demo: the practice scale moves before it settles and reads a little more or less than
+   * the chosen amount, as real produce does.
+   */
+  readonly useCounterScale = (): void => {
+    this.counterScale = true;
   };
 
   /** The amount chosen on the simulator, still while the reading swings around it. */
@@ -364,7 +373,7 @@ export class ScaleController {
   }
 
   private showSimulated(grams: number, still: boolean): void {
-    const overload = grams > SIMULATOR_CAPACITY_GRAMS;
+    const overload = grams > SIMULATOR_MAX_GRAMS;
     this.set({ grams, kg: grams / 1000, stable: still && !overload, overload, stale: false });
   }
 

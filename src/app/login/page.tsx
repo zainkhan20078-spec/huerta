@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import type { CSSProperties } from "react";
-import { demoStatus } from "@/components/demo/demo-status";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { sanitizeNextPath, shopIdFromPosPath } from "@/lib/auth/session-token";
@@ -27,19 +26,18 @@ async function door(shopId: ShopId | null): Promise<{ detail: string; shop: { na
 
 /**
  * The PIN screen. In the public demo a till also shows its shop's crate, as on the launcher,
- * and a key that enters with the published PIN; while the demo's database is waking up the
- * crate stays and no PIN is offered. The wordmark stays where the launcher has it.
+ * and a key that enters with the published PIN. The wordmark stays where the launcher has it.
  */
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const rawNext = typeof sp.next === "string" ? sp.next : null;
   const next = sanitizeNextPath(rawNext);
   const shopId = next ? shopIdFromPosPath(next) : null;
-  const [status, { detail, shop }] = await Promise.all([demoStatus(), door(shopId)]);
+  const { detail, shop } = await door(shopId);
 
-  const crate = shop && status !== "real" ? crateLabel(Math.max(0, shop.position), madridToday()) : null;
-  // Both keys, or no PIN ever reaches the page. Never a PIN from the environment.
-  const demoPin = status === "demo" ? (shopId === null ? DEMO_PINS.ownerPin : DEMO_PINS.staffPin) : null;
+  const demo = process.env.PUBLIC_DEMO === "1"; // written out: a real shop's build leaves the PINs and pictures out
+  const crate = demo && shop ? crateLabel(Math.max(0, shop.position), madridToday()) : null;
+  const demoPin = demo ? (shopId === null ? DEMO_PINS.ownerPin : DEMO_PINS.staffPin) : null;
 
   return (
     <main className={cn(ENTRANCE_PAGE, "grid-rows-[auto_1fr] gap-y-3 pb-3 lg:pb-7")}>

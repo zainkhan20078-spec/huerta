@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+/**
+ * First half of `npm run build`. Does nothing for a real shop.
+ *
+ * With PUBLIC_DEMO=1 (docs/PUBLIC_DEMO.md) it makes `.public-demo/`:
+ *   shop.tar.gz         an in-process Postgres (PGlite) data folder: the real migrations plus the
+ *                       invented shop of supabase/demo/catalogue.sql
+ *   first-screens.json  the rows behind the launcher and the PIN screen, so that they need not
+ *                       wait for that database to open
+ *   secret              random, new for every build: signs the demo's cookies
+ * next.config.ts packs the first two into the server functions and writes the third into the code.
+ *
+ * It stops the build, so nothing is deployed and the version that is live stays live, when the
+ * flag is mistyped or when the project holds a real shop's variables.
+ */
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+import nextEnv from "@next/env";
+import { SHOP_VARIABLES } from "../src/lib/public-demo/shop-variables.mjs";
+import { readScript, schemaScripts } from "./lib/schema.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const DEMO_BUILD_DIR = path.join(ROOT, ".public-demo");
+const IMAGES_DIR = path.join(ROOT, "public/demo/products");
+
+/**
+ * "shop", "demo", or the reason to stop the build.
+ * @param {Record<string, string | undefined>} env
+ * @returns {{ kind: "shop" } | { kind: "demo" } | { kind: "refused"; message: string }}
+ */
+export function decideBuild(env) {
+  const flag = (env.PUBLIC_DEMO ?? "").trim();
+  if (["", "0", "false", "off"].includes(flag)) return { kind: "shop" };
+  if (flag !== "1") return { kind: "refused", message: "PUBLIC_DEMO must be exactly 1 (the public demo), or not set at all (a real shop)." };
+  const present = SHOP_VARIABLES.filter((name) => env[name]?.trim());
+  if (present.length === 0) return { kind: "demo" };
+  return {
+    kind: "refused",
+    message:
+      `PUBLIC_DEMO=1 is set in a project that also has ${present.join(", ")}.\n` +
+      "If this is the real shop: delete PUBLIC_DEMO from this project. Nothing was deployed; the shop keeps working.\n" +
+      "If this is the demo: delete those variables. The demo needs PUBLIC_DEMO and nothing else.",
+  };
+}
+
+/** File names (without .webp) of the product pictures: lower case, no accents, hyphens for spaces. */
+function imageSlugs() {
+  return existsSync(IMAGES_DIR) ? readdirSync(IMAGES_DIR).flatMap((file) => (file.endsWith(".webp") ? [file.slice(0, -".webp".length)] : [])) : [];
+}
+
+/** What src/app/page.tsx and src/app/login/page.tsx read, by "table?columns" (src/lib/public-demo/client.ts). */
+const FIRST_SCREENS = {
+  "shops?id,name": "select id, name from public.shops order by id",
+  "feature_settings?key,shop_id,enabled,baseline": "select key, shop_id, enabled, baseline from public.feature_settings",
+};
+
+/** The invented shop as a PGlite data folder (tar), and the rows of the first screens. */
+export async function buildShop(root = ROOT, images = imageSlugs()) {
+  const { PGlite } = await import("@electric-sql/pglite");
+  // The folder is copied into memory on every cold start: keep its write-ahead log small.
+  const pg = await PGlite.create({
+    initDbStartParams: ["--wal-segsize=1"],
+    postgresqlconf: ["min_wal_size = 2MB", "wal_level = minimal", "max_wal_senders = 0", "full_page_writes = off", "synchronous_commit = off", "shared_buffers = 32MB"],
+  });
+  try {
+    await pg.exec("set time zone 'UTC'");
+    for (const script of [readScript(root, "supabase/demo/clock.sql"), ...schemaScripts(root)]) await pg.exec(script.sql);
+    await pg.exec("select set_config('demo.seed', 'catalogue', false)");
+    await pg.exec(readScript(root, "supabase/demo/catalogue.sql").sql);
+    await pg.query(
+      `update public.products p set image_url = '/demo/products/' || x.slug || '.webp'
+         from (select id, trim(both '-' from regexp_replace(translate(lower(name), 'áéíóúüñ', 'aeiouun'), '[^a-z0-9]+', '-', 'g')) as slug from public.products) x
+        where x.id = p.id and x.slug = any ($1)`,
+      [images],
+    );
+    // Never connected to: about half of the folder.
+    await pg.exec("update pg_database set datistemplate = false where datname <> current_database()");
+    for (const name of ["template0", "template1"]) await pg.exec(`drop database ${name}`);
+    /** @type {Record<string, unknown[]>} */
+    const firstScreens = {};
+    for (const [query, sql] of Object.entries(FIRST_SCREENS)) firstScreens[query] = (await pg.query(sql)).rows;
+    await pg.exec("vacuum full");
+    await pg.exec("analyze");
+    return { folder: Buffer.from(await (await pg.dumpDataDir("none")).arrayBuffer()), firstScreens };
+  } finally {
+    await pg.close();
+  }
+}
+
+async function main() {
+  // The variables as `next build` will see them (.env.local included).
+  nextEnv.loadEnvConfig(ROOT);
+  const decision = decideBuild(process.env);
+  if (decision.kind === "shop") return;
+  if (decision.kind === "refused") {
+    console.error(`\nThe build was stopped on purpose.\n${decision.message}\n`);
+    process.exit(1);
+  }
+  const startedAt = Date.now();
+  const { folder, firstScreens } = await buildShop();
+  const packed = gzipSync(folder, { level: 9 });
+  mkdirSync(DEMO_BUILD_DIR, { recursive: true });
+  writeFileSync(path.join(DEMO_BUILD_DIR, "shop.tar.gz"), packed);
+  writeFileSync(path.join(DEMO_BUILD_DIR, "first-screens.json"), JSON.stringify(firstScreens));
+  writeFileSync(path.join(DEMO_BUILD_DIR, "secret"), randomBytes(48).toString("base64url"));
+  const mb = (bytes) => (bytes / 1024 / 1024).toFixed(1);
+  console.log(`[public demo] shop built in ${((Date.now() - startedAt) / 1000).toFixed(1)} s (${mb(folder.length)} MB, ${mb(packed.length)} MB packed)`);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+  process.exit(0);
+}

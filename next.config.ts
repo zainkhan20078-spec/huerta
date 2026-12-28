@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import type { NextConfig } from "next";
-import { demoImageSlugs } from "./src/lib/public-demo/image-files";
 
 /**
  * Cache Components / Partial Prefetching are intentionally OFF: every screen in
@@ -8,11 +9,34 @@ import { demoImageSlugs } from "./src/lib/public-demo/image-files";
  * "uncached data outside <Suspense>" failures on cookie reads.
  */
 
+/** Is this the public demo (docs/PUBLIC_DEMO.md)? Decided here, once, for the whole build. */
+const isPublicDemo = process.env.PUBLIC_DEMO === "1";
+
+/**
+ * Values written into the code in place of process.env.X. For a shop, PUBLIC_DEMO becomes "" and
+ * the demo is left out of the build. For the demo, a Supabase address or key the project may
+ * hold is replaced by nothing.
+ */
+const inlinedEnv: Record<string, string> = isPublicDemo
+  ? {
+      PUBLIC_DEMO: "1",
+      // Made by scripts/build-public-demo.mjs, the first half of `npm run build`.
+      PUBLIC_DEMO_SECRET: readFileSync(path.join(process.cwd(), ".public-demo/secret"), "utf8"),
+      NEXT_PUBLIC_SUPABASE_URL: "",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "",
+    }
+  : { PUBLIC_DEMO: "" };
+
+/** PGlite's files as the public demo runs them: the engine, not its extensions. */
+const PGLITE_FILES = "node_modules/@electric-sql/pglite/dist/*.{js,wasm,data}";
+
 /**
  * The one Supabase project of this deployment: NEXT_PUBLIC_SUPABASE_URL as it is when this
- * file loads (at build time on Vercel). null when unset or invalid, e.g. in the CI build.
+ * file loads (at build time on Vercel). null when unset or invalid, e.g. in the CI build, and
+ * in the public demo.
  */
 const supabaseUrl = ((): URL | null => {
+  if (isPublicDemo) return null;
   try {
     const raw = process.env.NEXT_PUBLIC_SUPABASE_URL;
     return raw ? new URL(raw) : null;
@@ -61,18 +85,21 @@ function contentSecurityPolicy(): string {
 }
 
 const nextConfig: NextConfig = {
-  // Public demo only (docs/PUBLIC_DEMO.md): which product pictures were built into this deployment.
-  ...(process.env.PUBLIC_DEMO === "1" ? { env: { DEMO_PRODUCT_IMAGES: demoImageSlugs().join(",") } } : {}),
+  env: inlinedEnv,
+  // Vercel packs each function itself. Anywhere else the demo's packed files become a folder that
+  // runs on its own, which is what the demo's tests run (playwright.demo.config.ts).
+  ...(isPublicDemo && !process.env.VERCEL ? { output: "standalone" as const } : {}),
   reactStrictMode: true,
   poweredByHeader: false,
   serverExternalPackages: ["sharp", "@electric-sql/pglite"],
-  // The demo backend's route ships in production (it answers 404 there), so keep PGlite
-  // (a ~27 MB devDependency it loads only in demo mode) out of that function's file trace.
+  // PGlite (a ~27 MB devDependency) runs in the local demo and in the public demo, never in a real
+  // shop: keep it out of a shop's functions, with any demo data a previous build left behind.
   // "**/" also covers the .next/node_modules link Turbopack makes for external packages.
-  // CI checks the built trace (.github/workflows/ci.yml).
+  // scripts/check-build.mjs checks the result.
   outputFileTracingExcludes: {
-    "/api/demo-supabase/**": ["**/node_modules/@electric-sql/**"],
+    "/*": isPublicDemo ? ["**/@electric-sql/pglite/dist/**/*.{map,cjs,cts,tar.gz}"] : ["**/node_modules/@electric-sql/**", ".public-demo/**"],
   },
+  outputFileTracingIncludes: isPublicDemo ? { "/*": [".public-demo/shop.tar.gz", ".public-demo/first-screens.json", PGLITE_FILES] } : {},
   experimental: {
     serverActions: {
       // Manual-item and publish payloads are small JSON; images never go through actions.

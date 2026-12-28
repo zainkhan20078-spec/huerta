@@ -2,6 +2,7 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import { headers } from "next/headers";
 import { z } from "zod";
+import { isPublicDemo } from "../public-demo/config";
 import { callRpc } from "../supabase/rpc-errors";
 import type { ServiceClient } from "../supabase/server";
 import type { TrustedDevice } from "./device-token";
@@ -26,15 +27,12 @@ function hashedKey(secret: string, material: string): string {
   return createHmac("sha256", secret).update(material).digest("hex").slice(0, 32);
 }
 
-/**
- * Rate-limit key: the trusted device's own key, else this client's IP. `network` (public demo)
- * widens the IP to what one visitor holds.
- */
-export async function clientKey(secret: string, device: TrustedDevice | null, network: (ip: string) => string = (ip) => ip): Promise<string> {
+/** Rate-limit key: the trusted device's own key, else this client's IP. */
+export async function clientKey(secret: string, device: TrustedDevice | null): Promise<string> {
   if (device) return hashedKey(secret, `device:${device.deviceId}`);
   const h = await headers();
   const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim() || "unknown";
-  return hashedKey(secret, `pin:${network(ip)}`);
+  return hashedKey(secret, `pin:${ip}`);
 }
 
 async function beginAttempt(db: ServiceClient, key: string, trusted: boolean): Promise<BeginPinAttempt> {
@@ -54,16 +52,12 @@ export interface ReservedAttempt {
 /**
  * Reserves the attempt before the PIN is looked at. Trusted devices skip the global cap:
  * fully when they last held an owner session; a staff till only when the global lock is
- * active, and then only for STAFF_PIN. `skipGlobalCap` (public demo only) leaves just the
- * per-client cap. Throws 429 LOCKED or 503 UNAVAILABLE.
+ * active, and then only for STAFF_PIN. Throws 429 LOCKED or 503 UNAVAILABLE.
  */
-export async function reserveAttempt(
-  db: ServiceClient,
-  key: string,
-  device: TrustedDevice | null,
-  skipGlobalCap = false,
-): Promise<ReservedAttempt> {
-  let attempt = await beginAttempt(db, key, skipGlobalCap || device?.scope === "owner");
+export async function reserveAttempt(db: ServiceClient, key: string, device: TrustedDevice | null): Promise<ReservedAttempt> {
+  // The demo's PINs are published: there is nothing to guess.
+  if (isPublicDemo()) return { attemptId: 0, staffPinOnly: false };
+  let attempt = await beginAttempt(db, key, device?.scope === "owner");
   let staffPinOnly = false;
   if (attempt.locked === "global" && device?.scope === "staff") {
     // Otherwise anyone who knows the shop PIN could mint devices to guess OWNER_PIN.
@@ -76,6 +70,7 @@ export async function reserveAttempt(
 
 /** A correct PIN: the attempt must be recorded as a success before any cookie is issued. */
 export async function markSucceeded(db: ServiceClient, attemptId: number): Promise<void> {
+  if (isPublicDemo()) return;
   try {
     await callRpc(db, "mark_pin_attempt_succeeded", { p_attempt_id: attemptId }, z.unknown());
   } catch (err) {

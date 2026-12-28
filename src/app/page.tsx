@@ -1,9 +1,8 @@
-import { Boxes, LayoutDashboard, RefreshCw, Scale, Truck, type LucideIcon } from "lucide-react";
+import { Boxes, LayoutDashboard, Scale, Truck, type LucideIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 import type { CSSProperties } from "react";
-import { demoStatus } from "@/components/demo/demo-status";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { cn } from "@/lib/cn";
@@ -32,9 +31,8 @@ const DESK: ReadonlyArray<{ href: string; title: string; caption: string; en: st
  */
 export default async function Home() {
   await connection();
-  const [status, shops, overrides] = await Promise.all([demoStatus(), loadShopsOrLabels(getServiceClient(), "launcher"), loadFeatureOverrides()]);
-  const demo = status !== "real";
-  const asleep = status === "asleep";
+  const [shops, overrides] = await Promise.all([loadShopsOrLabels(getServiceClient(), "launcher"), loadFeatureOverrides()]);
+  const demo = process.env.PUBLIC_DEMO === "1"; // written out: a real shop's build leaves the rest of it out
   const day = madridToday();
 
   return (
@@ -42,8 +40,7 @@ export default async function Home() {
       className={cn(
         ENTRANCE_PAGE,
         "pb-5 lg:pb-7",
-        demo && !asleep && "sm:h-[calc(100dvh-var(--demo-strip,0px))] sm:min-h-160 sm:grid-rows-[auto_auto_minmax(220px,46vw)_auto_auto] lg:min-h-150 lg:grid-rows-[auto_auto_minmax(240px,min(40vw,720px))_auto_auto]",
-        asleep && "sm:h-[calc(100dvh-var(--demo-strip,0px))] sm:min-h-190 sm:grid-rows-[auto_auto_auto_minmax(220px,46vw)_auto_auto] lg:min-h-180 lg:grid-rows-[auto_auto_auto_minmax(240px,min(40vw,720px))_auto_auto]",
+        demo && "sm:h-[calc(100dvh-var(--demo-strip,0px))] sm:min-h-160 sm:grid-rows-[auto_auto_minmax(220px,46vw)_auto_auto] lg:min-h-150 lg:grid-rows-[auto_auto_minmax(240px,min(40vw,720px))_auto_auto]",
       )}
     >
       <header className={MAST}>
@@ -59,24 +56,6 @@ export default async function Home() {
           </div>
         )}
       </header>
-
-      {asleep && (
-        <section role="status" className="mt-4 grid max-w-[40rem] gap-3 rounded-card border border-line bg-surface p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-6">
-          <div>
-            <p className="font-bold">La demo está arrancando</p>
-            <p className="text-ink-muted">Espera un minuto y vuelve a cargar.</p>
-            <p lang="en" className="text-ink-muted">
-              The demo is starting. Wait a minute, then reload.
-            </p>
-          </div>
-          {/* A full load, not a client navigation: the page must ask the database again. */}
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-          <a href="/" className={cn(DESK_KEY, PRESS, "min-h-16 justify-self-start px-5 text-lg font-semibold sm:justify-self-auto")}>
-            <RefreshCw className="size-6 shrink-0" aria-hidden />
-            Recargar
-          </a>
-        </section>
-      )}
 
       <h1 className="mt-4 text-2xl font-bold lg:mt-5 lg:text-3xl">¿Dónde trabajas hoy?</h1>
 

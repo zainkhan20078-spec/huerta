@@ -45,6 +45,7 @@ describe("migration", () => {
       "supabase/migrations/20261228100150_stock_currency.sql",
       "supabase/migrations/20261228100200_weekly_closing_days.sql",
       "supabase/migrations/20261228200000_feature_switches.sql",
+      "supabase/migrations/20261228210000_calendar_2027_official.sql",
     ]);
   });
 
@@ -52,7 +53,7 @@ describe("migration", () => {
     const fresh = await createTestDb();
     try {
       const before = await fingerprint(fresh);
-      expect(before).toMatchObject({ shops: 3, buckets: 3, policies: 5, calendar: 33, products: 0, ledger: 0 });
+      expect(before).toMatchObject({ shops: 3, buckets: 3, policies: 5, calendar: 34, products: 0, ledger: 0 });
       await applyMigrations(fresh);
       expect(await fingerprint(fresh)).toEqual(before);
     } finally {
@@ -141,7 +142,7 @@ describe("demo seed", () => {
 
     // The calendar is production data (20261216000100_calendar.sql): the seed adds no rows,
     // and the grapes rule resolves to the demo 'Uva Blanca' by name pattern.
-    expect(await value<number>(db(), "(select count(*)::int from public.calendar_events)")).toBe(33);
+    expect(await value<number>(db(), "(select count(*)::int from public.calendar_events)")).toBe(34);
     expect(await value<number>(db(), "(select count(*)::int from public.calendar_events where cardinality(affected_product_ids) > 0)")).toBe(0);
     const grapes = await rows<{ day: string; multiplier: string; products: string[]; closed: boolean }>(
       db(),

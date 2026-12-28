@@ -5,9 +5,12 @@ import type { ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
 import { LiveCatalogStore, type LiveCatalogSnapshot } from "@/lib/pos/live-catalog-store";
 import type { LedgerEvent, PosInventoryResponse } from "@/lib/pos/schemas";
+import { isPublicDemo } from "@/lib/public-demo/config";
 import { getBrowserClient, realtimeAvailable } from "@/lib/supabase/browser";
 
 function browserClientOrNull() {
+  // There is no Realtime in the public demo: the till polls.
+  if (isPublicDemo()) return null;
   try {
     return getBrowserClient();
   } catch (err) {

@@ -1,0 +1,117 @@
+import { createHmac } from "node:crypto";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { z } from "zod";
+import { safeEqual } from "../auth/bearer";
+
+/**
+ * What one visitor of the public demo changed, kept in the visitor's own browser.
+ *
+ * The server keeps nothing: every request brings the list (a signed, compressed cookie) and
+ * whichever server instance answers applies it to its copy of the shop (./engine.ts). So a
+ * visitor sees the same shop on every instance, and never another visitor's changes.
+ *
+ * Two tabs that change something at the same moment each start from the same list, and the
+ * browser keeps the one that answers last: the other change is lost, whole, and every screen shows
+ * the shop without it at its next load or poll.
+ *
+ * About eighty sales or eighteen scanned invoices fit. After that the oldest sales and waste
+ * entries are forgotten first; when there are none left, the visitor is asked to start again.
+ */
+
+/** The database functions that change something a visitor should see again. */
+export const VISITOR_RPCS = [
+  "record_sale",
+  "record_spoilage",
+  "request_stock_transfer",
+  "approve_stock_transfer",
+  "reject_stock_transfer",
+  "record_unloading_event",
+  "delete_unloading_event",
+  "publish_invoice_lines",
+  "create_manual_item",
+  "ingest_parsed_invoice",
+  "set_feature_settings",
+  "set_shop_closed_weekdays",
+] as const;
+export type VisitorRpc = (typeof VISITOR_RPCS)[number];
+
+/** Nothing later depends on them. */
+const FORGOTTEN_FIRST: ReadonlySet<VisitorRpc> = new Set(["record_sale", "record_spoilage"]);
+
+export interface Change {
+  rpc: VisitorRpc;
+  /** When it was made (epoch ms), later than the one before. The ids of what it creates come from it. */
+  at: number;
+  args: Record<string, unknown>;
+}
+
+/** Browsers keep about 4 KB per cookie; two of them leave room under the 16 KB Node allows for all headers. */
+const COOKIE_CHARS = 3_800;
+export const VISITOR_COOKIES = ["demo_changes_1", "demo_changes_2"] as const;
+export const VISITOR_COOKIE_SECONDS = 12 * 60 * 60;
+/** Bounds the work of applying a list. */
+export const MAX_CHANGES = 150;
+const MAX_JSON_BYTES = 256 * 1024;
+const MAC_CHARS = 22;
+
+const ChangesSchema = z.array(z.tuple([z.number().int().min(0).max(VISITOR_RPCS.length - 1), z.number().int(), z.record(z.string(), z.unknown())])).max(MAX_CHANGES);
+
+/** What most lists contain, so that it costs almost nothing: more than half of a sale is ids and field names. */
+const COMMON_TEXT =
+  '{"p_event_id":"","p_grams":{"transfer_id":""{"p_invoice_line_id":"","p_confirmed_crates":{"p_changes":[{"key":"","shop_id":1,"enabled":false}],"p_expected_revision":1000,"p_changed_by":"owner"' +
+  '{"p_items":[{"invoice_line_id":"","markup_percent":,"final_retail_price_per_kg":,"is_promo":false},' +
+  '[0,1800000000000,{"p_sale_id":"","p_shop_id":1,"p_payment_method":"card","p_items":[{"product_id":"","grams_sold":1,"price_per_kg":1.5}],"p_sold_at":"2027-01-01T10:00:00.000Z","p_device_id":""}],';
+
+export class VisitorCodec {
+  private readonly dictionary: Buffer;
+
+  /** `productIds`: the same on every instance of a deployment. */
+  constructor(
+    private readonly secret: string,
+    productIds: readonly string[],
+  ) {
+    this.dictionary = Buffer.from(productIds.join("") + COMMON_TEXT);
+  }
+
+  private mac(payload: string): string {
+    return createHmac("sha256", this.secret).update(payload).digest("base64url").slice(0, MAC_CHARS);
+  }
+
+  /** The cookie text ("" for no changes), or null when they do not fit. */
+  private encode(changes: readonly Change[]): string | null {
+    if (changes.length === 0) return "";
+    const json = JSON.stringify(changes.map((c) => [VISITOR_RPCS.indexOf(c.rpc), c.at, c.args]));
+    if (changes.length > MAX_CHANGES || json.length > MAX_JSON_BYTES) return null;
+    const payload = deflateRawSync(json, { level: 9, dictionary: this.dictionary }).toString("base64url");
+    const text = this.mac(payload) + payload;
+    return text.length <= COOKIE_CHARS * VISITOR_COOKIES.length ? text : null;
+  }
+
+  /**
+   * `changes` with the newest one kept, and as many of the oldest sales and waste entries
+   * forgotten as it takes to fit. null when even that is not enough.
+   */
+  fit(changes: readonly Change[]): { changes: Change[]; text: string } | null {
+    const kept = [...changes];
+    for (;;) {
+      const text = this.encode(kept);
+      if (text !== null) return { changes: kept, text };
+      const oldest = kept.findIndex((c) => FORGOTTEN_FIRST.has(c.rpc));
+      if (oldest < 0 || oldest === kept.length - 1) return null;
+      kept.splice(oldest, 1);
+    }
+  }
+
+  /** The changes in a cookie text; none for anything this build did not sign. */
+  decode(text: string): Change[] {
+    const payload = text.slice(MAC_CHARS);
+    if (payload === "" || !safeEqual(text.slice(0, MAC_CHARS), this.mac(payload))) return [];
+    const json = inflateRawSync(Buffer.from(payload, "base64url"), { dictionary: this.dictionary, maxOutputLength: MAX_JSON_BYTES }).toString("utf8");
+    return ChangesSchema.parse(JSON.parse(json)).map(([rpc, at, args]) => ({ rpc: VISITOR_RPCS[rpc], at, args }));
+  }
+}
+
+/** `text` cut into the values of VISITOR_COOKIES ("" = that cookie is not needed). */
+export function cookieValues(text: string): string[] {
+  return VISITOR_COOKIES.map((_, i) => text.slice(i * COOKIE_CHARS, (i + 1) * COOKIE_CHARS));
+}

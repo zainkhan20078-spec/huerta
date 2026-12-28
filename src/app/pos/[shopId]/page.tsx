@@ -9,7 +9,7 @@ import { log } from "@/lib/log";
 import { inventoryFromRows } from "@/lib/pos/catalog";
 import { loadPosInventory } from "@/lib/pos/queries";
 import type { PosInventoryResponse } from "@/lib/pos/schemas";
-import { isPublicDemoForDisplay } from "@/lib/public-demo/state";
+import { isPublicDemo } from "@/lib/public-demo/config";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { normalizeShops, type Shop } from "@/lib/shops";
 import { loadShops, loadShopsOrLabels } from "@/lib/supabase/shops";
@@ -68,7 +68,5 @@ export default async function PosPage({ params }: { params: Params }) {
   const session = await requireShopPage(shopId);
   const { initial, shops, popular, failed } = await loadInitialData(session, shopId);
 
-  const demo = await isPublicDemoForDisplay();
-
-  return <PosTerminal shopId={shopId} shops={shops} initial={initial} popular={popular} initialLoadFailed={failed} demo={demo} />;
+  return <PosTerminal shopId={shopId} shops={shops} initial={initial} popular={popular} initialLoadFailed={failed} demo={isPublicDemo()} />;
 }
