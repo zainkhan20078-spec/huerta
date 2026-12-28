@@ -332,11 +332,11 @@ describe("the reads behind the advice", () => {
           stock_history: () => ({ data: { current: [], opening: [], days: [], unpublished: [] }, error: null }),
           stock_currency: () => ({ data: { shops: [], since: [] }, error: null }),
         },
-        from: { v_calendar_events: () => ({ data: [], error: null }), shops: () => ({ data: [], error: null }), feature_settings: () => ({ data: [], error: null }), feature_setting_changes: () => ({ data: null, error: { message: "no such table" } }) },
+        from: { v_calendar_events: () => ({ data: [], error: null }), shops: () => ({ data: [], error: null }), shop_closed_days: () => ({ data: [], error: null }), feature_settings: () => ({ data: [], error: null }), feature_setting_changes: () => ({ data: null, error: { message: "no such table" } }) },
       });
       const read = await readAdvice(fake.client, day, new Date("2026-12-16T11:00:00+01:00"));
       // A till whose changes cannot be read counts as on all day: the message still goes out.
-      expect(read.tillChanges).toEqual([]);
+      expect(read.partDays).toEqual([]);
       const args = (name: string) => fake.rpcCalls.find((c) => c.name === name)?.args;
       return [args("stock_history"), args("stock_currency")];
     };

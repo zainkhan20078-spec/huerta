@@ -1,4 +1,4 @@
-import { WEEKLY_CLOSURE_NAME } from "./closing-days";
+import { NOT_OPENED_NAME, WEEKLY_CLOSURE_NAME } from "./closing-days";
 
 /** The calendar's event names as a sentence says them. Client-safe. */
 
@@ -20,4 +20,9 @@ export function eventParts(name: string): { event: string; detail: string | null
 /** After "Cerrado por" or "cierran por": the holiday, or the week's day off. */
 export function closureReason(name: string): string {
   return name === WEEKLY_CLOSURE_NAME ? "descanso semanal" : eventLabel(name);
+}
+
+/** A day no shop opened: "Cerrado por Navidad", or what the owner said of it. */
+export function closedPhrase(name: string): string {
+  return name === NOT_OPENED_NAME ? "No abrió ninguna tienda" : `Cerrado por ${closureReason(name)}`;
 }

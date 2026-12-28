@@ -100,8 +100,9 @@ export function inputs({ products = [forecastRow()], ...over }: TestInputs = {})
     },
     currency: { shops: [], since: [] },
     closingDays: SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: [] })),
-    tillsOn: [1, 2, 3],
-    tillChanges: [],
+    notOpened: [],
+    tillsOff: [],
+    partDays: [],
     ...over,
   };
 }

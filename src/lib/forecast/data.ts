@@ -1,17 +1,15 @@
 import "server-only";
 import { z } from "zod";
 import { isWeeklyClosure, weeklyClosures } from "@/lib/closing-days";
-import { loadClosingDays } from "@/lib/closing-days-data";
-import { SHOP_IDS } from "@/lib/contracts";
-import { isOn } from "@/lib/features/resolve";
+import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
 import { loadFeatureOverrides } from "@/lib/features/server";
 import type { StockHistory } from "@/lib/purchase/stock-outs";
+import { loadPartDays, loadStockCurrency, tillOffShops } from "@/lib/shop-facts";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc, callRpcAllRows } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { loadShops } from "@/lib/supabase/shops";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
-import { loadTillChanges } from "@/lib/till-days-data";
 import { addDays, madridToday } from "@/lib/time";
 import type { AdviceInputs } from "./advice";
 import type { CalendarEventRow, ForecastProductRow } from "./advisor";
@@ -66,11 +64,6 @@ const HistorySchema: z.ZodType<StockHistory> = z.object({
   unpublished: z.array(z.object({ shop_id: DbInt, product_id: DbId, crates: DbInt })),
 });
 
-const CurrencySchema = z.object({
-  shops: z.array(z.object({ shop_id: DbInt, gap_before: z.iso.date().nullable(), gap_on_day: z.boolean(), restarted: z.boolean().optional(), restart_day: z.iso.date().nullish() })),
-  since: z.array(z.object({ shop_id: DbInt, product_id: DbId, day: z.iso.date() })),
-});
-
 /** The products on sale, with their usual orders of `day`'s weekday. */
 export async function loadProducts(client: ServiceClient, day: string): Promise<ForecastProductRow[]> {
   // In pages: PostgREST would silently drop the products past its max_rows.
@@ -96,14 +89,15 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date):
   const from = addDays(past ? day : today, -HISTORY_DAYS);
   const to = addDays(day, CALENDAR_SEARCH_DAYS);
   const switches = loadFeatureOverrides(client);
-  const [products, events, history, currency, closingDays, overrides, tillChanges, shops] = await Promise.all([
+  const [products, events, history, currency, closingDays, notOpened, overrides, partDays, shops] = await Promise.all([
     loadProducts(client, day),
     loadEvents(client, from, to),
     callRpc(client, "stock_history", { p_from: from, p_to: past ? addDays(day, -1) : today }, HistorySchema),
-    callRpc(client, "stock_currency", { p_day: today }, CurrencySchema),
+    loadStockCurrency(client, today),
     loadClosingDays(client),
+    loadNotOpened(client, from, today),
     switches,
-    switches.then((overrides) => loadTillChanges(client, from, overrides)),
+    switches.then((overrides) => loadPartDays(client, overrides)),
     loadShops(client),
   ]);
   return {
@@ -116,7 +110,8 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date):
     history,
     currency,
     closingDays,
-    tillsOn: SHOP_IDS.filter((shop) => isOn(overrides, "till", shop)),
-    tillChanges,
+    notOpened,
+    tillsOff: tillOffShops(overrides),
+    partDays,
   };
 }

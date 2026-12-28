@@ -1,15 +1,19 @@
 import "server-only";
 import { z } from "zod";
-import { loadClosingDays } from "@/lib/closing-days-data";
+import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
 import { PaymentMethodSchema } from "@/lib/contracts";
-import type { NightlyDailyRow, NightlySalesRow, NightlySpoilageRow } from "@/lib/reports/nightly-data";
+import type { FeatureOverride } from "@/lib/features/resolve";
+import { loadFeatureOverrides } from "@/lib/features/server";
+import { CostedRowsSchema, type NightlyDailyRow, type NightlySalesRow, type NightlySpoilageRow } from "@/lib/reports/nightly-data";
 import { PriceMismatchRowsSchema } from "@/lib/reports/price-mismatch";
 import type { Shop } from "@/lib/shops";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { loadShops } from "@/lib/supabase/shops";
+import { loadPartDays, loadStockCurrency, tillOffShops } from "@/lib/shop-facts";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
-import { buildDayClose, type DayCloseRaw } from "./build";
+import { madridToday } from "@/lib/time";
+import { buildDayClose, type DayCloseOptions, type DayCloseRaw } from "./build";
 import { REPORT_TIME, type DayCloseView } from "./types";
 
 /**
@@ -44,14 +48,10 @@ const DailyRow: z.ZodType<NightlyDailyRow> = z.object({
 
 const SpoilageRow: z.ZodType<NightlySpoilageRow> = z.object({ shop_id: DbInt, product_id: DbId, product_name: z.string(), grams: DbInt });
 
-const CurrencySchema: z.ZodType<DayCloseRaw["currency"]> = z.object({
-  shops: z.array(z.object({ shop_id: DbInt, gap_before: z.iso.date().nullable(), gap_on_day: z.boolean() })),
-  since: z.array(z.object({ shop_id: DbInt, product_id: DbId, day: z.iso.date() })),
-});
-
-const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays">> = z.object({
+const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays" | "current" | "tillOff" | "partDays" | "notOpened">> = z.object({
   sales: z.array(SalesRow),
   daily: z.array(DailyRow),
+  costed: CostedRowsSchema,
   spoilage: z.array(SpoilageRow),
   price_mismatches: PriceMismatchRowsSchema,
   price_differences: z.array(
@@ -80,18 +80,40 @@ const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays">> =
   products: z.array(z.object({ id: DbId, name: z.string(), category_bracket: z.string(), default_crate_weight_grams: DbInt })),
 });
 
-/** The rows behind one day, and the shops they are about. */
-export async function readDayClose(client: ServiceClient, day: string): Promise<{ shops: Shop[]; raw: DayCloseRaw }> {
-  const [raw, currency, closingDays, shops] = await Promise.all([
-    callRpc(client, "day_close", { p_day: day, p_report_time: REPORT_TIME }, DayCloseSchema),
-    callRpc(client, "stock_currency", { p_day: day }, CurrencySchema),
-    loadClosingDays(client),
-    loadShops(client),
-  ]);
-  return { shops, raw: { ...raw, currency, closingDays, spoilage: raw.spoilage.filter((r) => r.grams > 0) } };
+export interface LoadDayCloseOptions extends DayCloseOptions {
+  /** The feature switches in force, when the caller has them already. */
+  overrides?: readonly FeatureOverride[];
 }
 
-export async function loadDayClose(client: ServiceClient, day: string, options: { openDay?: boolean } = {}): Promise<DayCloseView> {
-  const { shops, raw } = await readDayClose(client, day);
+/** The rows behind one day, and the shops they are about. */
+export async function readDayClose(client: ServiceClient, day: string, { overrides, now = new Date() }: LoadDayCloseOptions = {}): Promise<{ shops: Shop[]; raw: DayCloseRaw }> {
+  const today = madridToday(now);
+  const switches = overrides ?? (await loadFeatureOverrides(client));
+  const [raw, currency, current, closingDays, shops, notOpened, partDays] = await Promise.all([
+    callRpc(client, "day_close", { p_day: day, p_report_time: REPORT_TIME }, DayCloseSchema),
+    loadStockCurrency(client, day),
+    day === today ? undefined : loadStockCurrency(client, today),
+    loadClosingDays(client),
+    loadShops(client),
+    loadNotOpened(client, day, day),
+    loadPartDays(client, switches),
+  ]);
+  return {
+    shops,
+    raw: {
+      ...raw,
+      currency,
+      current: current && { day: today, currency: current },
+      closingDays,
+      tillOff: tillOffShops(switches),
+      partDays,
+      notOpened: notOpened.map((n) => n.shop_id),
+      spoilage: raw.spoilage.filter((r) => r.grams > 0),
+    },
+  };
+}
+
+export async function loadDayClose(client: ServiceClient, day: string, options: LoadDayCloseOptions = {}): Promise<DayCloseView> {
+  const { shops, raw } = await readDayClose(client, day, options);
   return buildDayClose(day, shops, raw, options);
 }

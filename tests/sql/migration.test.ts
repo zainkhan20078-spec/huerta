@@ -42,8 +42,8 @@ describe("migration", () => {
       "supabase/migrations/20261227000000_cost_surcharge_price_check.sql",
       "supabase/migrations/20261228100000_day_close.sql",
       "supabase/migrations/20261228100100_stock_history.sql",
-      "supabase/migrations/20261228100150_stock_currency.sql",
-      "supabase/migrations/20261228100200_weekly_closing_days.sql",
+      "supabase/migrations/20261228100190_count_movements.sql",
+      "supabase/migrations/20261228100200_closing_days_and_current_stock.sql",
       "supabase/migrations/20261228200000_feature_switches.sql",
       "supabase/migrations/20261228210000_calendar_2027_official.sql",
     ]);

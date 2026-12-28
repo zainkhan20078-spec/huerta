@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { adviceFor, gapsOf, type AdviceInputs } from "@/lib/forecast/advice";
 import type { CalendarEventRow, ForecastProductRow } from "@/lib/forecast/advisor";
 import { formatForecastMessage } from "@/lib/forecast/format";
-import type { TillChange } from "@/lib/till-days";
+import { tillPartDays, type TillChange } from "@/lib/till-days";
 import { addDays } from "@/lib/time";
 import { GRAPE, sale, SHOPS } from "../support/purchase-view";
 
@@ -42,6 +42,8 @@ interface ShopStory {
   tillOff?: boolean;
   switched?: Array<Omit<TillChange, "shop_id">>;
   weekdays?: number[];
+  /** Days the owner said it did not open. */
+  shut?: string[];
   restart?: string;
 }
 
@@ -78,12 +80,13 @@ function reads(stories: ShopStory[], { today = TODAY, time = "11:00", day = addD
     },
     currency: {
       // As stock_currency(today) answers for shops whose opening days are set.
-      shops: told.flatMap(({ shop, story }) => (story ? [{ shop_id: shop.id, gap_before: story.silent?.filter((d) => !story.restart || d > story.restart).at(-1) ?? null, gap_on_day: (story.soldToday ?? 0) === 0, restarted: story.restart === today, restart_day: story.restart ?? null }] : [])),
+      shops: told.flatMap(({ shop, story }) => (story ? [{ shop_id: shop.id, gap_before: story.silent?.filter((d) => (!story.restart || d > story.restart) && !story.shut?.includes(d)).at(-1) ?? null, gap_on_day: (story.soldToday ?? 0) === 0, restarted: story.restart === today, restart_day: story.restart ?? null }] : [])),
       since: told.flatMap(({ shop, story }) => (story ? [{ shop_id: shop.id, product_id: GRAPE, day: story.restart ?? "2026-11-02" }] : [])),
     },
     closingDays: told.map(({ shop, story }) => ({ id: shop.id, name: shop.name, weekdays: story ? (story.weekdays ?? []) : [0, 1, 2, 3, 4, 5, 6] })),
-    tillsOn: told.filter(({ story }) => !story?.tillOff).map(({ shop }) => shop.id),
-    tillChanges: told.flatMap(({ shop, story }) => (story?.switched ?? []).map((c) => ({ ...c, shop_id: shop.id }))),
+    notOpened: told.flatMap(({ shop, story }) => (story?.shut ?? []).map((day) => ({ shop_id: shop.id, day }))),
+    tillsOff: told.filter(({ story }) => story?.tillOff).map(({ shop }) => shop.id),
+    partDays: told.flatMap(({ shop, story }) => [...tillPartDays((story?.switched ?? []).map((c) => ({ ...c, shop_id: shop.id })), shop.id)].map((day) => ({ shop_id: shop.id, day }))),
   };
 }
 
@@ -294,6 +297,11 @@ describe("a till that was switched", () => {
     expect(ask([{ ...known, switched: [{ at: at(TODAY, "09:00"), on: false }, { at: at(TODAY, "09:10"), on: true }] }], { time: "13:00" })).toMatchObject({ stock: 5_000 });
   });
 
+  it("halfway a month ago: every day since is whole, and the stock still is not known", () => {
+    const month = "2026-11-18";
+    expect(ask([{ ...known, switched: [{ at: at(month, "11:00"), on: false }, { at: at(month, "15:00"), on: true }] }])).toMatchObject({ sold: 70_000, days: 7, stock: 0 });
+  });
+
   it("back on for days: its average counts from the fourth, its stock only after a restart", () => {
     const back = (days: number, over: Partial<ShopStory> = {}): ShopStory => ({ ...known, soldToday: 10_000, stock: 90_000, silent: daysBefore(14).slice(0, 14 - days), ...over });
     expect(ask([known, back(3)]).advice.onUsual.map((s) => s.name)).toEqual(["Tienda 2"]);
@@ -310,6 +318,16 @@ describe("a till that was switched", () => {
     // The same day, too.
     expect(ask([{ ...shop, silent: daysBefore(14), restart: TODAY, switched: [{ at: at(TODAY, "09:30"), on: true }] }, known]).advice.shops[0].stockOf(GRAPE)).toBe(7_000);
   });
+});
+
+it("does not miss the sales of a day the owner said a shop did not open", () => {
+  // Four days shut: the other three are all it opened, so they are its average, and its stock is known.
+  const shut = daysBefore(5).slice(0, 4);
+  const story: ShopStory = { perDay: 10_000, soldToday: 10_000, stock: 5_000, silent: shut };
+  expect(ask([story]).advice).toMatchObject({ nothingKnown: true });
+  const marked = ask([{ ...story, shut }]);
+  expect(marked).toMatchObject({ sold: 30_000, days: 3, stock: 5_000, crates: 2 });
+  expect(marked.advice.shops[0]).toMatchObject({ openDays: 3, soldDays: 3 });
 });
 
 describe("the advice against the tickets themselves", () => {

@@ -1,8 +1,8 @@
 import { eventParts } from "@/lib/calendar-names";
 import { isWeeklyClosure, type ShopClosingDays } from "@/lib/closing-days";
+import type { StockCurrency } from "@/lib/day-close/build";
 import type { StockHistory } from "@/lib/purchase/stock-outs";
 import type { Shop } from "@/lib/shops";
-import type { TillChange } from "@/lib/till-days";
 import { daysBetween, madridToday } from "@/lib/time";
 import { computeForecast, FIESTA_WINDOW_DAYS, type CalendarEventRow, type ForecastInputRow, type ForecastProductRow, type ForecastResult } from "./advisor";
 import { stillToSell } from "./closing-stock";
@@ -29,14 +29,13 @@ export interface AdviceInputs {
   /** stock_history() of the two weeks before today and of today. */
   history: StockHistory;
   /** stock_currency(today): where recorded stock is not current. */
-  currency: {
-    shops: Array<{ shop_id: number; gap_before: string | null; gap_on_day: boolean; restarted?: boolean; restart_day?: string | null }>;
-    since: Array<{ shop_id: number; product_id: string; day: string }>;
-  };
+  currency: StockCurrency;
   closingDays: readonly ShopClosingDays[];
-  /** The shops whose till is on now, and when each was switched. */
-  tillsOn: readonly number[];
-  tillChanges: readonly TillChange[];
+  /** Days the owner said a shop did not open. */
+  notOpened: ReadonlyArray<{ shop_id: number; day: string }>;
+  /** The shops whose till is off now, and the days one was switched halfway, however long ago. */
+  tillsOff: readonly number[];
+  partDays: ReadonlyArray<{ shop_id: number; day: string }>;
 }
 
 export interface Advice {

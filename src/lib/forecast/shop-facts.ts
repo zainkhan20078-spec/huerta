@@ -1,6 +1,5 @@
 import { closesWeekly, isWeeklyClosure } from "@/lib/closing-days";
 import { stockKnownAtStart, stockKnownNow, withGapDays } from "@/lib/stock-currency";
-import { tillPartDays } from "@/lib/till-days";
 import { addDays, madridToday } from "@/lib/time";
 import type { AdviceInputs } from "./advice";
 import { AVERAGED_DAYS, daysUpTo, lastWholeDay, stillSelling } from "./whole-days";
@@ -47,7 +46,7 @@ function perProduct<T extends { product_id: string }>(rows: readonly T[], of: (r
   return grams;
 }
 
-export function shopFacts({ day, now, shops, history, calendar, closingDays, currency, tillsOn, tillChanges }: AdviceInputs): ShopFacts[] {
+export function shopFacts({ day, now, shops, history, calendar, closingDays, notOpened, currency, tillsOff, partDays }: AdviceInputs): ShopFacts[] {
   const today = madridToday(now);
   const last = lastWholeDay(day, now);
   const week = daysUpTo(last, AVERAGED_DAYS);
@@ -56,8 +55,10 @@ export function shopFacts({ day, now, shops, history, calendar, closingDays, cur
   return shops.map(({ id, name }) => {
     const days = history.days.filter((d) => d.shop_id === id);
     const traded = new Set(days.filter((d) => d.sold_grams > 0).map((d) => d.day));
-    const opens = (d: string) => !holidays.has(d) && !closesWeekly(closingDays, id, d);
-    const part = tillPartDays(tillChanges, id);
+    const daysOf = (marked: AdviceInputs["notOpened"]) => new Set(marked.filter((m) => m.shop_id === id).map((m) => m.day));
+    const shut = daysOf(notOpened);
+    const opens = (d: string) => !holidays.has(d) && !closesWeekly(closingDays, id, d) && !shut.has(d);
+    const part = daysOf(partDays);
     const whole = new Set(week.filter((d) => traded.has(d) && !part.has(d)));
     // Records win over the calendar: a holiday with sales was open.
     const openDays = week.filter((d) => traded.has(d) || opens(d)).length;
@@ -69,7 +70,7 @@ export function shopFacts({ day, now, shops, history, calendar, closingDays, cur
     const since = new Map(currency.since.filter((s) => s.shop_id === id).map((s) => [s.product_id, s.day]));
     const known = stillSelling(now)
       ? (first: string | undefined) =>
-          first === undefined || (!lostToday && stockKnownNow(first, withGapDays(recorded && { ...recorded, restarted: gaps.restarted }, part, today), { tillOn: tillsOn.includes(id), opens: opens(today), now }))
+          first === undefined || (!lostToday && stockKnownNow(first, withGapDays(recorded && { ...recorded, restarted: gaps.restarted }, part, today), { tillOn: !tillsOff.includes(id), opens: opens(today), now }))
       : // Closed: today is a day like the others, and counts as tomorrow morning's order will count it.
         (first: string | undefined) => stockKnownAtStart(first, withGapDays(recorded && { ...recorded, gapOnDay: false }, [...part, ...(recorded?.gapOnDay ? [today] : [])], addDays(today, 1)));
     const stock = new Map(history.current.filter((r) => r.shop_id === id).map((r) => [r.product_id, r.grams]));

@@ -32,6 +32,8 @@ export const VISITOR_RPCS = [
   "ingest_parsed_invoice",
   "set_feature_settings",
   "set_shop_closed_weekdays",
+  "mark_shop_not_opened",
+  "restart_shop_stock",
 ] as const;
 export type VisitorRpc = (typeof VISITOR_RPCS)[number];
 

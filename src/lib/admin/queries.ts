@@ -1,13 +1,14 @@
 import "server-only";
 import { z } from "zod";
 import { WEEKLY_CLOSURE_NAME } from "@/lib/closing-days";
-import { loadClosingDays } from "@/lib/closing-days-data";
+import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
 import { isPublicDemo } from "@/lib/public-demo/config";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import { getServiceClient } from "@/lib/supabase/server";
 import { loadShops } from "@/lib/supabase/shops";
 import { PriceMismatchRowsSchema } from "@/lib/reports/price-mismatch";
+import { CostedRowsSchema } from "@/lib/reports/nightly-data";
 import { DbInt } from "@/lib/supabase/values";
 import type { Shop } from "@/lib/shops";
 import { addDays, madridToday } from "@/lib/time";
@@ -44,6 +45,7 @@ const DECIDED_SHOWN_MINUTES = 10;
 
 const DraftRowsSchema = z.array(DraftRowSchema);
 const DailySalesRowsSchema = z.array(DailySalesRowSchema);
+const CostedSalesRowsSchema = z.array(CostedRowsSchema.element.extend({ day: z.iso.date() }));
 const TransferRowsSchema = z.array(TransferRowSchema);
 const ClosureRowsSchema = z.array(z.object({ event_date: z.iso.date(), event_name: z.string() }));
 
@@ -92,18 +94,21 @@ export async function loadTransfers(now: Date = new Date()): Promise<{ shops: Sh
 
 /**
  * §S7: today's sales per shop, the week before, today's price mismatches and the draft count.
- * `show` leaves out what is switched off in "Funciones": it is not even read.
+ * `show` leaves out what is switched off in "Funciones": it is not even read. `tillOff`: the shops
+ * whose till is off now.
  */
-export async function loadDashboard(now: Date = new Date(), show: { priceMismatches?: boolean } = {}): Promise<DashboardDto> {
+export async function loadDashboard(now: Date = new Date(), show: { priceMismatches?: boolean; tillOff?: readonly number[] } = {}): Promise<DashboardDto> {
   const db = getServiceClient();
   const today = madridToday(now);
   const from = addDays(today, -(DASHBOARD_DAYS - 1));
 
-  const [shops, closingDays, closures, sales, mismatches, drafts] = await Promise.all([
+  const [shops, closingDays, closures, notOpened, sales, costed, mismatches, drafts] = await Promise.all([
     loadShops(db),
     loadClosingDays(db),
     db.from("v_calendar_events").select("event_date, event_name").eq("shops_closed", true).gte("event_date", from).lte("event_date", today).order("event_name"),
+    loadNotOpened(db, from, today),
     callRpc(db, "daily_shop_sales", { p_from: from, p_to: today }, DailySalesRowsSchema),
+    callRpc(db, "daily_costed_sales", { p_from: from, p_to: today }, CostedSalesRowsSchema),
     show.priceMismatches === false ? Promise.resolve([]) : callRpc(db, "daily_price_mismatches", { p_day: today }, PriceMismatchRowsSchema),
     db.from("invoice_lines").select("id", { count: "exact", head: true }).eq("status", "draft"),
   ]);
@@ -117,7 +122,7 @@ export async function loadDashboard(now: Date = new Date(), show: { priceMismatc
     today,
     asOf: now.toISOString(),
     shops,
-    days: buildDashboardDays({ today, shops, sales: mapDailySalesRows(sales), closures: closed, closingDays }),
+    days: buildDashboardDays({ today, shops, sales: mapDailySalesRows(sales), costed, closures: closed, closingDays, tillOff: show.tillOff, notOpened }),
     priceMismatches: mismatches,
     // A head request answers with `count` instead of rows.
     draftCount: readRows("invoice_lines.draft_count", DbInt, { data: drafts.count, error: drafts.error }),

@@ -10,6 +10,7 @@ import { DAY_CLOSE_PATH } from "@/lib/day-close/day";
 import { isOn } from "@/lib/features/resolve";
 import { pageFeatureOverrides } from "@/lib/features/server";
 import { purchaseHref } from "@/lib/purchase/day";
+import { tillOffShops } from "@/lib/shop-facts";
 import { addDays, madridToday } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Resumen" };
@@ -33,7 +34,7 @@ export default async function AdminDashboardPage() {
   const now = new Date();
   const today = madridToday(now);
   // Read side by side. Should it fail first, it is <Day> that throws it.
-  const sales = loadDashboard(now, { priceMismatches: showMismatches });
+  const sales = loadDashboard(now, { priceMismatches: showMismatches, tillOff: tillOffShops(overrides) });
   sales.catch(() => undefined);
   const { shops, transfers } = showTransfers ? await loadTransfers(now) : { shops: [], transfers: [] };
   return (

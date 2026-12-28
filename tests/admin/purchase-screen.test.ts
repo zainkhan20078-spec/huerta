@@ -19,7 +19,7 @@ const apple = (over: Partial<TestProduct> = {}) => forecastRow({ product_id: APP
 const potato = (over: Partial<TestProduct> = {}) => forecastRow({ product_id: POTATO, product_name: "Patata", category_bracket: "Hortaliza", ...over });
 const withRows = (products: TestProduct[], over: TestInputs = {}) => purchaseView({ products, ...over });
 /** No till has written anything down: every shop sells on its scale. */
-const NO_TILLS: TestInputs = { tillsOn: [], history: { current: [], opening: [], days: [], unpublished: [] } };
+const NO_TILLS: TestInputs = { tillsOff: [1, 2, 3], history: { current: [], opening: [], days: [], unpublished: [] } };
 /** "− Stock (note): 3 kg": every line of a product's sum. */
 const linesOf = (view: PurchaseView, row = view.rows[0]) => productTerms(row, view).map((t) => `${t.sign} ${t.label}${t.note ? ` (${t.note})` : ""}: ${t.value}`.trim());
 const reasons = (view: PurchaseView) => view.rows.map((r) => r.reason);
@@ -205,7 +205,7 @@ describe("what makes a figure doubtful", () => {
   it("names a shop that gives only its daily total once, not on every row", () => {
     const products = [GRAPE, APPLE, POTATO];
     const view = withRows([forecastRow(), apple(), potato({ configured_baseline_crates: null })], {
-      tillsOn: [1, 2],
+      tillsOff: [3],
       history: {
         current: products.map((product_id) => ({ shop_id: 1, product_id, grams: 5_000 })),
         opening: plenty(...products),

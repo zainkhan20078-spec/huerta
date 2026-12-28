@@ -3,7 +3,7 @@ import { loadDayClose } from "@/lib/day-close/data";
 import type { DayCloseProduct, DayCloseView } from "@/lib/day-close/types";
 import { loadNightlyInputs } from "@/lib/reports/nightly-data";
 import { buildNightlyReport } from "@/lib/reports/nightly-report";
-import { toCents } from "@/lib/money";
+import { roundHalfUp, toCents } from "@/lib/money";
 import { addDays, madridToday } from "@/lib/time";
 import { insertMovement, insertSale } from "../support/day-close-fixtures";
 import { supabaseOver } from "../support/pglite-supabase";
@@ -36,6 +36,12 @@ function product(v: DayCloseView, name: string): DayCloseProduct {
 
 /** Shop 1 is index 0. */
 const shop = (v: DayCloseView, name: string, n = 1) => product(v, name).shops[n - 1];
+
+/** The view holds margin % unrounded; the message prints it rounded once, to one decimal. */
+const expectPercent = (shown: number | null, printed: number | null) => {
+  if (printed === null) expect(shown).toBeNull();
+  else expect(roundHalfUp(shown ?? Number.NaN, 1)).toBe(printed);
+};
 
 describe("day_close", () => {
   it("counts a sale synced later on the day it was made, and says the day changed", async () => {
@@ -269,9 +275,13 @@ describe("day_close", () => {
     expect(p.highWaste).toEqual([]);
     expect(p.wasteUnjudged).toEqual([0]);
 
-    // The day still running never counts against a shop; earlier days without sales still do.
-    const openDay = await loadDayClose(supabaseOver(db()), "2027-03-09", { openDay: true });
+    // The day still running never counts against a shop with its till on; earlier days without sales still do.
+    const tillOn = [{ key: "till", shop_id: null, enabled: true, baseline: false }];
+    const openDay = await loadDayClose(supabaseOver(db()), "2027-03-09", { openDay: true, overrides: tillOn });
     expect(product(openDay, "Sin ventas").stock.map((s) => s.closing)).toEqual([false, true, true]);
+    // With the till off (as this database has it) the scale sells without a record from 06:00.
+    const scale = await loadDayClose(supabaseOver(db()), "2027-03-09", { openDay: true, now: new Date("2027-03-09T12:00:00+01:00") });
+    expect(product(scale, "Sin ventas").stock.map((s) => s.closing)).toEqual([false, true, false]);
 
     // 6 December 2027 is a holiday of the calendar: nothing sold there is not missing.
     const holiday = await view("2027-12-06");
@@ -362,7 +372,7 @@ describe("agreement with the nightly report", () => {
       const client = supabaseOver(seeded);
       for (const day of [today, addDays(today, -1)]) {
         const report = buildNightlyReport(await loadNightlyInputs(client, day));
-        const v = await loadDayClose(client, day);
+        const v = await loadDayClose(client, day, { openDay: day === today });
 
         for (const [i, total] of report.shop_totals.entries()) {
           expect(v.summary.shops[i], `${day} ${total.shop_name}`).toMatchObject({
@@ -370,22 +380,23 @@ describe("agreement with the nightly report", () => {
             revenueCents: toCents(total.revenue),
             tickets: total.tickets,
             marginCents: toCents(total.gross_margin_eur),
-            marginPercent: total.margin_percent,
             linesWithoutCost: total.lines_without_cost,
           });
+          expectPercent(v.summary.shops[i].marginPercent, total.margin_percent);
         }
         expect(v.summary.total).toMatchObject({
           revenueCents: toCents(report.combined.revenue),
           tickets: report.combined.tickets,
           marginCents: toCents(report.combined.gross_margin_eur),
-          marginPercent: report.combined.margin_percent,
         });
+        expectPercent(v.summary.total.marginPercent, report.combined.margin_percent);
         expect(report.products.length, day).toBeGreaterThan(0);
         for (const line of report.products) {
           const p = v.products.find((x) => x.id === line.product_id);
           expect(p?.shops.map((f) => [f.sold, f.revenueCents]), line.product_name).toEqual(line.by_shop.map((s) => [s.grams_sold, toCents(s.revenue)]));
-          // "Sin vender" in the message: negative shop balances count as 0; only current for today.
-          if (day === today) expect(p?.shops.reduce((acc, f) => acc + Math.max(0, f.closing), 0), line.product_name).toBe(line.stock_grams);
+          // "Sin vender" in the message: the shops whose stock is known, negative balances as 0; only current for today.
+          const unsold = p?.shops.reduce((acc, f, i) => acc + (p.stock[i].closing ? Math.max(0, f.closing) : 0), 0);
+          if (day === today && line.stock_grams !== null) expect(unsold, line.product_name).toBe(line.stock_grams);
         }
         expect(v.shops.map((_, i) => v.products.reduce((acc, p) => acc + p.shops[i].waste, 0))).toEqual(
           v.shops.map((s) => report.spoilage.find((x) => x.shop_id === s.id)?.total_grams ?? 0),
