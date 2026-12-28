@@ -1,21 +1,23 @@
-// Ñame: a heavy, knobbed tuber, dark, hairy and rough as bark, with a thick slice off the end to
-// show its ivory flesh. Stubbier and far lumpier than the smooth tapers of yuca.
+// Ñame: a huge knobbed tuber with toes at its foot, rough as bark, and a half slice off it to
+// show the white flesh. Far fatter and lumpier than the smooth tapers of yuca.
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";
 import { lifted, plated } from "../lib/veg.mjs";
 
-// a heavy log of a tuber: thick all along, never waisted, with lumps and a stubby offshoot
+// a blunt narrow end swelling into two uneven lobes
 const TUBER = [
-  [-236, -16], [-214, -74], [-160, -94], [-108, -88], [-50, -106], [4, -102], [48, -122], [104, -124], [142, -104],
-  [190, -102], [228, -58], [234, 12], [210, 58], [224, 110], [186, 136], [140, 108], [86, 100], [28, 110], [-34, 96],
-  [-96, 104], [-158, 92], [-214, 60],
+  [-232, -96], [-204, -140], [-150, -148], [-98, -116], [-38, -122], [44, -134], [128, -122], [198, -84], [240, -22], [240, 44],
+  [266, 94], [250, 146], [204, 164], [166, 138], [146, 106], [122, 142], [80, 156], [46, 130], [30, 98], [-22, 112], [-64, 96],
+  [-84, 56], [-134, 40], [-186, -2], [-228, -46],
 ];
+// a slice cut across and halved: one straight side
+const SLICE = [[-126, -20, 1], [-40, -34], [60, -40], [126, -38, 1], [110, 34], [62, 82], [-4, 96], [-72, 78], [-114, 36]];
 
 const art = {
   ground: INK.cielo,
   draw(r) {
-    return [tuber(r, [556, 214], -24, 1.04), slice(r, 640, 458, 128, 112)].join("");
+    return [tuber(r, [556, 196], -6, 0.98), slice(r, [662, 466], -10, 1.04)].join("");
   },
 };
 
@@ -24,54 +26,49 @@ export default art;
 function tuber(r, at, rot, scale) {
   const P = (pts) => place(pts, at, rot, scale);
   const body = smooth(P(TUBER));
-  // root hairs standing off the skin all round
-  let hairs = "";
-  for (let i = 0; i < TUBER.length; i++) {
-    const [ax, ay] = TUBER[i];
-    const [bx, by] = TUBER[(i + 1) % TUBER.length];
-    // a few stray rootlets, in tufts rather than a fur
-    if (i % 3 === 2) continue;
-    for (let k = 0; k < 2; k++) {
-      const t = 0.3 + k * 0.3 + r() * 0.2;
-      const x = ax + (bx - ax) * t;
-      const y = ay + (by - ay) * t;
-      const out = Math.atan2(y, x * 0.55) + (r() - 0.5) * 1.3;
-      const len = 8 + r() * (i % 4 === 0 ? 34 : 14);
-      hairs += brush(P([[x * 0.95, y * 0.95], [x + Math.cos(out) * len * 0.6, y + Math.sin(out) * len * 0.6 + (r() - 0.5) * 12], [x + Math.cos(out) * len, y + Math.sin(out) * len + (r() - 0.5) * 22]]), [6, 1.2], 8);
+  const box = [at[0] - 260, at[1] - 210, at[0] + 260, at[1] + 210];
+  // a few wiry rootlets
+  const roots = [[[254, 132], [282, 150], [288, 176]], [[92, 152], [86, 178], [98, 198]], [[-60, 96], [-84, 118], [-82, 140]], [[-206, -136], [-230, -154], [-254, -150]], [[-222, -52], [-250, -44], [-262, -24]]]
+    .map((l) => brush(P(l), [7, 1.5], 14))
+    .join("");
+  // bark: short ragged cracks in broken rows
+  let cracks = "";
+  for (let y = -104; y < 160; y += 30) {
+    for (let x = -200 + ((y / 30) % 2) * 34; x < 240; x += 74) {
+      const [jx, jy, len] = [(r() - 0.5) * 30, (r() - 0.5) * 16, 22 + r() * 30];
+      cracks += brush(P([[x + jx - len / 2, y + jy], [x + jx, y + jy + (r() - 0.5) * 14], [x + jx + len / 2, y + jy + (r() - 0.5) * 10]]), (t) => 7 * Math.sin(Math.PI * t) + 0.6, 12);
     }
   }
-  // bark: ragged cracks running round the tuber, broken and uneven, none with a pale edge
-  let folds = "";
-  for (const [x, tilt] of [[-182, 8], [-138, -10], [-86, 14], [-38, -6], [16, 10], [62, -14], [112, 6], [158, -8], [196, 12]]) {
-    for (let y = -92 + r() * 30; y < 100; y += 46 + r() * 34) {
-      const len = 16 + r() * 30;
-      folds += brush(P([[x + (r() - 0.5) * 22, y], [x + tilt + (r() - 0.5) * 14, y + len * 0.5], [x + (r() - 0.5) * 18, y + len]]), (t) => 7.5 * Math.sin(Math.PI * t) + 0.8, 14);
-    }
-  }
-  const box = [at[0] - 250, at[1] - 220, at[0] + 250, at[1] + 220];
+  const flakes = [[-116, -40], [-20, -76], [96, -78], [20, 16], [-70, 20], [150, -20]]
+    .map(([x, y]) => smooth(oval(...P([[x, y]])[0], 34 + r() * 16, 15 + r() * 8, { count: 11, rot: rot + (r() - 0.5) * 30, jitter: 0.34, r })))
+    .join("");
   return [
-    ink(hairs, INK.nogal),
+    ink(smooth(P(TUBER.map(([x, y]) => [x + 10, y + 18]))), INK.key, 'opacity="0.35"'),
+    ink(roots, INK.nogal),
     plated(
       "name",
       body,
       INK.nogal,
-      ink(smooth(P(lifted(TUBER, 0.92, 0.88, -12, -14))), INK.siena) +
-        ink(smooth(P(oval(-110, -32, 76, 28, { count: 13, jitter: 0.26, r }))) + smooth(P(oval(96, -74, 70, 34, { count: 13, jitter: 0.26, r }))), INK.cuero) +
-        ink(folds, INK.nogal) +
-        ink(dots(r, 260, box, [2, 4.6]), INK.nogal) +
-        ink(dots(r, 110, box, [1.8, 3.2]), INK.canela),
+      ink(smooth(P(lifted(TUBER, 0.93, 0.9, -12, -14))), INK.siena) +
+        ink(flakes, INK.cuero) +
+        ink(cracks, INK.nogal) +
+        ink(dots(r, 200, box, [2, 4]), INK.nogal) +
+        ink(dots(r, 80, box, [1.8, 3]), INK.canela),
     ),
   ].join("");
 }
 
-function slice(r, cx, cy, rx, ry) {
-  const face = (f, dx = 0, dy = 0, jitter = 0.035) => smooth(oval(cx + dx, cy + dy, rx * f, ry * f, { count: 14, jitter, r }));
+function slice(r, at, rot, scale) {
+  const P = (pts) => place(pts, at, rot, scale);
+  const ring = (fx, fy = fx, dx = 0, dy = 0) => smooth(P(lifted(SLICE, fx, fy, dx, dy)));
+  const flesh = ring(0.88, 0.82, 0, 1);
+  const box = [at[0] - 130 * scale, at[1] - 50 * scale, at[0] + 130 * scale, at[1] + 100 * scale];
   return [
-    ink(face(1, 18, 30), INK.nogal),
-    ink(face(1, 0, 0, 0.06), INK.siena),
-    ink(face(0.91), INK.arcilla),
-    ink(face(0.85), INK.cream),
-    ink(face(0.62, -8, -6, 0.14), INK.paper),
-    inside("name-slice", face(0.82), ink(dots(r, 80, [cx - rx, cy - ry, cx + rx, cy + ry], [1.8, 3.4]), INK.arcilla) + ink(dots(r, 14, [cx - rx, cy - ry, cx + rx, cy + ry], [2, 3.2]), INK.canela)),
+    ink(ring(1.02, 1.04, 14, 26), INK.nogal),
+    ink(ring(1), INK.siena),
+    ink(ring(0.94, 0.91, 0, 0), INK.arcilla),
+    ink(flesh, INK.paper),
+    inside("name-slice", flesh, ink(ring(0.66, 0.6, -8, -2), INK.cream) + ink(dots(r, 90, box, [1.8, 3.4]), INK.canela, 'opacity="0.7"')),
+    ink(dots(r, 14, [at[0] - 80, at[1] - 6, at[0] - 24, at[1] + 40], [2.4, 4]), INK.paper),
   ].join("");
 }
