@@ -1,6 +1,6 @@
 "use client";
 
-import { Banknote, CreditCard, Receipt, Scale, Smartphone, Trash2, X, type LucideIcon } from "lucide-react";
+import { Banknote, CreditCard, ReceiptEuro, Smartphone, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
@@ -35,17 +35,21 @@ function highlight(element: Element | null | undefined): void {
   );
 }
 
+/**
+ * × on the left, then the whole name over its weight, then the amount: every amount, the total
+ * and "Cobrar" end on one edge.
+ */
 function TicketRow({ line, disabled, onRemove }: { line: TicketLine; disabled: boolean; onRemove: () => void }) {
   return (
-    <li className="flex items-center gap-2 py-0.5 pr-2 pl-4">
+    <li className="flex items-center gap-1 py-1 pr-4">
+      <IconButton label={`Quitar ${line.name}`} icon={<X className="text-ink-muted" aria-hidden />} disabled={disabled} onClick={onRemove} />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-lg font-semibold">{line.name}</p>
-        <p className="num text-sm text-ink-muted">
+        <p className="text-lg font-semibold hyphens-auto wrap-break-word">{line.name}</p>
+        <p className="num text-base text-ink-muted">
           {formatKg(line.grams)} × {formatPricePerKg(line.price_per_kg)}
         </p>
       </div>
-      <p className="num cartel shrink-0 text-2xl">{formatEur(line.line_total)}</p>
-      <IconButton label={`Quitar ${line.name}`} icon={<X className="text-ink-muted" aria-hidden />} disabled={disabled} onClick={onRemove} />
+      <p className="num cartel shrink-0 pl-2 text-2xl">{formatEur(line.line_total)}</p>
     </li>
   );
 }
@@ -113,7 +117,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
           <h2 className="text-xl font-bold">
             Ticket <span className="num text-ink-muted">({lines.length})</span>
           </h2>
-          <Button variant="ghost" icon={<Trash2 className="size-5" aria-hidden />} disabled={empty || checkingOut} onClick={vaciar}>
+          <Button variant="ghost" disabled={empty || checkingOut} onClick={vaciar} className="-mr-3">
             Vaciar
           </Button>
         </header>
@@ -121,12 +125,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
       </div>
 
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto max-sm:hidden">
-        {empty && paid === null && (
-          <div className="flex h-full min-h-32 flex-col items-center justify-center gap-3 p-6 text-center text-ink-muted">
-            <Scale className="size-10 shrink-0" aria-hidden />
-            <p className="text-lg">Pon el producto en la balanza y toca su tarjeta.</p>
-          </div>
-        )}
+        {empty && paid === null && <p className="px-4 py-3 text-lg text-ink-muted">Pon el producto en la balanza y toca su tarjeta.</p>}
         <ol className="divide-y divide-line">
           {lines.map((l) => (
             <TicketRow key={l.line_id} line={l} disabled={checkingOut} onRemove={() => onRemove(l.line_id)} />
@@ -134,7 +133,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
         </ol>
       </div>
 
-      <footer className="flex flex-col gap-2 border-t border-line p-3 max-sm:grid max-sm:grid-cols-2 max-sm:p-2">
+      <footer className="flex flex-col gap-2 border-t border-line px-4 py-3 max-sm:grid max-sm:grid-cols-2 max-sm:p-2">
         {storageWarning && (
           <div className="max-sm:col-span-2 sm:order-first">
             <Notice tone="warn">Este navegador no permite guardar ventas sin conexión: no recargues la página hasta que se sincronicen.</Notice>
@@ -170,7 +169,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
             className="absolute inset-0 rounded-key active:bg-ink/5 sm:hidden"
           />
         </div>
-        <Button variant="primary" size="xl" fullWidth icon={<Receipt className="size-7" aria-hidden />} disabled={empty} loading={checkingOut} onClick={onCheckout}>
+        <Button variant="primary" size="xl" fullWidth icon={<ReceiptEuro className="size-7" aria-hidden />} disabled={empty} loading={checkingOut} onClick={onCheckout} className="max-sm:min-h-16">
           Cobrar
         </Button>
       </footer>
@@ -185,7 +184,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
         title={`Ticket (${lines.length})`}
         footer={
           <div className="grid grid-cols-2 gap-3">
-            <Button size="lg" icon={<Trash2 className="size-6" aria-hidden />} disabled={checkingOut} onClick={vaciar}>
+            <Button size="lg" variant="ghost" disabled={checkingOut} onClick={vaciar}>
               Vaciar
             </Button>
             <Button size="lg" icon={<X className="size-6" aria-hidden />} onClick={() => setLinesOpen(false)}>
@@ -225,7 +224,6 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
             <Button
               size="lg"
               variant="danger"
-              icon={<Trash2 className="size-6" aria-hidden />}
               onClick={() => {
                 setConfirmClear(false);
                 onClear();

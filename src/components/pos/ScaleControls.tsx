@@ -32,9 +32,11 @@ export function scaleStatusText(scale: Pick<ScaleSnapshot, "status" | "error" | 
  * "Conectar balanza" is secondary: "Cobrar" stays the till's only green action. Phones show the
  * actions as icon keys with the same names.
  */
-export function ScaleControls({ controller, onOpenSettings }: { controller: ScaleController; onOpenSettings: () => void }) {
+export function ScaleControls({ controller, onOpenSettings, demo = false }: { controller: ScaleController; onOpenSettings: () => void; demo?: boolean }) {
   const scale = useScaleSnapshot(controller);
   const status = scaleStatusText(scale);
+  // The demo's simulator is not something to look at; a real shop's is.
+  if (demo && scale.status === "simulated") status.tone = "neutral";
   const needsConnect = scale.status === "idle" || scale.status === "error" || scale.status === "connecting";
   const connecting = scale.status === "connecting";
   return (
