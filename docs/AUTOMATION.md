@@ -301,7 +301,8 @@ in each shop:  still_to_sell = max(0, its expected demand of today − grams it 
 current_stock_grams = stock now − the will_be_gone of the shops counted on that day
 ```
 A shop's expected demand is the formula above over its own week. A shop that rests on the day bought for
-counts for nothing: neither its stock nor what it still sells today. Without this step the morning's delivery
+counts for nothing: neither its stock nor what it still sells today. A shop with sales today is open today,
+whatever its days off, a mark of the owner or the calendar say. Without this step the morning's delivery
 would count as if nothing more were sold that day, and the list would come out almost empty. From 21:30
 nothing is still to sell, and the list is the next morning's message to the gram.
 

@@ -9,7 +9,7 @@ import { buyingAfter, defaultPurchaseDay, parsePurchaseDay } from "@/lib/purchas
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { countOf, purchaseGroups } from "@/lib/purchase/view";
 import { basisSentence, countedCaption, countedSentence, coverSentences, orderSentence, orderSum, productTerms, purchaseTitle, purchaseWarnings, roughly, statusSentence, stockHead, stockText } from "@/lib/purchase/words";
-import { APPLE, averagedDays, CHRISTMAS, DAY, forecastRow, GRAPE, plenty, POTATO, purchaseView, sale, SHOPS, tickets, type TestInputs, type TestProduct } from "../support/purchase-view";
+import { APPLE, averagedDays, CHRISTMAS, DAY, forecastRow, GRAPE, inputs, plenty, POTATO, purchaseView, sale, SHOPS, tickets, type TestInputs, type TestProduct } from "../support/purchase-view";
 
 /** What /admin/compra says and shows: the order as a sum, the days that count, one reason per row. */
 
@@ -394,7 +394,10 @@ describe("the screens", () => {
 
   it("says that a shop does not open that day, and that there is nothing to buy when none does", () => {
     const early = { day: DAY, now: new Date("2026-12-29T05:30:00+01:00") };
-    const shut = (...ids: number[]) => purchaseView({ ...early, notOpened: ids.map((shop_id) => ({ shop_id, day: DAY })) });
+    // At that hour nobody has sold anything yet: with a ticket the mark would be refused.
+    const { history } = inputs(early);
+    const night = { ...early, history: { ...history, days: history.days.filter((d) => d.day !== DAY) } };
+    const shut = (...ids: number[]) => purchaseView({ ...night, notOpened: ids.map((shop_id) => ({ shop_id, day: DAY })) });
     expect([shut(2).closedThatDay, shut(2).counted]).toEqual([["Tienda 2"], ["Tienda 1", "Tienda 3"]]);
     expect(coverSentences(shut(2))).toContain("La Tienda 2 no abre ese día: ni sus ventas ni su stock cuentan.");
     const page = renderToStaticMarkup(createElement(ClosedPurchase, { view: shut(1, 2, 3), problem: null }));

@@ -59,11 +59,12 @@ export function shopFacts({ day, now, shops, history, calendar, closingDays, not
     const traded = new Set(days.filter((d) => d.sold_grams > 0).map((d) => d.day));
     const daysOf = (marked: AdviceInputs["notOpened"]) => new Set(marked.filter((m) => m.shop_id === id).map((m) => m.day));
     const shut = daysOf(notOpened);
-    const opens = (d: string) => !holidays.has(d) && !closesWeekly(closingDays, id, d) && !shut.has(d);
+    // Records win over the calendar, today's too: a day with sales was open, whatever was said of it.
+    const rests = (d: string) => !traded.has(d) && (closesWeekly(closingDays, id, d) || shut.has(d));
+    const opens = (d: string) => traded.has(d) || (!holidays.has(d) && !rests(d));
     const part = daysOf(partDays);
     const whole = new Set(week.filter((d) => traded.has(d) && !part.has(d)));
-    // Records win over the calendar: a holiday with sales was open.
-    const openDays = week.filter((d) => traded.has(d) || opens(d)).length;
+    const openDays = week.filter(opens).length;
 
     const gaps = currency.shops.find((s) => s.shop_id === id);
     const recorded = gaps && { gapBefore: gaps.gap_before, gapOnDay: gaps.gap_on_day, restartDay: gaps.restart_day ?? (gaps.restarted ? today : null) };
@@ -83,7 +84,7 @@ export function shopFacts({ day, now, shops, history, calendar, closingDays, not
     return {
       id,
       name,
-      opensThen: !closesWeekly(closingDays, id, day) && !shut.has(day),
+      opensThen: !rests(day),
       tillOn: !tillsOff.includes(id),
       selling: stillSelling(now) && opens(today),
       openDays,

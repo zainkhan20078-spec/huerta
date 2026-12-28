@@ -22,6 +22,8 @@ export interface Today {
 /** What one shop is still expected to sell today, in grams per product; nothing when it is not selling. */
 export function stillToSell(products: readonly ForecastProductRow[], { date, events }: Today, shop: ShopFacts): Map<string, number> {
   if (!shop.selling) return new Map();
+  // It is selling, so what closes today in the calendar did not close it.
+  const inForce = events.filter((e) => e.event_date !== date || !e.shops_closed);
   const own = products.map((p) => ({ ...p, grams_sold_7d: shop.soldBefore.get(p.product_id) ?? 0, open_days_7d: shop.soldDays, current_stock_grams: 0 }));
-  return new Map(computeForecast(date, own, events).products.map((p) => [p.product_id, Math.max(0, p.expected_demand_grams - (shop.soldToday.get(p.product_id) ?? 0))]));
+  return new Map(computeForecast(date, own, inForce).products.map((p) => [p.product_id, Math.max(0, p.expected_demand_grams - (shop.soldToday.get(p.product_id) ?? 0))]));
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { adviceFor, gapsOf, type AdviceInputs } from "@/lib/forecast/advice";
+import { weeklyClosures } from "@/lib/closing-days";
 import type { CalendarEventRow, ForecastProductRow } from "@/lib/forecast/advisor";
 import { formatForecastMessage } from "@/lib/forecast/format";
 import { tillPartDays, type TillChange } from "@/lib/till-days";
@@ -196,6 +197,18 @@ describe("what is left at closing, shop by shop", () => {
     expect(atClosing(shop(20_000, 30_000, 0, { weekdays: [3] }), shop(20_000, 30_000))).toBe(40_000);
   });
 
+  it("counts on a shop that sells on a day off to go on selling, as Hoy and Cierre do", () => {
+    // 45 kg left at 11:00 and 15 of its 20 kg to go, whatever the settings, the owner or the calendar said of today.
+    const sells = shop(20_000, 45_000, 5_000);
+    expect(atClosing(sells)).toBe(30_000);
+    expect(atClosing({ ...sells, shut: [TODAY] })).toBe(30_000);
+    const rests = { ...sells, weekdays: [3] };
+    expect(atClosing(rests)).toBe(30_000);
+    // Nobody opens on Wednesdays: then the calendar closes the day as well.
+    expect(ask([rests], { events: weeklyClosures(reads([rests]).closingDays, TODAY, TODAY) }).stock).toBe(30_000);
+    expect(ask([sells], { events: [event({ event_name: "Navidad", shops_closed: true })] }).stock).toBe(30_000);
+  });
+
   it("averages each shop over its own days", () => {
     // The second rests on Sundays: 120 kg in 6 days are 20 a day, 140 in 7 for the two shops' one sum.
     const rests = shop(20_000, 50_000, 0, { weekdays: [0] });
@@ -340,6 +353,8 @@ it("buys nothing for a shop that does not open that very day, and for none when 
   expect(one.advice.counted.map((s) => s.name)).toEqual(["Tienda 1"]);
   // The mark is for its day: tomorrow it counts again.
   expect(ask([sells, { ...sells, shut: [TODAY] }], { time: "05:30" }).advice.counted).toHaveLength(2);
+  // It opened after all: its tickets say so.
+  expect(ask([sells, { ...sells, shut: [TODAY], soldToday: 2_000 }], { day: TODAY }).advice.counted).toHaveLength(2);
   // One rests on Wednesdays and the other does not open.
   const nobody: ShopStory[] = [{ ...sells, weekdays: [3] }, { ...sells, shut: [TODAY] }];
   expect(ask(nobody, today).advice.result).toMatchObject({ closed: { event_name: "No abrió" }, products: [] });

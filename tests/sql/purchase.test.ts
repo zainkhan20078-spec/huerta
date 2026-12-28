@@ -327,6 +327,8 @@ describe("the message and the screen say the same number at the same moment", ()
     const date = "2027-03-12";
     await undone(async (tx) => {
       const all = await both(date, undefined, tx);
+      // At half past four nobody has sold anything that day; with a ticket the mark would be refused.
+      for (const shop of [1, 2, 3]) await silence(tx, shop, date, date);
       await tx.query("insert into public.shop_closed_days (shop_id, day) values (2, $1)", [date]);
       const without = await both(date, undefined, tx);
       expectSameFigures(without);
@@ -420,17 +422,23 @@ describe("the list for tomorrow, read today", () => {
   it("expects of the shops together what the formula expects of today", async () => {
     // Monday 11 October: shop 1 rests on Tuesday and Wednesday and did not sell on them; shop 2 rests on Friday
     // and did, so it was open; shop 3 rests today.
-    const cases: Array<{ today: string; rests: Array<[number, number[]]> }> = [
+    const cases: Array<{ today: string; rests: Array<[number, number[]]>; sellsAllTheSame?: boolean }> = [
       { today: TODAY, rests: [] },
       { today: TODAY, rests: [[2, [5]]] },
+      { today: TODAY, rests: [[2, [5]]], sellsAllTheSame: true },
       { today: "2027-10-11", rests: [[1, [2, 3]], [2, [5]], [3, [1]]] },
     ];
-    for (const { today, rests } of cases) await undone(async (tx) => {
+    for (const { today, rests, sellsAllTheSame = false } of cases) await undone(async (tx) => {
       const client = supabaseOver(tx);
-      for (const [shop, weekdays] of rests) await tx.query("select public.set_shop_closed_weekdays($1, $2)", [shop, weekdays]);
+      const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+      for (const [shop, weekdays] of rests) {
+        await tx.query("select public.set_shop_closed_weekdays($1, $2)", [shop, weekdays]);
+        if (weekdays.includes(weekday) && !sellsAllTheSame) await silence(tx, shop, today, today);
+      }
       if (today === "2027-10-11") await silence(tx, 1, "2027-10-05", "2027-10-06");
       const read = await readAdvice(client, today, moment(today, "07:00"));
       const { result, shops } = adviceFor(read);
+      expect(shops.filter((s) => !s.opensThen).map((s) => s.id)).toEqual(sellsAllTheSame ? [] : rests.filter(([, weekdays]) => weekdays.includes(weekday)).map(([shop]) => shop));
       const together = new Map<string, number>();
       for (const shop of shops) {
         for (const [product, grams] of stillToSell(read.products, { date: today, events: read.calendar }, { ...shop, soldToday: new Map() })) together.set(product, (together.get(product) ?? 0) + grams);
