@@ -2,9 +2,10 @@ import { madridParts } from "./time";
 
 /**
  * The one rule for showing recorded stock as current stock (agreed rule R2): a product's stock
- * in a shop is current when every opening day since its first delivery there (later: since its
- * last shelf count) had sales per product. Otherwise goods may have left without a record, and
- * the screen says "s/d" instead of the ledger sum. The facts come from stock_currency().
+ * in a shop is current when every opening day since its stock is counted from (its first
+ * delivery there, or a later restart) had sales per product. Otherwise goods may have left
+ * without a record, and the screen says "s/d" instead of the ledger sum. The facts come from
+ * stock_currency(), which decides which empty days count (rule 2.2).
  *
  * The till is the only source of sales, so the day still running never counts against a shop
  * whose till is on. With the till off the shop's scale sells without a record from 06:00.
@@ -18,17 +19,23 @@ export interface ShopGaps {
   gapBefore: string | null;
   /** The asked day is one itself. */
   gapOnDay: boolean;
+  /** The shop's stock was restarted on the asked day ("Empezar de cero"). */
+  restarted?: boolean;
 }
 
-/** Stock at the start of the asked day. `since`: the product's first delivery to the shop. */
+/** Stock at the start of the asked day. `since`: the day the product's stock is counted from. */
 export function stockKnownAtStart(since: string | undefined, gaps: ShopGaps | undefined): boolean {
-  return !gaps || gaps.gapBefore === null || since === undefined || since > gaps.gapBefore;
+  if (!gaps || since === undefined) return true;
+  // What was there before a restart is exactly what is not known.
+  if (gaps.restarted) return false;
+  return gaps.gapBefore === null || since > gaps.gapBefore;
 }
 
 /** Stock at the end of the asked day; `running` when that day is today. */
 export function stockKnownAtEnd(since: string | undefined, gaps: ShopGaps | undefined, day: string, running: boolean): boolean {
-  if (!stockKnownAtStart(since, gaps)) return false;
-  return running || !gaps?.gapOnDay || since === undefined || since > day;
+  if (since === undefined) return true;
+  if (!gaps?.restarted && !stockKnownAtStart(since, gaps)) return false;
+  return running || !gaps?.gapOnDay || since > day;
 }
 
 /**
@@ -38,7 +45,7 @@ export function stockKnownAtEnd(since: string | undefined, gaps: ShopGaps | unde
 export function stockKnownNow(since: string | undefined, gaps: ShopGaps | undefined, today: { tillOn: boolean; opens: boolean; now: Date }): boolean {
   // Never delivered: there is none, whatever the till does.
   if (since === undefined) return true;
-  if (!stockKnownAtStart(since, gaps)) return false;
+  if (!gaps?.restarted && !stockKnownAtStart(since, gaps)) return false;
   return today.tillOn || !today.opens || madridParts(today.now).hour < SCALE_SELLS_FROM_HOUR;
 }
 
@@ -50,5 +57,5 @@ export function withGapDays(gaps: ShopGaps | undefined, days: Iterable<string>, 
     if (day === asked) gapOnDay = true;
     else if (day < asked && (gapBefore === null || day > gapBefore)) gapBefore = day;
   }
-  return { gapBefore, gapOnDay };
+  return { ...gaps, gapBefore, gapOnDay };
 }
