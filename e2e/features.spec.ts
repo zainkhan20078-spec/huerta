@@ -142,13 +142,14 @@ test("every till off: the open ticket is finished, waste and stock keep working,
 test("an owner screen switched off leaves the menu and the links, and the closing days stay within reach", async ({ owner }) => {
   await restoreDefaults(owner);
   const sections = owner.getByRole("navigation", { name: "Secciones del encargado" }).getByRole("link");
-  const closing = owner.getByRole("heading", { level: 2, name: /^Cierre del día · / });
+  const closing = owner.getByRole("heading", { level: 1, name: /^Cierre del / });
+  const toBuying = owner.getByRole("link", { name: /^Ver la compra de / });
   const buying = owner.getByRole("heading", { level: 2, name: /^Compra para mañana · / });
   const missing = owner.getByText("No existe esta pantalla");
   try {
     await owner.goto("/admin/cierre");
-    await expect(sections).toHaveText(["Resumen", "Descarga", "Cierre", "Funciones"]);
-    await expect(owner.getByRole("link", { name: "Compra para mañana" })).toBeVisible();
+    await expect(sections).toHaveText(["Resumen", "Descarga", "Cierre", "Compra", "Funciones"]);
+    await expect(toBuying).toBeVisible();
 
     // The buying screen off: the day close no longer leads there, and the closing days are still edited here.
     await switchAll(owner, "Compra para mañana", false);
@@ -158,7 +159,8 @@ test("an owner screen switched off leaves the menu and the links, and the closin
     await expect(missing).toBeVisible();
     await owner.goto("/admin/cierre");
     await expect(closing).toBeVisible();
-    await expect(owner.getByRole("link", { name: "Compra para mañana" })).toHaveCount(0);
+    await expect(toBuying).toHaveCount(0);
+    await expect(sections).toHaveText(["Resumen", "Descarga", "Cierre", "Funciones"]);
 
     // Both off: neither is offered.
     await switchAll(owner, "Cierre del día", false);
@@ -166,7 +168,7 @@ test("an owner screen switched off leaves the menu and the links, and the closin
     await owner.goto("/admin/cierre");
     await expect(missing).toBeVisible();
 
-    // Only the day close off: the buying screen, opened from it until now, gets its own section.
+    // Only the day close off: the buying screen keeps its own section.
     await switchAll(owner, "Compra para mañana", true);
     await expect(sections).toHaveText(["Resumen", "Descarga", "Compra", "Funciones"]);
     await sections.filter({ hasText: "Compra" }).click();

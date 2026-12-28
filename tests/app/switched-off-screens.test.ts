@@ -1,5 +1,7 @@
 import { Children, isValidElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { view } from "../support/day-close-view";
 import { asOwner, resetRequest } from "../support/session";
 
 /**
@@ -17,7 +19,8 @@ vi.mock("@/lib/supabase/server", () => ({
     from: () => ({ select: async () => ({ data: h.off.map((key) => ({ key, shop_id: null, enabled: false, baseline: false })), error: null }) }),
   }),
 }));
-vi.mock("@/lib/day-close/data", () => ({ loadDayClose: async () => ({ closingDaysUnset: true }) }));
+// A day whose shops have no closing days set and with something sold out: one notice leads to each screen.
+vi.mock("@/lib/day-close/data", () => ({ loadDayClose: async () => view({ closingDays: [{ id: 1, name: "Delicias", weekdays: null }] }) }));
 vi.mock("@/lib/purchase/data", () => ({
   loadPurchase: async () => ({ closed: null, rows: [], calendar: [], closingDays: [{ id: 1, name: "Tienda 1", weekdays: null }], nextOpenDay: null }),
 }));
@@ -25,8 +28,13 @@ vi.mock("@/lib/purchase/data", () => ({
 const { default: DayClosePage } = await import("@/app/admin/cierre/page");
 const { default: PurchasePage } = await import("@/app/admin/compra/page");
 
-const dayClose = () => DayClosePage({ searchParams: Promise.resolve({}) });
+const dayClose = async () => hrefs(renderToStaticMarkup(await DayClosePage({ searchParams: Promise.resolve({}) })));
 const purchase = () => PurchasePage({ searchParams: Promise.resolve({}) });
+
+/** Where the links of a rendered page go. */
+function hrefs(html: string): string[] {
+  return [...html.matchAll(/ href="([^"]+)"/g)].map((m) => m[1].replaceAll("&amp;", "&"));
+}
 
 /** Where the links of a page's tree go, those inside a notice's action included (components are not rendered). */
 function links(node: ReactNode): string[] {
@@ -46,12 +54,14 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("links between owner screens that can be switched off", () => {
   it("leads from the day close to the buying screen only while that one is on", async () => {
-    expect(links(await dayClose())).toContain("/admin/compra");
+    const buying = (all: string[]) => all.filter((href) => href.startsWith("/admin/compra"));
+    // The next step, and what sold out.
+    expect(buying(await dayClose())).toHaveLength(2);
     h.off = ["tomorrow_buying"];
-    expect(links(await dayClose())).not.toContain("/admin/compra");
+    expect(buying(await dayClose())).toEqual([]);
   });
 
   it("sends both screens to Funciones for the closing days, which is always there", async () => {
-    for (const page of [await dayClose(), await purchase()]) expect(links(page)).toContain("/admin/ajustes#cierre-semanal");
+    for (const all of [await dayClose(), links(await purchase())]) expect(all).toContain("/admin/ajustes#cierre-semanal");
   });
 });

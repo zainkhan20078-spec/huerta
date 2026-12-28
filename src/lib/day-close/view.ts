@@ -102,7 +102,8 @@ export function filterProducts(products: readonly DayCloseProduct[], filter: Tab
     (p) =>
       (filter.scope === "all" || hasActivity(p.shops[filter.scope]) || p.gaps.some((g) => g.shopIndex === filter.scope)) &&
       (filter.category === "all" || p.category === filter.category) &&
-      (needle === "" || searchText(p.name).includes(needle)) &&
+      // "verdura" finds the category, as the name does.
+      (needle === "" || searchText(p.name).includes(needle) || searchText(p.category).startsWith(needle)) &&
       (!filter.onlyIssues || hasIssue(p, filter.scope)),
   );
 }

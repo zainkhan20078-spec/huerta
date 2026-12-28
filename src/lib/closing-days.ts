@@ -11,6 +11,9 @@ export interface ShopClosingDays {
   weekdays: number[] | null;
 }
 
+/** Where the owner sets them (ClosingDaysSettings in "Funciones"). */
+export const CLOSING_DAYS_HREF = "/admin/ajustes#cierre-semanal";
+
 /** The names and marker of the rows v_calendar_events adds for days every shop closes. */
 export const WEEKLY_CLOSURE_NAME = "Cierre semanal";
 const WEEKLY_CLOSURE_ID = "00000000-0000-0000-0000-000000000000";

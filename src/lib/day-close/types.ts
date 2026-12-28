@@ -171,6 +171,8 @@ export interface MoneyGap {
 
 export interface DayCloseView {
   day: string;
+  /** The day is today: a shop without a sale has sold nothing yet, it is not missing data. */
+  openDay: boolean;
   shops: DayCloseShop[];
   summary: { shops: ShopSummary[]; total: ShopSummary };
   products: DayCloseProduct[];
@@ -179,7 +181,7 @@ export interface DayCloseView {
   offList: OffListSale[];
   unpublished: UnpublishedDelivery[];
   /** Tickets that reached the server after the closing report's time; laterDay = after midnight. */
-  lateSales: { tickets: number; totalCents: number; laterDayTickets: number };
+  lateSales: { tickets: number; totalCents: number; laterDayTickets: number; shopIndexes: number[] };
   checks: {
     /** Unbalanced when any shop with sales data is; else unchecked when a shop lacks it. */
     verdict: Verdict;

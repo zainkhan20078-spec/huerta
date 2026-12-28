@@ -3,6 +3,9 @@ import { addDays, formatDateMadrid, madridParts, weekdayOf, WEEKDAY_NAMES_ES } f
 
 /** The ?dia= parameter of /admin/cierre: a Madrid day up to today. */
 
+/** Here and not in a "use client" file, whose values a server component cannot read. */
+export const DAY_CLOSE_PATH = "/admin/cierre";
+
 /** Before this Madrid hour the screen opens on yesterday: the evening's close is still the one to read (R9). */
 export const YESTERDAY_UNTIL_HOUR = 6;
 
