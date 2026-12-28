@@ -1,5 +1,5 @@
-// Nuez pelada: two shelled halves, large and brown, each with its two lobes and deep winding
-// folds, so it is never mistaken for the walnuts still in their shell.
+// Nuez pelada: two shelled halves, golden brown with a paler inner edge, each with its two
+// lobes and fine winding folds, so it is never mistaken for the walnuts still in their shell.
 import { INK } from "../lib/inks.mjs";
 import { ink, inside } from "../lib/print.mjs";
 import { brush, place, smooth } from "../lib/shapes.mjs";
@@ -24,7 +24,7 @@ const FOLDS = [
 ];
 
 const art = {
-  ground: INK.lavanda,
+  ground: INK.petroleo,
   draw(r) {
     return [half(r, "a", [566, 190], -20, 1.24), half(r, "b", [692, 462], 34, 0.96)].join("");
   },
@@ -43,24 +43,26 @@ function half(r, id, at, rot, scale) {
     for (const fold of FOLDS) {
       const line = P(flip(fold, side));
       // the light catches the ridge just above and left of each fold
-      lip += brush(line.map(([x, y]) => [x - 7 * scale, y - 8 * scale]), (t) => 11 * scale * Math.sin(Math.PI * t) + 0.8, 30);
-      crease += brush(line, (t) => (5 + 12 * Math.sin(Math.PI * t)) * scale, 30);
+      lip += brush(line.map(([x, y]) => [x - 5 * scale, y - 6 * scale]), (t) => 7 * scale * Math.sin(Math.PI * t) + 0.6, 30);
+      crease += brush(line, (t) => (2.6 + 4.6 * Math.sin(Math.PI * t)) * scale, 30);
     }
+    // the edge that faced the other half is paler, where the skin is thinnest
+    const inner = brush(P(flip([[26, -100], [34, -64], [22, -34], [18, 0], [24, 32], [34, 62], [30, 96]], side)), (t) => 11 * scale * Math.sin(Math.PI * (0.1 + t * 0.8)), 40);
     return [
-      ink(shape, INK.nogal),
+      ink(shape, INK.cuero),
       inside(
         `${id}-${side > 0 ? "r" : "l"}`,
         shape,
-        ink(outline(side, -7, -9, 0.95), INK.siena) + ink(outline(side, -22, -24, 0.8), INK.cuero) + ink(lip, INK.arcilla) + ink(crease, INK.nogal),
+        ink(outline(side, -7, -9, 0.95), INK.canela) + ink(outline(side, -22, -24, 0.8), INK.arcilla) + ink(inner, INK.paja) + ink(lip, INK.paja) + ink(crease, INK.siena),
       ),
     ].join("");
   };
   return [
     ink(outline(1, 12, 18) + outline(-1, 12, 18), INK.key, 'opacity="0.34"'),
     // the narrow bridge that holds the two lobes; above and below it the ground shows through
-    ink(smooth(P([[-20, -30], [0, -40], [20, -30], [18, 30], [0, 40], [-18, 30]])), INK.siena),
+    ink(smooth(P([[-20, -30], [0, -40], [20, -30], [18, 30], [0, 40], [-18, 30]])), INK.cuero),
     lobe(1),
     lobe(-1),
-    ink(brush(P([[-22, -8], [0, 2], [22, -8]]), [11 * scale, 11 * scale], 12), INK.nogal),
+    ink(brush(P([[-22, -8], [0, 2], [22, -8]]), [6 * scale, 6 * scale], 12), INK.siena),
   ].join("");
 }

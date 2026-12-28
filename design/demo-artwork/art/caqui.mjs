@@ -13,7 +13,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.indigo,
+  ground: INK.vino,
   draw(r) {
     const at = [530, 238];
     return [

@@ -10,7 +10,7 @@ const OLIVE = [
 ];
 
 const art = {
-  ground: INK.rosa,
+  ground: INK.turquesa,
   draw(r) {
     const stalks = [
       [[560, 82], [520, 118], [486, 156]],

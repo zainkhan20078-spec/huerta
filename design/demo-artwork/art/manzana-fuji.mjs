@@ -13,7 +13,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.salvia,
+  ground: INK.cielo,
   draw(r) {
     const at = [538, 212];
     const P = frame(at, -5);

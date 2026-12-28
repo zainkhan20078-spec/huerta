@@ -11,7 +11,7 @@ A Spanish crate label: one flat ground, one big piece of produce, a few inks, pr
 ## Ink
 - Colours come from `lib/inks.mjs` only. New ink: append it on its own line at the end.
 - One flat ground per picture. Never near-black (the price card is #1F2623).
-- **Tiles that touch never share a ground.** The till sorts by name, has tabs by category, hides out-of-season products and fits 2 to 8 columns, so a new product has many possible neighbours: check every month's order, not only the full list.
+- **Tiles that touch never share a ground.** The till sorts by name, has tabs by category (with one combined "Secos y otros"), hides out-of-season products and fits 2 to 8 columns, so a new product has many possible neighbours: check every month's order, not only the full list.
 - No green produce on a green ground and no red on red, even if the edge just separates.
 - **Never a yellow or amber ground, or anything near one** (oro, paja, limon, ocre, arcilla, cream, canela, cuero, naranja, oliva, lima, brote): yellow means OFERTA and nothing else. `print()` refuses such a ground. Those inks are still for the produce itself.
 - Choose the ground by brightness first: subject and ground must still separate in greyscale (sold-out tiles are grey). Orange on lilac failed; orange on pale lavender passed.
@@ -54,6 +54,8 @@ In this order, and never by colour alone:
 - Rhizome fingers spread evenly round a centre: a starfish. A lumpy tuber with a stalk stub and toes: a paw.
 - A clean yellow ring on a cut potato: a boiled egg.
 - An oval patch of yellow on a red fruit: a window cut into mango flesh. Light on a round fruit is a slim crescent.
+- Pointed, curved, striped pods: chillies or peppers. Green beans are long, straight, even and matt.
+- Dark brown walnut kernels: chocolate. Keep them golden with fine folds.
 - Thin blades tied with a band: chives. Lines down a white bulb: garlic. Freckled beans with no dark edge: one speckled mass.
 
 ## Files and checks

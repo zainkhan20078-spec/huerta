@@ -8,7 +8,7 @@ import { brush, dots, oval, place, smooth } from "../lib/shapes.mjs";
 const NUT = [[0, -66, 1], [30, -52], [58, -20], [64, 16], [48, 46], [18, 60], [-18, 60], [-48, 46], [-64, 16], [-58, -20], [-30, -52]];
 
 const art = {
-  ground: INK.salvia,
+  ground: INK.violeta,
   draw(r) {
     // hazel leaves are broad, round and toothed, with a short sharp tip
     const hazel = (t) => 96 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(t, 0.62))), 0.6);

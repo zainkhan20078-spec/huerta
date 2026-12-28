@@ -8,7 +8,7 @@ const BUTT = [698, 566];
 const SIZE = 1.14;
 
 const art = {
-  ground: INK.rosa,
+  ground: INK.ladrillo,
   draw(r) {
     // Drawn upright about the butt, then tipped over to the left.
     // [tip x, tip y, bow, half width, blade, shade, rib]

@@ -5,7 +5,7 @@ import { clayDish } from "../lib/pantry.mjs";
 import { kidney } from "../lib/pulses.mjs";
 
 const art = {
-  ground: INK.turquesa,
+  ground: INK.granate,
   draw(r) {
     const pinta = { skin: INK.rosa, lit: INK.cream, scar: INK.canela, speckle: INK.carmin, freckles: [22, 12], edge: INK.nogal };
     const dish = clayDish(r, 590, 262, 216, 122);

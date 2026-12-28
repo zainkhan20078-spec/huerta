@@ -7,7 +7,7 @@ import { brush, dots, place, smooth } from "../lib/shapes.mjs";
 const SEED = [[0, -66, 1], [24, -44], [40, -6], [38, 32], [22, 56], [0, 62], [-22, 56], [-38, 32], [-40, -6], [-24, -44]];
 
 const art = {
-  ground: INK.granate,
+  ground: INK.violeta,
   draw(r) {
     const seeds = [[470, 246, -36, 1.08, 0], [560, 330, 14, 1.12, 1], [662, 296, 62, 1.02, 0], [756, 372, -20, 1.04, 0], [624, 418, -72, 1.1, 0], [500, 384, 40, 0.98, 1], [722, 492, 24, 1.04, 0], [380, 168, 66, 0.86, 0], [570, 510, -14, 0.94, 1]];
     return [wedge(r), ...seeds.map(([x, y, rot, s, green], i) => seed(r, i, [x, y], rot, s, green))].join("");

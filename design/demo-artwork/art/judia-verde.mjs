@@ -1,64 +1,87 @@
-// Judía verde: round green pods lying loosely crossed, one split to show its small slim beans.
-// Narrower and more uniform than the flat, striped judía perona.
+// Judía verde: a loose handful of long, slim, straight beans of even thickness, each with its
+// little stalk end and fine tail, matt green; one snapped in two shows the pale flesh and seeds.
+// No stripes or gloss, which belong to the peppers, and no flat wide pods, which are perona.
 import { INK } from "../lib/inks.mjs";
-import { podShape, podStalk } from "../lib/pods.mjs";
 import { ink, inside } from "../lib/print.mjs";
-import { brush, oval, smooth } from "../lib/shapes.mjs";
+import { brush, oval, smooth, spine } from "../lib/shapes.mjs";
+
+const WIDTH_OF_BEAN = 35;
 
 const art = {
   ground: INK.ciruela,
   draw(r) {
-    // [stalk end, bend, tip, tone]  lowest first
-    const pods = [
-      [[452, 58], [556, 214], [700, 318], 1],
-      [[590, -4], [660, 176], [818, 300], 0],
-      [[452, 262], [600, 168], [826, 116], 2],
-      [[500, 6], [608, 112], [612, 330], 0],
-      [[722, 4], [806, 154], [736, 392], 1],
-      [[392, 168], [556, 74], [756, 44], 2],
+    // [stalk end, tail end, bow, tone]  lowest first; most run one way, two lie across them
+    const beans = [
+      [[380, 236], [724, 372], -12, 0],
+      [[448, 84], [806, 352], 10, 1],
+      [[790, 62], [520, 352], 8, 0],
+      [[566, -6], [848, 280], -8, 0],
+      [[402, 146], [752, 340], 8, 1],
+      [[540, 46], [702, 408], -10, 0],
+      [[478, 20], [820, 260], 12, 0],
+      [[826, 128], [470, 260], -10, 1],
+      [[412, 58], [754, 204], 12, 0],
+      [[446, 40], [662, 366], 6, 1],
+      [[622, 44], [786, 412], -8, 0],
     ];
-    const tones = [[INK.hoja, INK.lima, INK.verde], [INK.olivo, INK.pera, INK.verde], [INK.verde, INK.hoja, INK.bosque]];
-    return [...pods.map((p, i) => pod(r, `pod${i}`, p.slice(0, 3), tones[p[3]])), split(r, [[512, 494], [648, 456], [808, 440]])].join("");
+    const tones = [[INK.hoja, INK.verde], [INK.olivo, INK.verde]];
+    return [
+      ...beans.map(([a, b, bow, tone], i) => bean(r, `bean${i}`, a, b, bow, tones[tone])),
+      // the snapped one: two halves just parted, their broken ends showing the inside
+      half(r, "snap-a", [[524, 528], [578, 488], [652, 478]]),
+      half(r, "snap-b", [[838, 424], [784, 478], [716, 530]]),
+    ].join("");
   },
 };
 
 export default art;
 
-function tail(pod) {
-  const end = pod.at(1);
-  return brush([[end.x - end.tx * 8, end.y - end.ty * 8], [end.x + end.tx * 24, end.y + end.ty * 24], [end.x + end.tx * 34 - end.ty * 18, end.y + end.ty * 34 + end.tx * 18]], [9, 2.4], 12);
+/** Even all along: full width almost to the ends, then a short draw to the tail. */
+const thickness = (t) => WIDTH_OF_BEAN * (t < 0.05 ? 0.66 + t * 6.8 : t > 0.9 ? 0.25 + (1 - t) * 7.5 : 1);
+
+function stalk([x, y], [dx, dy]) {
+  const back = (d, s = 0) => [x - dx * d - dy * s, y - dy * d + dx * s];
+  return ink(brush([back(-4), back(14, 3), back(24, 10)], [9, 6], 10), INK.olivo) + ink(brush([back(-8), back(4)], [20, 17], 4), INK.olivo);
 }
 
-function pod(r, id, line, [fill, lit, shade]) {
-  const jit = () => (r() - 0.5) * 16;
-  const curve = [line[0], [line[1][0] + jit(), line[1][1] + jit()], line[2]];
-  const shape = podShape(curve, 54, { bumps: 6, depth: 0.2, tipStart: 0.1, tipEnd: 0.2 });
+function bean(r, id, a, b, bow, [fill, shade]) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const [ux, uy] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+  const mid = [(a[0] + b[0]) / 2 - uy * bow + (r() - 0.5) * 6, (a[1] + b[1]) / 2 + ux * bow + (r() - 0.5) * 6];
+  const line = [a, mid, b];
+  const body = brush(line, thickness, 60);
+  // the side turned away from the light: always the lower right of the two
+  const down = ux - uy > 0 ? 1 : -1;
+  const under = line.map(([x, y]) => [x - uy * 9 * down, y + ux * 9 * down]);
+  const tail = brush([[b[0] - ux * 4, b[1] - uy * 4], [b[0] + ux * 18, b[1] + uy * 18], [b[0] + ux * 26 - uy * 12, b[1] + uy * 26 + ux * 12]], [7, 2], 12);
   return [
-    ink(podShape(curve.map(([x, y]) => [x + 9, y + 14]), 54).d, INK.key, 'opacity="0.36"'),
-    ink(shape.d, fill),
-    inside(id, shape.d, ink(shape.band(-0.42, 17), lit) + ink(shape.band(0.62, 20), shade)),
-    ink(tail(shape), fill),
-    podStalk(shape, INK.olivo, 0.7),
+    ink(brush(line.map(([x, y]) => [x + 8, y + 13]), thickness, 60), INK.key, 'opacity="0.38"'),
+    ink(body, fill),
+    inside(id, body, ink(brush(under, () => 16, 40), shade)),
+    ink(tail, fill),
+    stalk(a, [ux, uy]),
   ].join("");
 }
 
-/** Opened along the seam: a pale lining and a row of small slim beans lying end to end. */
-function split(r, line) {
-  const outer = podShape(line, 84, { tipStart: 0.14, tipEnd: 0.18 });
-  const inner = podShape(line.map(([x, y]) => [x, y - 3]), 50, { tipStart: 0.2, tipEnd: 0.22 });
-  let beans = "";
-  for (let i = 0; i < 5; i++) {
-    const p = inner.at(0.17 + i * 0.165);
-    const rot = (Math.atan2(p.ty, p.tx) * 180) / Math.PI;
-    beans += ink(smooth(oval(p.x + 2, p.y + 3, 25, 13, { count: 9, rot, r })), INK.verde) + ink(smooth(oval(p.x, p.y, 23, 12, { count: 9, rot, r })), INK.brote);
-  }
+/** Half a bean, snapped: a long slanting break shows pale flesh and a row of tiny seeds. */
+function half(r, id, line) {
+  const w = WIDTH_OF_BEAN * 1.44;
+  const points = spine(line, 30);
+  const end = points[30];
+  const body = brush(line, (t) => (t < 0.08 ? w * (0.66 + t * 4.25) : w), 40);
+  const at = (along, across) => [end.x + end.tx * along - end.ty * across, end.y + end.ty * along + end.tx * across];
+  // the break runs on the slant, ragged at its end
+  const face = (f) => smooth([at(-48 * f, 0), at(-30 * f, -w * 0.32 * f), at(-2 * f, -w * 0.43 * f), [...at(9 * f, -w * 0.25 * f), 1], at(1 * f, -w * 0.11 * f), [...at(12 * f, w * 0.03 * f), 1], at(2 * f, w * 0.16 * f), [...at(10 * f, w * 0.3 * f), 1], at(-8 * f, w * 0.42 * f), at(-33 * f, w * 0.29 * f)]);
+  const angle = (Math.atan2(end.ty, end.tx) * 180) / Math.PI;
+  const seeds = [[-30, -2], [-17, 3], [-5, -2]].map(([d, across]) => smooth(oval(...at(d, across), 5, 4, { count: 7, rot: angle, r }))).join("");
+  const down = end.tx - end.ty > 0 ? 1 : -1;
   return [
-    ink(podShape(line.map(([x, y]) => [x + 10, y + 16]), 84).d, INK.key, 'opacity="0.36"'),
-    ink(outer.d, INK.hoja),
-    inside("split", outer.d, ink(outer.band(0.66, 22), INK.verde) + ink(outer.band(-0.7, 14), INK.lima)),
-    ink(inner.d, INK.lima),
-    beans,
-    ink(tail(outer), INK.hoja),
-    podStalk(outer, INK.olivo, 1),
+    ink(brush(line.map(([x, y]) => [x + 8, y + 14]), () => w, 40), INK.key, 'opacity="0.38"'),
+    ink(body, INK.hoja),
+    inside(id, body, ink(brush(line.map(([x, y]) => [x - end.ty * 13 * down, y + end.tx * 13 * down]), () => 22, 30), INK.verde)),
+    stalk(line[0], [points[1].tx, points[1].ty]),
+    ink(face(1.12), INK.salvia),
+    ink(face(0.86), INK.brote),
+    ink(seeds, INK.olivo),
   ].join("");
 }
