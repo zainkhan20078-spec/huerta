@@ -12,7 +12,7 @@ const BODY = [
 ];
 
 const art = {
-  ground: INK.lavanda,
+  ground: INK.cream,
   draw(r) {
     const at = [556, 228];
     return [

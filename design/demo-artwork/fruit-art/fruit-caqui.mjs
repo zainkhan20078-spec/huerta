@@ -15,8 +15,9 @@ const art = {
   ground: INK.indigo,
   draw(r) {
     return [
+      `<g transform="translate(-48 0)">`,
       // the branch, bare and crooked
-      stroke([[856, 20], [752, 62], [660, 54], [560, 76], [468, 50], [400, -10]], [36, 12], INK.siena),
+      stroke([[904, 8], [752, 62], [660, 54], [560, 76], [468, 50], [400, -10]], [36, 12], INK.siena),
       stroke([[752, 60], [722, 18], [728, -24]], [18, 8], INK.siena),
       stroke([[560, 74], [548, 28], [516, -6]], [13, 6], INK.siena),
       autumn([[700, 58], [764, 108], [820, 120], [866, 94]], 40, INK.ocre, INK.cuero),
@@ -25,7 +26,8 @@ const art = {
       stroke([[732, 62], [748, 84], [756, 104]], [18, 14], INK.nogal),
       persimmon(r, "a", [578, 234], 7, 1.12),
       persimmon(r, "b", [762, 208], -10, 0.94),
-      split(r, [682, 462], 24, 0.92),
+      split(r, [678, 466], 22, 0.96),
+      "</g>",
     ].join("");
   },
 };
@@ -61,7 +63,6 @@ function persimmon(r, id, at, rot, scale) {
       // the glow of a fruit ripe to the point of being clear
       ink(P.d([[-30, -86], [20, -40], [16, 40], [-22, 92], [-66, 50], [-90, -20], [-78, -66]]), INK.naranja),
       ink(glint(r, at[0], at[1], 122 * scale, 132 * scale, { from: 168, to: 248, at: 0.76, count: 46, size: 5.4, rot }), INK.paja),
-      ink(disc(r, ...P.point(-58, -46), 9 * scale, 17 * scale, { rot: rot + 34 }), INK.paper),
     ].join("")),
     calyx(r, P, scale),
     ink(disc(r, ...P.point(0, 154), 5.5), INK.nogal),
@@ -79,6 +80,6 @@ function split(r, at, rot, scale) {
     ink(face, INK.naranja),
     inside("caqui-split", face, ink(lobe(1) + lobe(-1), INK.teja) + stroke(P([[0, -92], [-3, 0], [0, 128]]), [13, 4], INK.paja)),
     ink(pip(...P.point(-40, -8), 46 * scale, 25 * scale, rot - 16) + pip(...P.point(40, -6), 46 * scale, 25 * scale, rot + 16) + pip(...P.point(-30, 46), 38 * scale, 21 * scale, rot - 28), INK.nogal),
-    calyx(r, P, scale * 0.9),
+    calyx(r, P, scale * 0.66),
   ].join("");
 }

@@ -36,8 +36,8 @@ function apple(r, id, at, rot, scale) {
     mould(`gala-${id}`, BODY, { at, rot, scale, shade: INK.teja, lit: INK.paja, f: 0.93 }, [
       // the flushed cheek, still streaked with the yellow under it
       ink(P.d(oval(58, -30, 138, 160, { count: 13, jitter: 0.1, r })), INK.coral, 'opacity="0.85"'),
-      ink(stripes(r, P, { count: 34, rx: 172, top: -166, bottom: 184, width: [2, 8], span: [0.25, 0.8] }), INK.rojo),
-      ink(stripes(r, P, { count: 16, rx: 160, top: -166, bottom: 184, width: [2, 6], span: [0.2, 0.6] }), INK.teja),
+      ink(stripes(r, P, { count: 34, rx: 172, top: -166, bottom: 184, width: [4, 9], span: [0.25, 0.8] }), INK.rojo),
+      ink(stripes(r, P, { count: 16, rx: 160, top: -166, bottom: 184, width: [4, 7], span: [0.2, 0.6] }), INK.teja),
       ink(dots(r, 80, box, [1.8, 3]), INK.paja),
       ink(glint(r, at[0], at[1], 172 * scale, 170 * scale, { from: 188, to: 262, at: 0.77, count: 56, rot }), INK.paper),
       ink(P.d([[-52, -178], [-18, -146], [24, -146], [58, -180], [18, -164], [-14, -166]]), INK.teja),

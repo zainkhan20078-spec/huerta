@@ -37,7 +37,7 @@ function breva(r, id, at, rot, scale) {
         const [mx, my] = P.point(0, -58);
         return Math.max(0, 1 - Math.hypot(x - mx, y - my) / (66 * scale));
       }), INK.olivo),
-      ink(ribs, INK.lila, 'opacity="0.6"'),
+      ink(ribs, INK.lila, 'opacity="0.45"'),
       ink(dots(r, 70, box, [1.5, 2.6]), INK.brote),
     ].join("")),
     stroke(P([[0, -180], [2, -202], [18, -218]]), [22, 15], INK.olivo),

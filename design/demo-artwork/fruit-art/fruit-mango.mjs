@@ -33,17 +33,18 @@ function whole(r, at, rot) {
   const [cx, cy] = P.point(70, -76);
   return mould("mango", BODY, { at, rot, scale: 1.04, shade: INK.granate, lit: INK.naranja, f: 0.93, dx: -15, dy: -14 }, [
     // green at the foot, gold through the middle, red flushing in from the shoulder
-    ink(P.d(oval(-86, 74, 104, 130, { count: 15, rot: 30, jitter: 0.08, r })), INK.oro),
-    ink(dots(r, 620, box, [2.6, 5], (x, y) => {
-      const [gx, gy] = P.point(-112, 116);
-      return Math.pow(Math.max(0, 1 - Math.hypot(x - gx, y - gy) / 190), 0.9);
+    ink(P.d(oval(-70, 62, 112, 134, { count: 15, rot: 30, jitter: 0.05, r })), INK.oro),
+    ink(P.d(oval(-104, 108, 78, 96, { count: 13, rot: 36, jitter: 0.08, r })), INK.oliva),
+    ink(dots(r, 70, box, [2.2, 4], (x, y) => {
+      const [gx, gy] = P.point(-104, 108);
+      const d = Math.hypot(x - gx, y - gy) / 92;
+      return d > 0.9 && d < 1.24 ? 1 : 0;
     }), INK.oliva),
-    ink(P.d(oval(-128, 122, 52, 72, { count: 13, rot: 36, jitter: 0.1, r })), INK.oliva),
-    ink(P.d(oval(78, -62, 124, 134, { count: 17, rot: -20, jitter: 0.07, r })), INK.rojo),
-    ink(P.d(oval(104, -74, 70, 92, { count: 13, rot: -20, jitter: 0.1, r })), INK.carmin),
-    ink(dots(r, 420, box, [2, 4.6], (x, y) => {
-      const d = Math.hypot(x - cx, (y - cy) * 0.9) / 170;
-      return d > 0.6 ? Math.pow(Math.max(0, 1.36 - d), 0.7) : 0;
+    ink(P.d(oval(78, -62, 128, 138, { count: 17, rot: -20, jitter: 0.05, r })), INK.rojo),
+    ink(P.d(oval(104, -74, 72, 94, { count: 13, rot: -20, jitter: 0.08, r })), INK.carmin),
+    ink(dots(r, 150, box, [2.2, 4.4], (x, y) => {
+      const d = Math.hypot(x - cx, (y - cy) * 0.9) / 140;
+      return d > 0.9 && d < 1.3 ? 1 : 0;
     }), INK.rojo),
     // the pale pinpricks of a mango skin
     ink(dots(r, 130, box, [1.5, 2.8]), INK.paja),

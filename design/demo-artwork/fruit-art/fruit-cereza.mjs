@@ -44,7 +44,6 @@ function cherry(r, id, at, rot, scale) {
   return [
     mould(`cherry-${id}`, BODY, { at, rot, scale, shade: INK.granate, lit: INK.rojo, f: 0.9 }, [
       ink(glint(r, at[0], at[1], 84 * scale, 78 * scale, { from: 178, to: 256, at: 0.68, count: 26, size: 5.6 }), INK.rosa),
-      ink(disc(r, at[0] - 30 * scale, at[1] - 34 * scale, 8 * scale, 11 * scale, { rot: 38 }), INK.paper),
     ].join("")),
     ink(smooth(P([[-22, -62], [0, -52], [22, -62], [2, -70]])), INK.vino),
   ].join("");

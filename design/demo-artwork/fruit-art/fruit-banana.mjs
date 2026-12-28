@@ -8,7 +8,7 @@ import { stroke, swell } from "../fruit-kit.mjs";
 const art = {
   ground: INK.cobalto,
   draw(r) {
-    return `<g transform="translate(-34 0)">${whole(r)}${peeled(r)}</g>`;
+    return `<g transform="translate(-88 0)">${whole(r)}${peeled(r)}</g>`;
   },
 };
 
@@ -43,7 +43,7 @@ function whole(r) {
 function peeled(r) {
   // the skin still on: from the stalk at the foot up to where the peel parts
   const skin = bar([[786, 640], [736, 532], [682, 432], [632, 336]], (t) => 70 * Math.min(1, 0.6 + t * 1.6));
-  const flesh = bar([[668, 402], [606, 292], [530, 192], [436, 104]], (t) => 56 * Math.min(1, 0.24 + (1 - t) * 3) * (t < 0.1 ? 0.9 + t : 1));
+  const flesh = bar([[668, 402], [606, 292], [530, 192], [436, 104]], (t) => 68 * Math.min(1, 0.3 + (1 - t) * 2.8) * (t < 0.1 ? 0.9 + t : 1));
 
   // each flap: its outline, then the pale inside that shows as it falls open
   const petal = (outer, inner, i) => [ink(smooth(outer), INK.oro), ink(smooth(outer.map(([x, y, c]) => [x - 4, y - 5, c])), INK.limon), ink(smooth(inner), i ? INK.cream : INK.paja)].join("");

@@ -29,10 +29,9 @@ function disc3q(r, cx, cy) {
     // the thickness of the fruit under its top
     ink(smooth(oval(cx + 8, cy + 36, 206, 146, { count: 14, jitter: 0.012, r })), INK.cuero),
     mould("paraguayo", top, { at: [cx, cy], shade: INK.arcilla, lit: INK.paja, f: 0.93, dx: -12, dy: -10 }, [
-      ink(smooth(oval(cx + 100, cy + 26, 96, 100, { count: 15, jitter: 0.2, r })), INK.coral),
-      ink(smooth(oval(cx + 130, cy + 34, 54, 72, { count: 13, jitter: 0.26, r })), INK.carmin, 'opacity="0.85"'),
-      ink(dots(r, 90, box, [2, 3.6], (x, y) => Math.max(0, 1 - Math.hypot(x - cx + 112, (y - cy - 56) * 1.3) / 80)), INK.rosa),
-      ink(dots(r, 320, box, [1.8, 3.8], (x, y) => flush(x, y) * (flush(x, y) < 0.62 ? 1 : 0.2)), INK.coral),
+      ink(smooth(oval(cx + 108, cy + 24, 110, 106, { count: 15, jitter: 0.07, r })), INK.coral, 'opacity="0.9"'),
+      ink(smooth(oval(cx + 138, cy + 34, 66, 76, { count: 13, jitter: 0.1, r })), INK.carmin, 'opacity="0.65"'),
+      ink(dots(r, 280, box, [1.8, 3.8], (x, y) => flush(x, y) * (flush(x, y) < 0.5 ? 1 : 0)), INK.coral),
       ink(dots(r, 200, box, [1.5, 2.4]), INK.cream),
       // the seam running from the eye over the edge
       ink(swell([[cx - 8, cy - 4], [cx - 36, cy + 62], [cx - 34, cy + 156]], 14), INK.cuero),
