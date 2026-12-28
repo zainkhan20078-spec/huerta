@@ -10,7 +10,7 @@ import { downloadTextFile } from "@/lib/client/download";
 import { purchaseCsv, purchaseFileName } from "@/lib/purchase/csv";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { countOf, purchaseGroups, type PurchaseList } from "@/lib/purchase/view";
-import { asUsual, basisSentence, coverSentences, dateLine, hasNoSales, orderSum, purchaseTitle, purchaseWarnings, statusSentence } from "@/lib/purchase/words";
+import { asUsual, basisSentence, countedCaption, coverSentences, dateLine, hasNoSales, NOTHING_TO_BUY, orderSum, purchaseTitle, purchaseWarnings, statusSentence } from "@/lib/purchase/words";
 import { RefreshButton } from "../RefreshButton";
 import { ScreenHead } from "../ScreenHead";
 import { SearchField } from "../SearchField";
@@ -45,6 +45,9 @@ export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView;
   // The first row until one is chosen, and again when the chosen one is filtered out.
   const selected = shown.find((r) => r.id === chosen) ?? shown[0];
   const inDialog = rows.find((r) => r.id === opened);
+  const searching = query.trim() !== "";
+  const emptyText =
+    rows.length === 0 ? "Todavía no hay ventas ni pedidos habituales con los que calcular la compra." : searching ? "Ningún producto con ese nombre." : list === "order" ? NOTHING_TO_BUY : "Ningún producto cambia.";
   const warnings = [...(problem === null ? [] : [{ text: problem }]), ...purchaseWarnings(view)];
   const status = noSales ? NO_SALES : statusSentence(view);
 
@@ -92,7 +95,7 @@ export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView;
         {rows.length > 0 && (
           <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3 min-[68.75rem]:gap-x-10">
             <OrderSum sum={orderSum(rows, view.day)} />
-            <CountedDays days={view.countedDays} bought={view.day} today={view.today} className="max-w-[30rem] min-w-[23rem] flex-1" />
+            <CountedDays days={view.countedDays} bought={view.day} today={view.today} caption={countedCaption(view)} className="max-w-[30rem] min-w-[23rem] flex-1" />
           </div>
         )}
         <div className="mt-3 mb-3 flex flex-wrap items-center gap-3">
@@ -110,10 +113,11 @@ export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView;
           <div className="ml-auto">{csv}</div>
         </div>
         {selected === undefined ? (
-          <p className="py-6 text-ink-muted">{rows.length === 0 ? "Todavía no hay ventas ni pedidos habituales con los que calcular la compra." : query.trim() === "" ? "Ningún producto cambia." : "Ningún producto con ese nombre."}</p>
+          <p className="py-6 text-ink-muted">{emptyText}</p>
         ) : (
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] min-[72rem]:grid-cols-[minmax(0,1fr)_24.5rem]">
-            <PurchaseTable view={view} groups={groups} selected={selected.id} onSelect={select} />
+            {/* What is not needed is in the other lists: here the change would be a part of the one in the sum above. */}
+            <PurchaseTable view={view} groups={groups} changeTotal={list !== "order" || searching} selected={selected.id} onSelect={select} />
             {/* On a low screen the sum scrolls by itself: focusable, so that the keyboard can scroll it too. */}
             <aside
               tabIndex={0}
@@ -165,8 +169,7 @@ export function PurchaseWorkspace({ view, problem, demo }: { view: PurchaseView;
             </div>
           }
         >
-          {/* Focusable for the same reason as the panel: on a phone the sum is taller than the dialog. */}
-          <div role="group" aria-label={`Cálculo de ${inDialog.name}`} tabIndex={0} className="-mx-5 -my-4 focus-visible:-outline-offset-4">
+          <div className="-mx-5 -my-4">
             <ProductSum row={inDialog} view={view} />
           </div>
         </Modal>

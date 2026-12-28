@@ -270,9 +270,12 @@ starts tomorrow, `Cerrado el sábado (San Jorge) en 3 días` otherwise (`upcomin
 The buying screen (`/admin/compra`) shows this same calculation. Read before closing (21:30) for a later
 day, it first replaces the stock by the one expected at closing (`src/lib/forecast/closing-stock.ts`):
 ```
-still_to_sell    = max(0, expected demand of today − grams sold so far today)
-stock_at_closing = max(0, current_stock_grams − still_to_sell)
+in each shop:  still_to_sell = max(0, its expected demand of today − grams it has sold so far today)
+               will_be_gone  = min(max(0, its stock), still_to_sell)
+stock_at_closing = current_stock_grams − the will_be_gone of the shops that open on that day
 ```
+A shop's expected demand is the formula above over its own sales and opening days. What a shop that rests on
+that day still sells today is not taken off the others: its stock is not in `current_stock_grams` either.
 Without it the morning's delivery would count as if nothing more were sold that day, and the list would come
 out almost empty. From 21:30 nothing is still to sell, and the screen and the message agree to the gram. The
 message itself never uses this step.

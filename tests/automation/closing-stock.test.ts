@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeForecast, type CalendarEventRow, type ForecastInputRow } from "@/lib/forecast/advisor";
-import { stillToSell, withClosingStock, type OpenDay } from "@/lib/forecast/closing-stock";
+import { stillToSell, withClosingStock, type ShopToday } from "@/lib/forecast/closing-stock";
 
 /**
  * The list for tomorrow, read while today is still selling: it subtracts the stock there will be
@@ -27,6 +27,17 @@ const row = (over: Partial<ForecastInputRow> = {}): ForecastInputRow => ({
   ...over,
 });
 
+/** One shop with all of those sales. */
+const shop = (over: Partial<ShopToday> = {}): ShopToday => ({
+  sellsToday: true,
+  opensThen: true,
+  soldBefore: new Map([[GRAPE, 280_000]]),
+  openDays: 7,
+  soldToday: new Map(),
+  stock: new Map(),
+  ...over,
+});
+
 const event = (over: Partial<CalendarEventRow>): CalendarEventRow => ({ event_date: TODAY, event_name: "Nochebuena", demand_multiplier: 1, affected_categories: [], affected_product_ids: [], shops_closed: false, ...over });
 
 interface Moment {
@@ -42,8 +53,8 @@ interface Moment {
 /** Tomorrow's grapes, read when `sold` of what was delivered has gone. */
 function list({ delivered, sold, today = TODAY, tomorrow = TOMORROW, events = [], closed = false }: Moment) {
   const rows = [row({ current_stock_grams: delivered - sold })];
-  const open: OpenDay = { date: today, rows, events, sold: new Map([[GRAPE, sold]]) };
-  const result = computeForecast(tomorrow, withClosingStock(rows, closed ? null : open), events);
+  const only = shop({ soldToday: new Map([[GRAPE, sold]]), stock: new Map([[GRAPE, delivered - sold]]) });
+  const result = computeForecast(tomorrow, withClosingStock(rows, closed ? null : { date: today, events, shops: [only] }), events);
   return { crates: result.products[0]?.recommended_crates ?? 0, stock: result.products[0]?.current_stock_grams, message: computeForecast(tomorrow, rows, events) };
 }
 
@@ -91,7 +102,9 @@ describe("the stock at closing, before computeForecast", () => {
 
   it("expects nothing on a day the shops are closed", () => {
     const holiday = { events: [event({ event_name: "Navidad", shops_closed: true })] };
-    expect(stillToSell({ date: TODAY, rows: [row()], events: holiday.events, sold: new Map() }).size).toBe(0);
+    expect(stillToSell([row()], { date: TODAY, events: holiday.events }, shop()).size).toBe(0);
+    // Nor of one shop on its own day off.
+    expect(stillToSell([row()], { date: TODAY, events: [] }, shop({ sellsToday: false })).size).toBe(0);
     expect(list({ delivered: 60_000, sold: 0, ...holiday }).stock).toBe(60_000);
     // Nor is there anything to buy for a closed day.
     expect(list({ delivered: 60_000, sold: 0, events: [event({ event_date: TOMORROW, shops_closed: true })] }).crates).toBe(0);
@@ -105,6 +118,47 @@ describe("the stock at closing, before computeForecast", () => {
 
   it("leaves a product alone that today's figures do not know", () => {
     const rows = [row({ product_id: LEEK, current_stock_grams: 7_000 })];
-    expect(withClosingStock(rows, { date: TODAY, rows: [row()], events: [], sold: new Map() })[0].current_stock_grams).toBe(7_000);
+    expect(withClosingStock(rows, { date: TODAY, events: [], shops: [shop()] })[0].current_stock_grams).toBe(7_000);
+  });
+});
+
+describe("the stock at closing, shop by shop", () => {
+  /** A shop that sells `perDay` grams of grapes a day and has `stock` left after selling `sold` today. */
+  const grapes = (perDay: number, stock: number, sold = 0, over: Partial<ShopToday> = {}) =>
+    shop({ soldBefore: new Map([[GRAPE, perDay * 7]]), soldToday: new Map([[GRAPE, sold]]), stock: new Map([[GRAPE, stock]]), ...over });
+  /** What tomorrow's formula adds up: the stock of the shops that open, a negative one as nothing. */
+  const added = (shops: readonly ShopToday[]) => row({ current_stock_grams: shops.filter((s) => s.opensThen).reduce((acc, s) => acc + Math.max(0, s.stock.get(GRAPE) ?? 0), 0) });
+  const atClosing = (...shops: ShopToday[]) => withClosingStock([added(shops)], { date: TODAY, events: [], shops })[0].current_stock_grams;
+
+  it("takes nothing off the others for what a shop that rests tomorrow still sells today", () => {
+    const open = [grapes(20_000, 30_000, 5_000), grapes(10_000, 18_000, 2_000)];
+    const rests = grapes(40_000, 35_000, 5_000, { opensThen: false });
+    // 30 − 15 and 18 − 8. The third has 35 kg to sell this afternoon, and its shelves are not counted tomorrow.
+    expect(added([...open, rests]).current_stock_grams).toBe(48_000);
+    expect(atClosing(...open, rests)).toBe(25_000);
+    expect(atClosing(...open, rests)).toBe(atClosing(...open));
+  });
+
+  it("does not serve one shop's customers with what another has over", () => {
+    // 50 of 60 kg stay in the first; the second sells its 5 kg and has nothing for the other 35.
+    expect(atClosing(grapes(10_000, 60_000), grapes(40_000, 5_000))).toBe(50_000);
+  });
+
+  it("never leaves a shop below nothing, nor takes more off for one that is below it already", () => {
+    expect(atClosing(grapes(40_000, 10_000), grapes(40_000, -3_000), grapes(10_000, 12_000))).toBe(2_000);
+  });
+
+  it("lets a shop that sold more than expected take nothing off, and give nothing to the rest", () => {
+    // The first sold 30 of 20 kg; the second has 10 of its 25 to go.
+    expect(atClosing(grapes(20_000, 9_000, 30_000), grapes(25_000, 40_000, 15_000))).toBe(39_000);
+  });
+
+  it("keeps the stock of a shop that is closed today and opens tomorrow", () => {
+    expect(atClosing(grapes(20_000, 30_000, 0, { sellsToday: false }), grapes(20_000, 30_000))).toBe(40_000);
+  });
+
+  it("averages each shop over the days it opened", () => {
+    // 120 kg in 6 days are 20 a day.
+    expect(atClosing(grapes(0, 50_000, 0, { soldBefore: new Map([[GRAPE, 120_000]]), openDays: 6 }))).toBe(30_000);
   });
 });

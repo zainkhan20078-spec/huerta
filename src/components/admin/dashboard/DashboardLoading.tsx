@@ -16,7 +16,7 @@ function Rows({ count, columns, head = "h-9", row = "h-9", className }: { count:
   );
 }
 
-/** The frame of the dashboard on an ordinary day: no transfer waiting, sales under way. */
+/** The frame of the day's sales while they are under way, as DashboardScreen draws them. The transfers above it are never awaited: they come with the page. */
 export function DashboardLoading() {
   return (
     <div role="status">

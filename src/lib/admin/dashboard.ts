@@ -238,9 +238,3 @@ export function weekTable(sales: DashboardSales, by: WeekMeasure): WeekTable {
     notes: rows.some((r) => r.closed === null && r.cells.includes(UNKNOWN)) ? [UNKNOWN_NOTE] : [],
   };
 }
-
-/** The public demo invents its trade as it is visited: nothing sold yesterday, and no holiday, means it is still at it. */
-export function isCatchingUp({ days }: DashboardSales): boolean {
-  const [, yesterday] = days;
-  return yesterday.closed === null && !sold(yesterday);
-}

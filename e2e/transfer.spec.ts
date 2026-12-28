@@ -46,8 +46,13 @@ test("Tienda 1 asks Tienda 3 for a crate, the owner approves it and the crate's 
   // Located by the transfer id: an older request with the same wording may still be pending.
   const card = owner.locator(`article[aria-labelledby="transfer-${transfer.id}"]`);
   await expect(card).toHaveAccessibleName(`Tienda 1 pide 1 caja de ${product} a Tienda 3`);
+  const today = owner.getByRole("heading", { level: 1, name: /^Hoy, / });
+  const { y: headingTop } = (await today.boundingBox())!;
   await card.getByRole("button", { name: "Aprobar" }).click();
   await expect(card).toBeHidden();
+  // The answer takes the place of the keys: no figure moves and none is covered.
+  await expect(owner.getByRole("region", { name: /^Traspasos/ }).getByText("Aprobado").first()).toBeVisible();
+  expect((await today.boundingBox())!.y).toBe(headingTop);
 
   expect(await serverStock(till, 3, product)).toBe(before.shop3 - transfer.grams_amount);
   expect(await serverStock(till, 1, product)).toBe(before.shop1 + transfer.grams_amount);

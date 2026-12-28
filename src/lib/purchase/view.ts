@@ -4,11 +4,11 @@ import type { PurchaseRow } from "./types";
 
 /** The lists of the buying screen, by category, and its search. Pure; runs in the browser. */
 
-/** Which products are shown: the order (with the usual ones not needed today), what changes, or all. */
+/** Which products are shown: what there is to buy, what changes (the usual ones not needed this time among them), or all. */
 export type PurchaseList = "order" | "changes" | "all";
 
 const IN_LIST: Record<PurchaseList, (r: PurchaseRow) => boolean> = {
-  order: (r) => r.crates > 0 || (r.usualCrates ?? 0) > 0,
+  order: (r) => r.crates > 0,
   changes: (r) => r.deltaCrates !== null && r.deltaCrates !== 0,
   all: () => true,
 };

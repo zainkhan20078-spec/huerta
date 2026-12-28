@@ -1,4 +1,4 @@
-import type { CategoryBracket, InvoiceStatus, ShopId } from "@/lib/contracts";
+import type { CategoryBracket, InvoiceStatus, ShopId, TransferStatus } from "@/lib/contracts";
 import type { Shop } from "@/lib/shops";
 import type { DashboardDay } from "./dashboard";
 
@@ -79,7 +79,8 @@ export interface DailyShopSalesDto {
   gross_margin_eur: number | null;
 }
 
-export interface PendingTransferDto {
+/** A transfer on the dashboard: one that waits for the owner, or that was decided a moment ago. */
+export interface TransferDto {
   id: string;
   from_shop_id: ShopId;
   to_shop_id: ShopId;
@@ -89,6 +90,7 @@ export interface PendingTransferDto {
   grams_amount: number;
   requested_at: string;
   requested_by: string | null;
+  status: TransferStatus;
 }
 
 /** Today's lines of one shop × product charged at another price than the list price. */
@@ -109,6 +111,5 @@ export interface DashboardDto {
   /** Newest first: today and the seven days before it, every shop in each. */
   days: DashboardDay[];
   priceMismatches: PriceMismatchDto[];
-  pendingTransfers: PendingTransferDto[];
   draftCount: number;
 }

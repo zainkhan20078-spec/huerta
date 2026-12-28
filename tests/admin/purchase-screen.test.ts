@@ -10,7 +10,7 @@ import type { PurchaseInputs } from "@/lib/purchase/build";
 import { buyingAfter, defaultPurchaseDay, parsePurchaseDay } from "@/lib/purchase/day";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { countOf, purchaseGroups } from "@/lib/purchase/view";
-import { asUsual, basisSentence, countedSentence, hasNoSales, orderSentence, orderSum, productTerms, purchaseTitle, purchaseWarnings, roughly, statusSentence, stockHead, stockText } from "@/lib/purchase/words";
+import { asUsual, basisSentence, countedCaption, countedSentence, hasNoSales, orderSentence, orderSum, productTerms, purchaseTitle, purchaseWarnings, roughly, statusSentence, stockHead, stockText } from "@/lib/purchase/words";
 import { APPLE, CHRISTMAS, DAY, forecastRow, GRAPE, historyDays, OPENING, POTATO, purchaseView, SHOPS } from "../support/purchase-view";
 
 /** What /admin/compra says and shows: the order as a sum, the days that count, one reason per row. */
@@ -76,6 +76,26 @@ describe("the days that count", () => {
     // Tuesdays and Saturdays have a factor of their own.
     expect(days.map((d) => d.weekdayEffect)).toEqual(["−15\u00a0%", null, null, null, "+30\u00a0%"]);
     expect(countedSentence(purchaseView())).toBe("Nochevieja el jueves 31; cerrado el viernes 1 (Año Nuevo).");
+  });
+
+  it("say what of them is already in the order: its own weekday and the fiesta ahead, never another day's weekday", () => {
+    const spoken = (view: PurchaseView) => spaces(countedCaption(view));
+    // Saturday's +30 % is on the strip and in no product's sum.
+    const tuesday = purchaseView();
+    expect(spoken(tuesday)).toBe("Ya cuentan el −15 % del martes y Nochevieja.");
+    expect(productTerms(tuesday.rows[0], tuesday).filter((t) => t.sign === "×").map((t) => t.label)).toEqual(["Martes", "Uvas de Nochevieja", "Un 10 % más"]);
+    expect(spoken(purchaseView({ day: "2026-12-30" }))).toBe("Ya cuenta Nochevieja.");
+    expect(spoken(purchaseView({ day: "2027-01-02", calendar: [] }))).toBe("Ya cuenta el +30 % del sábado.");
+    expect(spoken(purchaseView({ day: "2026-12-30", calendar: [] }))).toBe("Ninguna fiesta cambia esta compra.");
+    const two = CHRISTMAS.map((e) => (e.event_name === "Nochevieja – uvas" ? { ...e, event_name: "Feria", event_date: "2026-12-30" } : e));
+    expect(spoken(purchaseView({ calendar: two }))).toBe("Ya cuentan el −15 % del martes y la fiesta más fuerte.");
+  });
+
+  it("show both effects on a fiesta that is bought for, as its sums multiply by both", () => {
+    // Tuesday 5 January.
+    const eve = purchaseView({ day: "2027-01-05", now: new Date("2027-01-04T20:58:00+01:00"), calendar: [{ ...CHRISTMAS[1], event_date: "2027-01-05", event_name: "Víspera de Reyes" }] });
+    expect(eve.countedDays[0]).toMatchObject({ events: [{ name: "Víspera de Reyes" }], weekdayEffect: "−15\u00a0%" });
+    expect(spaces(countedCaption(eve))).toBe("Ya cuentan el −15 % del martes y Víspera de Reyes.");
   });
 
   it("reach four days past the next open one from a closed day, and name the shop that takes a day off", () => {
@@ -211,11 +231,14 @@ describe("one product's sum", () => {
   });
 
   describe("while today is still selling", () => {
-    // Monday: 60 kg in 6 days × 0.85 × 3.5 (grapes, three days before New Year's Eve) = 29.75 kg expected.
-    const stock = { current_stock_grams: 40_000 };
-    const openToday = { rows: [forecastRow(stock)], events: CHRISTMAS };
-    const sold = (grams: number) => ({ current: [], opening: OPENING, days: [...historyDays("2026-12-28"), { shop_id: 1, product_id: GRAPE, day: "2026-12-28", net_grams: -grams, sold_grams: grams }], unpublished: [] });
-    const read = (grams: number, over: Partial<PurchaseInputs> = {}) => withRows([forecastRow(stock)], { openToday, history: sold(grams), ...over });
+    // Monday, one shop: 60 kg in 6 days × 0.85 × 3.5 (grapes, three days before New Year's Eve) = 29.75 kg expected.
+    const day = (date: string, sold_grams: number, shop_id = 1) => ({ shop_id, product_id: GRAPE, day: date, net_grams: -sold_grams, sold_grams });
+    const week = ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-26", "2026-12-27"].map((d) => day(d, 10_000));
+    const read = (grams: number, over: Partial<PurchaseInputs> = {}) =>
+      withRows([forecastRow({ current_stock_grams: 40_000 })], {
+        history: { current: [{ shop_id: 1, product_id: GRAPE, grams: 40_000 }], opening: OPENING, days: [...week, day("2026-12-28", grams)], unpublished: [] },
+        ...over,
+      });
 
     it("does not subtract what will be gone tonight, and says how much that is", () => {
       const view = read(9_750);
@@ -230,10 +253,22 @@ describe("one product's sum", () => {
     });
 
     it("is the 04:30 figure once the shops are closed, or once more was sold than expected", () => {
-      for (const view of [read(9_750, { openToday: null, now: new Date("2026-12-28T21:30:00+01:00") }), read(31_000)]) {
+      for (const view of [read(9_750, { now: new Date("2026-12-28T21:30:00+01:00") }), read(31_000)]) {
         expect(view.rows[0]).toMatchObject({ stock: 40_000, stillToSell: 0, crates: 0 });
         expect(productTerms(view.rows[0], view).some((t) => t.label.startsWith("Se venderá hoy"))).toBe(false);
       }
+    });
+
+    it("counts only the shops that open that day when one rests, and says so", () => {
+      const rests = SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: s.id === 2 ? [2] : [] }));
+      const both = { current: [1, 2].map((shop_id) => ({ shop_id, product_id: GRAPE, grams: 40_000 })), opening: OPENING, days: [...week, ...week.map((d) => ({ ...d, shop_id: 2 })), day("2026-12-28", 9_750)], unpublished: [] };
+      const view = read(9_750, { closingDays: rests, history: both });
+      // Shop 2 has its 29.75 kg to sell today and rests on Tuesday: only the 20 of shop 1 come off the 40 that count.
+      expect(view.rows[0]).toMatchObject({ stock: 40_000, stillToSell: 20_000, crates: 3 });
+      expect(productTerms(view.rows[0], view).slice(-4, -2).map((t) => `${t.sign} ${t.label}${t.note ? ` (${t.note})` : ""}: ${t.value}`)).toEqual([
+        "− Queda en las tiendas que abren: 40,000 kg",
+        "+ Se venderá hoy todavía (en esas tiendas, lo que se espera menos lo ya vendido): unos 20 kg",
+      ]);
     });
 
     it("says whose sales it does not know", () => {
@@ -250,12 +285,15 @@ describe("one product's sum", () => {
 describe("the lists", () => {
   const view = withRows([apple({ current_stock_grams: 900_000 }), potato(), forecastRow(), forecastRow({ product_id: "00000000-0000-4000-8000-0000000000a4", product_name: "Chayote", configured_baseline_crates: null, current_stock_grams: 900_000 })]);
 
-  it("count what is to buy with the usual ones not needed, what changes and all", () => {
-    expect([countOf(view.rows, "order"), countOf(view.rows, "changes"), countOf(view.rows, "all")]).toEqual([3, 3, 4]);
+  it("count what is to buy, what changes and all, and show as many rows as they count", () => {
+    // The apples are usual and not needed: they change, and are not on the list.
+    expect([countOf(view.rows, "order"), countOf(view.rows, "changes"), countOf(view.rows, "all")]).toEqual([2, 3, 4]);
+    for (const list of ["order", "changes", "all"] as const) expect(purchaseGroups(view.rows, { list, query: "" }).flatMap((g) => g.rows)).toHaveLength(countOf(view.rows, list));
+    expect(purchaseGroups(view.rows, { list: "order", query: "" }).flatMap((g) => g.rows.map((r) => r.crates))).not.toContain(0);
   });
 
   it("go by category, the biggest change first, and a search looks through all of them", () => {
-    expect(purchaseGroups(view.rows, { list: "order", query: "" }).map((g) => [g.category, ...g.rows.map((r) => r.name)])).toEqual([
+    expect(purchaseGroups(view.rows, { list: "changes", query: "" }).map((g) => [g.category, ...g.rows.map((r) => r.name)])).toEqual([
       ["Fruta", "Uva Blanca", "Manzana Fuji"],
       ["Hortaliza", "Patata"],
     ]);

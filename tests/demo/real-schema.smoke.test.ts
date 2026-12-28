@@ -3,8 +3,8 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { loadDashboard } from "@/lib/admin/queries";
-import { DRAFT_LINES_SELECT, PENDING_TRANSFERS_SELECT } from "@/lib/admin/query-parsers";
+import { loadDashboard, loadTransfers } from "@/lib/admin/queries";
+import { DRAFT_LINES_SELECT, TRANSFERS_SELECT } from "@/lib/admin/query-parsers";
 import { BASE_URL, ROOT, demoClient, demoFetch, setupDemoEnv, type DemoEnv } from "./helpers";
 
 /**
@@ -57,8 +57,20 @@ describe.skipIf(!hasMigrations)("real migration + seed", () => {
       expect(Array.isArray(line.unloading_events)).toBe(true);
     }
 
-    const transfers = await db.from("stock_transfers").select(PENDING_TRANSFERS_SELECT).eq("status", "pending");
+    const transfers = await db.from("stock_transfers").select(TRANSFERS_SELECT).eq("status", "pending");
     expect(transfers.error).toBeNull();
+  });
+
+  it("keeps a decided transfer on the dashboard for ten minutes, in its place among the ones that wait", async () => {
+    const { data } = await db.from("products").select("id").limit(1);
+    const now = Date.now();
+    const minutesAgo = (n: number) => new Date(now - n * 60_000).toISOString();
+    const request = (from_shop_id: number, asked: number, decided: number | null, status: "pending" | "approved" | "rejected") => ({ from_shop_id, to_shop_id: 1, product_id: data?.[0].id ?? "", crates_requested: 1, grams_amount: 1_000, requested_by: "prueba", requested_at: minutesAgo(asked), resolved_at: decided === null ? null : minutesAgo(decided), status });
+    const { error } = await db.from("stock_transfers").insert([request(2, 90, 11, "approved"), request(3, 60, 9, "rejected"), request(2, 30, null, "pending"), request(3, 20, 1, "approved")]);
+    expect(error).toBeNull();
+    const { transfers } = await loadTransfers(new Date(now));
+    expect(transfers.filter((t) => t.requested_by === "prueba").map((t) => t.status)).toEqual(["rejected", "pending", "approved"]);
+    await db.from("stock_transfers").delete().eq("requested_by", "prueba");
   });
 
   it("accepts the POS transfer visibility filter (or/and with quoted timestamps)", async () => {

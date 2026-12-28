@@ -6,10 +6,10 @@ import {
   DraftRowSchema,
   mapDailySalesRows,
   mapDraftRow,
-  mapPendingTransferRows,
+  mapTransferRows,
   openPublishedLines,
   openPublishedSince,
-  PendingTransferRowSchema,
+  TransferRowSchema,
 } from "@/lib/admin/query-parsers";
 import { uuid } from "./fixtures";
 
@@ -104,12 +104,12 @@ describe("sales and transfer rows", () => {
     expect(DailySalesRowSchema.safeParse({ ...row, tickets: 1.5 }).success).toBe(false);
   });
 
-  it("maps pending transfers with product names", () => {
+  it("maps transfers with product names and what was decided", () => {
     const id = uuid();
-    const rows = z.array(PendingTransferRowSchema).parse([
-      { id, from_shop_id: 3, to_shop_id: 1, product_id: uuid(), crates_requested: 2, grams_amount: 12000, requested_at: "2026-12-16T10:00:00Z", requested_by: null, products: { name: "Tomate Daniela" } },
-      { id: uuid(), from_shop_id: 9, to_shop_id: 1, product_id: uuid(), crates_requested: 1, grams_amount: 1, requested_at: "2026-12-16T10:00:00Z", requested_by: null, products: null },
+    const rows = z.array(TransferRowSchema).parse([
+      { id, from_shop_id: 3, to_shop_id: 1, product_id: uuid(), crates_requested: 2, grams_amount: 12000, status: "approved", requested_at: "2026-12-16T10:00:00Z", requested_by: null, products: { name: "Tomate Daniela" } },
+      { id: uuid(), from_shop_id: 9, to_shop_id: 1, product_id: uuid(), crates_requested: 1, grams_amount: 1, status: "pending", requested_at: "2026-12-16T10:00:00Z", requested_by: null, products: null },
     ]);
-    expect(mapPendingTransferRows(rows)).toEqual([expect.objectContaining({ id, from_shop_id: 3, to_shop_id: 1, product_name: "Tomate Daniela", grams_amount: 12000 })]);
+    expect(mapTransferRows(rows)).toEqual([expect.objectContaining({ id, from_shop_id: 3, to_shop_id: 1, product_name: "Tomate Daniela", grams_amount: 12000, status: "approved" })]);
   });
 });
