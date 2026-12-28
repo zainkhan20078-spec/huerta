@@ -22,6 +22,11 @@ Spec: `docs/SPEC.md` §S1, §S7.
 | `supabase/migrations/20261229000400_invoice_units.sql` | Invoices, the manual form and publishing with IVA and cases; leftover crates; a price changed without an invoice (§3). |
 | `supabase/migrations/20261229000500_till_events.sql` | `submit_till_event`: the one door for what a tablet queues (§3). |
 | `supabase/migrations/20261229000600_waste_entries.sql` | Waste as such an entry (`private.apply_waste`). |
+| `supabase/migrations/20261230000000_stock_rule.sql` | The stock rule, second version (§2): days off with a history, restarts, closing counts, shops on a scale. |
+| `supabase/migrations/20261230200000_shelf_counts.sql` | Shelf counts as entries of a tablet's queue; what the owner sees of them and takes back. |
+| `supabase/migrations/20261230300000_scale_totals.sql` | The totals of a shop's scales as such an entry. |
+| `supabase/migrations/20261230400000_cash.sql` | Counting the drawer, money in and out. |
+| `supabase/migrations/20261230700000_closing.sql` | "Cerrar tienda": when a shop closed and what its evening holds, for the tablet and for the owner. |
 | `supabase/seed.sql` | **Demo data only** (fictional suppliers, catalogue, facturas, a week of sales, a transfer, baselines). Never run in production. |
 | `supabase/config.toml` | Supabase CLI config (`supabase start` / `supabase db reset`). |
 | `src/lib/supabase/database.types.ts` | Generated TypeScript mirror — the contract the app compiles against. |
@@ -65,6 +70,8 @@ create type public.payment_method   as enum ('cash','card','bizum');
 **shops** — `id smallint PK check (id > 0)`, `name text not null`, `address text not null default ''`, `is_active boolean not null default true`, `closed_weekdays smallint[] null` (days off, 0 = Sunday; null: not set), `closed_weekdays_since date null` (first day they were known), `created_at timestamptz not null default now()`. Days a shop was marked as not opened are in **shop_closed_days**, stock restarts in **shop_stock_restarts** (both `(shop_id, day)`). The migration inserts `(1,'Shop 1',…),(2,'Shop 2',…),(3,'Shop 3',…)` `on conflict do nothing` (address placeholder `'Zaragoza'`).
 
 Later: `closed_weekdays smallint[] null` (weekly days off, 0 = Sunday; null = the owner has not said, so every day may be an opening day) and `closed_weekdays_since date null` (from then on an empty opening day is a missing day; before it, nobody knows).
+
+**shop_weekly_closings** — PK `(shop_id, from_day)`, `weekdays`: what `closed_weekdays` was before each change. For a day the newest row up to it holds; before the first, the first. Written by a trigger on `shops`; read by `private.weekly_closing_on()` and `closesWeekly()` (`src/lib/closing-days.ts`).
 
 **suppliers** — `id uuid PK default gen_random_uuid()`, `name text not null` (unique index on `lower(btrim(name))`), `tax_id text null` (unique index on `upper(btrim(tax_id))` where not null — Spanish CIF/NIF), `created_at`.
 
@@ -110,7 +117,9 @@ Triggers: AFTER INSERT → `invoice_lines.crates_unloaded += confirmed_crates` (
 
 **till_events** — everything a tablet's queue delivered, once each: `event_id uuid PK`, `kind`, `shop_id`, `day` (the business day it is about), `occurred_at` (when it was done), `received_at`, `actor` (`staff` | `owner`: the PIN used, never a person), `device_id`, `unsent_sales`, `clock_offset` (how far the tablet's clock was off, already added to `occurred_at`), `payload`, `result` (the first answer, repeated on a retry), `late` (generated: more than 7 days on its way), `doubtful` (stored although it looks odd: staff are never held back over waste or a count, the owner sees it).
 
-**shop_closings** — PK `(shop_id, day)`: `count_list uuid[]` (fixed by the first count of the closing), `waste_done`, `finished_at` (when "Terminar" was pressed), `finish_received_at` (when that arrived).
+**shop_closings** — PK `(shop_id, day)`: `count_list uuid[]` (fixed by the first count of the closing), `finished_at` (when the shop closed: the latest time of that evening), `finish_received_at` (when that arrived).
+
+**cash_counts** — every version of a drawer's count, the one made last stands: `day`, `counted_at` (when the money was counted: later sales are not in it), `made_at` (when this version was made), `received_at`, `opening_float`, `card_total`, `bizum_total`, `typed_takings`, `float_left` (null = "No lo sé", never 0), `counted`, `unsent_sales`, `shown` (the sum as the person saw it). **cash_movements** — money in or out: `direction`, `reason`, `amount`, `occurred_at`, `cancels` (the one it takes back; both stay).
 
 **scale_bookings** — the sales of a shop that charges on its own scales, one per closing: `day_from` … `day_to` (one total may cover up to 7 days), `has_products` (only for a single day), `answers`, `made_at`, `replaced_at` + `replaced_by` (a correction is a new booking; the old one stays). One active booking per shop and last day. **scale_reports** — one per scale: `unused`, or `printed_total` with `was_reset`; `deducts_day` when the total still held that day; the printed totals. A blank fits neither. **scale_report_rows** — the products of a report. **scale_codes** — a scale's code → product, per shop.
 
@@ -170,8 +179,9 @@ writer, present and future: a row that *happened* at or before a count and is po
 opposite amount, at the time of the first count that followed. So an offline sale, a late waste entry, crates priced after
 the count and a correction of something older all leave the counted stock alone and stay visible.
 
-A stock restart ("Empezar de cero") counts everything as nothing: it takes back in the same way what a count from before it
-writes later, and corrections of entries from before it. A sale that arrives late still leaves the stock after a restart.
+A stock restart ("Empezar de cero") counts everything as nothing: it takes back in the same way a sale or waste from before it
+that arrives late, what a count from before it writes later, and corrections of entries from before it. A delivery whose price
+is published after a restart is new stock.
 
 A new writer therefore only has to insert its row with the right `happened_at`. Sales or waste known only by their day
 are dated `private.start_of_business(day)` (06:00), so that every count of that day comes after them.
@@ -185,7 +195,10 @@ product. `private.stock_basis(at)` answers it once for everybody: `current`, `co
 `src/lib/stock-currency.ts` works it out for the day close and the buying advice; `tests/sql/as-released.test.ts` checks
 that the two never differ.
 
-- Till off: from 06:00 of an opening day the scale is selling, so the day counts as missing until its products are typed.
+- Till off: from 06:00 of an opening day the scale is selling, so the day counts as missing until its products are typed. A
+  closing count holds until the next morning only if the shop closed within two hours of it; else it is a count of its day.
+- What was never recorded in a shop: none with the till on, not known (`none`) with it off.
+- On the day of a restart the stock is lost while the till is off: goods go on leaving without a record.
 - Till on: today never counts against the shop. An earlier empty day does, once the opening days are set.
 - Till switched on or off during the day and off for more than an hour (`private.till_part_days`): the day counts as missing.
 
@@ -236,6 +249,11 @@ authorises the caller first, validates with Zod, then calls them. Every jsonb re
 | `price_book()` | `[{product_id, name, sold_by, iva_percent, price_per_kg \| unit_price, price_since, before, last_purchase, …}]` | Every product with its price, since when, the price before it and its last published purchase (`src/lib/price-book.ts`). The owner's: it holds costs. |
 | `set_product_price(p_product_id, p_price)` | the last `product_prices` row | A price without an invoice: `{price_per_kg}`, `{unit_price}` or `{offer: {units, price} \| null}`, and `is_promo` with any of them or alone. Never touches stock. `UNKNOWN_PRODUCT` (also when not published), `OFFER_DEARER`, `INVALID_PAYLOAD`. |
 | `record_spoilage(p_event_id, p_shop_id, p_product_id, p_grams?, p_note?, p_units?, p_happened_at?)` | `{ledger_id, duplicate, remaining_grams}` (`remaining_units` for goods by unit) | Merma: one `spoilage` row of `-p_grams` or `-p_units` with `reference_id = p_event_id` (client UUID). Idempotent on `p_event_id` (checked first; replay → `duplicate:true` + original `ledger_id`; concurrent replays resolved by the partial unique index). `remaining_grams` = that shop/product balance after it. Never blocks on stock. `INVALID_PAYLOAD` (grams 1..100 000, note ≤ 200), `SHOP_NOT_FOUND` (missing/inactive), `UNKNOWN_PRODUCT`, `SPOILAGE_ID_CONFLICT` (same id, other shop/product/grams). |
+| `day_counts(p_from, p_to)` | `[{count_id, shop_id, product_id, day, counted_at, received_at, grams \| units, quarters, difference, most, first, doubtful, asked, late, voided_at}]` | Shelf counts by the day they belong to, undone ones too (`DayCountsSchema`, ≤ 31 days). `difference` is worked out at every look and null where that day's opening or sales are not known by product. The owner's. |
+| `void_stock_counts(p_count_ids)` | `{voided, already_voided}` | Takes counts back, several answers of an evening together. `COUNT_NOT_FOUND`. The owner's. |
+| `cash_days(p_shop_id, p_from, p_to)` | `[{day, status, …, counts[], movements[]}]` | One drawer day by day (`CashDaysSchema`, ≤ 93 days): the result of `private.cash_result()`, every version of the count and every movement. |
+| `closing_info(p_shop_id, p_day)` | `ClosingInfo` | A shop's closing as of a day, up to 30 days back. The owner's: it also says which waste looked odd, was confirmed or came late. |
+| `closing_overview(p_day)` | `{day, shops[]}` | Every shop's evening at once (`ClosingOverviewSchema`). The owner's. |
 | `void_spoilage(p_event_id)` | `{event_id, already_voided}` | Takes a waste entry back with a row of its own. The stock returns, unless a count came after it. `SPOILAGE_NOT_FOUND`. |
 | `submit_till_event(p_event)` | `{event_id, duplicate, result}` | One entry of a tablet's queue: `{event_id, kind, shop_id, day, occurred_at, sent_at?, actor, device_id?, unsent_sales?, payload}` (`src/lib/closing/events.ts`). Calls `private.apply_<kind>(till_events)`: a new kind is a new function. A retry gets the first answer. The day is judged by when the entry was **made**: staff that day and the opening day before it, the owner 30 days back. It may be up to 30 days on its way (`ENTRY_TOO_OLD`); after 7 it is stored and marked (`till_events.late`). `ANSWER_NEEDED` (nothing written; detail = `{question, data}`), `UNKNOWN_EVENT` (503: a newer database would know it), `EVENT_ID_CONFLICT`, `ENTRY_TOO_OLD`, `ENTRY_DAY_NOT_ALLOWED`, `SHOP_NOT_FOUND`, `INVALID_PAYLOAD`, and those of the kind. |
 | `shop_day_sales(p_from, p_to)` | `[{shop_id, day, state, opening, today, first_record, part_day, sells_on, revenue, tickets, …}]` | **The one source for a shop's day**, till and scale alike (`ShopDaySchema`, ≤ 93 days). `state`: `detail`, `total` (money, no products), `closed` (also a day off inside a total of several days), `not_yet` (a till without a ticket, until 21:30), `missing`. What nobody recorded is null, never 0; 0 is known, as when every scale was "Hoy no se usó". `part_day`: the till was off for hours, sales are missing. `first_record`: before it nothing is missing. |
@@ -256,7 +274,7 @@ authorises the caller first, validates with Zod, then calls them. Every jsonb re
 | `forecast_inputs(p_day)` | rows | Active products. Window = 7 Madrid days before `p_day`; `open_days_7d` excludes `shops_closed` dates (min 1); stock sums active shops, negative shop balances count as 0; historical baseline = avg crates per published invoice day on `p_day`'s weekday in the previous 28 days. The advice takes only the products and their baselines from here: its sums know nothing of tills that are off or of weekly days off ([AUTOMATION.md §7](AUTOMATION.md#7-what-the-messages-contain)). |
 | `set_feature_settings(p_changes, p_expected_revision, p_changed_by, p_changed_from?)` | `{revision, overrides}` | The only write of the switches. `p_changes` = `[{key, shop_id\|null, enabled\|null}]` (null = default). Under `pg_advisory_xact_lock(hashtext('feature_settings'))` it applies them only if the revision is still `p_expected_revision` (`SETTINGS_CONFLICT`, nothing written) and records each real change. `INVALID_PAYLOAD`, `SHOP_NOT_FOUND`. The rules (locked features, last payment method) are checked by the server against that revision. |
 | `feature_settings_snapshot(p_history? = 0)` | `{revision, overrides, changes}` | The menu: the newest `p_history` (0..200) changes. |
-| `till_snapshot()` | `inventory_snapshot()` + `features: {revision, overrides} \| null` | What the tills poll, so the switches cost no extra request. `features` is null when they cannot be read: the stock is still returned. **Call with POST**. |
+| `till_snapshot(p_shop_id?)` | `inventory_snapshot()` + `features: {revision, overrides} \| null`; with a shop also `closing: ClosingInfo \| null` and `server_time` | What the tills poll, so the switches and the closing cost no extra request. `features` or `closing` is null when it cannot be read: the stock is still returned. The route decides who may ask for which shop. **Call with POST**. |
 | `try_start_cron_run(p_job_name, p_run_date)` | boolean | First caller wins. Re-claimable after `finish_cron_run(..., 'failed'|'error')` or after 30 min stuck in `running`. |
 | `finish_cron_run(p_job_name, p_run_date, p_status, p_details?)` | void | Upsert; `p_status` must be terminal (not `running`); details ≤ 256 KB. |
 | `claim_webhook_event(p_source, p_event_id)` | boolean | true the first time; prunes events > 30 days. |
@@ -419,6 +437,11 @@ TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres npm run
 | `contracts.test.ts` | one use of each contract the screens share with the database; the place to start a feature from |
 | `till-events.test.ts` | retries, questions, which day an entry may touch, a tablet's wrong clock |
 | `waste-entries.test.ts` | waste from a tablet's queue: what is odd is stored and marked, never refused |
+| `stock-rule.test.ts` | three faults of the first published version, each shown on its own schema; closing counts, shops on a scale, transfers |
+| `shelf-counts.test.ts` | counts from a tablet's queue, the difference the owner sees, undoing, the list of eight |
+| `scale-sales.test.ts` | scale totals: the questions of tablet and server, several days, corrections |
+| `cash.test.ts` | the drawer: what is missing gives no verdict, sales after the count, the change of the next day |
+| `closing.test.ts` | the till's poll with its closing, an evening's steps, when a shop closed, the owner's view |
 | `till-on.test.ts` | `private.till_on` = `isOn()` |
 | `invoices-units.test.ts` | IVA per line, goods by the case, leftovers, direct prices |
 | `unit-goods.test.ts` | sales with offers, waste and transfers in units |
