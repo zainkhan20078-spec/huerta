@@ -419,6 +419,15 @@ describe("the list for tomorrow, read today", () => {
     expect(await rowAt(id, "11:20")).toMatchObject({ stock: 27_000, stillToSell: 13_000, needed: 14_600, crates: 3 });
   });
 
+  it("counts on shops that sell on their day off to go on selling, one of them or all", async () => {
+    const id = await cucumbers("Pepino de un viernes", [1]);
+    for (const resting of [[1], [1, 2, 3]]) {
+      for (const shop of resting) await closes(shop, [5]);
+      // It is a Friday like any other: 13 of its 26 kg are still to sell. Else all 27 it has would count as left over, and one crate be bought.
+      expect(await rowAt(id, "11:20"), `resting: ${resting}`).toMatchObject({ sold: 120_000, openDays: 6, stock: 27_000, stillToSell: 13_000, needed: 14_600, crates: 3 });
+    }
+  });
+
   it("expects of the shops together what the formula expects of today", async () => {
     // Monday 11 October: shop 1 rests on Tuesday and Wednesday and did not sell on them; shop 2 rests on Friday
     // and did, so it was open; shop 3 rests today.
