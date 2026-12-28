@@ -1,4 +1,5 @@
 import "server-only";
+import { connection } from "next/server";
 import { cache } from "react";
 import { z } from "zod";
 import { isShopId, type ShopId } from "@/lib/contracts";
@@ -169,7 +170,10 @@ export async function loadFeatureOverrides(db?: ServiceClient): Promise<FeatureO
 }
 
 /** loadFeatureOverrides() once per page render, shared by the layout and the page. */
-export const pageFeatureOverrides = cache(() => loadFeatureOverrides());
+export const pageFeatureOverrides = cache(async () => {
+  await connection(); // per request: never read, or frozen into a page, while building
+  return loadFeatureOverrides();
+});
 
 export async function featureOn(key: FeatureKey, shopId: ShopId | null = null): Promise<boolean> {
   return isOn(await loadFeatureOverrides(), key, shopId);

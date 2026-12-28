@@ -7,9 +7,6 @@ import { FEATURE_GROUPS, FEATURE_KEYS, FEATURES, isFeatureKey, KEEP_ONE, PAYMENT
 
 const SRC = fileURLToPath(new URL("../../src/", import.meta.url));
 
-/** Screens built on another branch (feat/day-close): their switches exist, their call sites merge later. */
-const NOT_BUILT_YET: readonly FeatureKey[] = ["day_close", "tomorrow_buying"];
-
 /** Everything `key` needs, directly or not. */
 function needs(key: FeatureKey, seen = new Set<FeatureKey>()): Set<FeatureKey> {
   for (const dependency of FEATURES[key].requires ?? []) {
@@ -106,7 +103,7 @@ describe("feature registry", () => {
       .join("\n");
     const paymentKeys = new Set<FeatureKey>(PAYMENT_METHODS.map((m) => PAYMENT_FEATURE[m]));
     const unwired = FEATURE_KEYS.filter((key) => {
-      if (FEATURES[key].locked !== undefined || NOT_BUILT_YET.includes(key)) return false;
+      if (FEATURES[key].locked !== undefined) return false;
       // The payment switches are read through PAYMENT_FEATURE.
       return paymentKeys.has(key) ? !source.includes("PAYMENT_FEATURE[") : !source.includes(`"${key}"`);
     });
