@@ -16,7 +16,7 @@ const ACROSS = {
     term: "@min-[44rem]/slate:block @min-[44rem]/slate:p-0",
     label: "@min-[44rem]/slate:py-0",
     value: "@min-[44rem]/slate:relative @min-[44rem]/slate:h-14 @min-[44rem]/slate:text-readout",
-    figure: "@min-[44rem]/slate:text-4xl @min-[44rem]/slate:leading-none",
+    figure: "@min-[44rem]/slate:text-3xl @min-[44rem]/slate:leading-none @min-[54rem]/slate:text-4xl",
     fifth: "",
     sixth: "",
     sign: "@min-[44rem]/slate:-left-8 @min-[44rem]/slate:top-1.5 @min-[44rem]/slate:w-6 @min-[44rem]/slate:text-center @min-[44rem]/slate:text-2xl @min-[44rem]/slate:leading-14 @min-[44rem]/slate:font-normal",
@@ -44,7 +44,7 @@ const ACROSS = {
 
 /** Widths of the terms by how many the longest line has; the last column is the result's. */
 const TERM_COLUMNS: Record<number, string> = {
-  3: "repeat(3, minmax(0, 1fr)) minmax(0, 1.6fr)",
+  3: "repeat(3, minmax(0, 1fr)) minmax(16rem, 1.6fr)",
   4: "minmax(0, 216fr) minmax(0, 184fr) minmax(0, 216fr) minmax(0, 150fr) minmax(16.5rem, 340fr)",
   5: "minmax(0, 1.25fr) repeat(3, minmax(0, 1fr)) minmax(0, 0.8fr) minmax(16.5rem, 1.9fr)",
   6: "minmax(0, 1.3fr) repeat(4, minmax(0, 1fr)) minmax(0, 0.9fr) minmax(16.5rem, 1.7fr)",

@@ -49,6 +49,11 @@ interface Hit {
 const hits = (view: Input, pick: (p: DayCloseProduct) => number[]): Hit[] =>
   view.products.flatMap((product) => pick(product).map((i) => ({ product, i, f: product.shops[i] })));
 
+/** Sales at another price than the list's: "5 ventas a 1,59 €/kg. En la lista, a 1,79." */
+export function offListReason({ lines, soldPriceCents, listPriceCents }: { lines: number; soldPriceCents: number; listPriceCents: number }): string {
+  return `${formatCount(lines, { one: "venta", other: "ventas" })} a ${eur(soldPriceCents)} €/kg. En la lista, a ${eur(listPriceCents)}.`;
+}
+
 export function reviewItems(view: Input): ReviewItem[] {
   const shop = (i: number) => view.shops[i].name;
   const item = (kind: ReviewKind, tone: ReviewItem["tone"], h: Hit, reason: string, amount: ReviewItem["amount"], goesTo: ReviewTarget | null = null): ReviewItem => ({
@@ -151,7 +156,7 @@ export function reviewItems(view: Input): ReviewItem[] {
       kind: "off_list",
       tone: "warn",
       title: `${o.name}, ${shop(o.shopIndex)}`,
-      reason: `${formatCount(o.lines, { one: "venta", other: "ventas" })} a ${eur(o.soldPriceCents)} €/kg. En la lista, a ${eur(o.listPriceCents)}.`,
+      reason: offListReason(o),
       amount: { cents: o.differenceCents },
       productId: o.productId,
       shopIndex: o.shopIndex,

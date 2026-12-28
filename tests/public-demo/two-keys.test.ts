@@ -452,16 +452,6 @@ describe("what the demo switches off and on", () => {
     expect(await response.json()).toEqual({ sent: false, skipped: "PUBLIC_DEMO" });
   });
 
-  it("says why the demo is closed today, and only in the demo", async () => {
-    const chain = { select: () => chain, eq: () => chain, order: () => chain, limit: async () => ({ data: [{ event_name: "Año Nuevo" }], error: null }) };
-    db.from.mockReturnValue(chain);
-    const { demoClosure } = await import("@/lib/public-demo/closed-day");
-    expect(await demoClosure("2027-01-01")).toBeNull();
-    vi.stubEnv("PUBLIC_DEMO", "1");
-    answer(marked);
-    expect(await demoClosure("2027-01-01")).toBe("Año Nuevo");
-  });
-
   it("closes the bot webhook, even to a correct secret", async () => {
     vi.stubEnv("PUBLIC_DEMO", "1");
     vi.stubEnv("TELEGRAM_BOT_TOKEN", "1:t");

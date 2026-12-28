@@ -142,8 +142,8 @@ export const DailySalesRowSchema = z.object({
 });
 
 /**
- * Rows of daily_shop_sales(); shops outside 1..3 are ignored. The margin is summed over
- * the lines that have a cost, like the partial sums: a day without any costed line has 0 €.
+ * Rows of daily_shop_sales(); shops outside 1..3 are ignored. The margin is summed over the
+ * lines that have a cost: of a day without any, it is not known (null), never 0 €.
  */
 export function mapDailySalesRows(rows: ReadonlyArray<z.infer<typeof DailySalesRowSchema>>): DailyShopSalesDto[] {
   const out: DailyShopSalesDto[] = [];
@@ -155,7 +155,7 @@ export function mapDailySalesRows(rows: ReadonlyArray<z.infer<typeof DailySalesR
       tickets: r.tickets,
       revenue: r.revenue,
       avg_basket: r.avg_basket,
-      gross_margin_eur: r.gross_margin_eur ?? 0,
+      gross_margin_eur: r.gross_margin_eur,
     });
   }
   return out;
