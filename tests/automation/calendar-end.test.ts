@@ -17,7 +17,7 @@ vi.mock("next/server", async (original) => ({ ...(await original<typeof import("
 vi.mock("@/lib/features/server", () => ({ featureOn: async () => true }));
 vi.mock("@/lib/supabase/server", async (original) => ({ ...(await original<typeof SupabaseServerModule>()), getServiceClient: vi.fn() }));
 
-const client = (answer: { data: unknown; error: unknown }) => createFakeSupabase({ query: () => answer as never }).client;
+const databaseAnswers = (answer: { data: unknown; error: unknown }) => vi.mocked(getServiceClient).mockReturnValue(createFakeSupabase({ query: () => answer as never }).client);
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -39,7 +39,7 @@ describe("Compra", () => {
 
   it("adds that line to the screen's one notice, and nothing at all before", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2027-10-04T08:00:00Z") });
-    vi.mocked(getServiceClient).mockReturnValue(client({ data: [{ event_date: "2027-12-31" }], error: null }));
+    databaseAnswers({ data: [{ event_date: "2027-12-31" }], error: null });
     const screen = async (warnings: { text: string }[]) => renderToStaticMarkup((await TomorrowBuyingLayout({ children: createElement(PurchaseWarnings, { warnings }) })) as ReactElement);
     expect((await screen([])).match(/<li/g)).toHaveLength(1);
     const both = await screen([{ text: "Falta 1 día por vender." }]);
@@ -51,9 +51,16 @@ describe("Compra", () => {
 
   it("still opens when the list cannot be read, and bothers no visitor of the public demo", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    expect(await loadCalendarEnd(client({ data: null, error: { message: "down", code: "08006" } }))).toBeNull();
+    databaseAnswers({ data: null, error: { message: "down", code: "08006" } });
+    expect(await loadCalendarEnd()).toBeNull();
+    vi.mocked(getServiceClient).mockImplementation(() => {
+      throw new Error("not configured");
+    });
+    expect(await loadCalendarEnd()).toBeNull();
+    databaseAnswers({ data: [{ event_date: "2027-12-31" }], error: null });
+    expect(await loadCalendarEnd()).toBe("2027-12-31");
     vi.stubEnv("PUBLIC_DEMO", "1");
-    expect(await loadCalendarEnd(client({ data: [{ event_date: "2027-12-31" }], error: null }))).toBeNull();
+    expect(await loadCalendarEnd()).toBeNull();
   });
 });
 

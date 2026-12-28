@@ -3,7 +3,7 @@ import { z } from "zod";
 import { log } from "../log";
 import { isPublicDemo } from "../public-demo/config";
 import { readRows } from "../supabase/read";
-import type { ServiceClient } from "../supabase/server";
+import { getServiceClient } from "../supabase/server";
 import { formatLongDayEs } from "../time";
 import { CALENDAR_NOTICE_DAYS, calendarDaysLeft } from "./calendar-end.mjs";
 
@@ -13,10 +13,10 @@ const LastRow = z.array(z.object({ event_date: z.string() })).max(1);
  * The last day the list of holidays reaches. Null when it cannot be read, because Compra must not
  * fail for this, and in the public demo, whose visitors can do nothing about it.
  */
-export async function loadCalendarEnd(client: ServiceClient): Promise<string | null> {
+export async function loadCalendarEnd(): Promise<string | null> {
   if (isPublicDemo()) return null;
   try {
-    const rows = readRows("calendar_events.last", LastRow, await client.from("calendar_events").select("event_date").order("event_date", { ascending: false }).limit(1));
+    const rows = readRows("calendar_events.last", LastRow, await getServiceClient().from("calendar_events").select("event_date").order("event_date", { ascending: false }).limit(1));
     return rows[0]?.event_date ?? null;
   } catch (err) {
     log.warn("calendar.end_unknown", {}, err);

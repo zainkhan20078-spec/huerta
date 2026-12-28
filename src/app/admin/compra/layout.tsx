@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { CalendarEnd } from "@/components/admin/purchase/CalendarEnd";
 import { featureOn } from "@/lib/features/server";
 import { calendarNotice, loadCalendarEnd } from "@/lib/forecast/calendar-notice";
-import { getServiceClient } from "@/lib/supabase/server";
 import { madridToday } from "@/lib/time";
 
 /**
@@ -16,5 +15,5 @@ import { madridToday } from "@/lib/time";
 export default async function TomorrowBuyingLayout({ children }: { children: ReactNode }) {
   await connection(); // decided per request: a 404 must never be built in
   if (!(await featureOn("tomorrow_buying"))) notFound();
-  return <CalendarEnd text={calendarNotice(await loadCalendarEnd(getServiceClient()), madridToday())}>{children}</CalendarEnd>;
+  return <CalendarEnd text={calendarNotice(await loadCalendarEnd(), madridToday())}>{children}</CalendarEnd>;
 }
