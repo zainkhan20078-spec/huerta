@@ -89,6 +89,8 @@ backend. It reads `OWNER_PIN`, `STAFF_PIN` and `CRON_SECRET` (16+ characters) fr
   **your `.demo/` data**, and every run leaves behind:
   - three Shop 1 sales: 1 kg of Naranja (cash); 500 g of Tomate Daniela (cash, charged offline);
     1230 g of Naranja + 500 g of Tomate Daniela (card);
+  - from the test of what the till says under "Cobrado": two more Shop 1 sales of 500 g (cash), one of
+    Naranja and one of Tomate Daniela;
   - one sale of 500 g of Naranja (cash) in each of the three shops, for the day close;
   - a 250 g merma of Lechuga in Shop 1;
   - from the switch test: one more sale of 500 g of Naranja and a 350 g merma of Lechuga in Shop 1,

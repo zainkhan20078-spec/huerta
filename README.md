@@ -443,7 +443,7 @@ Huerta is **not deployed yet**. It is being prepared to run in the owner's three
   setup steps, in Microsoft Edge.
 - The public demo's 10 Playwright tests pass on its production build.
 - `npm run check`, the CI quality gate, passes with no environment file.
-- The pictures and the recording on this page were made from the public demo built in production
+- The pictures and the walkthrough on this page were made from the public demo built in production
   mode.
 
 **On GitHub:** GitHub Actions runs both workflows ([ci.yml](.github/workflows/ci.yml),
@@ -542,7 +542,7 @@ scripts/            database type generator, demo reset, public-demo build and s
 design/             the source of the demo's product pictures
 tests/              Vitest: unit, route and SQL suites (SQL on PGlite)
 e2e/                Playwright: against the local demo, and e2e/public-demo/ for the public one
-docs/               the documents below, the screenshots and the recording (docs/demo/)
+docs/               the documents below, the screenshots and the walkthrough (docs/demo/)
 .github/workflows/  CI (ci.yml), e2e (e2e.yml) and the weekly look at the holiday calendar (calendar.yml)
 ```
 
