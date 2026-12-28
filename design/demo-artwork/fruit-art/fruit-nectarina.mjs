@@ -4,7 +4,7 @@ import { foliage, pointed } from "../lib/botany.mjs";
 import { INK } from "../lib/inks.mjs";
 import { ink } from "../lib/print.mjs";
 import { brush, dots, glint, oval } from "../lib/shapes.mjs";
-import { disc, drop, frame, mould, stroke, swell } from "../fruit-kit.mjs";
+import { drop, frame, mould, stroke, swell } from "../fruit-kit.mjs";
 
 const BODY = [
   [0, -108], [42, -128], [96, -114], [130, -64], [136, 4], [112, 66], [64, 112], [20, 126], [4, 142, 1], [-24, 124],
