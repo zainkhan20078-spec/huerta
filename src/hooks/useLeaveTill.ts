@@ -7,7 +7,7 @@ export const STAYS_OFFLINE = "Sin conexión: la caja se queda abierta.";
 
 const PROBE_MS = 3_000;
 
-/** navigator.onLine stays true on a Wi-Fi with no way out, so the server is asked too: any answer will do. */
+/** navigator.onLine stays true on a Wi-Fi with no way out, so the server is asked too, and whatever it answers will do. */
 async function canLoadPages(): Promise<boolean> {
   if (!navigator.onLine) return false;
   try {

@@ -387,10 +387,10 @@ Measured on 28 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Unit, route and SQL tests (Vitest) | **1,765 tests in 135 files, all passed** |
+| Unit, route and SQL tests (Vitest) | **1,805 tests in 138 files, all passed** |
 | SQL test suites among them, running the real migrations on in-process Postgres | 24 |
-| End-to-end tests (Playwright, local demo) | **25 tests in 12 files, plus 2 sign-in setup steps; all 27 passed** in Microsoft Edge |
-| Public demo tests (Playwright) | **10 tests in 2 files; all passed** |
+| End-to-end tests (Playwright, local demo) | **29 tests in 12 files, plus 2 sign-in setup steps; all 31 passed** in Microsoft Edge |
+| Public demo tests (Playwright) | **14 tests in 3 files; all passed** |
 | Database | 20 tables; row-level security on all 20, with 5 read policies and everything else denied; 73 SQL functions (32 public, 41 private helpers) |
 | `any`, `@ts-ignore`, `@ts-expect-error` in `src/` | 0 |
 
@@ -399,9 +399,9 @@ Measured on 28 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Application code | 31,925 non-blank lines of TypeScript in 347 files (212 `.ts`, 135 `.tsx`) |
-| Test code | 24,242 non-blank lines in 172 files |
-| SQL | 4,255 non-blank lines: migrations 3,672, local demo seed 264, public demo 241, local stubs 78 |
+| Application code | 32,242 non-blank lines of TypeScript in 350 files (215 `.ts`, 135 `.tsx`) |
+| Test code | 24,999 non-blank lines in 177 files, and 2,604 in 18 for the simulations in `tests/load/`, which are started by hand |
+| SQL | 4,299 non-blank lines: migrations 3,672, local demo seed 281, public demo 268, local stubs 78 |
 | App routes | 9 pages and 14 API route handlers (one of them serves only the local demo) |
 | React component files | 110 |
 | `eslint-disable` in `src/` | 4 lines, each on a `require()` that keeps the public demo out of a shop's build |
@@ -412,10 +412,10 @@ empty and not only whitespace; comment lines are included.
 ```bash
 npm test                                               # Vitest tests and files
 git ls-files 'tests/sql/*.test.ts' | wc -l             # SQL suites
-npm run test:e2e                                       # local demo, 27 with the setup steps (needs .env.local)
+npm run test:e2e                                       # local demo, 31 with the setup steps (needs .env.local)
 PUBLIC_DEMO=1 npm run build && npm run test:demo       # public demo (no .env.local)
 git ls-files 'src/*.ts' 'src/*.tsx' | xargs cat | grep -cv '^[[:space:]]*$'
-git ls-files 'tests/*' 'e2e/*' | xargs cat | grep -cv '^[[:space:]]*$'
+git ls-files 'tests/*' 'e2e/*' ':!tests/load' | xargs cat | grep -cv '^[[:space:]]*$'   # and tests/load
 git ls-files 'supabase/*.sql' | xargs cat | grep -cv '^[[:space:]]*$'
 cat supabase/migrations/*.sql | grep -oiE '^[[:space:]]*create[[:space:]]+table' | wc -l
 cat supabase/migrations/*.sql | grep -ciE 'enable[[:space:]]+row[[:space:]]+level[[:space:]]+security'
@@ -435,11 +435,14 @@ Huerta is **not deployed yet**. It is being prepared to run in the owner's three
 
 **Verified so far** (on the development laptop, 28 December 2026)
 
-- The Vitest suite passes: 1,765 tests in 135 files, including the 24 SQL
+- The Vitest suite passes: 1,805 tests in 138 files, including the 24 SQL
   suites that run the real migrations on in-process Postgres.
-- The Playwright suite passes against the local demo backend: 25 end-to-end tests plus 2 sign-in
+- The Playwright suite passes against the local demo backend: 29 end-to-end tests plus 2 sign-in
   setup steps, in Microsoft Edge.
-- The public demo's 10 Playwright tests pass on its production build.
+- The public demo's 14 Playwright tests pass on its production build.
+- The simulations in `tests/load/`: a day of the three shops agrees with an independent record in all 35
+  comparisons, and every screen of the public demo can be drawn on 22 kinds of day, such as the day
+  before a closed one.
 - `npm run check`, the CI quality gate, passes with no environment file.
 - The pictures and the walkthrough on this page were made from the public demo built in production
   mode.
