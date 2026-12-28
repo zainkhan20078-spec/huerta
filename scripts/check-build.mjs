@@ -51,7 +51,11 @@ if (kind === "shop") {
   for (const mark of [...DEMO_MARKS, FLAG]) for (const file of containing(code, mark)) problems.push(`${file} has the demo's code ("${mark}")`);
   if (containing(code, REAL_CLIENT_MARK).length === 0) problems.push(`no client for the database ("${REAL_CLIENT_MARK}")`);
   const photos = functions.find(({ route }) => route.startsWith("api/ai/analyze-crate-photo/"));
-  const library = readdirSync("node_modules/@img").filter((name) => name.startsWith("sharp-")).flatMap((name) => readdirSync(`node_modules/@img/${name}/lib`).map((file) => `@img/${name}/lib/${file}`));
+  const library = readdirSync("node_modules/@img")
+    .filter((name) => name.startsWith("sharp-"))
+    .flatMap((name) => readdirSync(`node_modules/@img/${name}/lib`, { recursive: true, encoding: "utf8", withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((file) => path.join(file.parentPath, file.name).replaceAll("\\", "/"));
   if (library.length === 0) problems.push("no picture library (node_modules/@img/sharp-…) is installed");
   for (const part of library) if (!photos?.files.some((file) => file.endsWith(part))) problems.push(`the function for crate photos lacks ${part}`);
 } else {

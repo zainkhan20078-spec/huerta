@@ -16,8 +16,8 @@ insert into public.feature_settings (key, shop_id, enabled, updated_by, baseline
 select 'scale_simulator', id, true, 'demo', true from public.shops;
 
 -- Names that sound like suppliers and belong to nobody: no company, brand or place turned up for any of
--- the three on the web (28 December 2026), and there is no province 00 in a real tax id. Who sells what:
--- SUPPLIER_OF in src/lib/public-demo/trade.ts.
+-- the three on the web (28 December 2026), and the control digit of their tax ids is wrong on purpose.
+-- Who sells what: SUPPLIER_OF in src/lib/public-demo/trade.ts.
 insert into public.suppliers (name, tax_id) values
   ('Frutas Valdecierzo S.L.', 'B00000011'),
   ('Hortalizas Riomolinar S.A.', 'A00000012'),

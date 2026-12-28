@@ -91,8 +91,13 @@ describe("catalogue", () => {
     const [waiting] = await rows<{ number: string; suppliers: number }>(pg, "select invoice_number as number, (select count(distinct supplier_id) from public.invoice_lines where invoice_id = i.id)::int as suppliers from public.invoices i where status = 'draft'");
     // Wednesday 10 March: the 69th day of the year.
     expect(waiting).toEqual({ number: "2027/308", suppliers: 1 });
-    // No tax office gives out the province code 00, so these belong to nobody either.
-    for (const { tax_id } of await rows<{ tax_id: string }>(pg, "select tax_id from public.suppliers")) expect(tax_id).toMatch(/^[AB]000000\d\d$/);
+    // Nor do they have a tax id that could be somebody's: the control digit is wrong.
+    const control = (id: string) => {
+      const sum = [...id.slice(1, 8)].reduce((total, digit, i) => total + (i % 2 ? Number(digit) : Math.floor((2 * Number(digit)) / 10) + ((2 * Number(digit)) % 10)), 0);
+      return String((10 - (sum % 10)) % 10);
+    };
+    expect(control("A58818501")).toBe("1"); // the textbook example
+    for (const { tax_id } of await rows<{ tax_id: string }>(pg, "select tax_id from public.suppliers")) expect([tax_id, tax_id[8] === control(tax_id)]).toEqual([tax_id, false]);
   });
 
   it("has a few strong sellers and a long tail, and the usual order for most products", async () => {
