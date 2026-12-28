@@ -83,7 +83,7 @@ export function shopFacts({ day, now, shops, history, calendar, closingDays, not
     return {
       id,
       name,
-      opensThen: !closesWeekly(closingDays, id, day),
+      opensThen: !closesWeekly(closingDays, id, day) && !shut.has(day),
       tillOn: !tillsOff.includes(id),
       selling: stillSelling(now) && opens(today),
       openDays,

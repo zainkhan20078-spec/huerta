@@ -7,26 +7,38 @@ import { openUnloading } from "./support/owner";
  * control reached with the keyboard must never end up underneath them (WCAG 2.2, 2.4.11).
  */
 
-/** The control that has the focus, when something else is painted over its middle. */
-const coveredControl = (page: Page) =>
-  page.evaluate(() => {
-    const control = document.activeElement;
-    if (!(control instanceof HTMLElement) || control.closest("main") === null) return null;
-    const box = control.getBoundingClientRect();
-    // The badge of `next dev` is no part of the page, and shows a tooltip when Tab gets to it.
-    const top = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2).find((e) => e.tagName !== "NEXTJS-PORTAL");
-    if (top !== undefined && (control.contains(top) || top.contains(control))) return null;
-    return `${control.getAttribute("aria-label") ?? control.textContent?.trim()} at ${Math.round(box.top)}`;
+/**
+ * The badge of `next dev` is no part of the page: it takes a Tab stop, and after the focus has left
+ * it its tooltip still lies over the last rows for a moment, so a fast machine found them covered.
+ */
+const withoutDevBadge = (page: Page) =>
+  page.addInitScript(() => {
+    const style = document.createElement("style");
+    style.textContent = "nextjs-portal{display:none!important}";
+    document.addEventListener("DOMContentLoaded", () => document.head.append(style));
   });
 
-async function walk(page: Page, key: "Tab" | "Shift+Tab", steps: number): Promise<string[]> {
+/** The control that has the focus, and whether something else is painted over its middle; null when the focus has left the page. */
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const control = document.activeElement;
+    if (!(control instanceof HTMLElement) || control === document.body) return null;
+    const box = control.getBoundingClientRect();
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    const name = (control.getAttribute("aria-label") ?? control.textContent ?? "").trim();
+    return { name: `${name} at ${Math.round(box.top)}`, covered: top === null || !(control.contains(top) || top.contains(control)) };
+  });
+
+/** Every control of the page in one direction, however many there are, until the focus leaves it. */
+async function walk(page: Page, key: "Tab" | "Shift+Tab"): Promise<{ stops: number; covered: string[] }> {
   const covered: string[] = [];
-  for (let i = 0; i < steps; i++) {
+  for (let stops = 0; stops < 600; stops++) {
     await page.keyboard.press(key);
-    const control = await coveredControl(page);
-    if (control !== null) covered.push(control);
+    const control = await focused(page);
+    if (control === null) return { stops, covered };
+    if (control.covered) covered.push(control.name);
   }
-  return covered;
+  throw new Error("The focus never left the page.");
 }
 
 for (const [size, viewport] of [
@@ -34,16 +46,24 @@ for (const [size, viewport] of [
   ["a tablet", { width: 1180, height: 820 }],
 ] as const) {
   test(`on ${size}, the keyboard never lands on a control hidden under a head or a key bar`, async ({ owner }) => {
+    test.setTimeout(120_000);
+    await withoutDevBadge(owner);
     await owner.setViewportSize(viewport);
     for (const [screen, heading] of [
+      ["/admin", /^Hoy, /],
       ["/admin/cierre", /^Cierre del /],
       ["/admin/compra", /^Compra para /],
       ["/admin/unloading", "Descarga y precios"],
+      ["/admin/ajustes", "Funciones"],
     ] as const) {
       await owner.goto(screen);
       await expect(owner.getByRole("heading", { level: 1, name: heading })).toBeVisible();
-      expect(await walk(owner, "Tab", 45), `${screen}, forwards`).toEqual([]);
-      expect(await walk(owner, "Shift+Tab", 30), `${screen}, backwards`).toEqual([]);
+      const forwards = await walk(owner, "Tab");
+      const backwards = await walk(owner, "Shift+Tab");
+      expect([screen, forwards.covered, backwards.covered]).toEqual([screen, [], []]);
+      // The same controls both ways, and at least the header's or the list's own: how many more there are is the day's.
+      expect([screen, backwards.stops]).toEqual([screen, forwards.stops]);
+      expect(forwards.stops, screen).toBeGreaterThan(3);
     }
   });
 }

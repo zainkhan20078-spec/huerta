@@ -323,6 +323,24 @@ describe("the message and the screen say the same number at the same moment", ()
     expect(seen.size).toBeGreaterThan(3);
   }, 60_000);
 
+  it("with one shop that does not open that day: neither its sales nor its stock count", async () => {
+    const date = "2027-03-12";
+    await undone(async (tx) => {
+      const all = await both(date, undefined, tx);
+      await tx.query("insert into public.shop_closed_days (shop_id, day) values (2, $1)", [date]);
+      const without = await both(date, undefined, tx);
+      expectSameFigures(without);
+      expect(without.screen.closedThatDay).toEqual(["Shop 2"]);
+      const sold = ({ screen }: Both, name: string) => screen.rows.find((r) => r.name === name)?.sold ?? 0;
+      // Each shop sells a third, but for a gram or two.
+      expect(sold(without, "Patata") / sold(all, "Patata")).toBeCloseTo(2 / 3, 3);
+      await tx.query("insert into public.shop_closed_days (shop_id, day) values (1, $1), (3, $1)", [date]);
+      const nobody = await both(date, undefined, tx);
+      expect(nobody.text).toBe("Hoy cerrado (no abre ninguna tienda). No hay recomendaciones de compra.");
+      expect(nobody.screen).toMatchObject({ closed: "No abrió", rows: [] });
+    });
+  });
+
   it("and the evening's list is the next morning's message, whatever the tills", async () => {
     for (const [label, change] of STATES) {
       for (const today of ["2027-02-23", "2027-03-28", "2027-10-30"]) {

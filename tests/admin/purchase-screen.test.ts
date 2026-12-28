@@ -392,6 +392,15 @@ describe("the screens", () => {
     expect(page).not.toContain("Imprimir");
   });
 
+  it("says that a shop does not open that day, and that there is nothing to buy when none does", () => {
+    const early = { day: DAY, now: new Date("2026-12-29T05:30:00+01:00") };
+    const shut = (...ids: number[]) => purchaseView({ ...early, notOpened: ids.map((shop_id) => ({ shop_id, day: DAY })) });
+    expect([shut(2).closedThatDay, shut(2).counted]).toEqual([["Tienda 2"], ["Tienda 1", "Tienda 3"]]);
+    expect(coverSentences(shut(2))).toContain("La Tienda 2 no abre ese día: ni sus ventas ni su stock cuentan.");
+    const page = renderToStaticMarkup(createElement(ClosedPurchase, { view: shut(1, 2, 3), problem: null }));
+    expect(page).toContain("Hoy no hay compra: no abre ninguna tienda.");
+  });
+
   it("prints the list with the sum, the changes and what is not needed this time", () => {
     const view = withRows([forecastRow(), apple({ current_stock_grams: 900_000 })]);
     const page = renderToStaticMarkup(createElement(PrintSheet, { view, rows: view.rows, demo: true }));

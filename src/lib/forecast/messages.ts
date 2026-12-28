@@ -1,5 +1,6 @@
 import { shopsObject } from "@/lib/admin/shop-words";
 import { crateWord, plural } from "@/lib/bot/format";
+import { NOT_OPENED_NAME } from "@/lib/closing-days";
 import type { BotLocale } from "@/lib/env";
 import { WEEKDAY_NAMES_EN, WEEKDAY_NAMES_ES } from "@/lib/time";
 
@@ -124,9 +125,10 @@ export function forecastTitle(locale: BotLocale, dateLabel: string, weekday: num
 }
 
 export function forecastClosedNote(locale: BotLocale, eventName: string): { title: string; body: string } {
+  const nobody = eventName === NOT_OPENED_NAME;
   return locale === "es"
-    ? { title: "Hoy cerrado", body: `(${eventName}). No hay recomendaciones de compra.` }
-    : { title: "Closed today", body: `(${eventName}). No buying recommendations.` };
+    ? { title: "Hoy cerrado", body: `(${nobody ? "no abre ninguna tienda" : eventName}). No hay recomendaciones de compra.` }
+    : { title: "Closed today", body: `(${nobody ? "no shop opens" : eventName}). No buying recommendations.` };
 }
 
 /** What could not be worked out from the shops' own sales and stock (adviceFor), with the shops by name. */
