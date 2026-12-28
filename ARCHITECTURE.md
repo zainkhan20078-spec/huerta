@@ -566,4 +566,6 @@ PUBLIC_DEMO=1 npm run dev                 # to work on its screens
 
 A test that needs another day or hour takes its `test` from `e2e/public-demo/moments.ts`: a server of its own,
 at that moment. Give a new state of an owner screen such a test: the unit tests draw a page without the split
-between server and browser, so they pass on a page that the built app cannot draw.
+between server and browser, so they pass on a page that the built app cannot draw. `tests/app/server-stubs.test.ts`
+finds the usual cause: code drawn on the server that uses a hook, a function or a constant of a "use client" file.
+Before a release, `node tests/load/demo/kinds-of-day.mjs` asks the built demo for every screen on 22 kinds of day.
