@@ -19,7 +19,7 @@ const when = (at: string) => shortDate(madridToday(new Date(at)));
 const Term = ({ label, value }: { label: string; value: string }) => (
   <p className="num flex justify-between gap-3">
     <span>{label}</span>
-    <span className="font-semibold">{value}</span>
+    <span className="font-semibold whitespace-nowrap">{value}</span>
   </p>
 );
 
@@ -47,7 +47,7 @@ export function CountSums({ row, view }: { row: PurchaseRow; view: PurchaseView 
           <summary className="flex min-h-16 cursor-pointer items-center font-semibold">Los recuentos de {shopsObject([c.shop])}</summary>
           <div className="pb-3">
             <Counted label="Había el" point={c.first} shop={c.shop} product={row.name} view={view} />
-            <Term label="+ Entró" value={`${kg(c.received)} kg`} />
+            <Term label="+ Entró" value={c.received === 0 ? NOTHING : `${kg(c.received)} kg`} />
             <Term label="± Traspasos" value={c.transfers === 0 ? NOTHING : `${signed(c.transfers, kg)} kg`} />
             <Term label="− Merma" value={c.waste === 0 ? NOTHING : `${kg(c.waste)} kg`} />
             <Counted label="− Quedaba el" point={c.last} shop={c.shop} product={row.name} view={view} />

@@ -17,6 +17,17 @@ import { diceFor } from "./product-day";
  * it returns."
  */
 
+/**
+ * Advice from the counts needs no rows of its own here: countDay() makes them. To show it, Tienda 3 sells on its
+ * scale with ten days of counts and of deliveries (two counts of a product at least 7 opening days apart, the last
+ * at most 3 opening days old), and one product with more counted than there could be.
+ *
+ * For the guide: "Where a shop charges on its own scale, «Compra» works out what leaves it from two closing counts
+ * a week or more apart: what was there, plus what came in, less what is left. Such a figure says «Estimado» and by
+ * how many days of counts; a product without counts keeps the shop's part of your usual order. Open the product to
+ * see the sum and to take back a wrong count. A count that cannot be right is named at the top and at 04:30."
+ */
+
 export const PURCHASE_ORDER_COLUMNS = {
   purchase_orders: "market_day, budget, budget_set, budget_at",
 } as const;

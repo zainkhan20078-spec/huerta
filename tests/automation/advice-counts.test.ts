@@ -220,6 +220,11 @@ describe("counts that cannot be right, at the top of Compra and at 04:30", () =>
     const view = await read(true);
     expect(view.oddCounts).toEqual([{ shop: "Tienda 2", product: name, words: "han contado 0,000 kg y debía haber 40,000 kg.", ids: [expect.any(String)] }]);
     expect((await read(false)).oddCounts).toBeUndefined();
+    // The next afternoon, buying for the day after: nobody has closed yet, so last night's still stands.
+    await clock("2027-03-09", "13:00");
+    const later = await loadPurchase(supabaseOver(db), "2027-03-10", new Date(await at("2027-03-09", "13:00")), Promise.resolve([]));
+    expect(later.oddCounts).toHaveLength(1);
+    await clock("2027-03-09", "04:30");
     const computed = await createMorningForecastJob(() => supabaseOver(db), () => now).compute("2027-03-09");
     const text = typeof computed.message.text === "function" ? computed.message.text("plain", "es") : computed.message.text;
     expect(text.replaceAll("\u00a0", " ")).toContain(`Para mirar\n• Tienda 2, ${name}: han contado 0,000 kg y debía haber 40,000 kg.`);

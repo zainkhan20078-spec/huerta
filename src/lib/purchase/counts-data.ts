@@ -32,7 +32,7 @@ async function idsWith(client: ServiceClient, ids: readonly string[]): Promise<R
   );
 }
 
-/** The last evening before the day bought for on which the shops were open, and not after today. */
+/** The latest evening there can be: the one on which the shops were open, and not after today. */
 function lastEvening({ day, now, calendar }: AdviceInputs): string {
   const before = addDays(day, -1);
   let evening = before < madridToday(now) ? before : madridToday(now);
@@ -40,15 +40,34 @@ function lastEvening({ day, now, calendar }: AdviceInputs): string {
   return evening;
 }
 
+/** A closing older than this says nothing of the order any more. */
+const LOOK_BACK_DAYS = 6;
+
 const Names = z.array(z.object({ id: DbId, name: z.string() }));
 
 /** The last closing's counts that cannot be right, for the top of "Compra" and the 04:30 message. None while "Qué queda" is off. */
 export async function loadOddLines(client: ServiceClient, read: AdviceInputs, overrides: readonly FeatureOverride[]): Promise<OddCountLine[]> {
   if (!isOn(overrides, "shelf_count")) return [];
-  const evening = lastEvening(read);
-  const odd = await loadOddCounts(client, evening, read.shops.map((s) => ({ shop_id: s.id, till_on: !read.tillsOff.includes(s.id) })) as Parameters<typeof loadOddCounts>[2]);
+  // Each shop's own last closing: during the day, and until a shop closes tonight, that is an earlier evening's.
+  const latest = lastEvening(read);
+  const closings = await Promise.all(
+    read.shops.map(async (s) => {
+      const found = await client.from("stock_counts").select(COLUMNS).eq("shop_id", s.id).is("voided_at", null).gte("closing_day", addDays(latest, -LOOK_BACK_DAYS)).lte("closing_day", latest).order("closing_day", { ascending: false }).limit(1);
+      return { shop: s.id, evening: readRows("stock_counts.last", Rows, found)[0]?.closing_day ?? null };
+    }),
+  );
+  const evenings = [...new Set(closings.flatMap((c) => (c.evening === null ? [] : [c.evening])))];
+  const shops = read.shops.map((s) => ({ shop_id: s.id, till_on: !read.tillsOff.includes(s.id) })) as Parameters<typeof loadOddCounts>[2];
+  const found = await Promise.all(
+    evenings.map(async (evening) => {
+      const theirs = (await loadOddCounts(client, evening, shops)).filter((c) => closings.some((x) => x.shop === c.shopId && x.evening === evening));
+      if (theirs.length === 0) return { odd: theirs, rows: [] };
+      return { odd: theirs, rows: readRows("stock_counts.odd", Rows, await client.from("stock_counts").select(COLUMNS).is("voided_at", null).eq("closing_day", evening)) };
+    }),
+  );
+  const odd = found.flatMap((f) => f.odd);
+  const rows = found.flatMap((f) => f.rows);
   if (odd.length === 0) return [];
-  const rows = readRows("stock_counts.odd", Rows, await client.from("stock_counts").select(COLUMNS).is("voided_at", null).eq("closing_day", evening));
   const names = new Map(readRows("products.odd", Names, await client.from("products").select("id, name").in("id", odd.map((c) => c.productId))).map((p) => [p.id, p.name]));
   return odd
     .map((c) => ({
