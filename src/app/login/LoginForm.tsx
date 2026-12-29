@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { InEnglish } from "@/components/demo/InEnglish";
 import { PIN_KEY, PinPad } from "@/components/ui/PinPad";
 import { useMutation } from "@/hooks/useMutation";
+import { forgetCopies } from "@/lib/offline-pages/copy";
 import { cn } from "@/lib/cn";
 import { loginWithPin } from "./actions";
 
@@ -46,6 +47,8 @@ export function LoginForm({ next, heading, detail, detailHidden, demoPin }: Logi
         setPin("");
         return;
       }
+      // Somebody else may have been here before.
+      await forgetCopies();
       router.replace(outcome.data.redirectTo);
       router.refresh();
     },

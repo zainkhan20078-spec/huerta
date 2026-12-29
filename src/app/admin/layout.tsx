@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
+import { StopOffline } from "@/components/offline/StopOffline";
 import { cn } from "@/lib/cn";
+import { isOn } from "@/lib/features/resolve";
 import { pageFeatureOverrides } from "@/lib/features/server";
 
 /** The template again: a plain title here would end the root layout's for every screen below. */
@@ -22,9 +24,11 @@ const CLEAR_OF_EDGES =
  * most; each page sets its own h1. The room at the bottom is for the key that phones keep fixed.
  */
 export default async function AdminLayout({ children }: { children: ReactNode }) {
+  const overrides = await pageFeatureOverrides();
   return (
     <div className="min-h-dvh bg-canvas print:min-h-0 print:bg-white">
-      <AdminHeader overrides={await pageFeatureOverrides()} />
+      <AdminHeader overrides={overrides} />
+      {!isOn(overrides, "offline_pages") && <StopOffline />}
       <main className={cn("max-w-[90rem] px-4 pt-4 pb-28 lg:px-6 lg:pt-6 lg:pb-16 print:max-w-none print:p-0", CLEAR_OF_EDGES)}>{children}</main>
     </div>
   );

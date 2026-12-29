@@ -92,6 +92,8 @@ describe("the poll of a till that knows its shop", () => {
     await second;
     expect(store.getSnapshot().polledAt).toBe(100);
     store.stop();
+    // Opened without a network, from a page drawn long ago: its closing is as old as the page.
+    expect(new LiveCatalogStore({ ...BASE, closing } as typeof BASE, { now: () => now, drawnAt: 40 }).getSnapshot()).toMatchObject({ polledAt: 40, lastSyncAt: null });
   });
 
   it("refresh() is a poll that starts after it was asked for, and one for everybody who asks meanwhile", async () => {

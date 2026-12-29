@@ -46,14 +46,23 @@ others as an icon with the number of sales):
 | --- | --- | --- |
 | En línea y al día | Every sale reached the server. | Nothing. |
 | Enviando ventas | Sales are being sent. | Nothing. |
-| Sin conexión: n ventas por enviar | No connection; n sales are stored on this tablet and are sent by themselves when the connection returns. | **Keep selling. Do not reload the page or close the browser.** |
-| Sin conexión, nada pendiente | No connection, nothing waiting. | Keep selling; do not reload. |
+| Sin conexión: n ventas por enviar | No connection; n sales are stored on this tablet and are sent by themselves when the connection returns. | **Keep selling.** Reloading is not needed; after a restart the till opens again from its copy (below). |
+| Sin conexión, nada pendiente | No connection, nothing waiting. | Keep selling. |
 | n ventas sin enviar: revisar (red key) | The server refused n sales. | Tap it: each sale shows the reason, with **Reintentar** and **Descartar**. Tell the owner. |
 | Sesión caducada (red key) | The PIN session ended. | Tap it and enter the PIN; waiting sales are kept and sent after. |
 
-- **Why no reload**: the products and prices live in the open page. Queued sales are saved on the
-  tablet and survive a reload, but a reload while the server is unreachable shows no products
-  until it is back.
+- **After a reload or a restart without a network** ("Abrir sin red", `src/lib/offline-pages/`): the till, and
+  "Compra" on the owner's phone, open from the copy that device made when it last had a network, and say so:
+  "Sin red. Datos de ayer a las 21:40." Prices of another day are asked about first. A till's copy opens for 72 hours,
+  the owner's list for 24 (on a browser that is a shop's till, no longer than his session). Then, or with the tablet's
+  clock set before the copy was made, a page says why it does not open. A browser that has never opened the till, or
+  has no service workers, still needs the network. While the server answers but its database does not, **do not
+  reload**: the copy is only for "no network", and the till that comes has no products until the database is back. "Salir", a new PIN and "Empezar de nuevo" delete the copies.
+- **If "Abrir sin red" itself is at fault**: switch it off in "Funciones". Every device deletes its copies and its
+  worker at its next load with a network, whatever its pages do, because the browser asks for `/sw.js` by itself. If
+  "Funciones" cannot be reached, deploy with `WORKER_ALLOWED = false` (`src/lib/offline-pages/worker.ts`). Do not cure it
+  by going back to a release from before `/sw.js` existed: browsers keep a worker whose address is gone. It is harmless
+  even then (with a network every page comes from the server, and each copy has its end), but it stays.
 - **Sales older than 30 days are refused** (`SALE_TOO_OLD`): a tablet that stays offline for a
   month must reconnect before then. Refused sales stay in the "Ventas sin enviar" list on that
   tablet until someone retries or discards them.

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { PurchaseOrder } from "@/lib/buying";
 import { requestJson } from "@/lib/client/request";
 import { log } from "@/lib/log";
+import { copyOf, copyOutdated } from "@/lib/offline-pages/copy";
+import { keepOrder, keptOrder } from "@/lib/offline-pages/order-kept";
 import { applyOrder, keepLines, removeLines, type OrderData, type OrderLine, type Switches } from "@/lib/purchase/order";
 import { ORDER_URL, OrderClockSchema, OrderResponseSchema, serverOffset, type DroppedPart } from "@/lib/purchase/order-api";
 import { addBudget, addLines, EMPTY, QUEUE_PREFIX, overlay, pendingCount, queuedDays, readQueue, requestOf, settled, writeQueue, type Queue } from "@/lib/purchase/save-queue";
@@ -114,8 +116,11 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
   /** Figures that waited from before the screen was opened: day, product -> crates. */
   const late = useRef<Map<string, number | null> | null>(null);
 
+  // On a page opened without a network: what the server answered after that copy was made.
+  const kept = useSyncExternalStore(subscribe, () => (on && copyOf(base.asOf) !== null ? keptOrder(day) : null), () => null);
+  const last = answered ?? kept;
   // The newer of the two: the page's (also after "Actualizar") and the last answer.
-  const stored = data && (answered && (answered.updated_at ?? "") >= (data.order.updated_at ?? "") ? answered : data.order);
+  const stored = data && (last && (last.updated_at ?? "") >= (data.order.updated_at ?? "") ? last : data.order);
   const view = useMemo(
     () => (data && stored ? applyOrder(base, { ...data, order: overlay(stored, queue) }, switches, touched) : base),
     [base, data, stored, queue, switches, touched],
@@ -123,7 +128,7 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
 
   useEffect(() => {
     readAt.current = Date.parse(base.asOf);
-    offset ??= Date.parse(base.asOf) - Date.now();
+    offset ??= copyOf(base.asOf)?.skew ?? Date.parse(base.asOf) - Date.now();
   }, [base.asOf]);
   useEffect(() => {
     if (answered) readAt.current = Date.parse(now());
@@ -162,6 +167,8 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
             }
             if (result.data.dropped) setDropped(result.data.dropped);
             if (queuedDay === day) setAnswered(result.data);
+            keepOrder(queuedDay, result.data);
+            copyOutdated();
             if (late.current && queuedDay === day && request.lines) {
               const stands = new Map(result.data.lines.map((l) => [l.product_id, l.crates]));
               const old = request.lines.filter((l) => late.current!.has(l.product_id));

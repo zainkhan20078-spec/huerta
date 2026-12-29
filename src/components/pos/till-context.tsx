@@ -7,6 +7,7 @@ import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import { closingDayAt } from "@/lib/closing/closing-day";
 import type { ClosingInfo } from "@/lib/closing/types";
 import type { Product, ShopId } from "@/lib/contracts";
+import { timeOfDrawing } from "@/lib/offline-pages/copy";
 import { chargedSince, type Charged } from "@/lib/offline/charged";
 import { getBrowserDrafts } from "@/lib/offline/drafts";
 import { getBrowserOutbox, type Entry, type Outbox } from "@/lib/offline/outbox";
@@ -80,7 +81,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
   const outbox = useOutbox(shopId);
   const [clock] = useState(() => {
     const clock = typeof window === "undefined" ? new TillClock() : getBrowserOutbox().clock;
-    clock.observe(serverTime);
+    clock.observe(timeOfDrawing(serverTime));
     return clock;
   });
   const { applyLedger, refresh, closing, polledAt, inventory, notCurrent } = catalog;

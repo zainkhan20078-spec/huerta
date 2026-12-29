@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { z } from "zod";
 import { notFound } from "next/navigation";
+import { CopyMark } from "@/components/offline/CopyMark";
 import { PosTerminal } from "@/components/pos/PosTerminal";
 import { rankPopular } from "@/components/pos/sale-tabs";
 import type { ClosingStart } from "@/components/pos/closing/ClosingShell";
@@ -11,6 +12,7 @@ import { log } from "@/lib/log";
 import { inventoryFromRows } from "@/lib/pos/catalog";
 import { loadTillPoll } from "@/lib/pos/queries";
 import { weighedOnly, type TillPoll } from "@/lib/pos/till-poll";
+import { isOn } from "@/lib/features/resolve";
 import { isPublicDemo } from "@/lib/public-demo/config";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { STEP_SLUGS } from "@/lib/closing/words";
@@ -93,17 +95,29 @@ export default async function PosPage({ params, searchParams }: { params: Params
   const { initial, shops, popular, failed } = await loadInitialData(session, shopId, day);
 
   return (
-    <PosTerminal
-      shopId={shopId}
-      shops={shops}
-      initial={initial}
-      popular={popular}
-      initialLoadFailed={failed}
-      demo={isPublicDemo()}
-      role={session.role}
-      ownerSession={session.role === "owner" ? session.sid : undefined}
-      closing={closing}
-      backTo={day === undefined ? undefined : `${DAY_CLOSE_PATH}?dia=${day}`}
-    />
+    <>
+      <PosTerminal
+        shopId={shopId}
+        shops={shops}
+        initial={initial}
+        popular={popular}
+        initialLoadFailed={failed}
+        demo={isPublicDemo()}
+        role={session.role}
+        ownerSession={session.role === "owner" ? session.sid : undefined}
+        closing={closing}
+        backTo={day === undefined ? undefined : `${DAY_CLOSE_PATH}?dia=${day}`}
+      />
+      {/* A till without its products is not worth keeping. */}
+      {!failed && (
+        <CopyMark
+          mark={
+            isOn(initial.features ?? [], "offline_pages")
+              ? { kind: "till", who: session.role === "owner" ? "owner" : `staff-${session.shopId}`, label: `Caja ${displayShopName(shops, shopId)}`, at: Date.parse(initial.server_time ?? new Date().toISOString()), sessionEnds: session.exp * 1000 }
+              : "off"
+          }
+        />
+      )}
+    </>
   );
 }

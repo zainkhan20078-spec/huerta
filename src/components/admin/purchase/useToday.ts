@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
 import { canLoadPages } from "@/hooks/useLeaveTill";
+import { copyOf } from "@/lib/offline-pages/copy";
 import { madridToday } from "@/lib/time";
 
 const CHECK_MS = 60_000;
@@ -29,7 +30,8 @@ export function useRenew(asOf: string, on: boolean, hold: boolean): void {
   useEffect(() => {
     if (!on || hold) return;
     const back = () => {
-      if (document.visibilityState !== "visible" || Date.now() - Date.parse(asOf) < RENEW_MS) return;
+      // PurchaseCopy sees to a page opened without a network.
+      if (copyOf(asOf) !== null || document.visibilityState !== "visible" || Date.now() - Date.parse(asOf) < RENEW_MS) return;
       void canLoadPages().then((can) => can && router.refresh());
     };
     document.addEventListener("visibilitychange", back);
