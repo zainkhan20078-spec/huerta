@@ -202,3 +202,29 @@ describe("advice from the counts", () => {
     expect((await rowOf(id, await screen("2026-12-28", "22:00"))).doubt ?? "").not.toMatch(/Se acabó/);
   });
 });
+
+describe("counts that cannot be right, at the top of Compra and at 04:30", () => {
+  it("names them with three decimals and every id to take back; nothing while 'Qué queda' is off", async () => {
+    await setTills(db, [1, 2, 3]);
+    await clock("2026-10-10", "08:00");
+    const id = await product();
+    await clock("2027-03-08", "08:00");
+    await deliver(id, 2, 10, 60_000);
+    await clock("2027-03-08", "12:00");
+    await recordSale(db, { shopId: 2, items: [{ product_id: id, grams_sold: 20_000, price_per_kg: 2 }] });
+    await count(2, "2027-03-08", id, 0);
+    const [{ name }] = await rows<{ name: string }>(db, "select name from public.products where id = $1", [id]);
+    await clock("2027-03-09", "04:30");
+    const now = new Date(await at("2027-03-09", "04:30"));
+    const read = (on: boolean) => loadPurchase(supabaseOver(db), "2027-03-09", now, Promise.resolve([1, 2, 3].flatMap((shop_id) => [{ key: "till", shop_id, enabled: true }, { key: "shelf_count", shop_id, enabled: on }])));
+    const view = await read(true);
+    expect(view.oddCounts).toEqual([{ shop: "Tienda 2", product: name, words: "han contado 0,000 kg y debía haber 40,000 kg.", ids: [expect.any(String)] }]);
+    expect((await read(false)).oddCounts).toBeUndefined();
+    const computed = await createMorningForecastJob(() => supabaseOver(db), () => now).compute("2027-03-09");
+    const text = typeof computed.message.text === "function" ? computed.message.text("plain", "es") : computed.message.text;
+    expect(text.replaceAll("\u00a0", " ")).toContain(`Para mirar\n• Tienda 2, ${name}: han contado 0,000 kg y debía haber 40,000 kg.`);
+    expect(computed.silent).toBeFalsy();
+    await value(db, "public.void_stock_counts($1::uuid[])", [view.oddCounts![0].ids]);
+    expect((await read(true)).oddCounts).toBeUndefined();
+  });
+});

@@ -10,7 +10,7 @@ import { daysToTell } from "@/lib/reports/told";
 import { getServiceClient, type ServiceClient } from "@/lib/supabase/server";
 import { addDays } from "@/lib/time";
 import { buildPurchase } from "@/lib/purchase/build";
-import { withCounts } from "@/lib/purchase/counts-data";
+import { loadOddLines, oddSentence, withCounts } from "@/lib/purchase/counts-data";
 import { orderDataOf, orderSwitches } from "@/lib/purchase/data";
 import { applyOrder } from "@/lib/purchase/order";
 import type { PurchaseView } from "@/lib/purchase/types";
@@ -44,7 +44,7 @@ async function writtenOrder(client: ServiceClient, read: AdviceInputs): Promise<
   if (!read.buying || read.buying.order.lines.length === 0) return null;
   const switches = orderSwitches(await loadFeatureOverrides(client));
   if (!switches.writing) return null;
-  const view = applyOrder(await withCounts(client, read, buildPurchase(read)), orderDataOf(read.buying, read), switches);
+  const view = applyOrder(await withCounts(client, read, buildPurchase(read), await loadFeatureOverrides(client)), orderDataOf(read.buying, read), switches);
   return view.closed === null ? view : null;
 }
 
@@ -62,16 +62,18 @@ export function createMorningForecastJob(getClient: () => ServiceClient = getSer
       const forecast = advice.result;
       const gaps = gapsOf(advice);
       const order = await writtenOrder(getClient(), read);
+      // His order's message has them in its view already.
+      const odd = order || forecast.closed ? [] : (await loadOddLines(getClient(), read, await loadFeatureOverrides(getClient()))).map(oddSentence);
       // While he writes his orders: with no figure, closure, fiesta or last evening to tell, nothing is sent.
       const silent =
-        read.usual !== undefined && !order && !forecast.closed && forecast.products.length === 0 && forecast.closures.length === 0 && gaps.fiestas.length === 0 && !lastNight?.es.lines.length;
+        read.usual !== undefined && !order && !forecast.closed && forecast.products.length === 0 && forecast.closures.length === 0 && gaps.fiestas.length === 0 && !lastNight?.es.lines.length && odd.length === 0;
       return {
         payload: { forecast, gaps: { on_usual_order: gaps.onUsual, stock_unknown: gaps.stockUnknown } },
         silent,
         message: {
           text: (style, locale) => {
             const lines = lastNight?.[locale].lines ?? [];
-            const text = order ? formatOrderMessage(order, forecast, { style, locale, gaps }) : formatForecastMessage(forecast, { style, locale, gaps });
+            const text = order ? formatOrderMessage(order, forecast, { style, locale, gaps }) : formatForecastMessage(forecast, { style, locale, gaps, odd });
             return lines.length === 0 ? text : `${text}\n\n${morningBlock(lines, locale, styleKit(style))}`;
           },
         },

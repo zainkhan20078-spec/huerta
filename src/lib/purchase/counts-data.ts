@@ -1,13 +1,14 @@
 import "server-only";
 import { z } from "zod";
 import { oddCountWords } from "@/lib/closing/count-words";
+import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import type { AdviceInputs } from "@/lib/forecast/advice";
 import { loadOddCounts } from "@/lib/reports/night-counts";
 import { readRows } from "@/lib/supabase/read";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { DbId, DbInt } from "@/lib/supabase/values";
 import { addDays, madridToday } from "@/lib/time";
-import type { PurchaseView } from "./types";
+import type { OddCountLine, PurchaseView } from "./types";
 
 /** What the buying screen needs to take a count back: the ids, and the last evening's counts that cannot be right. */
 
@@ -39,18 +40,31 @@ function lastEvening({ day, now, calendar }: AdviceInputs): string {
   return evening;
 }
 
-export async function withCounts(client: ServiceClient, read: AdviceInputs, view: PurchaseView): Promise<PurchaseView> {
-  if (!read.buying) return view;
-  const till_on = (shopId: number) => !read.tillsOff.includes(shopId);
-  const odd = await loadOddCounts(client, lastEvening(read), read.shops.map((s) => ({ shop_id: s.id, till_on: till_on(s.id) })) as Parameters<typeof loadOddCounts>[2]);
+const Names = z.array(z.object({ id: DbId, name: z.string() }));
+
+/** The last closing's counts that cannot be right, for the top of "Compra" and the 04:30 message. None while "Qué queda" is off. */
+export async function loadOddLines(client: ServiceClient, read: AdviceInputs, overrides: readonly FeatureOverride[]): Promise<OddCountLine[]> {
+  if (!isOn(overrides, "shelf_count")) return [];
+  const evening = lastEvening(read);
+  const odd = await loadOddCounts(client, evening, read.shops.map((s) => ({ shop_id: s.id, till_on: !read.tillsOff.includes(s.id) })) as Parameters<typeof loadOddCounts>[2]);
+  if (odd.length === 0) return [];
+  const rows = readRows("stock_counts.odd", Rows, await client.from("stock_counts").select(COLUMNS).is("voided_at", null).eq("closing_day", evening));
+  const names = new Map(readRows("products.odd", Names, await client.from("products").select("id, name").in("id", odd.map((c) => c.productId))).map((p) => [p.id, p.name]));
+  return odd
+    .map((c) => ({
+      shop: read.shops.find((s) => s.id === c.shopId)?.name ?? "",
+      product: names.get(c.productId) ?? "",
+      words: oddCountWords(c),
+      ids: rows.filter((r) => r.shop_id === c.shopId && r.product_id === c.productId).map((r) => r.id),
+    }))
+    .sort((a, b) => a.shop.localeCompare(b.shop, "es") || a.product.localeCompare(b.product, "es"));
+}
+
+/** "Tienda 2, Tomate Daniela: han contado 0,000 kg y debía haber 40,000 kg." */
+export const oddSentence = (line: OddCountLine) => `${line.shop}, ${line.product}: ${line.words}`;
+
+export async function withCounts(client: ServiceClient, read: AdviceInputs, view: PurchaseView, overrides: readonly FeatureOverride[]): Promise<PurchaseView> {
+  const oddCounts = await loadOddLines(client, read, overrides);
   const estimates = view.rows.flatMap((r) => r.estimate?.counts.flatMap((c) => [c.first.id, c.last.id]) ?? []);
-  const oddRows = odd.length === 0 ? [] : readRows("stock_counts.odd", Rows, await client.from("stock_counts").select(COLUMNS).is("voided_at", null).eq("closing_day", lastEvening(read)));
-  const names = new Map(read.buying.products.map((p) => [p.id, p.name]));
-  const oddCounts = odd.map((c) => ({
-    shop: read.shops.find((s) => s.id === c.shopId)?.name ?? "",
-    product: names.get(c.productId) ?? "",
-    words: oddCountWords(c),
-    ids: oddRows.filter((r) => r.shop_id === c.shopId && r.product_id === c.productId).map((r) => r.id),
-  }));
   return { ...view, ...(oddCounts.length > 0 && { oddCounts }), ...(estimates.length > 0 && { countIds: await idsWith(client, estimates) }) };
 }
