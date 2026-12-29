@@ -43,8 +43,8 @@ function StateLabel({ indicator }: { indicator: Indicator }) {
 
 /**
  * Huge live weight readout ("1,230 kg") with its state. tabular-nums so digits never jitter.
- * Low screens put the state under the figures, so no word is ever cut; a phone gives the two a line of
- * their own. The only part of the top bar that re-renders on every scale reading.
+ * Phones put the state under the figures, so no word is ever cut. The only part of the top
+ * bar that re-renders on every scale reading.
  */
 export function WeightDisplay({ controller, className }: { controller: ScaleController; className?: string }) {
   const scale = useScaleSnapshot(controller);
@@ -52,7 +52,7 @@ export function WeightDisplay({ controller, className }: { controller: ScaleCont
   const dim = indicator === "no-signal";
   const bad = indicator === "overload" || scale.grams < 0;
   return (
-    <div className={cn("flex min-w-0 items-center gap-4 max-sm:items-baseline max-sm:gap-3 low:flex-col low:items-start low:gap-0", className)} aria-label={`Peso: ${formatKg(scale.grams)}, ${LABELS[indicator]}`} role="group">
+    <div className={cn("flex min-w-0 items-center gap-4 max-sm:flex-col max-sm:items-start max-sm:gap-0 low:flex-col low:items-start low:gap-0", className)} aria-label={`Peso: ${formatKg(scale.grams)}, ${LABELS[indicator]}`} role="group">
       <output aria-live="off" className={cn("num cartel text-readout whitespace-nowrap max-sm:text-4xl max-sm:leading-none lg:text-readout-lg low:text-4xl low:leading-none", dim ? "text-ink-faint" : bad ? "text-alert-ink" : "text-ink")}>
         {formatKgNumber(scale.grams)} <span className="text-3xl max-sm:text-2xl low:text-2xl">kg</span>
       </output>

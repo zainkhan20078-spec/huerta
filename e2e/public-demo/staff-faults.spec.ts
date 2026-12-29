@@ -154,10 +154,17 @@ test("on a phone the weight is whole, with a scale and without one", async ({ pa
   // The heaviest the scale can show: the widest figures.
   await page.getByRole("slider", { name: "Peso simulado" }).fill("14995");
   await phones();
+  // And the till still has its two full rows of products under it (session.spec.ts).
+  await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Ajustes de la balanza" }).click();
   const settings = page.getByRole("dialog", { name: "Ajustes de la balanza" });
   await settings.getByRole("switch", { name: "Usar simulador" }).click();
   await settings.getByRole("button", { name: "Cerrar", exact: true }).click();
-  await expect(page.locator("header").getByRole("button", { name: "Conectar balanza" }).filter({ visible: true })).toBeVisible();
-  await phones();
+  // Without a scale there is nothing to read, and a phone shows no figure to be cut: the key says why.
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.locator("header").getByRole("button", { name: "Conectar balanza" }).filter({ visible: true })).toBeInViewport({ ratio: 1 });
+    expect((await page.getByRole("group", { name: /^Peso:/ }).boundingBox())!.width).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  }
 });

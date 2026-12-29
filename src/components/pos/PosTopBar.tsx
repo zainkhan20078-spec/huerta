@@ -12,6 +12,7 @@ import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import type { RequestError } from "@/lib/client/request";
 import type { ShopId } from "@/lib/contracts";
 import type { Entry } from "@/lib/offline/outbox";
+import { cn } from "@/lib/cn";
 import { useFeature } from "@/lib/features/client";
 import type { ScaleController } from "@/lib/scale/controller";
 import { cashDoor } from "./closing/cash/door";
@@ -87,7 +88,11 @@ export function PosTopBar({
 }) {
   const leave = useLeaveTill(onStay);
   const till = useFeature("till");
-  const { weight } = scaleParts(till, useScaleStatus(scale));
+  const scaleStatus = useScaleStatus(scale);
+  const { weight } = scaleParts(till, scaleStatus);
+  // A phone has no room for a figure nobody weighs beside "Conectar balanza", settings and home: it shows the
+  // weight once a scale is there. The key "Conectar balanza" says that none is.
+  const noScale = scaleStatus !== "connected" && scaleStatus !== "simulated";
   const otherShopStock = useFeature("other_shop_stock");
   const waste = useFeature("waste");
   const phone = usePhone();
@@ -135,11 +140,11 @@ export function PosTopBar({
   };
   return (
     // In a window 480 px high or less (low), both rows are one: name, weight, screens, keys.
-    <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1 max-sm:px-3 max-sm:py-1 low:flex-row low:flex-wrap low:items-center low:gap-2 low:px-2 low:py-1">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-2 max-sm:gap-y-1 low:contents">
+    <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1 max-sm:px-2 max-sm:py-1 low:flex-row low:flex-wrap low:items-center low:gap-2 low:px-2 low:py-1">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:flex-nowrap max-sm:gap-x-1 low:contents">
         {/* The demo tag sits beside the heading, never inside it (the h1 stays "Caja Tienda 1").
             With the till off the shop's name alone says it. */}
-        <div className="flex shrink-0 items-center gap-3 max-sm:min-w-0 max-sm:flex-1 max-sm:flex-col max-sm:items-start max-sm:gap-1 low:w-16 low:flex-col low:items-start low:gap-1">
+        <div className="flex shrink-0 items-center gap-3 max-sm:w-16 max-sm:flex-col max-sm:items-start max-sm:gap-1 low:w-16 low:flex-col low:items-start low:gap-1">
           <h1 className="text-2xl leading-tight font-bold max-sm:line-clamp-2 max-sm:text-sm low:line-clamp-2 low:text-sm">
             {till && <span className="max-sm:sr-only low:sr-only">Caja </span>}
             {shopName}
@@ -153,16 +158,15 @@ export function PosTopBar({
             </p>
           )}
         </div>
-        {/* The keys never cover the weight: from sm up they drop to a second line. A phone is too narrow for the
-            weight beside three 64 px keys ("Conectar balanza", settings and, in the demo, home), so there it has
-            the line under them, the full width, with or without a scale. */}
-        {weight ? <WeightDisplay controller={scale} className="flex-1 max-sm:order-last max-sm:basis-full sm:min-w-fit" /> : <div className="flex-1" />}
+        {/* From sm up the keys drop to a second line rather than over the weight. */}
+        {weight ? <WeightDisplay controller={scale} className={cn("flex-1 sm:min-w-fit", noScale && "max-sm:sr-only")} /> : <div className="flex-1" />}
+        {weight && noScale && <div className="flex-1 sm:hidden" />}
         {/* The two keys, last of the one row when low. */}
         <div className="contents low:order-last low:flex low:gap-2">
           <ScaleControls controller={scale} onOpenSettings={onOpenScaleSettings} demo={demo} />
           {/* The demo's way back to the start page; a shop's tablet stays on its till. */}
           {demo && (
-            <ButtonLink href="/" onNavigate={leave("/")} icon={<House className="size-6" aria-hidden />} className="shrink-0 max-lg:size-16 max-lg:px-0 low:size-16 low:min-w-16 low:px-0">
+            <ButtonLink href="/" onNavigate={leave("/")} icon={<House className="size-6" aria-hidden />} className="shrink-0 max-lg:size-16 max-lg:px-0 max-sm:min-w-16 low:size-16 low:min-w-16 low:px-0">
               <span className="flex flex-col items-start leading-tight max-lg:sr-only low:sr-only">
                 Inicio
                 <InEnglish as="small" className="leading-tight">
