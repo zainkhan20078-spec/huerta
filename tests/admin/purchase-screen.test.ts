@@ -27,7 +27,7 @@ const spaces = (text: string) => text.replaceAll("\u00a0", " ");
 
 const amount = (text: string) => Number(text.replaceAll(".", ""));
 function addsUp(rows: readonly PurchaseRow[]): void {
-  const { terms, result } = orderSum(rows, DAY);
+  const { terms, result } = orderSum(rows);
   expect(terms.reduce((acc, t) => acc + (t.sign === "−" ? -1 : 1) * amount(t.value), 0)).toBe(amount(result.value));
   expect(amount(result.value)).toBe(rows.reduce((acc, r) => acc + r.crates, 0));
 }
@@ -121,18 +121,18 @@ describe("the order as a sum", () => {
       withRows([]),
     ];
     for (const view of cases) addsUp(view.rows);
-    const { terms, result } = orderSum(cases[1].rows, DAY);
+    const { terms, result } = orderSum(cases[1].rows);
     expect(terms.map((t) => `${t.sign}${t.label}`)).toEqual(["Pedido habitual", "+De más", "+Sin pedido habitual"]);
     expect(result.label).toBe("Comprar para un día");
     // Fewer crates than usual is a subtraction, not a negative figure.
-    expect(orderSum(cases[2].rows, DAY).terms[1]).toMatchObject({ sign: "−", label: "De menos" });
+    expect(orderSum(cases[2].rows).terms[1]).toMatchObject({ sign: "−", label: "De menos" });
   });
 
   it("reads the same on paper", () => {
     const view = withRows([forecastRow(), apple({ configured_baseline_crates: null })]);
-    const { total, parts } = orderSentence(view.rows, DAY);
-    const [usual, more, without] = orderSum(view.rows, DAY).terms.map((t) => t.value);
-    expect(total).toBe(`${orderSum(view.rows, DAY).result.value} cajas`);
+    const { total, parts } = orderSentence(view.rows);
+    const [usual, more, without] = orderSum(view.rows).terms.map((t) => t.value);
+    expect(total).toBe(`${orderSum(view.rows).result.value} cajas`);
     expect(parts).toBe(`${usual} del pedido habitual, ${more} de más y ${without} sin pedido habitual`);
   });
 

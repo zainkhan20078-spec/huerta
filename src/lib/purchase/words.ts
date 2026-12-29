@@ -76,7 +76,7 @@ export function purchaseWarnings(view: PurchaseView, dayClose: string | null = n
 }
 
 /** The order as a sum: a normal day, what this one adds or takes away, and what has no usual order. Always true. */
-export function orderSum(rows: readonly PurchaseRow[], day: string): Sum {
+export function orderSum(rows: readonly PurchaseRow[]): Sum {
   const add = (pick: (r: PurchaseRow) => number) => rows.reduce((acc, r) => acc + pick(r), 0);
   const usual = add((r) => r.usualCrates ?? 0);
   const change = add((r) => (r.usualCrates === null ? 0 : r.crates - r.usualCrates));
@@ -88,9 +88,9 @@ export function orderSum(rows: readonly PurchaseRow[], day: string): Sum {
   return { terms, result: { label: "Comprar para un día", value: formatInt(total), unit: pluralWord(total, CRATE_WORDS) } };
 }
 
-/** The same sum as a sentence, for paper: "82 cajas: 64 de un martes normal, 16 de más y 2 sin pedido habitual." */
-export function orderSentence(rows: readonly PurchaseRow[], day: string): { total: string; parts: string } {
-  const { terms, result } = orderSum(rows, day);
+/** The same sum as a sentence, for paper: "82 cajas: 64 del pedido habitual, 16 de más y 2 sin pedido habitual." */
+export function orderSentence(rows: readonly PurchaseRow[]): { total: string; parts: string } {
+  const { terms, result } = orderSum(rows);
   const parts = terms.map((t, i) => (i === 0 ? `${t.value} del ${t.label.toLowerCase()}` : `${t.value} ${t.label.toLowerCase()}`));
   return { total: `${result.value} ${result.unit}`, parts: list.format(parts) };
 }

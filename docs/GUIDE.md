@@ -407,6 +407,9 @@ contesta desde las 14:10. ¿Se ha usado después?** (has it been used since?)
 - Once the manager has answered, the shop is not asked any more and cannot change it: only the manager can (**Cambiar
   la respuesta**), or the tablet itself by sending something. **Cierre** says whose answer it is, and what the shop said
   after it, with the time.
+- **Whose answer it is** goes by the PIN, never by the tablet’s name: a tablet’s name is not checked, and a till
+  where the manager’s PIN was typed answers as the manager for up to 12 hours. Sign out (**Salir**, in the manager’s
+  screens) when you have done.
 
 > Counting the drawer is **off** in a new installation. **Ask your labour adviser** what staff have to be told
 > before you switch it on where they count.

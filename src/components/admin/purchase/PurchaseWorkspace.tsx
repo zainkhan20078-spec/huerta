@@ -162,7 +162,7 @@ export function PurchaseWorkspace({
         </div>
         {rows.length > 0 && (
           <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3 min-[68.75rem]:gap-x-10">
-            {figures && <OrderSum sum={orderSum(rows, view.day)} />}
+            {figures && <OrderSum sum={orderSum(rows)} />}
             {order?.money && figures && <MoneyKey order={order} onBudget={ordered.setBudget} />}
             <CountedDays days={view.countedDays} bought={view.day} today={today} caption={caption} className="max-w-[30rem] min-w-[23rem] flex-1" />
           </div>

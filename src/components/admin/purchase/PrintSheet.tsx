@@ -22,7 +22,7 @@ const LAYOUTS = [
 /** The order on paper: two columns by category, a box to tick, the change where there is one. */
 export function PrintSheet({ view, rows, demo }: { view: PurchaseView; rows: readonly PurchaseRow[]; demo: boolean }) {
   const buy = rows.filter((r) => r.crates > 0);
-  const { total, parts } = orderSentence(rows, view.day);
+  const { total, parts } = orderSentence(rows);
   const counted = countedSentence(view);
   const usual = rows.filter((r) => r.crates === 0 && (r.usualCrates ?? 0) > 0).sort((a, b) => a.name.localeCompare(b.name, "es"));
   const groups = purchaseGroups(buy, { list: "all", query: "" });
