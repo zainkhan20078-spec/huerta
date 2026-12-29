@@ -383,13 +383,17 @@ begin
    where p.is_active and p.sold_by = 'weight' and p.current_retail_price_per_kg > 0
   on conflict do nothing;
 
-  while private.shop_closed_on(1::smallint, v_market) loop
+  -- Nobody has set the days off yet; there is no market on Sundays.
+  while private.shop_closed_on(1::smallint, v_market) or extract(dow from v_market) = 0 loop
     v_market := v_market + 1;
   end loop;
   insert into public.purchase_orders (market_day, budget, budget_set, budget_at) values (v_market, 600, true, now()) on conflict do nothing;
   insert into public.purchase_order_lines (market_day, product_id, crates, calculated_crates, written_at)
-  select v_market, p.id, case p.name when 'Uva Blanca' then 6 else 9 end, case p.name when 'Uva Blanca' then 4 else 9 end, now()
-    from public.products p where p.name in ('Uva Blanca', 'Naranja')
+  -- With its part for Tienda 3 the app proposes about a third of the usual order here: another figure would open the screen with
+  -- a false "Ahora salen ..." (tests/sql/migration.test.ts).
+  select v_market, p.id, case p.name when 'Uva Blanca' then 6 else 9 end, round(b.baseline_crates / 3.0), now()
+    from public.products p join public.purchase_baselines b on b.product_id = p.id and b.weekday = extract(dow from v_market)
+   where p.name in ('Uva Blanca', 'Naranja')
   on conflict do nothing;
 end;
 $$;

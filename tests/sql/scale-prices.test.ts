@@ -24,8 +24,11 @@ beforeEach(async () => {
   await clock("2026-11-20", "08:00");
   for (const shop of [1, 2, 3]) await setOpeningDays(db, shop, EVERY_DAY, "2026-10-05");
   await setTills(db, [1, 2]);
+  await db.exec("update public.scale_list_start set installed_at = '2026-10-01T06:00:00Z'");
 });
 
+/** When the list came to this installation. */
+const installed = (moment: string) => db.query("update public.scale_list_start set installed_at = $1", [moment]);
 const product = (price: number, name = `P${(n += 1)}`) => createProduct(db, { name, pricePerKg: price });
 const cola = async (name = `Cola ${(n += 1)}`, offer: [number, number] | null = null) =>
   (await rows<{ id: string }>(db, "insert into public.products (name, category_bracket, sold_by, units_per_case, unit_price, offer_units, offer_price, current_retail_price_per_kg, is_active) values ($1, 'Envasados', 'unit', 12, 2.35, $2, $3, 0, true) returning id", [name, offer?.[0] ?? null, offer?.[1] ?? null]))[0].id;
@@ -34,9 +37,9 @@ const confirm = (day: string, prices: object[], o: { at?: string; shop?: number;
 const list = async (shop = 3) => ClosingInfoSchema.shape.prices.unwrap().unwrap().parse((await value<{ closing: { prices: unknown } }>(db, "public.till_snapshot($1::smallint)", [shop])).closing.prices);
 const status = async () => ScalePriceStatusSchema.parse(await value(db, "public.scale_price_status()"));
 const brief = (p: ChangedPrice) => [p.old_price_per_kg, p.price_per_kg];
-const switchAll = async (key: string, enabled: boolean) => {
+const switchAll = async (key: string, enabled: boolean, shop: number | null = null) => {
   const { revision } = await value<{ revision: number }>(db, "public.feature_settings_snapshot()");
-  await value(db, "public.set_feature_settings($1::jsonb, $2, 'owner')", [JSON.stringify([{ key, shop_id: null, enabled }]), revision]);
+  await value(db, "public.set_feature_settings($1::jsonb, $2, 'owner')", [JSON.stringify([{ key, shop_id: shop, enabled }]), revision]);
 };
 
 describe("a price stays until it is confirmed (DB42)", () => {
@@ -78,6 +81,24 @@ describe("a price stays until it is confirmed (DB42)", () => {
     // Said the evening before without a network.
     await confirm("2026-11-30", [{ product_id: tomato, price_per_kg: 2.1 }], { at: await at("2026-11-30", "20:00") });
     expect(await list()).toEqual([]);
+  });
+
+  it("two publications at once: the one written last is the price, though its transaction began first; what differs now is always listed", async () => {
+    const tomato = await product(2);
+    await clock(TUE, "09:00");
+    await confirm(TUE, [{ product_id: tomato, price_per_kg: 2 }]);
+    const ten = Date.parse(await at(TUE, "10:00"));
+    await setNow(db, new Date(ten + 5000).toISOString());
+    await price(tomato, 2.5);
+    await setNow(db, new Date(ten).toISOString());
+    await price(tomato, 3);
+    await clock(TUE, "11:00");
+    expect((await list()).map(brief)).toEqual([[2, 3]]);
+    await confirm(TUE, [{ product_id: tomato, price_per_kg: 3 }]);
+    expect(await list()).toEqual([]);
+    await clock(TUE, "11:05");
+    await confirm(TUE, [{ product_id: tomato, price_per_kg: 2.5 }]);
+    expect((await list()).map(brief)).toEqual([[2.5, 3]]);
   });
 
   it("in the order of the scale: 9, 15, 102, then those without a code by name", async () => {
@@ -127,7 +148,16 @@ describe("a price stays until it is confirmed (DB42)", () => {
 });
 
 describe("a shop that never confirmed (DB43)", () => {
-  it("5 products of 6 days ago, 2 changed today: 2 rows and 3 unchecked; after the two, 0 and 3", async () => {
+  /** Shop 3 sold on its tablet until then. */
+  const tillOff = async (day: string, time: string) => {
+    await clock("2026-11-21", "08:00");
+    await switchAll("till", true, 3);
+    await clock(day, time);
+    await switchAll("till", false, 3);
+  };
+
+  it("5 products of 6 days ago, its till off since yesterday, 2 changed today: 2 rows and 3 unchecked; after the two, 0 and 3", async () => {
+    await tillOff("2026-11-30", "10:00");
     await clock("2026-11-25", "08:00");
     const ids = [];
     for (let i = 0; i < 5; i += 1) ids.push(await product(1 + i));
@@ -148,9 +178,75 @@ describe("a shop that never confirmed (DB43)", () => {
     expect([later.prices.map(brief), later.unchecked]).toEqual([[[null, 7], [null, 5]], 2]);
   });
 
+  it("a changed price waits for weeks, whatever else is confirmed: the start does not move with today (decision 90)", async () => {
+    await tillOff("2026-11-30", "10:00");
+    await clock("2026-11-25", "08:00");
+    const tomato = await product(2);
+    const old = await product(5);
+    await clock(TUE, "08:00");
+    await price(tomato, 3);
+    for (const day of [WED, "2026-12-03", "2026-12-20"]) {
+      await clock(day, "09:00");
+      expect((await list()).map((p) => p.product_id), day).toEqual([tomato]);
+    }
+    const other = await product(1);
+    await confirm("2026-12-20", [{ product_id: other, price_per_kg: 1 }]);
+    const [state] = await status();
+    expect([state.prices.map((p) => p.product_id), state.unchecked, state.overdue]).toEqual([[tomato], 1, true]);
+    await price(old, 6);
+    expect((await list()).length).toBe(2);
+  });
+
+  it("with its till always off, from the opening day before the list was first on there", async () => {
+    await clock("2026-11-25", "08:00");
+    await product(2);
+    await clock(TUE, "08:00");
+    const since = await product(3);
+    // The release that brings the list arrives on Wednesday.
+    await installed(await at(WED, "10:00"));
+    for (const day of [WED, "2026-12-15"]) {
+      await clock(day, "11:00");
+      const [state] = await status();
+      expect([state.prices.map((p) => p.product_id), state.unchecked], day).toEqual([[since], 1]);
+    }
+    // Off and on again is not the first time.
+    await switchAll("scale_price_list", false, 3);
+    await clock("2026-12-18", "11:00");
+    await switchAll("scale_price_list", true, 3);
+    expect((await list()).map((p) => p.product_id)).toEqual([since]);
+  });
+
+  it("switched off before anybody saw it, it begins when it is switched on", async () => {
+    await clock("2026-11-22", "08:00");
+    await switchAll("scale_price_list", false, 3);
+    await installed(await at("2026-11-23", "08:00"));
+    await clock("2026-12-01", "08:00");
+    await product(2);
+    await clock("2026-12-10", "09:00");
+    const news = await product(3);
+    await clock("2026-12-10", "10:00");
+    await switchAll("scale_price_list", true, 3);
+    await clock("2026-12-20", "10:00");
+    const [state] = await status();
+    expect([state.prices.map((p) => p.product_id), state.unchecked]).toEqual([[news], 1]);
+  });
+
+  it("envasados: all their prices are on the first list, from the day their switch goes on", async () => {
+    await clock("2026-11-25", "08:00");
+    const drink = await cola();
+    await tillOff("2026-11-30", "10:00");
+    await clock("2026-12-10", "10:00");
+    await switchAll("packaged_goods", true);
+    const [row] = await list();
+    expect([row.product_id, new Date(row.since).getTime(), (await status())[0].unchecked, (await status())[0].overdue]).toEqual([drink, Date.parse(await at("2026-12-10", "10:00")), 0, false]);
+    await clock("2026-12-20", "10:00");
+    expect((await list()).length).toBe(1);
+  });
+
   it("the poll says when it was last confirmed and never how many were not compared; without a shop it is as released", async () => {
     await product(2);
     await clock(TUE, "09:00");
+    await installed(await at(TUE, "09:00"));
     const { closing } = await value<{ closing: Record<string, unknown> }>(db, "public.till_snapshot(3::smallint)");
     expect([closing.prices, closing.prices_confirmed_at, "unchecked" in closing]).toEqual([[], null, false]);
     expect(ClosingInfoSchema.parse(await value(db, "public.closing_info(3::smallint, $1)", [TUE])).prices).toEqual([]);

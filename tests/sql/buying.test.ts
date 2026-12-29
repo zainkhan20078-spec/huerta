@@ -70,12 +70,12 @@ describe("the order he writes (DB45)", () => {
   it("no budget and not set are two things; the last one is offered and not applied", async () => {
     await clock("2026-12-28", "21:00");
     const id = await product();
-    expect((await inputs("2026-12-29")).order).toEqual({ market_day: "2026-12-29", budget: null, budget_set: false, last_budget: null, updated_at: null, lines: [] });
+    expect((await inputs("2026-12-29")).order).toEqual({ market_day: "2026-12-29", budget: null, budget_set: false, last_budget: null, last_budget_day: null, updated_at: null, lines: [] });
     expect(await save("2026-12-29", { budget: 600 })).toMatchObject({ budget: 600, budget_set: true });
     const written = await save("2026-12-30", { lines: [{ product_id: id, crates: 1, written_at: await at("2026-12-28", "21:00") }] });
-    expect(written).toMatchObject({ budget: null, budget_set: false, last_budget: 600 });
+    expect(written).toMatchObject({ budget: null, budget_set: false, last_budget: 600, last_budget_day: "2026-12-29" });
     expect(await save("2026-12-31", { budget: null })).toMatchObject({ budget: null, budget_set: true, last_budget: 600 });
-    expect((await inputs("2027-01-02")).order).toMatchObject({ budget: null, budget_set: false, last_budget: null });
+    expect((await inputs("2027-01-02")).order).toMatchObject({ budget: null, budget_set: false, last_budget: null, last_budget_day: null });
     // Said earlier on another device, arriving later.
     expect(await save("2026-12-29", { budget: 500, budget_at: await at("2026-12-28", "20:00") })).toMatchObject({ budget: 600 });
   });
@@ -88,6 +88,12 @@ describe("the order he writes (DB45)", () => {
     await expectRpcError(raw({ lines: [{ product_id: await product(), written_at: "2026-12-28T20:00:00Z" }] }), "INVALID_PAYLOAD");
     await expectRpcError(raw({ budget: 0 }), "INVALID_PAYLOAD");
     expect(await raw({})).toMatchObject({ updated_at: null });
+    expect(await raw({ lines: [] })).toMatchObject({ updated_at: null });
+    expect(await rows(db, "select 1 from public.purchase_orders")).toEqual([]);
+    for (const time of ["ayer", "now", "infinity", "2026-13-45T10:00:00Z", ""]) {
+      await expectRpcError(raw({ lines: [{ product_id: await product(), crates: 1, written_at: time }] }), "INVALID_PAYLOAD");
+      if (time !== "") await expectRpcError(raw({ budget: 5, budget_at: time }), "INVALID_PAYLOAD");
+    }
   });
 });
 
@@ -189,11 +195,74 @@ describe("what an order rests on (DB46)", () => {
     expect(shopOf(await inputs("2026-12-29"), 3, id)).toMatchObject({ counted: 3000, quantity: 1000 });
     await clock("2027-01-08", "12:00");
     await submitEntry(db, "counts", 3, "2026-12-30", { context: "closing", items: [{ id: crypto.randomUUID(), product_id: id, counted_at: await at("2026-12-30", "20:45"), grams: 700 }] }, { at: await at("2026-12-30", "20:45") });
-    expect(shopOf(await inputs("2027-01-09"), 3, id)).toMatchObject({ counted: 1000, basis: "count" });
+    expect(shopOf(await inputs("2027-01-09"), 3, id)).toMatchObject({ counted: 1000, basis: "none" });
     await value(db, "public.restart_shop_stock(3::smallint)");
     const after = await inputs("2027-01-09");
     expect(of(after.counts, id)).toEqual([]);
     expect(shopOf(after, 3, id)).toMatchObject({ counted: null, counted_at: null, counted_days_ago: null });
+  });
+
+  it("a use per day only between two closing counts; one at another hour shows the stock and no more (decision 91)", async () => {
+    const id = await product();
+    await clock("2026-12-10", "08:00");
+    await count(3, "2026-12-10", id, 90_000, { at: await at("2026-12-10", "08:00"), context: "anytime" });
+    await clock("2026-12-19", "21:00");
+    await count(3, "2026-12-19", id, 10_000);
+    expect(of((await inputs("2026-12-21")).counts, id)).toEqual([]);
+    const other = await product();
+    await clock("2026-12-10", "21:00");
+    await count(3, "2026-12-10", other, 50_000);
+    await clock("2026-12-19", "21:00");
+    await count(3, "2026-12-19", other, 10_000);
+    await clock("2026-12-21", "08:00");
+    await count(3, "2026-12-21", other, 9000, { at: await at("2026-12-21", "08:00"), context: "anytime" });
+    const b = await inputs("2026-12-22");
+    expect(of(b.counts, other)).toMatchObject([{ days: 8, last_quantity: 10_000, used: 40_000 }]);
+    expect(shopOf(b, 3, other)).toMatchObject({ counted: 9000, closing_day: null, counted_days_ago: 0 });
+  });
+
+  it("a stock that rests on a count more than 7 days late is not known, also where the till is on", async () => {
+    const id = await product();
+    await clock("2026-12-02", "08:00");
+    await deliver(id, 1, 5, 30_000);
+    for (const day of ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-07", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-14"]) {
+      await clock(day, "12:00");
+      await recordSale(db, { shopId: 1, items: [{ product_id: id, grams_sold: 1000, price_per_kg: 2 }] });
+    }
+    await clock("2026-12-14", "21:45");
+    expect(shopOf(await inputs("2026-12-15"), 1, id)).toMatchObject({ basis: "current", quantity: 20_000 });
+    await count(1, "2026-12-04", id, 1000);
+    expect(shopOf(await inputs("2026-12-15"), 1, id)).toMatchObject({ basis: "none", counted: null });
+  });
+
+  it("crates left without a price are said, and are not sold out; those a count already holds are not named again (decision 92)", async () => {
+    const id = await product(5000);
+    await clock("2026-12-15", "08:00");
+    await deliver(id, 3, 1, 5000);
+    const inside = await deliver(id, 3, 2, 10_000, { draft: true });
+    await clock("2026-12-15", "20:46");
+    await count(3, "2026-12-15", id, 0);
+    const mine = async (day: string) => {
+      const b = await inputs(day);
+      const h = await value<{ unpublished: { product_id: string; shop_id: number; crates: number }[] }>(db, "public.stock_history($1, $1)", ["2026-12-15"]);
+      return { waiting: b.waiting.filter((w) => w.product_id === id).map((w) => [w.shop_id, w.crates, w.quantity]), since: shopOf(b, 3, id)?.arrived_since, unpublished: h.unpublished.filter((u) => u.product_id === id).map((u) => [u.shop_id, u.crates]) };
+    };
+    expect(await mine("2026-12-16")).toEqual({ waiting: [], since: false, unpublished: [] });
+    await clock("2026-12-16", "08:00");
+    const line = await deliver(id, 3, 4, 20_000, { draft: true });
+    expect(await mine("2026-12-17")).toEqual({ waiting: [[3, 4, 20_000]], since: true, unpublished: [[3, 4]] });
+    await publish(db, [inside, line].map((invoice_line_id) => ({ invoice_line_id, final_retail_price_per_kg: 2 })));
+    expect(await mine("2026-12-17")).toEqual({ waiting: [], since: true, unpublished: [] });
+    expect(shopOf(await inputs("2026-12-17"), 3, id)?.quantity).toBe(20_000);
+    // The first delivery of a product to a shop: nothing is recorded there yet.
+    const fresh = await product(5000);
+    await deliver(fresh, 2, 3, 15_000, { draft: true });
+    const b = await inputs("2026-12-17");
+    expect([shopOf(b, 2, fresh), b.waiting.filter((w) => w.product_id === fresh).map((w) => w.crates)]).toEqual([undefined, [3]]);
+    // A restart counted what is written down, and these were not.
+    await clock("2026-12-16", "09:00");
+    await value(db, "public.restart_shop_stock(2::smallint)");
+    expect((await inputs("2026-12-17")).waiting.filter((w) => w.product_id === fresh)).toHaveLength(1);
   });
 
   it("a closing count made after midnight is of its evening", async () => {

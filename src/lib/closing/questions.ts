@@ -13,7 +13,7 @@ import type { ClosingInfo, ScaleTotal } from "./types";
  *
  * Each function returns the first question still open, or null. Put the answer into the
  * payload's `answers` and ask again. The tablet may ask once more than the server (it cannot
- * tell a product never recorded from one that ran out), never less. No question ever says what
+ * tell a product never recorded from one that ran out), never less but for a second count of the same evening. No question ever says what
  * the record holds. Pure and client-safe.
  */
 
@@ -31,6 +31,11 @@ export interface CountContext extends StockContext {
   countedBefore: boolean;
   /** Whether the shop sells on the tablet. */
   tillOn: boolean;
+  /**
+   * The product was counted for this closing already, so `row` holds that answer and not what there was before it. Then the
+   * tablet cannot judge and does not ask; the server does, without this evening's counts.
+   */
+  countedTonight?: boolean;
 }
 
 /** "¿Seguro?": more than half a crate above what there is, or more than 2 crates where nobody knows how much there is. */
@@ -53,7 +58,8 @@ export function asksAboutWaste(grams: number, entry: TillEventPayload<"waste">["
  * odd: "Nada" is an honest answer. With the till on and the stock known: off by more than one crate
  * and more than half. With the till on and not known: also "Nada" although two crates or more can be left.
  */
-export function countQuestion(amount: number, { row, caseSize, waiting = 0, countedBefore, tillOn }: CountContext): Question | null {
+export function countQuestion(amount: number, { row, caseSize, waiting = 0, countedBefore, tillOn, countedTonight = false }: CountContext): Question | null {
+  if (countedTonight) return null;
   const most = (row === undefined ? 0 : mostThereCanBe(row)) + waiting;
   const known = row !== undefined && row.basis === undefined;
   const ceiling = Math.max(most, 0) + (countedBefore ? caseSize / 4 : 10 * caseSize);

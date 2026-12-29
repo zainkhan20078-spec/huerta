@@ -15,6 +15,8 @@ export const PurchaseOrderSchema = z.object({
   budget_set: z.boolean(),
   /** What he last said for an earlier day; null = never, or none on purpose. */
   last_budget: DbNum.nullable(),
+  /** The market day it was for: "El de tu último pedido, del 31". null with it. */
+  last_budget_day: z.iso.date().nullable(),
   /** null = nothing written for that day yet. */
   updated_at: z.string().nullable(),
   /** Only the lines that stand: one he took out is not among them. */
@@ -105,6 +107,11 @@ export const BuyingInputsSchema = z.object({
       received_lately: z.boolean(),
     }),
   ),
+  /**
+   * Crates left in a shop whose price is not published yet: on the shelf, in no `quantity`, and there even if `shops` has no
+   * row of the product. Not those a later count already holds. With one of these a product is never sold out.
+   */
+  waiting: z.array(z.object({ shop_id: DbInt, product_id: DbId, crates: DbInt, quantity: DbInt, last_left_at: z.string() })),
   /** What was bought on p_day's weekday in the last 4 weeks; no row = nothing that day. */
   usual: z.array(z.object({ product_id: DbId, day: z.iso.date(), crates: DbInt })),
   /** Product id -> his usual order of that weekday. */

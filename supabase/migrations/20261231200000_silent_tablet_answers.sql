@@ -2,12 +2,13 @@
 -- A wrong "No, después no" about a tablet that does not answer can be put right (DECISIONS 85). Re-runnable.
 --   answer_silent_tablet(count, 'used')  takes the "No" back, also one said at another count: they are asked about again
 --   cash_result_of().answered            the tablets a "No" is about: with them his screen can show the question again
--- What the owner said of a count holds for it until he says otherwise, or the tablet speaks.
+-- Of what was said about a tablet the last word stands, whoever said it and in whatever order it arrives. What the owner said
+-- of a count holds for that count also against what is said at another one.
 -- =============================================================================
 alter table public.cash_counts add column if not exists others_by_owner boolean not null default false;
 alter table public.till_devices add column if not exists used_at timestamptz;
-comment on column public.cash_counts.others_by_owner is 'others_used is the owner''s word: no version of that count made on a tablet changes it.';
-comment on column public.till_devices.used_at is 'When the owner said that it had been used after its last word: an older "No" that arrives later counts for nothing.';
+comment on column public.cash_counts.others_by_owner is 'others_used is the owner''s word: what is said at another count does not change it for this one.';
+comment on column public.till_devices.used_at is 'When somebody said last that it had been used after its last word: an older "No" counts for nothing, also one that arrives later.';
 
 -- The other tablets that worked here in the seven days before a count and have said nothing since the money was counted,
 -- whatever was answered about them; not those that are out of use. arrived: when the last thing they made came in.
@@ -40,7 +41,8 @@ begin
 end;
 $$;
 
--- As in 20261230400000; but where the owner said "Sí, se ha usado" of this count, a "No" from another one does not cover it.
+-- As in 20261230400000, but a "No" said before a "Sí" holds no longer, unless the owner said it of this very count; and a "Sí"
+-- of this count holds against an older "No" from another one, the owner's against any.
 create or replace function private.silent_tablets(c public.cash_counts)
 returns setof public.till_devices
 language plpgsql
@@ -53,11 +55,12 @@ begin
     select d.*
       from private.unheard_tablets(c) u
       join public.till_devices d on d.shop_id = c.shop_id and d.device_id = u.device_id
-     where u.arrived > coalesce(greatest(case when c.others_used = false then c.others_at end,
-                                         case when u.answered_at >= u.seen_at and not (coalesce(c.others_used, false) and c.others_by_owner) then u.answered_at end), '-infinity');
+     where u.arrived > coalesce(greatest(case when c.others_used = false and (c.others_by_owner or c.others_at >= coalesce(d.used_at, '-infinity')) then c.others_at end,
+                                         case when u.answered_at >= u.seen_at and not (coalesce(c.others_used, false) and (c.others_by_owner or c.others_at > u.answered_at)) then u.answered_at end), '-infinity');
 end;
 $$;
 
+-- An answer is about the tablets and not only about one count. "Sí" takes back what was said before it.
 create or replace function private.note_unused_tablets(c public.cash_counts)
 returns void
 language plpgsql
@@ -68,10 +71,16 @@ as $$
 declare
   v_at constant timestamptz := c.others_at;
 begin
-  if c.others_used = false then
+  if c.others_used is null then
+    return;
+  end if;
+  -- In one order, so that two answers at once wait for each other.
+  perform 1 from public.till_devices d where d.shop_id = c.shop_id order by d.device_id for update;
+  if c.others_used then
+    update public.till_devices d set answered_at = null, used_at = greatest(d.used_at, v_at)
+     where d.shop_id = c.shop_id and v_at > coalesce(d.answered_at, '-infinity') and d.device_id in (select u.device_id from private.unheard_tablets(c) u);
+  else
     c.others_used := null;
-    -- In one order, so that two answers at once wait for each other.
-    perform 1 from public.till_devices d where d.shop_id = c.shop_id order by d.device_id for update;
     update public.till_devices d set answered_at = greatest(d.answered_at, v_at)
      where d.shop_id = c.shop_id and v_at >= coalesce(d.used_at, '-infinity') and d.device_id in (select x.device_id from private.silent_tablets(c) x);
   end if;
@@ -88,7 +97,9 @@ as $$
 declare
   c public.cash_counts;
   v_old public.cash_counts;
-  v_owner record;
+  v_said record;
+  v_known boolean;
+  v_at timestamptz;
   p constant jsonb := p_event.payload;
 begin
   c.id := p_event.event_id;
@@ -117,23 +128,23 @@ begin
   if c.counted_at < private.start_of_business(c.day) - interval '5 minutes' then
     raise exception 'ENTRY_DAY_NOT_ALLOWED' using detail = format('Caja del %s, contada el %s', c.day, c.counted_at), errcode = 'P0001';
   end if;
-  -- The owner's word about the other tablets holds for every version of that count: a Bizum the tablet adds later brings the
-  -- answer of the evening along, which he has put right since.
-  select k.others_used, k.others_at into v_owner from public.cash_counts k
-   where k.shop_id = c.shop_id and k.day = c.day and k.counted_at = c.counted_at and k.others_by_owner
-   order by k.others_at desc limit 1;
-  if found and p_event.actor <> 'owner' then
-    c.others_used := v_owner.others_used;
-    c.others_at := v_owner.others_at;
-    c.others_by_owner := true;
-  elsif jsonb_typeof(p -> 'others_used') = 'boolean' then
-    c.others_by_owner := p_event.actor = 'owner';
+  -- What was said last of this count holds for every version of it. A form that is opened again brings the old answer along:
+  -- it is a new one only if it was given later. (A tablet's clock may move by some seconds between the two.)
+  select k.others_used, k.others_at, k.others_by_owner into v_said from public.cash_counts k
+   where k.shop_id = c.shop_id and k.day = c.day and k.counted_at = c.counted_at and k.others_used is not null
+   order by k.others_at desc, k.seq desc limit 1;
+  v_known := found;
+  if jsonb_typeof(p -> 'others_used') = 'boolean' then
     c.others_used := (p ->> 'others_used')::boolean;
-    c.others_at := coalesce(least(private.jsonb_text(p -> 'others_at', 'others_at', 40, false)::timestamptz + p_event.clock_offset, c.made_at), c.made_at);
-  elsif v_old.id is not null then
-    c.others_used := v_old.others_used;
-    c.others_at := v_old.others_at;
-    c.others_by_owner := v_old.others_by_owner;
+    v_at := coalesce(least(private.jsonb_text(p -> 'others_at', 'others_at', 40, false)::timestamptz + p_event.clock_offset, c.made_at), c.made_at);
+  end if;
+  if c.others_used is not null and (not v_known or (v_at > v_said.others_at and not (c.others_used = v_said.others_used and v_at <= v_said.others_at + interval '3 minutes'))) then
+    c.others_at := v_at;
+    c.others_by_owner := p_event.actor = 'owner';
+  elsif v_known then
+    c.others_used := v_said.others_used;
+    c.others_at := v_said.others_at;
+    c.others_by_owner := v_said.others_by_owner;
   end if;
   c.others_by_owner := coalesce(c.others_by_owner, false);
   c.opening_filled := coalesce(p -> 'opening_filled' = 'true'::jsonb, false);
@@ -310,21 +321,21 @@ set search_path = ''
 as $$
 declare
   c public.cash_counts;
+  v_devices text[];
 begin
   select k.* into c from public.cash_counts k where k.id = p_count_id and k.voided_at is null for update;
   if not found then
     raise exception 'CASH_COUNT_NOT_FOUND' using detail = format('No existe el recuento %s', p_count_id), errcode = 'P0001';
   end if;
   if p_answer = 'retired' then
-    update public.till_devices d set retired_at = now()
-     where d.shop_id = c.shop_id and d.device_id in (select x.device_id from private.silent_tablets(c) x);
+    -- Those that are asked about; where somebody has answered for all of them, those.
+    select array_agg(x.device_id) into v_devices from private.silent_tablets(c) x;
+    if v_devices is null then
+      select array_agg(u.device_id) into v_devices from private.unheard_tablets(c) u;
+    end if;
+    update public.till_devices d set retired_at = now() where d.shop_id = c.shop_id and d.device_id = any (v_devices);
   elsif p_answer in ('unused', 'used') then
     update public.cash_counts k set others_used = (p_answer = 'used'), others_at = now(), others_by_owner = true where k.id = c.id returning k.* into c;
-    if p_answer = 'used' then
-      perform 1 from public.till_devices d where d.shop_id = c.shop_id order by d.device_id for update;
-      update public.till_devices d set answered_at = null, used_at = now()
-       where d.shop_id = c.shop_id and d.device_id in (select u.device_id from private.unheard_tablets(c) u);
-    end if;
     perform private.note_unused_tablets(c);
   else
     perform private.invalid_payload('p_answer: unused, used o retired');

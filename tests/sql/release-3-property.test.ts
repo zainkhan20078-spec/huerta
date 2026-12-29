@@ -24,7 +24,7 @@ function prng(seed: number) {
 }
 
 type Kind = "sale" | "waste" | "unloading" | "transfer";
-type Fact = { shop: number; t: number; late?: boolean } & ({ kind: Kind; delta: number } | { kind: "count"; id: string; seq: number; quantity: number; day: string } | { kind: "restart"; seq: number });
+type Fact = { shop: number; t: number; late?: boolean } & ({ kind: Kind; delta: number } | { kind: "count"; id: string; seq: number; quantity: number; day: string; closing: boolean } | { kind: "restart"; seq: number });
 const HOUR = 3_600_000;
 const SUNDAY = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay() === 0;
 
@@ -45,12 +45,16 @@ function estimate(facts: readonly Fact[], market: string, closed: (day: string) 
     for (let d = addDays(from, 1); d <= to; d = addDays(d, 1)) if (!closed(d)) n += 1;
     return n;
   };
-  const range = counts.filter((c) => c.t < last.t && between(c.day, last.day) >= 7 && between(c.day, last.day) <= 28);
-  if (range.length === 0) return { last: last.quantity };
+  const latest = last.quantity;
+  const closings = counts.filter((c) => c.closing);
+  const end = closings.at(-1);
+  if (!end) return { last: latest };
+  const range = closings.filter((c) => c.t < end.t && between(c.day, end.day) >= 7 && between(c.day, end.day) <= 28);
+  if (range.length === 0) return { last: latest };
   const day = range.map((c) => c.day).sort()[0];
   const first = range.filter((c) => c.day === day).at(-1)!;
-  const sum = (kind: Kind) => facts.reduce((a, f) => (f.kind === kind && f.t > first.t && f.t <= last.t ? a + f.delta : a), 0);
-  return { last: last.quantity, days: between(first.day, last.day), first: first.quantity, received: sum("unloading"), transfers: sum("transfer"), waste: -sum("waste"), used: first.quantity + sum("unloading") + sum("transfer") + sum("waste") - last.quantity };
+  const sum = (kind: Kind) => facts.reduce((a, f) => (f.kind === kind && f.t > first.t && f.t <= end.t ? a + f.delta : a), 0);
+  return { last: latest, days: between(first.day, end.day), first: first.quantity, received: sum("unloading"), transfers: sum("transfer"), waste: -sum("waste"), used: first.quantity + sum("unloading") + sum("transfer") + sum("waste") - end.quantity };
 }
 
 async function weeks(db: PGlite, seed: number, seen: Record<string, number>): Promise<void> {
@@ -61,6 +65,7 @@ async function weeks(db: PGlite, seed: number, seen: Record<string, number>): Pr
   let facts: Fact[] = [];
   let seq = 0;
   let waiting: { line: string; facts: Fact[] }[] = [];
+  const unpriced: Fact[] = [];
   const holidays = new Set((await value<string[]>(db, "(select coalesce(jsonb_agg(event_date::text), '[]'::jsonb) from public.calendar_events where shops_closed)")));
   const closed = (day: string) => SUNDAY(day) || holidays.has(day);
   // What was made earlier and reaches the server later, in any order.
@@ -116,6 +121,11 @@ async function weeks(db: PGlite, seed: number, seen: Record<string, number>): Pr
         const [draft] = waiting.splice(r.int(0, waiting.length - 1), 1);
         await publish(db, [{ invoice_line_id: draft.line, final_retail_price_per_kg: 2 }]);
         facts.push(...draft.facts);
+      } else if (op < 91) {
+        // At another hour: it says what is there, and gives no use per day.
+        const item = randomUUID();
+        await submitEntry(db, "counts", shop, day, { context: "anytime", items: [{ id: item, product_id: id, counted_at: made, grams }] }, { at: made });
+        facts.push({ shop, t: now, kind: "count", id: item, seq: (seq += 1), quantity: grams, day, closing: false });
       } else if (op < 97) {
         const to = (shop % 3) + 1;
         const { transfer } = await value<{ transfer: { id: string } }>(db, "public.request_stock_transfer($1::smallint, $2::smallint, $3, 1)", [shop, to, id]);
@@ -126,6 +136,8 @@ async function weeks(db: PGlite, seed: number, seen: Record<string, number>): Pr
         facts.push({ shop, t: now, kind: "restart", seq: (seq += 1) });
         restartedAt.set(shop, now);
         // Crates left before it and priced after it are new stock by the released rule: not in these weeks.
+        // They stay without a price, and wait.
+        unpriced.push(...waiting.filter((w) => w.facts[0].shop === shop).flatMap((w) => w.facts));
         waiting = waiting.filter((w) => w.facts[0].shop !== shop);
         seen.restarts += 1;
       }
@@ -142,7 +154,7 @@ async function weeks(db: PGlite, seed: number, seen: Record<string, number>): Pr
           const item = randomUUID();
           await submitEntry(db, "counts", shop, day, { context: "closing", items: [{ id: item, product_id: id, counted_at: new Date(when).toISOString(), grams: quantity }] }, { at: new Date(when).toISOString() });
           const now = Date.parse(await value<string>(db, "to_char(now() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')"));
-          const fact: Fact = { shop, t: when, kind: "count", id: item, seq: (seq += 1), quantity, day, late: now - when > 7 * 24 * HOUR };
+          const fact: Fact = { shop, t: when, kind: "count", id: item, seq: (seq += 1), quantity, day, closing: true, late: now - when > 7 * 24 * HOUR };
           facts.push(fact);
           if (fact.late) seen.late += 1;
           if (r.chance(0.12)) {
@@ -195,6 +207,11 @@ async function weeks(db: PGlite, seed: number, seen: Record<string, number>): Pr
       const all = [...mine, ...waiting.flatMap((w) => w.facts).filter((f) => f.shop === shop)];
       const model = estimate(all, market, closed);
       expect(row?.counted ?? null, where).toBe(model?.last ?? null);
+      const behind = mine.flatMap((f) => (f.kind === "count" || f.kind === "restart" ? [f] : [])).sort((a, b) => a.t - b.t || a.seq - b.seq).at(-1);
+      if (behind?.kind === "count" && behind.late) expect(row?.basis, where).toBe("none");
+      // Crates without a price: those left since the last count. After a restart all of them.
+      const crates = [...waiting.flatMap((w) => w.facts), ...unpriced].filter((f) => f.shop === shop && !(behind?.kind === "count" && f.t <= behind.t));
+      expect(answers[0].waiting.filter((w) => w.shop_id === shop && w.product_id === id).map((w) => w.quantity), where).toEqual(crates.length > 0 ? [crates.reduce((a, f) => a + ("delta" in f ? f.delta : 0), 0)] : []);
       const said = answers[0].counts.find((c) => c.shop_id === shop && c.product_id === id);
       if (model?.days === undefined) expect(said, where).toBeUndefined();
       else {
