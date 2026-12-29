@@ -187,8 +187,10 @@ describe("what 04:30 adds", () => {
   it("the first morning after the update says nothing old: neither the released message's day nor the week before", () => {
     const released = ["2026-12-28", "2026-12-26", "2026-12-24"].map((d) => row("nightly-report", d, { products: 119, revenue: 2149.9 }));
     expect(daysToTell(released, TODAY)).toEqual([]);
-    // Days without any message are not dug up either, but for last night's.
-    expect(daysToTell([], TODAY)).toEqual([{ day: DAY, told: {} }]);
+    // Nor a night nobody tried to tell: a new installation, or the message switched off.
+    expect(daysToTell([], TODAY)).toEqual([]);
+    expect(daysToTell([row("nightly-report", DAY, null, "running")], TODAY)).toEqual([{ day: DAY, told: {} }]);
+    expect(daysToTell([row("nightly-report", "2026-12-27", null, "error")], TODAY)).toEqual([]);
   });
 
   it("looks back seven days and no further", () => {

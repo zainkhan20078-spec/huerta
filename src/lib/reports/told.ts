@@ -58,7 +58,7 @@ export function changes(before: ToldShop | undefined, now: ToldShop): { open: bo
 
 /**
  * The days the morning of `today` has to look at, each with what was last said of it. Yesterday also when its message
- * could not be sent: then nothing was said. A day before the messages kept what they said is over for good.
+ * was tried and could not be sent: then nothing was said. A night nobody tried to tell, or a day before the messages kept what they said is over for good.
  */
 export function daysToTell(rows: readonly RunRow[], today: string): Array<{ day: string; told: Told }> {
   const ok = rows.filter((r) => r.status === "ok");
@@ -74,7 +74,8 @@ export function daysToTell(rows: readonly RunRow[], today: string): Array<{ day:
     const atNight = night ? toldIn(night.details) : null;
     // The released message, or another version's: what it said cannot be compared.
     if (night && atNight === null) return [];
-    if (!night && mornings.length === 0 && day !== addDays(today, -1)) return [];
+    const failed = day === addDays(today, -1) && rows.some((r) => r.job_name === NIGHT_JOB && r.run_date === day);
+    if (!night && mornings.length === 0 && !failed) return [];
     const late = ok.filter((r) => r.job_name.startsWith("late-closing:") && r.run_date === day).map((r) => toldIn(r.details) ?? {});
     return [{ day, told: Object.assign({}, atNight, ...late, ...mornings) as Told }];
   });
