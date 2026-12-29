@@ -14,11 +14,13 @@ export const EVENING_COLUMNS = {
   ...SCALE_COLUMNS,
   ...CASH_COLUMNS,
   shop_closings: "shop_id, day, finished_at, finish_received_at",
+  scale_prices_set: "event_id, shop_id, product_id, set_at, price_per_kg",
+  purchase_orders: "market_day, budget, budget_set, budget_at, updated_at",
 } as const;
 export type EveningTable = keyof typeof EVENING_COLUMNS;
 export type EveningRows = Record<EveningTable, (string | number | boolean | null)[][]>;
 
-export const emptyEvenings = (): EveningRows => ({ scale_bookings: [], scale_reports: [], cash_movements: [], cash_counts: [], shop_closings: [] });
+export const emptyEvenings = (): EveningRows => ({ scale_bookings: [], scale_reports: [], cash_movements: [], cash_counts: [], shop_closings: [], scale_prices_set: [], purchase_orders: [] });
 
 /** When the evening of `day` is over for the app (lib/closing/closing-day.ts). */
 export const eveningDueAt = (day: string): number => madridTime(addDays(day, 1), 6 * 60);
@@ -60,6 +62,19 @@ export function eveningRows(day: string, takings: readonly DayTakings[], forgott
     const finished = iso(day, 21, 2 + diceFor(`${day} closed ${shop}`)(12));
     rows.shop_closings.push([shop, day, finished, finished]);
   }
+  return rows;
+}
+
+/**
+ * What nobody sees until "Precios nuevos" and "Presupuesto del pedido" are finished. Tienda 3 said on the first day of the
+ * history that its scales had every price, so its list is empty until a visitor publishes one; and the last order had a
+ * budget, which is offered for the next.
+ */
+export function confirmedAndBudget(products: ReadonlyArray<{ id: string; priceCents: number }>, first: string, current: string): EveningRows {
+  const rows = emptyEvenings();
+  for (const { id, priceCents } of products) rows.scale_prices_set.push(["f3000000-0000-4000-8000-000000000001", SCALE_SHOP, id, iso(first, 9, 5), (priceCents / 100).toFixed(2)]);
+  const written = iso(addDays(current, -1), 21, 40);
+  rows.purchase_orders.push([current, "600.00", true, written, written]);
   return rows;
 }
 

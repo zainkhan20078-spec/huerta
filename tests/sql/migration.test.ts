@@ -230,3 +230,12 @@ describe("demo seed", () => {
     expect(forecast.length).toBeGreaterThan(5);
   });
 });
+
+describe("the seed for the features of release 3", () => {
+  it("gives Tienda 3 four prices to key in and the next opening day a budget with two lines", async () => {
+    const [shop] = await value<{ shop_id: number; prices: { name: string; old_price_per_kg: number }[]; unchecked: number; overdue: boolean }[]>(db(), "public.scale_price_status()");
+    expect([shop.shop_id, shop.prices.map((p) => p.name).sort(), shop.prices.every((p) => p.old_price_per_kg !== null), shop.unchecked, shop.overdue]).toEqual([3, ["Naranja", "Patata", "Tomate Daniela", "Uva Blanca"], true, 0, false]);
+    const [{ day }] = await rows<{ day: string }>(db(), "select market_day::text as day from public.purchase_orders");
+    expect(await value(db(), "public.buying_inputs($1)", [day])).toMatchObject({ opens: { 1: true }, order: { budget: 600, budget_set: true, lines: [{ calculated: expect.any(Number) }, { calculated: expect.any(Number) }] } });
+  });
+});

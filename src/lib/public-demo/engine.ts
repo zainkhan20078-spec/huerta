@@ -10,7 +10,7 @@ import { handleRest, type RestRequest } from "../demo/postgrest";
 import { isOn, type FeatureOverride } from "../features/resolve";
 import { log } from "../log";
 import { addDays } from "../time";
-import { earlierDrawers, emptyEvenings, EVENING_COLUMNS, eveningDueAt, eveningRows, forgottenNight, type EveningRows, type EveningTable } from "./evenings";
+import { confirmedAndBudget, earlierDrawers, emptyEvenings, EVENING_COLUMNS, eveningDueAt, eveningRows, forgottenNight, type EveningRows, type EveningTable } from "./evenings";
 import { copyText, currentTradingDay, emptyRows, HISTORY_DAYS, invoiceNumberOn, TRADE_COLUMNS, tradeUpTo, type DemoShopData, type TradeSlot, type TradeTable } from "./trade";
 import { costOf, VISITOR_RPCS, VisitorCodec, type Change, type VisitorRpc } from "./visitor";
 
@@ -194,6 +194,7 @@ export class DemoShop {
     const trade = tradeUpTo({ shops, products, events, suppliers }, day, history);
     const shop = new DemoShop(pg, day, events, trade, new VisitorCodec(secret, catalogue), sequences, now);
     await shop.load(earlierDrawers(events, shops, day, addDays(day, -history)));
+    await shop.load(confirmedAndBudget(products, addDays(day, -history), day));
     await shop.catchUp();
     await pg.exec("analyze public.sales, public.sale_items, public.inventory_ledger, public.invoice_lines");
     return shop;

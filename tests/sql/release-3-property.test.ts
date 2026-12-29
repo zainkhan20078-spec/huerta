@@ -160,13 +160,25 @@ async function weeks(db: PGlite, seed: number, seen: Record<string, number>): Pr
     while (closed(market)) market = addDays(market, 1);
     // What is still to come of the night has come by 02:00; from then on nothing happens.
     const night = await at(addDays(day, 1), 120);
-    for (const q of queue.filter((x) => x.due <= night).sort((a, b) => a.due - b.due)) {
-      await setNow(db, new Date(q.due).toISOString());
-      await q.send();
-    }
-    queue = queue.filter((q) => q.due > night);
-
+    const closing = await at(day, 21 * 60 + 45);
+    const come = async (until: number) => {
+      const due = queue.filter((x) => x.due <= until).sort((a, b) => a.due - b.due);
+      queue = queue.filter((q) => q.due > until);
+      for (const q of due) {
+        await setNow(db, new Date(q.due).toISOString());
+        await q.send();
+      }
+      return due.length;
+    };
+    await come(closing);
     const answers = [];
+    await setNow(db, new Date(closing).toISOString());
+    const evening = BuyingInputsSchema.parse(await value(db, "public.buying_inputs($1)", [market]));
+    // Where nothing more came in the night, the evening before said it too.
+    if ((await come(night)) === 0) {
+      answers.push(evening);
+      seen.evenings += 1;
+    }
     for (const [d, minute] of [[addDays(day, 1), 121], [market, 4 * 60 + 30], [market, 5 * 60 + 10], [market, 6 * 60 + 10]] as const) {
       const now = await at(d, minute);
       await setNow(db, new Date(now).toISOString());
@@ -207,7 +219,7 @@ describe("in any order of arrival", () => {
       await setNow(db, "2026-10-01T06:00:00Z");
       for (const shop of [1, 2, 3]) await setOpeningDays(db, shop, [1, 2, 3, 4, 5, 6], "2026-01-01");
       await setTills(db, [1, 2]);
-      const seen = { restarts: 0, late: 0, undone: 0, estimates: 0 };
+      const seen = { restarts: 0, late: 0, undone: 0, estimates: 0, evenings: 0 };
       for (let seed = 1; seed <= 8; seed += 1) {
         await weeks(db, seed, seen);
         // The next weeks are their own: a restart holds for its shop.
@@ -218,6 +230,7 @@ describe("in any order of arrival", () => {
       expect(seen.late).toBeGreaterThan(3);
       expect(seen.undone).toBeGreaterThan(10);
       expect(seen.estimates).toBeGreaterThan(100);
+      expect(seen.evenings).toBeGreaterThan(40);
     } finally {
       await db.close();
     }

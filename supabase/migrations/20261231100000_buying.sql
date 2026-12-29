@@ -376,7 +376,7 @@ begin
       -- till was off for part of, and none before the last restart. Today's is among them while it still sells.
       'detail_days', (
         select coalesce(jsonb_agg(jsonb_build_object('shop_id', d.shop_id, 'day', d.day) order by d.shop_id, d.day), '[]'::jsonb)
-          from private.shop_days(least(p_day - 15, v_today - 14), least(p_day - 1, v_today)) d
+          from private.shop_days(p_day - 15, least(p_day - 1, v_today)) d
          where d.state = 'detail' and not d.part_day
            and d.day >= coalesce((select max(r.day) from public.shop_stock_restarts r where r.shop_id = d.shop_id), '-infinity')),
       'counts', (select coalesce(jsonb_agg(to_jsonb(e) order by e.shop_id, e.product_id), '[]'::jsonb) from private.count_estimates(p_day) e),
