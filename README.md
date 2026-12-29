@@ -13,9 +13,9 @@ data, and a key on the PIN screen enters the PIN for you.
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE.md)
 
 <p align="center">
-  <img src="docs/demo/huerta-demo.gif" width="900" alt="Walkthrough of the demo with English captions. At the Tienda 1 till oranges and apples are weighed and charged; the network drops in the middle of the next sale, the till charges it anyway and sends it when the network returns. Then Tienda 3 closes: a count of what is left, the scale's total, the drawer, which lacks 7,40 euros, and Tienda cerrada. Then the owner's day with the sums and each shop, the new prices to key into the scale of Tienda 3, and the crates to buy for tomorrow, with the sum behind the figure for white grapes.">
+  <img src="docs/demo/huerta-demo.gif" width="900" alt="Walkthrough of the demo with English captions. At the Tienda 1 till oranges and apples are weighed and charged; the network drops in the middle of the next sale, the till charges it anyway and sends it when the network returns. Packaged goods are added by the unit, with an offer of two for 2,80. Then Tienda 3 closes: a count of what is left, the scale's total, the drawer, which lacks 7,40 euros, and Tienda cerrada. Then the owner's day with the sums and each shop, the new prices to key into the scale of Tienda 3, and the crates to buy for tomorrow, with the sum behind the figure for white grapes.">
 </p>
-<p align="center"><sub>This is the demo: invented sales and a simulated scale. Huerta is not in use in the shops yet.<br>Also as a <a href="docs/demo/huerta-demo.mp4">video (52 s)</a>.</sub></p>
+<p align="center"><sub>This is the demo: invented sales and a simulated scale. Huerta is not in use in the shops yet.<br>Also as a <a href="docs/demo/huerta-demo.mp4">video (57 s)</a>.</sub></p>
 
 Huerta is built to run the counter, the stock and the buying for three fruit and vegetable shops
 (fruterías). A till on a tablet takes the weight from a scale and records each sale. Every delivery,
@@ -112,7 +112,7 @@ The [user guide](docs/GUIDE.md#cerrar-tienda-close-the-shop) goes through an eve
   <img src="docs/screenshots/11-closing-list.jpg" width="420" alt="Cerrar tienda on the tablet of Tienda 3: the waste of the day, then the count, the packaged goods, the scale's total and the drawer, still to do, and the green key that leads to the next step">
   <img src="docs/screenshots/16-count.jpg" width="420" alt="Qué queda in Tienda 3: eight products, each with keys from Nada to two crates and Más, one tap each">
   <img src="docs/screenshots/12-scale-total.jpg" width="420" alt="After typing the scale's total the app asks whether it still holds yesterday's sales, and shows what today comes to with each answer">
-  <img src="docs/demo/cerrar-tienda.gif" width="260" align="top" alt="Cerrar tienda on a phone in Tienda 3: the list of the evening; a few products are counted with one tap each; the scale's total is typed and the app asks whether it still holds yesterday's sales; the drawer is counted and lacks 7,40 euros; the change is left for tomorrow and the screen says Tienda cerrada">
+  <img src="docs/demo/cerrar-tienda.gif" width="260" align="top" alt="Cerrar tienda on a phone in Tienda 3: the list of the evening; a few products are counted with one tap each; the scale's total is typed and the app asks whether it has been deleted on the scale; the drawer is counted and lacks 7,40 euros; the change is left for tomorrow and the screen says Tienda cerrada">
   <img src="docs/screenshots/14-drawer.jpg" width="560" align="top" alt="Contar el dinero in Tienda 3: opening money, taken, card, Bizum and paid out give what there should be; against what was counted, 7,40 euros are missing">
 </p>
 

@@ -336,7 +336,7 @@ says **Balanza apagada en Funciones** (switched off in Funciones).
 result in [Cierre](#cierre-close-the-day).
 
 <p align="center">
-  <img src="screenshots/11-closing-list.jpg" width="700" alt="Cerrar tienda in Tienda 3 before anything is done: under Antes de cerrar la puerta the waste of the day, seven entries; under Después de la última venta the scale's total and the drawer, both Sin hacer; at the right Faltan 2 pasos, Terminar and the green key Apuntar el total">
+  <img src="screenshots/11-closing-list.jpg" width="700" alt="Cerrar tienda in Tienda 3 before anything is done: under Antes de cerrar la puerta the waste of the day, seven entries, Qué queda Sin hacer and Contar envasados Opcional; under Después de la última venta the scale's total, Sin hacer; at the right Faltan 3 pasos, Terminar and the green key Contar qué queda">
 </p>
 
 Tap **Cerrar tienda** on the till. A tablet whose till is switched off opens on it. It can be left and taken up
@@ -346,7 +346,7 @@ again at any time; what is done stays done.
 | --- | --- | --- |
 | **Merma** | What is thrown away, before the door is shut. | All |
 | **Qué queda** | A count of a few products that Huerta picks. | All, where it is switched on |
-| **Contar envasados** | A count of the packaged goods, in cases and loose units. | Where packaged goods are used |
+| **Contar envasados** | A count of the packaged goods, in cases and loose units. It is optional: the row says **Opcional**, is not one of the missing steps, and shows how many this tablet has counted today. Another tablet does not see that. | Where packaged goods are used |
 | **Ventas de la balanza** | The total of the shop's own scale, typed from its paper. | A shop that does not charge on the tablet |
 | **Contar el dinero** | The money in the drawer against what there should be. | Where counting is switched on |
 | **Dinero** | Money taken out of the drawer or put in during the day. | The same |
@@ -624,7 +624,9 @@ sold and thrown away, must be what is left.
 </p>
 
 1. When the shops have closed, open **Cierre** and read the line under the title. **Cuadra al gramo, según
-   lo registrado** means: it adds up to the gram, according to the records.
+   lo registrado** means: it adds up to the gram, according to the records. It is said only of shops whose stock
+   is known. Of a shop that sells on its own scale the line says **No se sabe el stock de la 3**, also after its
+   products are typed in, and **El dinero de la 3 cuadra** when its drawer fits.
 2. Read the two sums: the kilos, and the money in cash, card and Bizum. **Por tienda** (by shop) has the
    same for each shop.
 3. Go down **Por revisar** (to look at). Each line says what is odd, and why.
@@ -652,7 +654,7 @@ priced a line of their own keeps the sum adding up.
 </p>
 
 **Las tiendas** (the shops) has one row for each: what it took, when it closed (**Cerró**, or **sin cerrar**),
-and its drawer: **cuadra**, **faltan 7,40 €**, **sin contar** (not counted). Tap a shop for its evening: each
+and its drawer: **el dinero cuadra** (the money fits), **faltan 7,40 €**, **sin contar** (not counted). Tap a shop for its evening: each
 step, what was thrown away and the sum of the drawer. From there the manager types a total that is missing
 (**Apuntar el total**), changes a step, or takes an entry back (**Anular**). What is taken back stays on
 record.
@@ -764,7 +766,7 @@ usual order. A figure that holds such a part is called **Estimado**, not **Calcu
 | **3 cajas sin publicar** | Crates without a price are not stock yet. |
 
 **A count that cannot be right** (nothing counted where 40 kg should be) is named at the top and in the 04:30
-message. **Anular** takes it back and the order is worked out again.
+message, with the day of the count. **Anular** takes it back and the order is worked out again.
 
 | Key | What it does |
 | --- | --- |
