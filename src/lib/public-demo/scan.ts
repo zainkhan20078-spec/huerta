@@ -15,7 +15,7 @@ import { invoiceNumberOn, SUPPLIER_OF } from "./trade";
  * costs and crates (supabase/demo/catalogue.sql).
  */
 
-const ProductRows = z.array(z.object({ name: z.string(), category_bracket: z.string(), current_retail_price_per_kg: DbNum, default_crate_weight_grams: z.number() }));
+const ProductRows = z.array(z.object({ name: z.string(), category_bracket: z.string(), current_retail_price_per_kg: DbNum, default_crate_weight_grams: z.number(), iva_percent: DbNum }));
 const SupplierRow = z.object({ id: z.string(), name: z.string(), tax_id: z.string() });
 const NumberRows = z.array(z.object({ invoice_number: z.string() }));
 
@@ -49,7 +49,7 @@ export async function publicDemoStructuredOutput(request: DemoAiRequest): Promis
 
   const db = getServiceClient();
   const [productRows, supplierRow] = await Promise.all([
-    db.from("products").select("name, category_bracket, current_retail_price_per_kg, default_crate_weight_grams").eq("is_active", true),
+    db.from("products").select("name, category_bracket, current_retail_price_per_kg, default_crate_weight_grams, iva_percent").eq("is_active", true),
     db.from("suppliers").select("id, name, tax_id").eq("name", supplierName).single(),
   ]);
   const products = new Map(
@@ -77,6 +77,8 @@ export async function publicDemoStructuredOutput(request: DemoAiRequest): Promis
         supplier_name: supplier.name,
         raw_product_name: printed(line, product.default_crate_weight_grams),
         brand_on_invoice: null,
+        // The dry goods supplier prints the rate on each line; the fruit and vegetable ones print none.
+        iva_percent: supplierName === SUPPLIER_OF["Frutos Secos"] && "iva_percent" in product ? product.iva_percent : null,
         total_weight_kg: totalKg,
         cost_per_kg: cost,
         line_total_eur: Math.round(totalKg * cost * 100) / 100,

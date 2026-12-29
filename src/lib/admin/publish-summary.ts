@@ -1,7 +1,9 @@
 import { SHOP_IDS, type ShopId } from "@/lib/contracts";
-import { formatCount, formatInt, toCents } from "@/lib/money";
-import { gramsForCrates, remainingCrates, type ResolvedDraft } from "./drafts";
+import { formatCount, formatInt, formatPercent, toCents } from "@/lib/money";
+import { bigPriceChanges, type PriceChange } from "@/lib/closing/price-words";
+import { gramsForCrates, remainingCrates, shopPriceOf, type ResolvedDraft } from "./drafts";
 import { isLowMarkup, toPublishItem, type PricingIssue, type PublishItem } from "./pricing";
+import { rateQuestion } from "./rates";
 
 /**
  * Preview of "Publicar en las 3 tiendas" (publish_invoice_lines): what enters
@@ -27,6 +29,8 @@ export interface PublishSummary {
   perShop: Record<ShopId, ShopIntake>;
   /** Distinct products whose POS €/kg changes (already active products only). */
   priceChanges: number;
+  /** Those whose price moves so much that it is said out loud. */
+  bigChanges: PriceChange[];
   /** Products that become visible on the POS for the first time. */
   newProducts: number;
   /** Distinct products that will show the OFERTA badge. */
@@ -35,7 +39,9 @@ export interface PublishSummary {
   unassigned: Array<LineRef & { crates: number }>;
   lowMarkup: Array<LineRef & { markup: number }>;
   needsReview: LineRef[];
-  /** Lines with an invalid price (e.g. 0): publishing is blocked until fixed. */
+  /** Rates the paper put in doubt that he has not tapped: the selected one counts. */
+  rateDoubts: Array<LineRef & { words: string }>;
+  /** Lines with an invalid price (e.g. 0) or no rate: publishing is blocked until fixed. */
   blocked: Array<LineRef & { issues: PricingIssue[] }>;
   canPublish: boolean;
 }
@@ -74,9 +80,16 @@ export function computePublishSummary(drafts: readonly ResolvedDraft[]): Publish
   const unassigned: PublishSummary["unassigned"] = [];
   const lowMarkup: PublishSummary["lowMarkup"] = [];
   const needsReview: LineRef[] = [];
+  const rateDoubts: PublishSummary["rateDoubts"] = [];
 
   for (const d of drafts) {
-    const result = toPublishItem(d.line.invoice_line_id, d.pricing, d.isPromo);
+    const iva = d.pricing.iva;
+    if (!d.rateAnswered && iva !== null && rateQuestion(d.line) !== null) {
+      const paper = d.line.iva_printed;
+      const note = paper === null || paper === iva ? `antes ${formatPercent(d.line.product_iva ?? iva)}` : `la factura dice ${formatPercent(paper)}`;
+      rateDoubts.push({ ...ref(d), words: `${d.line.product_name}, ${formatPercent(iva)} (${note})` });
+    }
+    const result = toPublishItem(d.line.invoice_line_id, d.pricing, d.isPromo, shopPriceOf(d.line));
     if (result.ok) items.push(result.item);
     else blocked.push({ ...ref(d), issues: result.issues });
 
@@ -94,13 +107,17 @@ export function computePublishSummary(drafts: readonly ResolvedDraft[]): Publish
     if (d.line.needs_review) needsReview.push(ref(d));
   }
 
+  const changed: PriceChange[] = [];
   let priceChanges = 0;
   let newProducts = 0;
   let promoCount = 0;
   for (const d of winningDraftsByProduct(drafts).values()) {
     if (d.isPromo) promoCount += 1;
     if (!d.line.product_is_active) newProducts += 1;
-    else if (d.pricing.price !== null && toCents(d.pricing.price) !== toCents(d.line.product_current_price_per_kg)) priceChanges += 1;
+    else if (d.pricing.price !== null && toCents(d.pricing.price) !== toCents(d.line.product_current_price_per_kg)) {
+      priceChanges += 1;
+      changed.push({ name: d.line.product_name, from: d.line.product_current_price_per_kg, to: d.pricing.price });
+    }
   }
 
   return {
@@ -108,11 +125,13 @@ export function computePublishSummary(drafts: readonly ResolvedDraft[]): Publish
     totalLines: drafts.length,
     perShop,
     priceChanges,
+    bigChanges: bigPriceChanges(changed),
     newProducts,
     promoCount,
     unassigned,
     lowMarkup,
     needsReview,
+    rateDoubts,
     blocked,
     canPublish: blocked.length === 0 && items.length > 0,
   };
@@ -126,6 +145,14 @@ export function publishSentence({ priceChanges, newProducts, promoCount }: Pick<
     ...(!offers || promoCount === 0 ? [] : [newProducts === 0 ? `${formatCount(promoCount, { one: "producto", other: "productos" })} en oferta` : `${formatInt(promoCount)} en oferta`]),
   ];
   return extra.length === 0 ? changes : `${changes} Hay ${extra.join(" y ")}.`;
+}
+
+/** What the bar says while publishing is blocked. */
+export function blockedSentence(blocked: PublishSummary["blocked"]): string {
+  if (blocked.every((b) => b.issues.includes("IVA_MISSING"))) {
+    return blocked.length === 1 ? `${blocked[0].product_name}: falta el IVA.` : `Faltan datos en ${formatCount(blocked.length, { one: "producto", other: "productos" })}.`;
+  }
+  return `${formatCount(blocked.length, { one: "producto tiene", other: "productos tienen" })} un precio no válido.`;
 }
 
 /** A line the server did not publish (already published elsewhere, or gone) and the short reason. */

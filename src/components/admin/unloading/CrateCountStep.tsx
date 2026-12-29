@@ -5,7 +5,7 @@ import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { Notice } from "@/components/ui/Notice";
 import { NumberStepper } from "@/components/ui/NumberStepper";
 import type { RequestError } from "@/lib/client/request";
-import type { InitialCrateCount } from "@/lib/admin/drafts";
+import { invoiceDayWords, type InitialCrateCount } from "@/lib/admin/drafts";
 import type { DraftLineDto } from "@/lib/admin/types";
 import type { ShopId } from "@/lib/contracts";
 import { CRATE_WORDS, formatCount, formatInt, pluralWord } from "@/lib/money";
@@ -41,7 +41,7 @@ export function CrateCountStep({ line, shops, remaining, detected, prefill, crat
         <h3 className="text-xl font-bold">¿Cuántas cajas de {line.product_name}?</h3>
         <NumberStepper value={crates} onChange={onCratesChange} min={1} max={Math.max(1, remaining)} label="Cajas a descargar" size="lg" disabled={blocked} />
         <p className="text-ink-muted">
-          {pluralWord(remaining, { one: "Queda", other: "Quedan" })} <span className="num font-bold text-ink">{formatInt(remaining)}</span> en la factura.
+          {pluralWord(remaining, { one: "Queda", other: "Quedan" })} <span className="num font-bold text-ink">{formatInt(remaining)}</span> en la {invoiceDayWords(line.invoice_date)}.
         </p>
       </div>
 

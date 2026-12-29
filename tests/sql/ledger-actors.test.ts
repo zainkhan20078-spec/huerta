@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ago, approveTransfer, broken, count, delivery, lockShops, move, poll, product, publish, requestTransfer, restart, sale, stock, voidCount, voidWaste, waste, type Connection } from "../pg/actors";
+import { ago, approveTransfer, broken, count, delivery, forgetRestarts, lockShops, move, parts, poll, product, publish, requestTransfer, restart, sale, stock, story, voidCount, voidWaste, waste, type Connection } from "../pg/actors";
 import { expectPgError, setupTestDb } from "./helpers";
 
 /**
@@ -13,6 +13,7 @@ const connection = (): Connection => db();
 let tomato: string;
 
 beforeEach(async () => {
+  await forgetRestarts(connection());
   tomato = await product(connection(), `Tomate ${randomUUID()}`);
   await publish(connection(), [await delivery(connection(), tomato, [1, 1, 1, 1, 1])]);
 });
@@ -57,6 +58,19 @@ describe("each writer of the ledger, in both orders", () => {
     // It was still on its way: the count takes it back, and the shop stays at nothing.
     await waste(connection(), 1, tomato, 500, ago(30));
     expect(await stock(connection(), 1, tomato)).toBe(0);
+    expect(await broken(connection())).toEqual([]);
+  });
+
+  it("a restart holds for its whole shop: it takes back what a count from before it writes, also for goods that came later", async () => {
+    await count(connection(), 1, tomato, 20_000, ago(5));
+    await sale(connection(), 1, tomato, 1_000, ago(1));
+    expect(await parts(connection(), 1, tomato), await story(connection(), 1, tomato)).toEqual({ delivered: 50_000, counted: -30_000, takenBack: 0, sold: -1_000, stock: 19_000 });
+    await restart(connection(), 1);
+    const pear = await product(connection(), `Pera ${randomUUID()}`);
+    await publish(connection(), [await delivery(connection(), pear, [1, 1, 1, 1, 1])]);
+    await count(connection(), 1, pear, 20_000, ago(5));
+    await sale(connection(), 1, pear, 1_000, ago(0));
+    expect(await parts(connection(), 1, pear), await story(connection(), 1, pear)).toEqual({ delivered: 50_000, counted: -30_000, takenBack: 30_000, sold: -1_000, stock: 49_000 });
     expect(await broken(connection())).toEqual([]);
   });
 

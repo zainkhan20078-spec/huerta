@@ -87,3 +87,40 @@ test("a dialog of text that does not fit the phone is read to its end with the k
   await owner.setViewportSize({ width: 390, height: 1000 });
   await expect(text).toHaveCount(0);
 });
+
+test("«Cambiar un precio» starts in the search, and Enter saves a valid price once", async ({ owner }) => {
+  await openUnloading(owner);
+  await owner.getByRole("button", { name: "Cambiar un precio" }).click();
+  await expect(owner.getByRole("dialog").getByLabel("Producto", { exact: true })).toBeFocused();
+  await owner.keyboard.type("tomate daniela");
+  await owner.getByRole("dialog").getByRole("button", { name: /^Tomate Daniela/ }).click();
+  const dialog = owner.getByRole("dialog", { name: "Tomate Daniela" });
+  const price = dialog.getByLabel("Precio de venta (€/kg)", { exact: true });
+  await expect(price).toBeFocused();
+  const before = await price.inputValue();
+  const next = before === "2,45" ? "2,55" : "2,45";
+
+  // A margin out of range: nothing to save, by key or by Enter.
+  await dialog.getByLabel("Margen sobre coste (%)", { exact: true }).fill("1000");
+  await expect(dialog.getByRole("button", { name: /^Cambiar/ })).toBeDisabled();
+  await price.fill(next);
+  await owner.keyboard.press("Enter");
+  await owner.keyboard.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(owner.getByText(`Precio cambiado: Tomate Daniela, ${next} €/kg`)).toBeVisible();
+});
+
+test("on a phone, a missing rate comes into view and has the focus", async ({ owner }) => {
+  await owner.setViewportSize({ width: 390, height: 844 });
+  await openUnloading(owner);
+  await owner.getByRole("button", { name: "Añadir a mano" }).click();
+  const form = owner.getByRole("dialog", { name: "Añadir producto a mano" });
+  await form.getByLabel("Producto", { exact: true }).fill("Producto sin IVA");
+  await form.getByRole("radio", { name: "Otros" }).click();
+  await form.getByLabel("Coste proveedor", { exact: true }).fill("2,00");
+  await form.getByLabel("Peso total", { exact: true }).fill("10");
+  await form.getByRole("group", { name: "Cajas para Tienda 1" }).getByRole("button", { name: "Sumar 1" }).click();
+  await form.getByRole("button", { name: "Añadir", exact: true }).click();
+  await expect(form.getByRole("radio", { name: "4 %" })).toBeFocused();
+  await expect(form.getByText("Elige el IVA.", { exact: true })).toBeInViewport();
+});

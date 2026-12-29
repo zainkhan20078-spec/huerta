@@ -89,7 +89,8 @@ update public.products p
  where p.id::text like 'b1000000-%' and p.image_url is null;
 
 -- -----------------------------------------------------------------------------
--- PUBLISHED factura (8 days ago), unloaded across the 3 shops, then published.
+-- PUBLISHED factura (8 days ago), unloaded across the 3 shops, then published. One of its kiwi
+-- crates was never unloaded: it is left over.
 -- -----------------------------------------------------------------------------
 create temp table demo_published_lines (
   product text primary key,
@@ -112,7 +113,7 @@ insert into demo_published_lines values
   ('Pera Conferencia',    'PERA CONFERENCIA 60+',         null,                 6,  72000,  1.40,  2.49, false, 2, 2, 2),
   ('Plátano de Canarias', 'PLATANO CANARIAS EXTRA',       'Plátano Demo IGP',   8, 143850,  1.75,  2.79, false, 3, 3, 2),
   ('Uva Blanca',          'UVA BLANCA ALEDO',             null,                 6,  30000,  2.10,  3.49, false, 2, 2, 2),
-  ('Kiwi',                'KIWI HAYWARD 27',              null,                 5,  50000,  2.30,  3.99, false, 2, 2, 1),
+  ('Kiwi',                'KIWI HAYWARD 27',              null,                 6,  60000,  2.30,  3.99, false, 2, 2, 1),
   ('Limón',               'LIMON FINO PRIMOFIORI',        'Cítricos Demo',      4,  60000,  1.20,  2.19, false, 2, 1, 1),
   ('Tomate Daniela',      'TOMATE DANIELA G',             null,                10,  60000,  1.35,  2.39, false, 3, 3, 4),
   ('Pimiento Rojo',       'PIMIENTO ROJO CALIFORNIA',     null,                 6,  30000,  1.70,  2.99, false, 2, 2, 2),
@@ -209,7 +210,11 @@ begin
         'total_weight_grams', 64000, 'cost_per_kg', 0.90, 'final_retail_price_per_kg', 1.27),
       jsonb_build_object('raw_product_name', 'CAQUI PERSIMON RIBERA', 'normalized_product_name', 'Caqui Persimon',
         'category_bracket', 'Fruta', 'crates_bought', 6,
-        'total_weight_grams', 30000, 'cost_per_kg', 1.50, 'final_retail_price_per_kg', 2.12, 'needs_review', true)
+        'total_weight_grams', 30000, 'cost_per_kg', 1.50, 'final_retail_price_per_kg', 2.12, 'needs_review', true),
+      -- Last bought at 1,35 from the other supplier: the screen says the cost went up.
+      jsonb_build_object('raw_product_name', 'TOMATE DANIELA GG', 'normalized_product_name', 'Tomate Daniela',
+        'category_bracket', 'Hortaliza', 'crates_bought', 6,
+        'total_weight_grams', 36000, 'cost_per_kg', 1.59, 'final_retail_price_per_kg', 2.39)
     )
   ));
 

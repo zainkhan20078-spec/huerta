@@ -18,6 +18,8 @@ function processed(name: string): ProcessedLine {
     line_total_eur: 20,
     needs_review: false,
     review_reasons: [],
+    iva_percent: null,
+    iva_printed: null,
   };
 }
 

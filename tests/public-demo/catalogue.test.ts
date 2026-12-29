@@ -332,3 +332,33 @@ describe("the buying recommendation", () => {
     expect(await scalar<number>(pg, `(select count(*)::int from public.sales where ${DAY("created_at")} = date '2027-01-01')`)).toBe(0);
   });
 });
+
+describe("what release 1 shows", () => {
+  let pg: DemoShop;
+  beforeAll(async () => {
+    pg = await demoAt("2027-03-10T12:00:00Z");
+  }, 300_000);
+
+  it("dates its prices before the history it shows, not at the hour of the build", async () => {
+    expect(await scalar(pg, "(select count(*)::int from public.product_prices)")).toBeGreaterThan(0);
+    expect(await scalar(pg, "(select count(*)::int from public.product_prices where valid_from >= timestamptz '2027-02-01')")).toBe(0);
+  });
+
+  it("has a kiwi 18 % dearer in the waiting delivery, one crate of it left from nine days ago, and nuts at 10 %", async () => {
+    const kiwi = await rows(
+      pg,
+      `select l.status::text, l.cost_per_kg::float8 as cost, l.crates_left as left, i.invoice_date::text as day
+         from public.invoice_lines l join public.invoices i on i.id = l.invoice_id join public.products p on p.id = l.product_id
+        where p.name = 'Kiwi' and (l.status = 'draft' or l.crates_left > 0) order by l.status::text`,
+    );
+    expect(kiwi).toEqual([
+      { status: "draft", cost: 2.56, left: 5, day: "2027-03-10" },
+      { status: "published", cost: 2.17, left: 1, day: "2027-03-01" },
+    ]);
+    // 2,56 after 2,17: 18 % more. The price on the shelf is the one before.
+    expect(Math.round((2.56 / 2.17 - 1) * 100)).toBe(18);
+    expect(await scalar(pg, "(select current_retail_price_per_kg::float8 from public.products where name = 'Kiwi')")).toBe(3.65);
+    expect((await rows<{ name: string }>(pg, "select name from public.products where iva_percent <> 4 order by name")).map((p) => p.name)).toEqual(["Almendra Largueta tostada", "Avellana tostada", "Pistacho tostado"]);
+    expect(await scalar(pg, "(select count(*)::int from public.invoice_lines l join public.products p on p.id = l.product_id where l.iva_percent <> p.iva_percent)")).toBe(0);
+  });
+});

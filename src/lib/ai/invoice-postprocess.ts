@@ -1,3 +1,5 @@
+import { categoryRate, isIvaRate } from "../admin/rates";
+import type { IvaRate } from "../contracts";
 import { applyMarkup, DEFAULT_MARKUP_PERCENT, formatCostPerKg, formatCrates, formatEur, formatInt, formatKg, kgToGrams, lineTotal, MAX_COST_PER_KG, MAX_PRICE_PER_KG, roundHalfUp, toCents } from "../money";
 import { CRATE_WEIGHT_RANGE, isCrateWeight } from "../crates";
 import { daysBetween } from "../time";
@@ -146,6 +148,10 @@ export interface ProcessedLine {
   line_total_eur: number | null;
   needs_review: boolean;
   review_reasons: string[];
+  /** The rate printed on the line when it is one of 4, 10 and 21; null = it says none of them. */
+  iva_percent: IvaRate | null;
+  /** What the line prints, whatever it is; null = nothing (0 % counts as nothing). */
+  iva_printed: number | null;
 }
 
 export type LineOutcome = { ok: true; line: ProcessedLine } | { ok: false; productName: string; reason: string };
@@ -155,7 +161,13 @@ export type LineOutcome = { ok: true; line: ProcessedLine } | { ok: false; produ
  * cannot hold (no name, < 1 crate, no weight, negative or absurd cost) are rejected
  * with a Spanish reason; everything else is kept and flagged for review if odd.
  */
-export function processExtractedLine(item: ExtractedLineItem, existing: ExistingNameIndex, extraReasons: readonly string[] = []): LineOutcome {
+export function processExtractedLine(
+  item: ExtractedLineItem,
+  existing: ExistingNameIndex,
+  extraReasons: readonly string[] = [],
+  /** The rate of each product that has one, by its exact name. */
+  rates: ReadonlyMap<string, IvaRate> = new Map(),
+): LineOutcome {
   // Long printed descriptions (lot, origin, certification codes) are cut at a word boundary.
   const raw = truncateWords(collapseSpaces(item.raw_product_name), INGEST_TEXT_LIMITS.raw_product_name);
   const brand = cleanOptional(item.brand_on_invoice, INGEST_TEXT_LIMITS.brand_on_invoice);
@@ -191,7 +203,11 @@ export function processExtractedLine(item: ExtractedLineItem, existing: Existing
   if (!(item.cost_per_kg >= 0)) return { ok: false, productName: displayName, reason: "coste por kg negativo" };
   const cost = roundHalfUp(item.cost_per_kg, 4);
   if (cost > MAX_COST_PER_KG) return { ok: false, productName: displayName, reason: "coste por kg fuera de rango" };
-  const suggested = applyMarkup(cost, SUGGESTED_MARKUP_PERCENT);
+  const printed = item.iva_percent != null && item.iva_percent > 0 && item.iva_percent <= 99.9 ? roundHalfUp(item.iva_percent, 1) : null;
+  const said = isIvaRate(printed) ? printed : null;
+  // The paper's rate, else the product's own, else what its category keeps. A line whose rate nobody
+  // knows is stored without one and the screen shows no price; the 4 here only fills the price column.
+  const suggested = applyMarkup(cost, SUGGESTED_MARKUP_PERCENT, said ?? rates.get(name) ?? categoryRate(item.category_bracket) ?? 4);
   if (suggested > MAX_PRICE_PER_KG) return { ok: false, productName: displayName, reason: "precio de venta fuera de rango" };
 
   const review = [...extraReasons, ...reasons];
@@ -209,6 +225,8 @@ export function processExtractedLine(item: ExtractedLineItem, existing: Existing
       line_total_eur: item.line_total_eur,
       needs_review: review.length > 0,
       review_reasons: review,
+      iva_percent: said,
+      iva_printed: printed,
     },
   };
 }
