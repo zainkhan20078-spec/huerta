@@ -19,11 +19,6 @@ const SOURCES: Readonly<Record<string, RegExp>> = {
 
 const STILL: Readonly<Record<string, readonly string[]>> = {
   "the recorded stock": [
-    // They show it as stock whatever the shop's till does: shownStockOf() and product_stock() take its place.
-    "src/components/pos/ProductGrid.tsx",
-    "src/components/pos/StockHub.tsx",
-    "src/components/pos/StockTable.tsx",
-    "src/lib/notifications/transfer.ts",
     // They leave out what is not known, with src/lib/stock-currency.ts.
     "src/lib/forecast/data.ts",
     "src/lib/reports/nightly-data.ts",

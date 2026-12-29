@@ -319,6 +319,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
           <SaleView
             products={products}
             inventory={catalog.inventory}
+            notCurrent={catalog.notCurrent}
             shopId={shopId}
             category={shownCategory}
             onCategoryChange={(next) => {
@@ -370,6 +371,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
           products={products}
           popular={popular}
           inventory={catalog.inventory}
+          notCurrent={catalog.notCurrent}
           transfers={catalog.transfers}
           shopId={shopId}
           shops={shops}

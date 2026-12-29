@@ -26,8 +26,8 @@ const view: TransferRequestView = {
   productName: "Tomate Daniela",
   crates: 2,
   grams: 20000,
-  sourceStockGrams: 50000,
-  sourceStockCrates: 5,
+  sourceStock: { kind: "current", quantity: { amount: 50000, unit: "g" } },
+  crateGrams: 10000,
   requestedBy: null,
 };
 
@@ -63,16 +63,16 @@ describe("transfer request texts", () => {
   });
 
   it("escapes HTML in names and warns when the source shop is short", () => {
-    const text = transferRequestText("es", "telegram-html", { ...view, productName: "Fresa <Premium> & Co", sourceStockGrams: 5000, sourceStockCrates: 0.5 });
+    const text = transferRequestText("es", "telegram-html", { ...view, productName: "Fresa <Premium> & Co", sourceStock: { kind: "current", quantity: { amount: 5000, unit: "g" } } });
     expect(text).toContain("Fresa &lt;Premium&gt; &amp; Co");
     expect(text).not.toContain("<Premium>");
     expect(text).toContain("Atención: Shop 3 solo tiene 5,000 kg registrados.");
   });
 
   it("uses WhatsApp bold markup and reports unknown stock", () => {
-    const text = transferRequestText("es", "whatsapp", { ...view, sourceStockGrams: null, sourceStockCrates: null, requestedBy: "Caja 1" });
+    const text = transferRequestText("es", "whatsapp", { ...view, sourceStock: { kind: "unknown" }, requestedBy: "Caja 1" });
     expect(text.split("\n")[0]).toBe("*Shop 1 pide 2 cajas de Tomate Daniela a Shop 3*");
-    expect(text).toContain("Stock en Shop 3: desconocido");
+    expect(text).toContain("Stock en Shop 3: sin datos");
     expect(text).toContain("Pedido por: Caja 1");
   });
 
