@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ago, approveTransfer, broken, call, count, delivery, lockShops, poll, product, publish, requestTransfer, restart, sale, stock, voidCount, voidWaste, waste } from "./actors";
+import { ago, approveTransfer, broken, call, count, delivery, lockShops, move, poll, product, publish, requestTransfer, restart, sale, stock, voidCount, voidWaste, waste } from "./actors";
 import { createServerDb, serverAvailable, type Session, type TestServer } from "./server";
 
 /**
@@ -85,17 +85,56 @@ describe.skipIf(!available)("several connections at once", () => {
     expect(await stock(db, 2, other)).toBe(10_000);
   });
 
-  it("two transfers in opposite directions do not deadlock", async () => {
+  it("two transfers in opposite directions, each in its own transaction, go through one after the other", async () => {
     const [there, back] = [await requestTransfer(db, 1, 2, tomato), await requestTransfer(db, 2, 1, tomato)];
-    await c.begin();
+    await Promise.all([a, b, c].map((s) => s.begin()));
     await lockShops(c, [1]);
     const first = approveTransfer(a, there);
     await a.waits();
     const second = approveTransfer(b, back);
     await b.waits();
     await c.commit();
-    await Promise.all([first, second]);
+    await first;
+    // Approved and not committed: the other still waits, and must not hold Shop 2 meanwhile.
+    await b.waits();
+    await a.commit();
+    await second;
+    await b.commit();
     expect([await stock(db, 1, tomato), await stock(db, 2, tomato)]).toEqual([50_000, 0]);
+  });
+
+  describe("two transactions that write the same two shops in opposite order", () => {
+    it("deadlock when neither takes its shops first: these tests do see one", async () => {
+      const failure = (written: Promise<unknown>) => written.then(() => null, (err: { code?: string }) => err.code);
+      await a.begin();
+      await b.begin();
+      await move(a, 1, tomato, -1_000);
+      await move(b, 2, tomato, -1_000);
+      const first = failure(move(a, 2, tomato, 1_000));
+      await a.waits();
+      const second = failure(move(b, 1, tomato, 1_000));
+      // The server ends one of the two, and the other goes on.
+      expect([await first, await second].filter((code) => code !== null)).toEqual(["40P01"]);
+    });
+
+    it("do not when each takes them first, in whatever order it names them", async () => {
+      const write = async (session: Session, from: number, to: number) => {
+        await lockShops(session, [from, to]);
+        await move(session, from, tomato, -1_000);
+        await move(session, to, tomato, 1_000);
+        await session.commit();
+      };
+      await Promise.all([a, b, c].map((s) => s.begin()));
+      await lockShops(c, [1]);
+      const first = write(a, 1, 2);
+      await a.waits();
+      // Had it taken Shop 2 already, the first would want that and it would want Shop 1.
+      const second = write(b, 2, 1);
+      await b.waits();
+      await c.commit();
+      await Promise.all([first, second]);
+      expect([await stock(db, 1, tomato), await stock(db, 2, tomato)]).toEqual([50_000, 0]);
+    });
   });
 
   it("a count, a sale and a tablet asking for the stock do not deadlock: the table is locked before the shop", async () => {

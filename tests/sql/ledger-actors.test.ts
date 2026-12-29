@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ago, approveTransfer, broken, count, delivery, lockShops, poll, product, publish, requestTransfer, restart, sale, stock, voidCount, voidWaste, waste, type Connection } from "../pg/actors";
+import { ago, approveTransfer, broken, count, delivery, lockShops, move, poll, product, publish, requestTransfer, restart, sale, stock, voidCount, voidWaste, waste, type Connection } from "../pg/actors";
 import { expectPgError, setupTestDb } from "./helpers";
 
 /**
@@ -34,6 +34,11 @@ describe("each writer of the ledger, in both orders", () => {
     expect((await publish(connection(), [await delivery(connection(), tomato, [1, 2]), await delivery(connection(), other, [2, 1])])).published).toHaveLength(2);
     await approveTransfer(connection(), await requestTransfer(connection(), 1, 2, tomato));
     await approveTransfer(connection(), await requestTransfer(connection(), 2, 1, tomato));
+    await move(connection(), 1, tomato, -1_000);
+    await move(connection(), 2, tomato, 1_000);
+    expect([await stock(connection(), 1, tomato), await stock(connection(), 2, tomato)]).toEqual([59_000, 11_000]);
+    await move(connection(), 2, tomato, -1_000);
+    await move(connection(), 1, tomato, 1_000);
     const [wasted, counted] = [randomUUID(), randomUUID()];
     await waste(connection(), 1, tomato, 500, ago(30), wasted);
     await count(connection(), 1, tomato, 20_000, ago(5), counted);

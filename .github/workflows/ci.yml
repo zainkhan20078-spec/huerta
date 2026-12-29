@@ -16,8 +16,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The required status check: red unless every job it needs is green. It always runs, also after a failed or cancelled
+  # job: GitHub skips a job whose needs failed, and counts a skipped required check as passed.
   check:
     name: check
+    needs: [gate, locking]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The gate and the locks of the stock ledger are green
+        env:
+          RESULTS: ${{ needs.gate.result }} ${{ needs.locking.result }}
+        run: |
+          echo "gate, locking: $RESULTS"
+          test "$RESULTS" = "success success"
+
+  gate:
+    name: npm run check
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

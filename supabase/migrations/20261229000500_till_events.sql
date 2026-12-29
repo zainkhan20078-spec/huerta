@@ -31,9 +31,9 @@ as $$
   select (p_day + time '06:00') at time zone 'Europe/Madrid'
 $$;
 
--- The shop's last opening day before p_day, or a later one off on which it sold all the same. With opening days not set:
--- the last day on which anything was recorded there and then, within two weeks; else the day before. What somebody writes
--- afterwards for a day never makes it an opening day: waste noted on Monday for the Sunday would shut Saturday out.
+-- The last day before p_day on which the shop opened: an opening day, or a day off on which it sold all the same. With
+-- opening days not set: the last day on which anything was recorded there and then, within two weeks; else the day before.
+-- What somebody writes afterwards for a day never makes it one: waste noted on Monday for the Sunday would shut Saturday out.
 create or replace function private.previous_business_day(p_shop_id smallint, p_day date)
 returns date
 language plpgsql
