@@ -67,6 +67,15 @@ export function answerWords({ grams, quarters }: { grams: number | null; quarter
 /** Older than this, where the scale sells on: what was counted says nothing about tonight. */
 export const STALE_MS = 2 * 60 * 60_000;
 
+/** The shop's time, and whether it sells on the tablet. */
+export interface Hour {
+  now: Date;
+  tillOn: boolean;
+}
+
+/** Whether a stored count is to be made again: the row is empty, and the total does not have it either. */
+const stale = (countedAt: string, finishedAt: string | null, { now, tillOn }: Hour): boolean => !tillOn && finishedAt === null && now.getTime() - Date.parse(countedAt) > STALE_MS;
+
 export interface CountRow {
   product: Product;
   /** One of the evening's list; false = added with "Contar otro". */
@@ -119,7 +128,7 @@ export function countRows({ day, info, draft, products, now, wrongBy, tillOn, mi
     }
     if (known === undefined || known.grams === null) return { ...base, chosen: null, note: null };
     const hour = formatTimeMadrid(known.counted_at);
-    if (!tillOn && day.finished_at === null && now.getTime() - Date.parse(known.counted_at) > STALE_MS) {
+    if (stale(known.counted_at, day.finished_at, { now, tillOn })) {
       return { ...base, chosen: null, note: `A las ${hour}: ${answerWords(known)}. Cuenta otra vez.` };
     }
     return { ...base, chosen: { grams: known.grams, quarters: known.quarters }, note: mine.has(id) ? null : `Contado a las ${hour}` };
@@ -148,8 +157,10 @@ export interface OddInput {
 export function isOdd(grams: number, { product_id, crate, row, info, day, tillOn }: OddInput): boolean {
   if (crate === null) return false;
   const waiting = info.waiting.find((w) => w.product_id === product_id)?.quantity ?? 0;
-  const countedBefore = info.counted_before.includes(product_id) || day.counted.some((c) => c.product_id === product_id);
-  return countQuestion(grams, { row, caseSize: crate, waiting, countedBefore, tillOn }) !== null;
+  const countedBefore = info.counted_before.includes(product_id);
+  // Counted for this closing already: `row` holds that answer, so only the server can judge.
+  const countedTonight = day.counted.some((c) => c.product_id === product_id);
+  return countQuestion(grams, { row, caseSize: crate, waiting, countedBefore, tillOn, countedTonight }) !== null;
 }
 
 /** The draft with this answer in it; the list is pinned at the first tap. */
@@ -190,6 +201,12 @@ export function countPayload(draft: CountDraft, list: readonly string[]): TillEv
 /** "1 producto", "8 productos" */
 export const productsWord = (n: number): string => (n === 1 ? "1 producto" : `${n} productos`);
 
+/** After "Listo". */
+export function countedToast(n: number, online: boolean): string {
+  const said = `${n === 1 ? "Contado" : "Contados"} ${productsWord(n)}.`;
+  return online ? said : `${said} Se envían cuando vuelva la conexión.`;
+}
+
 /** The last answer for each product stands; the first list is the evening's. */
 export function mergeCounts(day: ClosingDay, event: TillEvent): ClosingDay {
   if (event.kind !== "counts" || event.payload.context !== "closing") return day;
@@ -211,7 +228,10 @@ export function mergeCounts(day: ClosingDay, event: TillEvent): ClosingDay {
 }
 
 /** "5 de 8". A past evening that never began it has no list: nobody counted. */
-export function countsProgress({ to_count, count_list, counted }: ClosingDay): StepProgress {
+export function countsProgress(day: ClosingDay, hour?: Hour): StepProgress {
+  const { to_count, count_list, finished_at } = day;
+  // Without an hour (Cierre, the message) every count of the evening is one.
+  const counted = hour ? day.counted.filter((c) => !stale(c.counted_at, finished_at, hour)) : day.counted;
   if (to_count === 0) return { status: "done", figure: "nada que contar" };
   const done = count_list === null ? counted.length : counted.filter((c) => count_list.includes(c.product_id)).length;
   if (to_count === null || done === 0) return { status: "todo", figure: null };

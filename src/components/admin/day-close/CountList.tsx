@@ -28,7 +28,7 @@ function Line({ line, signInHref }: { line: CountLine; signInHref: string }) {
             {line.undone !== null && <span className="text-sm">{line.undone}</span>}
           </span>
           <span className="block text-sm text-ink-muted md:hidden">
-            {line.words ?? `${kg(line.counted)} kg`}, registro {line.record === null ? UNKNOWN : kg(line.record)}
+            {line.words ?? `${kg(line.counted)} kg`}, registro {line.record === null ? UNKNOWN : `${kg(line.record)} kg`}
           </span>
         </span>
         <span className="text-right max-md:hidden">{line.record === null ? UNKNOWN : kg(line.record)}</span>

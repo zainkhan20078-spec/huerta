@@ -1,3 +1,4 @@
+import { fmtKg } from "@/lib/bot/format";
 import type { BotLocale } from "@/lib/env";
 
 /**
@@ -14,13 +15,10 @@ export interface OddCount {
   tillOn: boolean;
 }
 
-/** "40 kg", "11,4 kg", "0". Nobody reads "40,000" as forty. */
-const grams = (n: number, locale: BotLocale) => (n === 0 ? "0" : `${new Intl.NumberFormat(locale === "es" ? "es-ES" : "en-GB", { maximumFractionDigits: 3 }).format(n / 1000)} kg`);
-
-/** "han contado 0 y debía haber 40 kg." */
+/** "han contado 0,000 kg y debía haber 40,000 kg.": to the gram, as the owner controls it. */
 export function oddCountWords({ counted, record, tillOn }: OddCount, locale: BotLocale = "es"): string {
   const there = Math.max(record, 0);
-  if (locale === "en") return tillOn ? `${grams(counted, locale)} counted, ${grams(there, locale)} on record.` : `${grams(counted, locale)} counted, and there could be ${grams(there, locale)} at most.`;
-  return tillOn ? `han contado ${grams(counted, locale)} y debía haber ${grams(there, locale)}.` : `han contado ${grams(counted, locale)} y como mucho podía haber ${grams(there, locale)}.`;
+  if (locale === "en") return tillOn ? `${fmtKg(counted, locale)} counted, ${fmtKg(there, locale)} on record.` : `${fmtKg(counted, locale)} counted, and there could be ${fmtKg(there, locale)} at most.`;
+  return tillOn ? `han contado ${fmtKg(counted, locale)} y debía haber ${fmtKg(there, locale)}.` : `han contado ${fmtKg(counted, locale)} y como mucho podía haber ${fmtKg(there, locale)}.`;
 }
 

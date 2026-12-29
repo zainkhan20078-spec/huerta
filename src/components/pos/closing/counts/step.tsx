@@ -13,6 +13,7 @@ import {
   answerWords,
   CountDraftSchema,
   countedText,
+  countedToast,
   countList,
   countPayload,
   countRows,
@@ -55,8 +56,8 @@ interface Question {
   before: CountAnswer | undefined;
 }
 
-function CountsStep({ day, info, draft, saveDraft, submit, onDone, current }: ClosingStepProps<CountDraft>) {
-  const { shop, products, clock, outbox, rowOf } = useTill();
+function CountsStep({ day, info, draft, saveDraft, submit, onDone, say, current }: ClosingStepProps<CountDraft>) {
+  const { shop, products, clock, outbox, rowOf, sales } = useTill();
   const tillOn = useFeature("till");
   const [asked, saveAsked] = useDraft(shop.id, day.day, "counts-asked", AskedSchema);
   const [question, setQuestion] = useState<Question | null>(null);
@@ -122,6 +123,9 @@ function CountsStep({ day, info, draft, saveDraft, submit, onDone, current }: Cl
 
   const listo = async () => {
     await send();
+    // Every product of the evening that has an answer, also those that went before.
+    const n = rows.filter((r) => r.chosen !== null).length;
+    if (n > 0) say?.(countedToast(n, sales.online && !sales.offline && !outbox.status.offline));
     onDone();
   };
 

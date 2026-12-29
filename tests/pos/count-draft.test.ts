@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   answered,
+  countedToast,
   answerWords,
   countedText,
   countList,
@@ -210,5 +211,45 @@ describe("¿Seguro? (test 14)", () => {
 
   it("asks nothing where a crate's weight is unusable", () => {
     expect(isOdd(0, { ...facts, crate: null })).toBe(false);
+  });
+});
+
+describe("a second count of the same evening", () => {
+  it("is not asked about on the tablet: the row would hold the first answer, not the record", () => {
+    const counted = { product_id: NARANJA.id, grams: 0, units: null, quarters: 0, counted_at: NOW.toISOString() };
+    const row = { shop_id: 1 as const, product_id: NARANJA.id, remaining_grams: 0, remaining_crates: 0 };
+    const facts = { product_id: NARANJA.id, crate: 10_000, row, info: info(), tillOn: true };
+    expect(isOdd(60_000, { ...facts, day: day({ counted: [counted] }) })).toBe(false);
+    expect(isOdd(0, { ...facts, row: { ...row, remaining_grams: 40_000 }, day: day() })).toBe(true);
+  });
+});
+
+describe("the rows and the total agree in a shop on its scale", () => {
+  const at = "2026-12-28T16:30:00Z";
+  const counted = [NARANJA, PLATANO].map((p) => ({ product_id: p.id, grams: 5_000, units: null, quarters: null, counted_at: at }));
+  const d = day({ counted, count_list: [NARANJA.id, PLATANO.id], to_count: 2 });
+  const filled = (of: ClosingDay, tillOn: boolean) => countedText(rows({ day: of, tillOn }));
+
+  it("counts as done only what a row still shows", () => {
+    expect(filled(d, false)).toBe("0 de 2");
+    expect(countsProgress(d, { now: NOW, tillOn: false })).toEqual({ status: "todo", figure: null });
+    const one = { ...d, counted: [counted[0], { ...counted[1], counted_at: NOW.toISOString() }] };
+    expect(filled(one, false)).toBe("1 de 2");
+    expect(countsProgress(one, { now: NOW, tillOn: false })).toEqual({ status: "partial", figure: "1 de 2" });
+  });
+
+  it("keeps every count with the till on, once the shop is closed, and where nobody gives the hour (Cierre, the message)", () => {
+    const done = { status: "done", figure: "2 de 2" };
+    expect(countsProgress(d, { now: NOW, tillOn: true })).toEqual(done);
+    expect(countsProgress({ ...d, finished_at: at }, { now: NOW, tillOn: false })).toEqual(done);
+    expect(countsProgress(d)).toEqual(done);
+  });
+});
+
+describe("what is said after «Listo»", () => {
+  it("names how many, and that they wait without a network", () => {
+    expect(countedToast(1, true)).toBe("Contado 1 producto.");
+    expect(countedToast(8, true)).toBe("Contados 8 productos.");
+    expect(countedToast(8, false)).toBe("Contados 8 productos. Se envían cuando vuelva la conexión.");
   });
 });

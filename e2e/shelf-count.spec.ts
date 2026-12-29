@@ -142,6 +142,8 @@ test("offline: a sale, then the count; back online the stock is what was counted
   await expect(tablet.getByText("8 de 8", { exact: true })).toBeVisible();
   await pictures(tablet, "H-05-full");
   await greenKey(tablet).click();
+  await expect(tablet.getByText("Contados 8 productos. Se envían cuando vuelva la conexión.")).toBeVisible();
+  await pictures(tablet, "H-12-toast");
   await expect(tablet.getByRole("button", { name: /^Qué queda.*Sin enviar/ })).toBeVisible();
   await pictures(tablet, "H-06-list-offline");
   await tablet.context().setOffline(false);
