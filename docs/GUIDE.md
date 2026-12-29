@@ -45,6 +45,11 @@ products, prices and sales. Nothing you do reaches a shop, and no other visitor 
    **Poner un ejemplo**, save.
 8. To undo all of it, go back to the start page and tap **Empezar de nuevo** (start again).
 
+Packaged goods are there too: on **Tienda 1** tap **Envasados** and the cola three times (4,30 €, with its
+offer). **Compra** asks for a case of beans for Tienda 1. In **Cierre**, go back to the last **Wednesday** to
+find under **Por revisar** a drawer that was short and then fitted, and to the last **Thursday** to see the
+evening of Tienda 3 with its products and one price of before.
+
 Behind the demo stand seven finished evenings: the totals of Tienda 3, waste, and the drawers since the first
 of last month. Tienda 2 was not counted on two days of a month, and one night in Tienda 3 has no total, on
 purpose. All figures are invented.
@@ -64,7 +69,7 @@ customers who buy all day, a line in English on each screen, and the key **Inici
 - **Start page:** where do you work today?
   - **Tienda 1**, **Tienda 2**, **Tienda 3**: the till of that shop, with the PIN of the shops
     - [**Venta**](#venta-sell): weigh and charge
-    - [**Otras tiendas**](#otras-tiendas-the-other-shops): what the three shops have, and asking one for crates
+    - [**Otras tiendas**](#otras-tiendas-the-other-shops): what the three shops have, asking one for crates, and counting the packaged goods
     - [**Merma**](#merma-waste): what is thrown away
     - [**Cerrar tienda**](#cerrar-tienda-close-the-shop): waste, the scale's total, the drawer, money in and out
     - The gear: [**Ajustes de la balanza**](#ajustes-de-la-balanza-scale-settings), the scale
@@ -137,7 +142,7 @@ the number of sales.
 
 ### Venta (sell)
 
-**What it is for.** Charging what a customer buys by weight.
+**What it is for.** Charging what a customer buys: by weight, and packaged goods by the unit.
 
 <p align="center">
   <img src="screenshots/02-till.jpg" width="700" alt="The till of Tienda 1: the weight, 0,500 kg and Estable, at the top, with the keys Venta, Otras tiendas, Merma, Dinero and Cerrar tienda; product cards with their price per kilo; and at the right a ticket of three lines, a total of 2,89 euros, the choice of Efectivo, Tarjeta or Bizum, and the green key Cobrar">
@@ -186,9 +191,24 @@ the number of sales.
 - **The till is switched off.** The tablet does not sell. It opens on **Merma** and says **La caja está
   apagada en esta tablet: aquí no se vende.** With waste and stock switched off too, it only says **Tablet
   de Tienda 1 apagada**. Sales charged before are still sent.
+- **A price or offer that changed while a tablet was offline:** what the customer paid stands, the sale is
+  accepted, and **Cierre** says by how much it differs.
 - **A holiday.** The till does not look at the calendar. If a shop sells on a holiday, that day counts as
   an open day for it.
 - **A mistake after Cobrar** cannot be undone in the app. Tell the manager.
+
+**Packaged goods** (drinks, tins, jars, eggs) are sold by the unit, on the tab **Envasados**. One tap is one
+unit and nothing is weighed: the line on the ticket has **−** and **+**, and an offer such as **2 por 2,80 €**
+is worked out on it (three units are **2 por 2,80 € + 1 a 1,50 €**). A card says **uds** when few are left
+and **Sin stock** when none is; you can sell it all the same. A price or offer published while a ticket is
+open leaves what is on it alone, and the next tap starts a second line.
+
+<p align="center">
+  <img src="screenshots/20-packaged.jpg" width="700" alt="The till of Tienda 1 on the tab Envasados: eight packaged goods with their price per unit, the cola marked 2 por 2,80, and on the ticket three colas for 4,30 euros">
+</p>
+
+**To switch it off:** **Funciones**, **Envasados por unidades**. No tab and no packaged card is left on the
+tills; a ticket that is open ends first. Stock and drafts are kept.
 
 ### Otras tiendas (the other shops)
 
@@ -228,6 +248,11 @@ the number of sales.
 - **Switched off.** Without **Stock de otras tiendas** this screen has no key. Without **Traspasos entre
   tiendas** the figures are there, but you cannot tap them.
 
+**Packaged goods** are asked for in whole cases (**caja de 12**). **Contar envasados** (count the packaged
+goods), a key on this screen and a row of **Cerrar tienda**, counts them as cases and loose units: for each
+product type the cases, **Siguiente**, the loose units, and at the end **Listo**. A row nobody touched is not
+sent; **Nada** means none.
+
 ### Merma (waste)
 
 **What it is for.** Writing down what is thrown away, so that the stock stays right.
@@ -238,6 +263,9 @@ the number of sales.
 3. Give the weight: from the scale, typed in kilos, or as a part of a crate (**½ caja**).
 4. Tap **Apuntar …** with the weight and the product on it.
 5. For ten seconds **Deshacer** (undo) takes it back before it is sent.
+
+Packaged goods are binned by the unit: tap the card, give the units, or a whole case with one key, and
+**Apuntar**.
 
 | Key | What it does |
 | --- | --- |
@@ -260,7 +288,7 @@ the number of sales.
 This screen is the list of what has to be keyed in, in figures big enough to read across the counter.
 
 <p align="center">
-  <img src="screenshots/17-prices.jpg" width="700" alt="Precios nuevos para la balanza on the tablet of Tienda 3: four products with their scale code, the old price and the new one in large figures, one already ticked, and at the right the instructions and the key Ya están puestos">
+  <img src="screenshots/17-prices.jpg" width="700" alt="Precios nuevos para la balanza on the tablet of Tienda 3: five products with their scale code, the old price and the new one in large figures, one already ticked, and at the right the instructions and the key Ya están puestos">
 </p>
 
 1. Tap **Precios nuevos**, or the row **4 precios nuevos para la balanza**. The number is how many prices wait.
@@ -318,6 +346,7 @@ again at any time; what is done stays done.
 | --- | --- | --- |
 | **Merma** | What is thrown away, before the door is shut. | All |
 | **Qué queda** | A count of a few products that Huerta picks. | All, where it is switched on |
+| **Contar envasados** | A count of the packaged goods, in cases and loose units. | Where packaged goods are used |
 | **Ventas de la balanza** | The total of the shop's own scale, typed from its paper. | A shop that does not charge on the tablet |
 | **Contar el dinero** | The money in the drawer against what there should be. | Where counting is switched on |
 | **Dinero** | Money taken out of the drawer or put in during the day. | The same |
@@ -375,6 +404,18 @@ papel que es este número** (the first night, check on the paper that this is th
 
 > **No scale's paper has been seen.** The help rests on the scale maker's documentation, not on a paper from
 > the shops' scales. Nothing here is claimed to work with any particular scale.
+
+**The products, by the manager.** A total is money without products. In **Cierre**, on that shop's evening,
+**Añadir productos** takes the lines of the scale's print-out against the sums printed on the same paper,
+typed one by one or pasted. With them the stock of that day falls to the gram and the day counts product by
+product. Where more than a tenth of the money has no known product the lines are kept and the day stays a
+total. A line charged at the price of before is named under **Por revisar**, with that price. What is typed
+is kept in the browser until it is saved, and a total corrected afterwards offers the lines again. Staff do
+not see this. To switch it off: **Funciones**, **Ventas de la balanza** (the whole step goes with it).
+
+<p align="center">
+  <img src="screenshots/21-scale-products.jpg" width="700" alt="Añadir productos on the evening of Tienda 3: the lines of the scale's paper with code, product, weight or units and amount, and beside them the printed total and what is still unexplained">
+</p>
 
 #### 4. Contar el dinero (count the drawer)
 
@@ -507,6 +548,17 @@ Nothing from a delivery reaches a till before you publish it.
 Without an invoice, tap **Añadir a mano** (add by hand). Type the product, its kind, the cost, the weight
 in all, the crates for each shop and the price. Then publish it like the others.
 
+**Packaged goods** come by the case. From an invoice, a line shows cases, units per case (asked only if the
+paper does not say it) and the price of one unit. By hand, choose **Por unidades** under **Se vende**: the
+units per case, what a case costs, the IVA (it must be said: there is no 4 % for them), the cases for each
+shop, the price of a unit, an offer if there is one (**2** units for **2,80**) and each shop's minimum. A line
+read the wrong way is turned with **Se vende por unidades** or **Se vende por peso**. An offer that would save
+nothing is refused, and one that a new price makes useless ends, which the screen says.
+
+<p align="center">
+  <img src="screenshots/22-packaged-price.jpg" width="700" alt="Cambiar un precio for the cola: price per unit, minimum per shop, an offer of 2 units for 2,80 euros, and what the tablet and a shop's scale then charge">
+</p>
+
 **What it cost last time.** Under a cost that has moved you read **sube 18 %** (up) or **baja 7 %** (down),
 and the earlier cost with its date. From 10 % the words are amber. Tap the product's name for the sum: the
 cost on the invoice, plus IVA (VAT) and the *recargo de equivalencia* (the surcharge these shops pay), is
@@ -535,7 +587,7 @@ own scale, which prices nobody has confirmed, with the old and the new figure. *
 as text, to paste into a message. **Resumen** has one line about it, **Precios para las balanzas**.
 
 <p align="center">
-  <img src="screenshots/18-price-lists.jpg" width="700" alt="Precios nuevos para las balanzas on Descarga y precios: Tienda 3 has not confirmed four prices; a key Copiar la lista and a table of code, product, old price and new price">
+  <img src="screenshots/18-price-lists.jpg" width="700" alt="Precios nuevos para las balanzas on Descarga y precios: Tienda 3 has not confirmed five prices; a key Copiar la lista and a table of code, product, old price and new price">
 </p>
 
 **Crates left over.** Crates of other days that were never unloaded are listed under **Cajas de otros días
@@ -568,7 +620,7 @@ todas** takes them all off after asking once. None of this changes the stock, an
 sold and thrown away, must be what is left.
 
 <p align="center">
-  <img src="screenshots/05-day-close.jpg" width="700" alt="Cierre of Monday 28 December: the kilos of Tienda 1 and 2 add up to the gram; kilos at opening, delivered, sold and thrown away, and what is left; takings of 2.180,33 euros in cash, card, Bizum and the scale of Tienda 3; a row per shop with when it closed and its drawer, Tienda 2 lacking 10,60 euros; and four things to look at">
+  <img src="screenshots/05-day-close.jpg" width="700" alt="Cierre of Monday 28 December: the kilos of Tienda 1 and 2 add up to the gram; kilos at opening, delivered, sold and thrown away, and what is left; takings of 2.332,86 euros in cash, card, Bizum and the scale of Tienda 3; a row per shop with when it closed and its drawer, Tienda 2 lacking 10,60 euros; and four things to look at">
 </p>
 
 1. When the shops have closed, open **Cierre** and read the line under the title. **Cuadra al gramo, según
@@ -578,6 +630,14 @@ sold and thrown away, must be what is left.
 3. Go down **Por revisar** (to look at). Each line says what is odd, and why.
 4. For one product, look under **Por producto** and tap it. It opens shop by shop.
 5. Tap **Ver la compra de mañana** (see what to buy for tomorrow) to go on.
+
+**Envasados** have a sum of their own, in units, and a table **Envasados, en unidades**; kilos and units are
+never added together. A sale charged at a price or offer that was no longer the published one is under **Por
+revisar**, with what it took and what it would be now.
+
+<p align="center">
+  <img src="screenshots/23-cierre-envasados.jpg" width="700" alt="Cierre with the sum of the packaged goods in units, apart from the kilos, and the table Envasados, en unidades">
+</p>
 
 **Recuento** (the count) lists what the shops counted in [Qué queda](#2-qué-queda-what-is-left): what the
 record held, what was counted, and the difference, worst first. **± Recuento** is the line of those
@@ -671,6 +731,11 @@ yourself; only the last line rounds up to whole crates.
 **Saved.** Under the title, **Guardado a las 21:40**; a time of another day says which: **ayer a las 21:40**,
 **el lunes a las 21:40**, or the date.
 
+**Envasados.** Packaged goods are not averaged: a shop at or below its minimum gets cases until it is past
+it, and the line says why (**Tienda 1: quedan 5 uds, mínimo 6**). Where nobody knows what a shop has, it says
+**Hace falta contar** and buys nothing for it. Cases are never added to crates: **74 cajas y 3 de
+envasados**. A product without a minimum is not listed; one line says how many there are.
+
 **Your numbers stay.** A number you wrote stays on the screen, on paper and in the 04:30 message. When newer
 sales would give another one, the row says **Ahora salen 5** (it now comes to 5) and **Por revisar** lists
 those rows; it never changes yours. **Quitar mis cantidades** brings the calculation back, after asking once.
@@ -750,7 +815,7 @@ on again, everything is as it was.
 **Con cambios** marks what is not as it was at the start. **Cambios recientes** lists the latest changes, when
 they were made, and from which device.
 
-Twenty-nine functions have a switch:
+Thirty functions have a switch:
 
 | Function | For | What it does | What happens when it is off |
 | --- | --- | --- | --- |
@@ -760,7 +825,8 @@ Twenty-nine functions have a switch:
 | **Cobro con Bizum** | Each shop | The key **Bizum**. | The same. |
 | **Balanza conectada** (scale) | Each shop | Reads the weight of the scale. | The till looks for no scale. While the till is on, this one or the simulator must stay on. |
 | **Simulador de balanza** (simulator) | Each shop | An invented weight, for trying the app. Off in a shop, on in the demo. | A tablet that cannot read a scale, such as an iPad, cannot sell. |
-| **Ofertas** (offers) | All three | The mark **OFERTA** and the tab **Ofertas**. | Nothing is shown as an offer. The prices stay, and the marks come back with it. |
+| **Ofertas** (offers) | All three | The mark **OFERTA**, the tab **Ofertas**, and on packaged goods offers such as **2 por 2,80 €**. | Nothing is shown as an offer, and packaged goods cost their unit price. The prices stay, and the marks come back with it. |
+| **Envasados por unidades** (packaged goods) | All three | Selling, counting and buying by the unit. Starts off where no shop charges on the tablet. | No tab, no card, no count and no group in **Compra**. Stock is kept, and drafts wait. |
 | **Cerrar tienda** (close the shop) | Each shop | The steps of the evening; the night's message goes with the last shop, at 22:30 at the latest. | No key. Off in all three, the message goes at 21:30. |
 | **Qué queda** (the count) | Each shop | Counting a few products at closing, which puts the stock right. Needs **Cerrar tienda**. | No step. Stock and the buying advice go by the record and your usual order. |
 | **Precios nuevos para la balanza** (prices for the scale) | Each shop | The list of prices to key in, for a shop that charges on its own scale. | No key and no list. Publishing still says that no scale changes by itself. |
@@ -826,6 +892,10 @@ them.
 ## Not yet
 
 What Huerta does not do, and what nobody has tried. The [README](../README.md#status) keeps the full list.
+
+- **Packaged goods have run with invented goods only.** The invoice reader has not seen a drinks invoice, and
+  three units cost 4,30 € on the tablet and 4,20 € on a scale that charges 1,40 € from two units on.
+- **Fruit sold by the piece** (a lettuce, a pineapple) is still sold by weight.
 
 - **It is not in use in the shops.** So far it has only run with invented data, on the developer's computer
   and as the online demo. The database and the server of the shops are not set up.

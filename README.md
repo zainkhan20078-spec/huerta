@@ -51,7 +51,7 @@ One tablet in each shop.
   <img src="docs/screenshots/02-till.jpg" width="600" alt="The till of Tienda 1: the weight, 0,500 kg and Estable, at the top, with the keys Venta, Otras tiendas, Merma, Dinero and Cerrar tienda; product cards with their price per kilo; and at the right a ticket of three lines, a total of 2,89 euros, the choice of Efectivo, Tarjeta or Bizum, and the green key Cobrar">
 </p>
 <p align="center">
-  <img src="docs/demo/sell.gif" width="260" alt="Steps in the demo at the Tienda 1 till: 1 kg is put on the scale and Banana is tapped, which adds 1,55 euros; a second tap is refused, saying that Banana is already on the ticket with this weight and offering Añadir otra vez; Cobrar then charges 1,55 euros">
+  <img src="docs/demo/sell.gif" width="260" alt="Steps in the demo at the Tienda 1 till: 1 kg is put on the scale and Banana is tapped, which adds 1,55 euros; a second tap is refused, saying that Banana is already on the ticket with this weight and offering Añadir otra vez; three taps on a cola add three units, with their offer of two for 2,80 euros; Cobrar then charges 5,85 euros">
   <img src="docs/demo/offline.gif" width="260" alt="Steps on the ticket side of the tablet till: an avocado line of 2,43 euros; the network drops and the till says Sin conexión, nada pendiente; Cobrar still charges it and the till says Sin conexión, 1 venta por enviar; back online it says En línea y al día and Venta guardada">
   <img src="docs/screenshots/08-other-shops.jpg" width="260" alt="Otras tiendas on a phone: for each product the crates and kilos in Tienda 1 and 2, with the word Bajo where less than a crate is left, and s/d for Tienda 3, whose stock is not known; arrows on the other shops ask them for crates">
 </p>
@@ -68,13 +68,20 @@ One tablet in each shop.
   owner approves or rejects it on the *Resumen* screen or from a Telegram or WhatsApp message.
 - **Waste.** *Merma* takes what is thrown away off the stock. Sales never wait for the stock figures,
   so a shop's stock can go below zero until the missing delivery is entered; the day close says so.
+- **Packaged goods by the unit.** Drinks, tins, jars and eggs are sold one tap at a time beside what is
+  weighed, with offers such as *2 por 2,80 €*, binned and counted by the unit, bought by the case when a shop
+  is at its minimum, and added up in units, apart from the kilos.
 - **A scale over serial or USB.** The till reads it through the browser's Web Serial API, which not
   every tablet has (an iPad does not). Only the simulator has been used so far.
+
+<p align="center">
+  <img src="docs/screenshots/20-packaged.jpg" width="600" alt="The till of Tienda 1 on the tab Envasados: eight packaged goods with their price per unit, the cola marked 2 por 2,80, and on the ticket three colas for 4,30 euros">
+</p>
 
 ### Closing the day
 
 <p align="center">
-  <img src="docs/screenshots/05-day-close.jpg" width="520" align="top" alt="Cierre of Monday 28 December: the kilos of Tienda 1 and 2 add up to the gram; kilos at opening, delivered, sold and thrown away, and what is left; takings of 2.180,33 euros in cash, card, Bizum and the scale of Tienda 3; a row per shop with when it closed and its drawer, Tienda 2 lacking 10,60 euros; and four things to look at">
+  <img src="docs/screenshots/05-day-close.jpg" width="520" align="top" alt="Cierre of Monday 28 December: the kilos of Tienda 1 and 2 add up to the gram; kilos at opening, delivered, sold and thrown away, and what is left; takings of 2.332,86 euros in cash, card, Bizum and the scale of Tienda 3; a row per shop with when it closed and its drawer, Tienda 2 lacking 10,60 euros; and four things to look at">
   <img src="docs/demo/day-close.gif" width="260" align="top" alt="Steps on a phone through the day close of Monday 28 December: the money in cash, card, Bizum and the scale of Tienda 3; the list of things to look at; the row of each shop with when it closed and its drawer; a tap on Tienda 2, where 10,60 euros are missing, opens its evening with the sum of the drawer">
 </p>
 
@@ -87,6 +94,11 @@ products that ran out. When a shop's stock cannot be known, the owner can say th
 that day, or start its stock again from zero. The day can be saved as a CSV file. It speaks for what
 was recorded; nobody counts the shelves.
 
+What a drawer once came to stays: if money was missing and a later count or answer made it disappear, the
+owner is told once, with the time and what changed it. For a shop that sells on its own scale the owner can add
+the lines of its print-out, so that the day counts product by product, and a line charged at the price of
+before is named.
+
 ### Closing the shop
 
 *Cerrar tienda* is the evening on the shop's own tablet, in one list: what is thrown away, a count of a few
@@ -97,7 +109,7 @@ when the last shop has closed, at 22:30 at the latest. A figure nobody knows giv
 The [user guide](docs/GUIDE.md#cerrar-tienda-close-the-shop) goes through an evening.
 
 <p align="center">
-  <img src="docs/screenshots/11-closing-list.jpg" width="420" alt="Cerrar tienda on the tablet of Tienda 3: the waste of the day, then the count, the scale's total and the drawer, still to do, and the green key that leads to the next step">
+  <img src="docs/screenshots/11-closing-list.jpg" width="420" alt="Cerrar tienda on the tablet of Tienda 3: the waste of the day, then the count, the packaged goods, the scale's total and the drawer, still to do, and the green key that leads to the next step">
   <img src="docs/screenshots/16-count.jpg" width="420" alt="Qué queda in Tienda 3: eight products, each with keys from Nada to two crates and Más, one tap each">
   <img src="docs/screenshots/12-scale-total.jpg" width="420" alt="After typing the scale's total the app asks whether it still holds yesterday's sales, and shows what today comes to with each answer">
   <img src="docs/demo/cerrar-tienda.gif" width="260" align="top" alt="Cerrar tienda on a phone in Tienda 3: the list of the evening; a few products are counted with one tap each; the scale's total is typed and the app asks whether it still holds yesterday's sales; the drawer is counted and lacks 7,40 euros; the change is left for tomorrow and the screen says Tienda cerrada">
@@ -115,13 +127,13 @@ before counting it with staff.
 ### New prices for a scale that sells on its own
 
 <p align="center">
-  <img src="docs/screenshots/17-prices.jpg" width="420" alt="Precios nuevos para la balanza on the tablet of Tienda 3: four products with their scale code, the old price and the new one in large figures, and the key Ya están puestos">
-  <img src="docs/screenshots/18-price-lists.jpg" width="420" alt="The manager's list on Descarga y precios: Tienda 3 has not confirmed four prices, with a key to copy the list">
+  <img src="docs/screenshots/17-prices.jpg" width="420" alt="Precios nuevos para la balanza on the tablet of Tienda 3: five products with their scale code, the old price and the new one in large figures, and the key Ya están puestos">
+  <img src="docs/screenshots/18-price-lists.jpg" width="420" alt="The manager's list on Descarga y precios: Tienda 3 has not confirmed five prices, with a key to copy the list">
 </p>
 
 A price published in Huerta does not reach a scale that sells on its own. That shop's tablet lists what to
-key in, with a tick for each and *Ya están puestos* when all are in, and the manager sees which shop has not
-confirmed. Huerta changes no scale: *confirmed* means that somebody said so.
+key in, with a tick for each and *Ya están puestos* when all are in (packaged goods too, with their offer), and
+the manager sees which shop has not confirmed. Huerta changes no scale: *confirmed* means that somebody said so.
 
 ### Buying for tomorrow
 
@@ -155,7 +167,7 @@ never places an order.
 </p>
 
 *Funciones* switches features on and off, several of them shop by shop: the till itself, each way of
-paying, the scale, offers, closing the shop, the count, the scale's total, the price list for a scale, counting the drawer, waste, the other shops' stock, transfers, the buying screen and advice, your written order and its budget,
+paying, the scale, offers, packaged goods, closing the shop, the count, the scale's total, the price list for a scale, counting the drawer, waste, the other shops' stock, transfers, the buying screen and advice, your written order and its budget,
 the day close, the nightly report, the messages, the invoice and crate scans, the last cost and
 left-over crates, changing one price, and keeping the price on sale. Switching off what
 a till uses asks first and says what will stop. Nothing is deleted, and switching it back on brings

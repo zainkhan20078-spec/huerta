@@ -61,12 +61,15 @@ deployment: open **Deployments**, press **⋯** on the latest one and choose **R
 - **Two tills and one scale shop.** Tienda 1 and 2 sell on their tablets; Tienda 3 sells on its own scale,
   so it has a total a day and no tickets, and its tablet opens on "Cerrar tienda". Behind it stand finished
   evenings: totals, waste, the drawers since the first of last month, one night without a total (always the
-  last opening day at least four days back, so that one day moves) and two uncounted days a month in
-  Tienda 2. An evening of the demo's own is written at 06:00 of the next morning.
+  last opening day at least four days back that is not a Thursday, so that one day moves) and two uncounted days a month in
+  Tienda 2. On Wednesdays one drawer was short at first and then fitted, which **Cierre** says under **Por revisar**. An evening of the demo's own is written at 06:00 of the next morning.
 - **Counts, new prices and an order.** Tienda 3 counted its six best sellers each evening of the last ten
   days of trade, so **Compra** works out its use of them. One evening in five days somebody in Tienda 2 counted
-  "nada" of Tomate Daniela with some 40 kg on record, which **Compra** says cannot be right. Tienda 3 finds four
-  prices to key into its scales, and the next order has a budget.
+  "nada" of Tomate Daniela with some 40 kg on record, which **Compra** says cannot be right. Tienda 3 finds five
+  prices to key into its scales, four of fruit and vegetables and the cola, and the next order has a budget.
+- **Packaged goods.** Eight invented ones, sold by the unit, one with an offer. Every week each shop gets its cases
+  and sells as many, so that Tienda 1 is always at or under its minimum of beans, which **Compra** asks for. On
+  Thursdays the lines of Tienda 3's scale are typed in too, one of them at the price of before.
   A manager can switch a till off. From then on no invented customers buy there,
   only for that visitor.
 - **If they change something in two tabs at the same instant,** one of the two changes can be lost.
