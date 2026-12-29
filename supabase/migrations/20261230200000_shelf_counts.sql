@@ -135,7 +135,17 @@ stable
 security definer
 set search_path = ''
 as $$
-  with last as (
+  with third as (
+    -- The third opening day back from p_day: what was last counted before it was counted three or more ago. Asked once, and
+    -- not for every product and every day since its count: this is in each poll of a tablet.
+    select min(x.day) as day
+      from (select g.day::date as day from generate_series(p_day::timestamp, (p_day - 60)::timestamp, interval '-1 day') as g (day)
+             where not private.shop_closed_on(p_shop_id, g.day::date)
+             order by g.day desc
+             limit 3) x
+    having count(*) = 3
+  ),
+  last as (
     select distinct on (c.product_id) c.product_id, c.counted_at
       from public.stock_counts c
      where c.shop_id = p_shop_id and c.voided_at is null
@@ -163,8 +173,7 @@ as $$
       left join last k on k.product_id = p.id
      where p.is_active
        and (coalesce(s.grams, s.units) < 0
-            or (r.value > 0 and (k.counted_at is null
-                                 or private.opening_days_since(p_shop_id, private.madrid_day(k.counted_at), p_day) >= 3)))
+            or (r.value > 0 and (k.counted_at is null or private.madrid_day(k.counted_at) < (select t.day from third t))))
      order by 2, 3, p.id
      limit p_max
   )
