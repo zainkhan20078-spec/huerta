@@ -94,6 +94,15 @@ describe("days without stock", () => {
     expect(outOfStockDays(h, window).get(P)).toBe(3);
   });
 
+  it("says nothing of a day on which the record is below zero by more than a kilo: the shop had goods nobody had written down", () => {
+    // It sold 26 kg of a delivery published only later. Out of stock it was not.
+    const h = history({ days: [day(1, "2027-02-08", -26_000, 26_000), day(1, "2027-02-12", 30_000)] });
+    // From the 12th there are 4 kg; before it nobody knows.
+    expect(outOfStockDays(h, window).size).toBe(0);
+    // A record a little short of what was sold is a shelf that ran out.
+    expect(outOfStockDays(history({ days: [day(1, "2027-02-09", -1_000, 1_000)] }), window).get(P)).toBe(6);
+  });
+
   it("does not count a shop that never sold it, nor one that kept stock", () => {
     const h = history({
       opening: [{ shop_id: 2, product_id: P, grams: 0 }],

@@ -2,6 +2,9 @@ import { SOLD_OUT_MAX } from "@/lib/day-close/types";
 import type { Unit } from "@/lib/quantity";
 import { addDays } from "@/lib/time";
 
+/** Further below zero than this and the record is wrong (goods sold before they were written down), not the shelf empty. */
+const RECORD_SHORT: Record<Unit, number> = { g: 1_000, unit: 1 };
+
 /**
  * Days on which a shop had none of a product left. The 7-day average counts them as days of
  * sales, so it reads lower than the demand: the screen says so instead of changing the formula.
@@ -49,7 +52,7 @@ export function outOfStockDays(history: StockHistory, window: OutOfStockWindow, 
     let balance = s.opening;
     for (let day = window.from; day <= window.countTo; day = addDays(day, 1)) {
       balance += s.net.get(day) ?? 0;
-      if (day < window.countFrom || window.closed.has(day) || window.closedShop?.(s.shopId, day) || balance > SOLD_OUT_MAX[unit]) continue;
+      if (day < window.countFrom || window.closed.has(day) || window.closedShop?.(s.shopId, day) || balance > SOLD_OUT_MAX[unit] || balance < -RECORD_SHORT[unit]) continue;
       const days = outDays.get(s.productId) ?? new Set<string>();
       days.add(day);
       outDays.set(s.productId, days);
