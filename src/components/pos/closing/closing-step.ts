@@ -98,4 +98,6 @@ export interface TillScreen {
   label: string;
   Icon: LucideIcon;
   Screen: ComponentType<{ say: (line: string) => void }>;
+  /** How much waits there, on the key. A hook: called at every render of the header; 0 = no badge. */
+  useCount?: () => number;
 }

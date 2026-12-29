@@ -37,6 +37,9 @@ const SCREENS: SegmentOption<ScreenKey>[] = [
 /** Below 1280 px the keys drop their icons, not their words, so that one row holds them all. */
 const DOOR = "shrink-0 max-xl:px-3 max-xl:[&>svg]:hidden";
 
+/** The door is a constant of the build: the same hook at every render. */
+const usePricesCount: () => number = pricesDoor?.useCount ?? (() => 0);
+
 /**
  * Row 1: "Caja Tienda 1" (with the demo tag in the public demo), the live weight and the
  * scale controls. Row 2: Venta, Otras tiendas and Merma, "Dinero" and "Cerrar tienda", and the one status that
@@ -90,8 +93,23 @@ export function PosTopBar({
   const phone = usePhone();
   const prices = useFeature("scale_price_list");
   const [venta, stock, merma, cerrar] = SCREENS;
+  const waitingPrices = usePricesCount();
   const precios: SegmentOption<ScreenKey>[] =
-    pricesDoor !== null && prices && !till ? [{ value: "precios", label: pricesDoor.label, icon: <pricesDoor.Icon className="size-6 max-xl:hidden low:hidden" aria-hidden /> }] : [];
+    pricesDoor !== null && prices && !till ? [
+          {
+            value: "precios",
+            label: pricesDoor.label,
+            icon: <pricesDoor.Icon className="size-6 max-xl:hidden low:hidden" aria-hidden />,
+            // The comma is read aloud only: "Precios nuevos, 4".
+            badge: waitingPrices > 0 ? (
+              <>
+                <span className="sr-only">, </span>
+                {waitingPrices}
+              </>
+            ) : undefined,
+          },
+        ]
+      : [];
   // With the till off the product screen is the merma, so it comes first and stays selected.
   const keys = [
     ...(till ? [venta] : waste ? [merma] : []),
