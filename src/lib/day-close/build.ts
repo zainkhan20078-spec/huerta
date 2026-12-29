@@ -293,7 +293,8 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
         received: received.get(k)?.grams ?? 0,
         transferIn: transfer?.in_grams ?? 0,
         transferOut: transfer?.out_grams ?? 0,
-        sold: sale?.grams_sold ?? 0,
+        // A scale whose lines are kept on a day that stays a total: no sales by product, yet the stock fell by them.
+        sold: states[i] === "total" ? (ledger?.sold_grams ?? 0) : (sale?.grams_sold ?? 0),
         waste: ledger?.waste_grams ?? 0,
         closing: ledger?.closing_grams ?? 0,
         other: other.get(k) ?? {},

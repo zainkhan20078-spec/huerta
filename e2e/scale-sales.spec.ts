@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { addDays, madridToday } from "@/lib/time";
 import { expect, test } from "./support/fixtures";
-import { cobrarCorner, DEAF_MS, expectOneLook, greenKey, openClosing, pictures, pressGreen, SIZES, tabletOf, typeAmount } from "./support/closing";
+import { cobrarCorner, DEAF_MS, expectOneLook, greenKey, openClosing, picture, pictures, pressGreen, SIZES, tabletOf, typeAmount } from "./support/closing";
 import { openTill } from "./support/till";
 import type { Page } from "@playwright/test";
 
@@ -18,6 +20,17 @@ test.beforeAll(async ({ browser }) => {
   tablet = await tabletOf(browser, 3);
 });
 test.afterAll(() => tablet.context().close());
+
+/** The owner's screen in the tablet's and the phone's size, pictured and never sideways. */
+async function eachSize(page: Page, name: string): Promise<void> {
+  for (const size of [SIZES[0], SIZES[2]]) {
+    await page.setViewportSize(size);
+    await page.waitForLoadState("networkidle");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), name).toBe(0);
+    await picture(page, name);
+  }
+  await page.setViewportSize(SIZES[0]);
+}
 
 const key = async (name: string | RegExp) => {
   await tablet.getByRole("button", { name }).click();
@@ -163,4 +176,84 @@ test("the first evening ever asks how many scales there are", async ({ browser }
   await fresh.getByRole("button", { name: "2", exact: true }).click();
   await pictures(fresh, "E-18-first-ever-two");
   await fresh.context().close();
+});
+
+test("the owner adds the products of one evening in Cierre: by keyboard, pasted, nothing lost on leaving", async ({ owner, till }) => {
+  // The last evening before today that has a total of its own (the shop may have been shut).
+  let day = "";
+  for (let back = 2; back <= 8 && day === ""; back += 1) {
+    const tried = addDays(madridToday(), -back);
+    await owner.goto(`/admin/cierre/productos?tienda=3&dia=${tried}`);
+    if (await owner.getByRole("heading", { name: "Las líneas" }).isVisible()) day = tried;
+  }
+  await owner.goto(`/admin/cierre?dia=${day}&tienda=3`);
+  await owner.getByRole("dialog").getByRole("link", { name: /^(Añadir|Cambiar) productos$/ }).click();
+  await expect(owner.getByRole("heading", { level: 1, name: "Productos de la balanza" })).toBeVisible();
+  const total = Math.round(Number((await owner.getByText(/^Total cobrado: /).locator("strong").innerText()).replace(/[^\d,]/g, "").replace(",", ".")) * 100);
+  const save = owner.getByRole("button", { name: "Guardar productos" });
+  await expect(save).toBeDisabled();
+  await eachSize(owner, "F-01-empty");
+
+  // Forty lines from a paper, pasted: the money adds up to the total, to the cent.
+  const names = await owner.getByRole("combobox").first().locator("optgroup option").allInnerTexts();
+  const cents = Array.from({ length: 40 }, (_, i) => (i < 39 ? Math.floor(total / 40) : total - 39 * Math.floor(total / 40)));
+  await owner.getByRole("button", { name: "Pegar lista" }).click();
+  await owner.getByRole("textbox", { name: /^Una línea por producto/ }).fill(cents.map((c, i) => `${200 + i}\t1,000\t${text(c)}`).join("\n"));
+  await owner.getByRole("button", { name: "Poner las líneas" }).click();
+  await expect(owner.getByText("Línea 200: falta decir qué producto es.").first()).toBeVisible();
+
+  // Three of them by hand: the codes the shop does not know yet are asked, by keyboard.
+  const product = (code: number) => owner.getByRole("combobox", { name: `Producto, código ${code}` });
+  for (let i = 0; i < 40; i += 1) await product(200 + i).selectOption(i === 39 ? "No está en Huerta" : { label: names[i % names.length] });
+  await owner.getByRole("textbox", { name: "Artículos distintos" }).fill("40");
+  await owner.getByRole("textbox", { name: "Suma de pesos, kg" }).fill("40,000");
+  await owner.getByRole("textbox", { name: "Artículos distintos" }).press("Enter");
+  await expect(owner.getByRole("textbox", { name: "Suma de pesos, kg" })).toBeFocused();
+  await owner.getByRole("textbox", { name: "Suma de importes, €" }).fill(text(total + 100));
+  await expect(owner.getByRole("group", { name: "Sin explicar" })).toContainText(/faltan 1,00/);
+
+  // Closing the window by mistake loses nothing.
+  await owner.reload();
+  await expect(owner.getByRole("textbox", { name: "Artículos distintos" })).toHaveValue("40");
+  await expect(owner.getByRole("textbox", { name: "Importe en euros, código 200" })).toHaveValue(text(cents[0]));
+  await eachSize(owner, "F-02-typed");
+
+  await owner.getByRole("textbox", { name: "Suma de importes, €" }).fill(text(total));
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(owner.getByRole("dialog")).toContainText("Sin artículo conocido");
+  await eachSize(owner, "F-03-confirm");
+  await owner.getByRole("dialog").getByRole("button", { name: "Guardar productos" }).click();
+  await expect(owner.getByText("40 líneas guardadas.")).toBeVisible();
+  await eachSize(owner, "F-04-saved");
+
+  // Opened again: what was saved is there, and the key of the evening says so.
+  await owner.goto(`/admin/cierre?dia=${day}&tienda=3`);
+  await owner.getByRole("dialog").getByRole("link", { name: "Cambiar productos" }).click();
+  await expect(owner.getByText("Este día ya tiene productos.", { exact: false })).toBeVisible();
+  await expect(owner.getByRole("textbox", { name: "Importe en euros, código 200" })).toHaveValue(text(cents[0]));
+  await owner.getByRole("textbox", { name: "Importe en euros, código 200" }).press("Enter");
+  await expect(owner.getByRole("textbox", { name: "Peso en kg, código 201" })).toBeFocused();
+  await eachSize(owner, "F-05-again");
+
+  // Saved again over itself, then the total is put right: the lines went with the old one and are offered again.
+  await owner.getByRole("button", { name: "Guardar productos" }).click();
+  await owner.getByRole("dialog").getByRole("button", { name: "Guardar productos" }).click();
+  await expect(owner.getByText("40 líneas guardadas.")).toBeVisible();
+  const entry = { shop_id: 3, day, occurred_at: new Date().toISOString(), sent_at: new Date().toISOString(), unsent_sales: 0, kind: "scale_sales" };
+  const scales = [{ scale_no: 1, printed_total: (total + 200) / 100, was_reset: true, deducts: false }];
+  const answers = { much_higher: "yes", much_lower: "yes", repeat: "yes_today", includes_previous: "only_today", skipped_day: "only_today", later_total: "only_its_own" };
+  const asked = await owner.request.post("/api/pos/events", { data: { ...entry, event_id: randomUUID(), payload: { day_from: day, scales, answers } } });
+  const replaces = (await asked.json()).error.details.data.booking_id as string;
+  const corrected = await owner.request.post("/api/pos/events", { data: { ...entry, event_id: randomUUID(), payload: { day_from: day, replaces, scales, answers } } });
+  expect(corrected.status()).toBe(200);
+  await owner.goto(`/admin/cierre/productos?tienda=3&dia=${day}`);
+  await expect(owner.getByText("El total se cambió después de apuntar los productos", { exact: false })).toBeVisible();
+  await expect(owner.getByRole("textbox", { name: "Importe en euros, código 200" })).toHaveValue(text(cents[0]));
+  await expect(owner.getByRole("group", { name: "Sin explicar" })).toContainText(/Total cobrado\s*faltan 2,00/);
+  await eachSize(owner, "F-06-total-corrected");
+
+  // The owner's alone.
+  await till.goto(`/admin/cierre/productos?tienda=3&dia=${day}`);
+  await expect(till).toHaveURL(/\/login/);
 });
