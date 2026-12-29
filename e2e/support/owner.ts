@@ -22,13 +22,12 @@ export async function openUnloading(owner: Page): Promise<void> {
 
 /**
  * One shop's figures of today on the owner dashboard (/admin, already open): its term of the sum
- * and its row of the table under it. Before the first sale there is no sum, but "Todavía no hay
- * ventas hoy.".
+ * and its row of the table under it. Before the first sale there is no sum.
  */
 export async function todayOnDashboard(owner: Page, shop: string): Promise<DayFigures> {
   const today = owner.getByRole("region", { name: /^Hoy, / });
   await expect(today).toBeVisible();
-  if (await today.getByText("Todavía no hay ventas hoy.").isVisible()) return { revenueCents: 0, tickets: 0 };
+  if (!(await today.getByRole("region", { name: /^Ventas / }).isVisible())) return { revenueCents: 0, tickets: 0 };
   const term = today.getByRole("term").filter({ hasText: new RegExp(`^${shop}$`) });
   const revenue = await term.locator("..").getByRole("definition").innerText();
   // The first column after the shop's name.

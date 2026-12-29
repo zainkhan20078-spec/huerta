@@ -1,22 +1,39 @@
 "use client";
 
+import { Scale } from "lucide-react";
 import { useState } from "react";
+import { ButtonLink } from "@/components/ui/ButtonLink";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
-import { WEEK_MEASURES, weekTable, type DashboardSales, type WeekMeasure } from "@/lib/admin/dashboard";
-import { UNKNOWN } from "@/lib/admin/figures";
+import { isQuiet, missingDay, WEEK_MEASURES, weekTable, type DashboardSales, type WeekMeasure } from "@/lib/admin/dashboard";
+import { keepTogether } from "@/lib/admin/figures";
 import { cn } from "@/lib/cn";
 
 /** The last cell a phone shows is the total's: there the figures end 12 px from the edge. */
 const EDGES = "px-2 max-sm:px-0.5 first:pl-4 last:pr-4 max-sm:first:pl-3";
 const HEAD = `h-9 text-sm font-semibold ${EDGES}`;
 const CELL = `h-9 border-t border-line ${EDGES}`;
-const muted = (text: string) => text === UNKNOWN && "font-normal text-ink-muted";
+const muted = (text: string) => isQuiet(text) && "font-normal text-ink-muted";
+/** "total al cerrar" is "al cerrar" on a phone. */
+const Words = ({ text }: { text: string }) =>
+  text === "total al cerrar" ? (
+    <>
+      <span className="max-sm:hidden">total </span>al cerrar
+    </>
+  ) : (
+    text
+  );
+const longDay = new Intl.DateTimeFormat("es-ES", { weekday: "long", timeZone: "UTC" });
 
-/** The last seven days by shop, in sales, margin or tickets. On a phone the last column gives way. */
-export function WeekSales({ sales }: { sales: DashboardSales }) {
+/**
+ * The last seven days by shop, in sales, margin or tickets. On a phone the last column gives way.
+ * `dayClose`: the way to Cierre, while it is switched on: under the week, to the day nobody closed.
+ */
+export function WeekSales({ sales, dayClose }: { sales: DashboardSales; dayClose: string | null }) {
   const [by, setBy] = useState<WeekMeasure>("revenue");
   const table = weekTable(sales, by);
   const measure = WEEK_MEASURES.find((m) => m.value === by)?.label ?? "";
+  if (table.rows.length === 0) return null;
+  const owed = dayClose === null ? null : missingDay(sales);
   return (
     <section aria-labelledby="week-heading">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -64,7 +81,7 @@ export function WeekSales({ sales }: { sales: DashboardSales }) {
                 <>
                   {row.cells.map((text, i) => (
                     <td key={sales.shops[i].id} className={cn(CELL, "text-right", muted(text))}>
-                      {text}
+                      <Words text={text} />
                     </td>
                   ))}
                   <td className={cn(CELL, "text-right font-bold max-sm:pr-3", muted(row.total))}>{row.total}</td>
@@ -82,7 +99,12 @@ export function WeekSales({ sales }: { sales: DashboardSales }) {
           ))}
         </tbody>
       </table>
-      {table.notes.length > 0 && <p className="mt-2 text-sm text-ink-muted">{table.notes.join(" ")}</p>}
+      {table.notes.length > 0 && <p className="num mt-2 text-sm text-ink-muted">{keepTogether(table.notes.join(" "))}</p>}
+      {owed !== null && (
+        <ButtonLink href={`${dayClose}?dia=${owed}`} size="lg" icon={<Scale className="size-6" aria-hidden />} className="mt-3 max-sm:w-full">
+          Cierre del {longDay.format(new Date(`${owed}T12:00:00Z`))} {Number(owed.slice(8, 10))}
+        </ButtonLink>
+      )}
     </section>
   );
 }

@@ -73,7 +73,7 @@ function Line({ sum, look, figure, next }: { sum: Sum; look: Look; figure: strin
           <dt className={cn("py-1 leading-6 font-semibold text-tiza", look.label)}>{term.label}</dt>
           <dd className={cn("whitespace-nowrap", look.value)}>
             <Sign sign={term.sign} look={look} />
-            <span className={cn("num cartel text-2xl", figure)}>{term.value}</span>
+            <span className={term.words ? "text-base font-semibold text-tiza" : cn("num cartel text-2xl", figure)}>{term.value}</span>
           </dd>
         </div>
       ))}
