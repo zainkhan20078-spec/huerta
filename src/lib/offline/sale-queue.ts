@@ -1,6 +1,7 @@
 import { requestJson, type FetchLike } from "@/lib/client/request";
 import { RecordSaleResponseSchema, type RecordSaleRequest } from "@/lib/contracts";
 import { log } from "@/lib/log";
+import { logCharged } from "./charged";
 import { openBestSaleStore, type FailedSale, type QueuedSale, type SaleStore, type SaleStoreKind } from "./sale-store";
 
 /**
@@ -46,6 +47,14 @@ export function classifySyncResult(status: number): SyncClass {
 export function backoffDelay(consecutiveFailures: number): number {
   if (consecutiveFailures <= 0) return 0;
   return Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** (consecutiveFailures - 1));
+}
+
+/**
+ * Whether the wait for the next try is over. No wait is longer than BACKOFF_MAX_MS: when more than that
+ * is left, somebody has set the tablet's clock back, and the wait would last until it had caught up.
+ */
+export function waitIsOver(until: number | null, now: number): boolean {
+  return until === null || now >= until || until - now > BACKOFF_MAX_MS;
 }
 
 /** Oldest sale first; ties broken by queue time then id so the order is total. */
@@ -120,6 +129,8 @@ export interface SaleQueueOptions {
   /** Schedule backoff retries automatically (browser). Tests drive flush() explicitly. */
   autoRetry?: boolean;
   broadcast?: BroadcastLike | null;
+  /** The server has it. Called before it leaves the device, so it is never on neither side. */
+  onSent?: (sale: QueuedSale) => void;
 }
 
 export class SaleQueue {
@@ -132,6 +143,9 @@ export class SaleQueue {
   private readonly now: () => number;
   private readonly autoRetry: boolean;
   private readonly broadcast: BroadcastLike | null;
+  private readonly onSent: (sale: QueuedSale) => void;
+  /** Both lists as last read or written by this tab. */
+  private held: readonly QueuedSale[] = [];
   private inflight: Promise<FlushResult> | null = null;
   private consecutiveFailures = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -143,6 +157,7 @@ export class SaleQueue {
     this.now = opts.now ?? (() => Date.now());
     this.autoRetry = opts.autoRetry ?? false;
     this.broadcast = opts.broadcast ?? null;
+    this.onSent = opts.onSent ?? (() => undefined);
     if (this.broadcast) {
       this.broadcast.onmessage = () => {
         void this.refresh();
@@ -189,10 +204,16 @@ export class SaleQueue {
 
   /** What the two lists say, whichever tab changed them. The last sale is on neither once the server has it. */
   private counted(pending: readonly QueuedSale[], failed: readonly FailedSale[]): Pick<SaleQueueSnapshot, "pendingCount" | "failedCount" | "lastSale"> {
+    this.held = [...pending, ...failed];
     const last = this.snapshot.lastSale;
     const on = (sales: readonly QueuedSale[]) => sales.some((s) => s.sale_id === last?.id);
     const fate = on(pending) ? "waiting" : on(failed) ? "rejected" : "sent";
     return { pendingCount: pending.length, failedCount: failed.length, lastSale: last === null || last.fate === fate ? last : { ...last, fate } };
+  }
+
+  /** The sales the server does not have yet, waiting or refused. */
+  unsentSales(): readonly QueuedSale[] {
+    return this.held;
   }
 
   private notifyOtherTabs(): void {
@@ -220,6 +241,7 @@ export class SaleQueue {
       last_error: null,
     };
     await store.put(sale);
+    this.held = [...this.held, sale];
     this.set({ pendingCount: this.snapshot.pendingCount + 1, lastSale: { id: sale.sale_id, fate: "waiting" } });
     this.notifyOtherTabs();
     void this.refresh();
@@ -262,16 +284,17 @@ export class SaleQueue {
    * Sends pending sales one by one, oldest sold_at first. Concurrent calls in
    * this tab share one run; navigator.locks keeps other tabs from sending the
    * same sales at the same time. `force` ignores the backoff window and a
-   * previous auth error (used for "online" events and manual retries).
+   * previous auth error (used for "online" events and manual retries); `due` only the
+   * window, for the timer that has just measured it.
    */
-  flush(opts: { force?: boolean; fetchImpl?: FetchLike } = {}): Promise<FlushResult> {
+  flush(opts: { force?: boolean; due?: boolean; fetchImpl?: FetchLike } = {}): Promise<FlushResult> {
     if (this.inflight) return this.inflight;
     const skipped: FlushResult = { sent: 0, failed: 0, stoppedBy: null, skipped: true };
     const fetchImpl = opts.fetchImpl ?? this.fetchImpl;
     if (!fetchImpl) return Promise.resolve(skipped);
     if (!opts.force) {
       if (this.snapshot.authError) return Promise.resolve(skipped);
-      if (this.snapshot.nextRetryAt !== null && this.now() < this.snapshot.nextRetryAt) return Promise.resolve(skipped);
+      if (!opts.due && !waitIsOver(this.snapshot.nextRetryAt, this.now())) return Promise.resolve(skipped);
     }
     const run = async (): Promise<FlushResult> => {
       try {
@@ -307,6 +330,7 @@ export class SaleQueue {
 
       const outcome = await this.send(fetchImpl, next);
       if (outcome.kind === "done") {
+        this.onSent(next);
         await store.remove(next.sale_id);
         result.sent += 1;
         this.consecutiveFailures = 0;
@@ -353,7 +377,8 @@ export class SaleQueue {
   private async send(fetchImpl: FetchLike, sale: QueuedSale): Promise<SendOutcome> {
     const result = await requestJson(SALES_ENDPOINT, {
       method: "POST",
-      json: sale.request,
+      // What the tablet's clock reads at this try: the server puts sold_at right with it (src/lib/closing/clock.ts).
+      json: { ...sale.request, sent_at: new Date(this.now()).toISOString() } satisfies RecordSaleRequest,
       schema: RecordSaleResponseSchema,
       timeoutMs: REQUEST_TIMEOUT_MS,
       fetchImpl,
@@ -379,7 +404,7 @@ export class SaleQueue {
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      void this.flush();
+      void this.flush({ due: true });
     }, delayMs);
   }
 
@@ -410,6 +435,7 @@ export function getBrowserSaleQueue(): SaleQueue {
       locks: "locks" in navigator ? navigator.locks : null,
       autoRetry: true,
       broadcast: typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(BROADCAST_CHANNEL) : null,
+      onSent: logCharged,
     });
   }
   return browserQueue;
