@@ -2,19 +2,22 @@ import { CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { blockedSentence, type PublishSummary } from "@/lib/admin/publish-summary";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
+import type { Shop } from "@/lib/shops";
+import { publishTitle, useScaleList } from "./useScaleList";
 
 /**
- * Kept at the bottom of the screen, on the page's left edge: "Publicar en las 3 tiendas" and how
+ * Kept at the bottom of the screen, on the page's left edge: "Publicar en las 3 tiendas" (or "Publicar precios") and how
  * much that is. The owner toast sits just above it (ToastPlacement "owner").
  */
-export function PublishBar({ summary, onOpen }: { summary: PublishSummary; onOpen: () => void }) {
+export function PublishBar({ summary, shops, onOpen }: { summary: PublishSummary; shops: readonly Shop[]; onOpen: () => void }) {
+  const title = publishTitle(useScaleList(shops));
   const blocked = summary.blocked.length;
   const crates = summary.unassigned.reduce((acc, u) => acc + u.crates, 0);
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <div className="flex max-w-[90rem] items-center gap-x-4 gap-y-2 px-4 max-sm:flex-col-reverse max-sm:items-stretch lg:px-6">
         <Button variant="primary" size="lg" onClick={onOpen} icon={<CheckCheck className="size-6" aria-hidden />}>
-          Publicar en las 3 tiendas
+          {title}
         </Button>
         {blocked > 0 ? (
           <p role="alert" className="num font-semibold text-alert-ink">

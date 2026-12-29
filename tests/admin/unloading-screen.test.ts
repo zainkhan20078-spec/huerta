@@ -26,6 +26,8 @@ const off = (key: string): FeatureOverride => ({ key, shop_id: null, enabled: fa
 const withFeatures = (element: ReactElement, overrides: FeatureOverride[]) => createElement(FeaturesProvider, { overrides, children: element });
 const render = (element: ReactElement, overrides: FeatureOverride[] = []) => renderToStaticMarkup(withFeatures(element, overrides));
 const text = (page: string) => page.replace(/<[^>]+>/g, "\n").replaceAll("\u00a0", " ").replace(/\n+/g, "\n");
+/** Every shop sells on the tablet. A new installation has every till off. */
+const TILLS_ON: FeatureOverride[] = [1, 2, 3].map((shop_id) => ({ key: "till", shop_id, enabled: true }));
 const workspace = (over: Partial<DraftWorkspaceDto>, overrides: FeatureOverride[] = []) => render(createElement(UnloadingWorkspace, { drafts: [], openPublished: [], shops, products: [], cleared: [], cratesEverScanned: true, ...over }), overrides);
 const times = (page: string, words: string) => page.split(words).length - 1;
 
@@ -80,7 +82,7 @@ describe("the one green key", () => {
   const green = (page: string) => [...page.matchAll(/<button[^>]*class="[^"]*\bbg-primary\b[^"]*"[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
 
   it("is the next step: publish, scan an invoice, or unload what is still on the van", () => {
-    expect(green(workspace({ drafts: [tomato] }))).toEqual(["Publicar en las 3 tiendas"]);
+    expect(green(workspace({ drafts: [tomato] }, TILLS_ON))).toEqual(["Publicar en las 3 tiendas"]);
     expect(green(workspace({}))).toEqual(["Escanear facturas"]);
     expect(green(workspace({ openPublished: [makeDraft({ status: "published", published_at: new Date().toISOString() })] }))).toEqual(["Escanear cajas"]);
     expect(green(workspace({}, [off("invoice_scan"), off("crate_scan")]))).toEqual(["Añadir a mano"]);
@@ -90,6 +92,26 @@ describe("the one green key", () => {
     const page = workspace({}, [off("invoice_scan"), off("crate_scan"), off("manual_items")]);
     expect(green(page)).toEqual([]);
     expect(text(page)).toContain("Actívalos en «Funciones».");
+  });
+});
+
+/** K.md: where a shop's scale gets no price by itself, "en las 3 tiendas" would promise too much. */
+describe("publishing while a list for the scales comes out", () => {
+  const ownScale = TILLS_ON.map((o) => (o.shop_id === 3 ? { ...o, enabled: false } : o));
+
+  it("is called \"Publicar precios\", on the key, on the dialog and in the word after it", () => {
+    expect(text(workspace({ drafts: [tomato] }, ownScale))).toContain("Publicar precios");
+    expect(text(workspace({ drafts: [tomato] }, ownScale))).not.toContain("Publicar en las 3 tiendas");
+    const dialog = text(render(createElement(PublishConfirmModal, { summary: computePublishSummary([resolveDraft(tomato, undefined, false)]), drafts: [tomato], shops, onClose: () => undefined, onDone: () => undefined }), ownScale));
+    expect(dialog).toContain("Publicar precios");
+    expect(dialog).not.toContain("Publicar en las 3 tiendas");
+    expect(dialog).toContain("sale la lista");
+  });
+
+  it("keeps the release's words where the list is switched off", () => {
+    const page = text(workspace({ drafts: [tomato] }, [...ownScale, { key: "scale_price_list", shop_id: 3, enabled: false }]));
+    expect(page).toContain("Publicar en las 3 tiendas");
+    expect(page).not.toContain("Publicar precios");
   });
 });
 

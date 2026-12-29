@@ -13,6 +13,7 @@ import { minus, PRICING_ISSUE_MESSAGES } from "@/lib/admin/pricing";
 import { publishSentence, type PublishSummary } from "@/lib/admin/publish-summary";
 import type { DraftLineDto } from "@/lib/admin/types";
 import { useFeature, useFeatures } from "@/lib/features/client";
+import { publishTitle, useScaleList } from "./useScaleList";
 import { bigChangesSentence, reachSentence, SIGN_SENTENCE } from "@/lib/closing/price-words";
 import { CRATE_WORDS, formatCount, formatInt, formatPercent, LOW_MARKUP_THRESHOLD_PERCENT } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
@@ -116,12 +117,11 @@ function Doubts({ summary, crateScanOn, windowDays }: { summary: PublishSummary;
 
 /** What "Publicar en las 3 tiendas" will do: what enters each shop, what changes and what to look at first. "Publicar" runs it. */
 export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }: PublishConfirmModalProps) {
-  const { publish, pending, error } = usePublish(drafts);
+  const { publish, pending, error } = usePublish(drafts, useScaleList(shops));
   const offers = useFeature("offers");
   const crateScanOn = useFeature("crate_scan");
   const on = useFeatures();
-  // The list comes out where a shop sells on its own scale and has it switched on.
-  const scaleList = shops.some((s) => !on("till", s.id) && on("scale_price_list", s.id));
+  const scaleList = useScaleList(shops);
   // Without the list of leftovers, crates can be unloaded for a few days only.
   const windowDays = useFeature("purchase_check") ? null : OPEN_PUBLISHED_WINDOW_DAYS;
 
@@ -137,7 +137,7 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
       size="lg"
       dismissible={!pending}
       onClose={onClose}
-      title="Publicar en las 3 tiendas"
+      title={publishTitle(scaleList)}
       footer={
         <div className="grid grid-cols-2 gap-3 sm:flex sm:justify-end">
           <Button size="lg" disabled={pending} onClick={onClose}>

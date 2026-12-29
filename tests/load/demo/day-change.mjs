@@ -36,7 +36,7 @@ try {
     }],
     ["published", async (p) => {
       await owner(p, "/admin/unloading");
-      await p.page.getByRole("button", { name: /^Publicar en las 3 tiendas/ }).click();
+      await p.page.getByRole("button", { name: /^Publicar (en las 3 tiendas|precios)/ }).click();
       await p.page.getByRole("dialog").getByRole("button", { name: "Publicar", exact: true }).click();
       await expect(p.page.getByRole("dialog")).toHaveCount(0);
     }],

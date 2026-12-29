@@ -12,7 +12,7 @@ import { draftEditsStore } from "@/lib/client/draft-edits-store";
  * edits of the published lines. `publish` resolves with the toast text, or null when it
  * failed (`error` is then set for <ErrorNotice>).
  */
-export function usePublish(drafts: readonly DraftLineDto[]) {
+export function usePublish(drafts: readonly DraftLineDto[], scaleList = false) {
   const mutation = useMutation(publishDrafts);
 
   /** `changed`: the lines that stayed because the shops' price is another one now, with both prices. */
@@ -32,7 +32,7 @@ export function usePublish(drafts: readonly DraftLineDto[]) {
     const names = new Map(drafts.map((d) => [d.invoice_line_id, d.product_name]));
     const named = skipped.map((s) => ({ reason: s.reason, product_name: names.get(s.invoice_line_id) ?? "Producto", message: s.message }));
     return {
-      message: publishedMessage(published.length, named),
+      message: publishedMessage(published.length, named, scaleList),
       changed: named.filter((s) => s.reason === "PRICE_CHANGED").map((s) => `${s.product_name}: ${s.message}.`),
     };
   };

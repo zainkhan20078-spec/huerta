@@ -99,7 +99,7 @@ export function UnloadingWorkspace({ drafts, openPublished, shops, products, cle
         <LeftoverList lines={open.old} cleared={cleared} canOpen={cratesEverScanned} onPick={pick} onDone={showToast} />
       )}
 
-      {drafts.length > 0 && <PublishBar summary={summary} onOpen={() => setModal({ kind: "publish" })} />}
+      {drafts.length > 0 && <PublishBar summary={summary} shops={shops} onOpen={() => setModal({ kind: "publish" })} />}
 
       {modal?.kind === "manual" && <ManualItemModal shops={shops} products={products} onClose={close} onDone={closeWith} />}
       {summed && <CostModal draft={summed} onIva={(rate) => setIva(summed.line.product_id, rate)} onClose={close} />}

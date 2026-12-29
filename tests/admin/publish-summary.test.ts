@@ -97,6 +97,8 @@ describe("publishedMessage", () => {
   it("counts what was published, in Spanish singular and plural", () => {
     expect(publishedMessage(1, [])).toBe("1 producto publicado en las 3 tiendas");
     expect(publishedMessage(5, [])).toBe("5 productos publicados en las 3 tiendas");
+    // With a list for the scales, not every shop has the price yet.
+    expect(publishedMessage(5, [], true)).toBe("5 productos publicados");
   });
 
   it("names the lines the server skipped and why", () => {

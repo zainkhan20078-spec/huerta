@@ -158,8 +158,8 @@ const journeys = {
       await priceBox.press("Tab");
     });
     await p.step("publish to the 3 shops", async () => {
-      await page.getByRole("button", { name: /^Publicar en las 3 tiendas/ }).click();
-      const dialog = page.getByRole("dialog", { name: "Publicar en las 3 tiendas" });
+      await page.getByRole("button", { name: /^Publicar (en las 3 tiendas|precios)/ }).click();
+      const dialog = page.getByRole("dialog", { name: /^Publicar (en las 3 tiendas|precios)$/ });
       await p.shot("publish-question");
       await dialog.getByRole("button", { name: "Publicar", exact: true }).click();
       await expect(dialog).toBeHidden();
