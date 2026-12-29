@@ -113,7 +113,7 @@ describe("a stock below zero (decision 62)", () => {
   it("never says that the kilos match", () => {
     expect(dayVerdict(eveningView({ stock: below(2) }, { openDay: false }), "")).toEqual({
       tone: "warn",
-      text: "Los kilos cuadran al gramo en la Tienda 1, según lo registrado. En la 2 las cuentas salen, pero falta alguna entrada: hay productos por debajo de cero.",
+      text: "Los kilos cuadran al gramo en la Tienda 1, según lo registrado. En la 2 las cuentas salen, pero falta alguna entrada: hay productos por debajo de cero: Naranja −1,500 kg en la 2.",
     });
   });
 });

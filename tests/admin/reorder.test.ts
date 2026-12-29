@@ -37,9 +37,11 @@ describe("cases to buy by each shop's minimum", () => {
     expect(need([counted({ quantity: 30, counted: 30, counted_day: "2026-12-28", counted_days_ago: 0 })]).rows).toEqual([]);
   });
 
-  it("counts what has no minimum, and leaves out a shop that got none lately or does not open", () => {
+  it("counts what has no minimum and came lately, and never forgets a minimum, however long ago the last delivery (decision 99)", () => {
     expect(need([row({})], { min: null })).toEqual({ rows: [], noMinimum: 1 });
-    expect(need([row({ received_lately: false })]).rows).toEqual([]);
+    expect(need([row({ received_lately: false })], { min: null })).toEqual({ rows: [], noMinimum: 0 });
+    expect(only([row({ quantity: 0, received_lately: false })])).toMatchObject({ cases: 1, lines: ["Tienda 1: no queda, mínimo 6"] });
+    expect(only([row({ shop_id: 3, basis: "none", quantity: 30, received_lately: false })])).toMatchObject({ cases: 0, unknown: ["Hace falta contar en Tienda 3"] });
   });
 
   it("never adds cases to crates", () => {

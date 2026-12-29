@@ -76,8 +76,8 @@ export function maskFigures(f: Figures, known: StockKnowledge & { sales: boolean
     ...f,
     opening: known.opening ? f.opening : 0,
     closing: known.closing ? f.closing : 0,
-    sold: known.sales ? f.sold : 0,
-    difference: known.sales ? f.difference : 0,
+    // Beside a scale's total, what the tickets took of a product is not what the shop sold of it.
+    ...(known.sales ? {} : { sold: 0, difference: 0, revenueCents: 0, marginCents: 0, linesWithoutCost: 0 }),
   };
 }
 
@@ -193,14 +193,18 @@ export function isFiltered(filter: TableFilter): boolean {
   return filter.query.trim() !== "" || filter.category !== "all" || filter.onlyIssues;
 }
 
-/** Totals of the rows shown. Unfiltered, the margin is the nightly report's own figure. */
+/**
+ * Totals of the rows shown. Unfiltered, the margin is the nightly report's own figure. That one holds packaged goods too, which
+ * have a table of their own: theirs is the sum of their rows, and the weighed goods have the rest.
+ */
 export function tableTotals(view: DayCloseView, rows: readonly DayCloseProduct[], filter: TableFilter): TableTotals {
   const scope = filter.scope;
   const figures = sumFigures(
     rows.map((p) => (scope === "all" ? p.total : maskFigures(p.shops[scope], { sales: view.shops[scope].salesKnown, ...p.stock[scope] }))),
   );
-  if (isFiltered(filter) || figures.marginCents === null) return { figures, rowMarginCents: null };
-  const official = filter.scope === "all" ? view.summary.total.marginCents : view.summary.shops[filter.scope].marginCents;
+  if (isFiltered(filter) || figures.marginCents === null || rows[0]?.unit === "unit") return { figures, rowMarginCents: null };
+  const byUnit = sumFigures((view.unitProducts ?? []).map((p) => (scope === "all" ? p.total : maskFigures(p.shops[scope], { sales: view.shops[scope].salesKnown, ...p.stock[scope] }))));
+  const official = (scope === "all" ? view.summary.total.marginCents : view.summary.shops[scope].marginCents) - (byUnit.marginCents ?? 0);
   const rowSum = figures.marginCents;
   return { figures: { ...figures, marginCents: official }, rowMarginCents: rowSum === official ? null : rowSum };
 }

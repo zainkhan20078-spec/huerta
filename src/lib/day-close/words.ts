@@ -5,7 +5,7 @@ import { closureReason } from "@/lib/calendar-names";
 import { NOT_OPENED_NAME } from "@/lib/closing-days";
 import { formatCount, formatPercentWhole } from "@/lib/money";
 import { bookedLater, totalAtClosing } from "@/lib/shop-day";
-import { REPORT_TIME, type DayCloseShop, type DayCloseView, type Source } from "./types";
+import { REPORT_TIME, type DayCloseProduct, type DayCloseShop, type DayCloseView, type Source } from "./types";
 import { allProducts } from "./view";
 
 /**
@@ -120,6 +120,16 @@ function differenceSentences(view: DayCloseView): string[] {
   return sentences;
 }
 
+/** "Limón −1,350 kg en la 2 y Cola −3 uds en la 1", the lowest first; three of them, and how many more. */
+function belowZero(view: DayCloseView, missing: ReadonlyArray<{ p: DayCloseProduct; i: number }>): string {
+  const NAMED = 3;
+  // Kilos and units have no common order: each kind has its own.
+  const list = [...missing].sort((a, b) => a.p.unit.localeCompare(b.p.unit) || a.p.shops[a.i].closing - b.p.shops[b.i].closing);
+  const named = list.slice(0, NAMED).map(({ p, i }) => `${p.name} ${p.unit === "unit" ? `${int(p.shops[i].closing)} uds` : `${kg(p.shops[i].closing)} kg`} en ${shortShops([view.shops[i].name])}`);
+  const rest = list.length - named.length;
+  return new Intl.ListFormat("es", { type: "conjunction" }).format([...named, ...(rest > 0 ? [`${rest} más`] : [])]);
+}
+
 /** Does the day add up? `asOf`: the time of the figures, said while the day is still open. */
 export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   const { shops } = view;
@@ -144,7 +154,9 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   const differs = parts.length > 0;
 
   // Less than nothing on the shelf cannot be: the sums hold, and an entry is missing. That is not "cuadra".
-  const below = balanced.filter((s) => allProducts(view).some((p) => p.shops[shops.indexOf(s)].closing < 0));
+  // Only where the stock is known: elsewhere the record is no stock, and the table says "s/d".
+  const missing = allProducts(view).flatMap((p) => p.negative.map((i) => ({ p, i })));
+  const below = balanced.filter((s) => missing.some((m) => m.i === shops.indexOf(s)));
   const sound = balanced.filter((s) => !below.includes(s));
   if (sound.length > 0) {
     // The short form stands for every shop: not while one's stock is unknown.
@@ -156,7 +168,7 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   }
   if (below.length > 0) {
     const all = below.length === shops.length - closed.length;
-    parts.push(`${all ? "Las cuentas salen" : `En ${parts.length > 0 ? shortShops(named(below)) : shopsObject(named(below))} las cuentas salen`}, pero falta alguna entrada: hay productos por debajo de cero.`);
+    parts.push(`${all ? "Las cuentas salen" : `En ${parts.length > 0 ? shortShops(named(below)) : shopsObject(named(below))} las cuentas salen`}, pero falta alguna entrada: hay productos por debajo de cero: ${belowZero(view, missing.filter((m) => below.includes(shops[m.i])))}.`);
   }
   if (unchecked.length === shops.length) parts.push("No se puede comprobar: ninguna tienda tiene ventas por producto ese día.");
   else if (unchecked.length > 0) parts.push(`${theOthers(named(unchecked))} no se ${unchecked.length === 1 ? "puede" : "pueden"} comprobar.`);
@@ -267,13 +279,20 @@ function shortTotal(names: readonly string[], all: number): string {
   return names.length === all && all > 1 ? `las ${all}` : totalOf(names, all);
 }
 
-/** Phones have no column for the shops together: their tickets and margin in a sentence. */
+/**
+ * Phones have no column for the shops together: their tickets and margin in a sentence. A shop whose scale's products were typed
+ * in has a margin and no number of tickets: then each of the two says its own shops.
+ */
 export function togetherSentence(view: DayCloseView): string | null {
-  const selling = view.shops.filter((s) => s.state === "detail" && s.record.booking_id === null);
+  const selling = view.shops.filter((s) => s.state === "detail");
+  const counting = selling.filter((s) => view.summary.shops[view.shops.indexOf(s)].ticketsKnown);
   const { tickets, marginCents, marginPercent } = view.summary.total;
   if (selling.length < 2) return null;
+  const who = (shops: readonly DayCloseShop[]) => totalOf(named(shops), view.shops.length);
   const margin = marginPercent === null ? "margen sin datos" : `${eur(marginCents)} € de margen, el ${formatPercentWhole(marginPercent)}`;
-  return `${totalOf(named(selling), view.shops.length)}: ${formatCount(tickets, TICKET_WORDS)} y ${margin}.`;
+  const count = formatCount(tickets, TICKET_WORDS);
+  if (counting.length === selling.length) return `${who(selling)}: ${count} y ${margin}.`;
+  return `${counting.length === 0 ? "" : `${who(counting)}: ${count}. `}${who(selling)}: ${margin}.`;
 }
 
 /** What was compared, what was not, and what the figures leave out. One fact per sentence. */

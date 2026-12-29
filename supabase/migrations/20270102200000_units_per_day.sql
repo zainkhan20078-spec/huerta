@@ -1,6 +1,8 @@
 -- =============================================================================
 -- Buying packaged goods: how many units each shop sold on each day (DB57), and each product's minimum. stock_history stays in
--- kilos. The rest of buying_inputs() is as in 20261231100000. Re-runnable.
+-- kilos. The rest of buying_inputs() is as in 20261231100000.
+-- product_day_sales() also says how much of a product was sold at the till: on a day with tickets and a scale's total both the
+-- tickets have to add up on their own. The rest of it is as in 20261229000300. Re-runnable.
 -- =============================================================================
 create or replace function public.buying_inputs(p_day date)
 returns jsonb
@@ -110,6 +112,41 @@ comment on function public.buying_inputs(date) is
   'units_days: units sold per shop, product and day of detail_days; kilos sold and deliveries by day are stock_history''s. For the owner: it has '
   'costs. Errors: INVALID_PAYLOAD.';
 
+create or replace function public.product_day_sales(p_day date)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if p_day is null then
+    perform private.invalid_payload('p_day es obligatorio');
+  end if;
+  return (
+    select coalesce(jsonb_agg(to_jsonb(g) order by g.category_bracket, g.product_name, g.shop_id), '[]'::jsonb)
+      from (
+        select p.id as product_id, p.name as product_name, p.category_bracket, p.sold_by, l.shop_id,
+               sum(l.grams)::bigint as grams_sold,
+               sum(l.units)::bigint as units_sold,
+               round(sum(l.revenue), 2) as revenue,
+               -- Of these, what the tickets have: null = none of it was sold at the till.
+               (sum(l.grams) filter (where l.source = 'till'))::bigint as till_grams,
+               (sum(l.units) filter (where l.source = 'till'))::bigint as till_units,
+               round(sum(l.revenue) filter (where l.source = 'till'), 2) as till_revenue,
+               round(sum(l.cost), 2) as cost_eur,
+               round(sum(l.margin), 2) as gross_margin_eur,
+               (count(*) filter (where l.margin is null))::integer as lines_without_cost,
+               round(sum(l.revenue) filter (where l.margin is not null), 2) as cost_known_revenue
+          from private.sale_lines(p_day, p_day) l
+          join public.products p on p.id = l.product_id
+         group by p.id, p.name, p.category_bracket, p.sold_by, l.shop_id) g
+  );
+end;
+$$;
+
 revoke all on all functions in schema private from public;
+revoke all on function public.product_day_sales(date) from public, anon, authenticated;
+grant execute on function public.product_day_sales(date) to service_role;
 revoke all on function public.buying_inputs(date) from public, anon, authenticated;
 grant execute on function public.buying_inputs(date) to service_role;

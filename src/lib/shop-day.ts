@@ -93,6 +93,10 @@ export const ProductDaySchema = z.object({
   grams_sold: DbInt.nullable(),
   units_sold: DbInt.nullable(),
   revenue: DbNum,
+  /** Of these, what the tickets have; null = none of it was sold at the till. The rest was typed in from a scale. */
+  till_grams: DbInt.nullable(),
+  till_units: DbInt.nullable(),
+  till_revenue: DbNum.nullable(),
   cost_eur: DbNum.nullable(),
   gross_margin_eur: DbNum.nullable(),
   lines_without_cost: DbInt,

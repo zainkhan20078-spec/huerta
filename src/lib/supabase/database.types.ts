@@ -1704,6 +1704,7 @@ export type Database = {
           cause: string;
           detail: Json;
           by_owner: boolean;
+          figures: Json;
         };
         Insert: {
           id?: never;
@@ -1718,6 +1719,7 @@ export type Database = {
           cause: string;
           detail?: Json;
           by_owner?: boolean;
+          figures?: Json;
         };
         Update: {
           id?: never;
@@ -1732,6 +1734,7 @@ export type Database = {
           cause?: string;
           detail?: Json;
           by_owner?: boolean;
+          figures?: Json;
         };
         Relationships: [];
       };

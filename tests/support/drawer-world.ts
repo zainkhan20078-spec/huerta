@@ -698,7 +698,7 @@ export class DrawerWorld {
       const last = saved.at(-1);
       if (last && (last.status !== cash.status || last.difference !== (cash.status === "none" ? null : cash.difference))) this.fail(`the last line of ${day} is ${last.status} ${last.difference}, and it stands at ${cash.status}`);
       if (saved.some((h) => h.cause === "other" || h.cause === "before")) this.fail(`what changed ${day} was not noted when it happened`);
-      if (saved.some((h, i) => i > 0 && h.status === saved[i - 1].status && h.difference === saved[i - 1].difference)) this.fail(`${day} says the same twice`);
+      if (saved.some((h, i) => i > 0 && h.status === saved[i - 1].status && h.difference === saved[i - 1].difference && (h.difference !== null || JSON.stringify(h.figures) === JSON.stringify(saved[i - 1].figures)))) this.fail(`${day} says the same twice`);
       const lines = historyLines(history, day);
       const worst = Math.min(0, ...saved.filter((h) => h.status === "short").map((h) => h.difference!));
       if (worst < 0 && !lines.some((l) => l.includes(`faltaban ${formatEur(-worst)}`))) this.fail(`${day}: the words leave out the shortage of ${worst}`);

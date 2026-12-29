@@ -40,7 +40,8 @@ export function packagedNeed(inputs: ReorderInputs, shops: ReadonlyArray<{ id: n
   const collator = new Intl.Collator("es");
   for (const product of [...inputs.products].sort((a, b) => collator.compare(a.name, b.name))) {
     if (product.sold_by !== "unit" || !product.is_active || !product.units_per_case) continue;
-    const mine = inputs.shops.filter((s) => s.product_id === product.id && s.received_lately && inputs.opens[String(s.shop_id)] !== false);
+    // Where he has set a minimum, goods that sell slowly are not forgotten: how long ago they last came says nothing (decision 99).
+    const mine = inputs.shops.filter((s) => s.product_id === product.id && (product.min_units !== null || s.received_lately) && inputs.opens[String(s.shop_id)] !== false);
     if (mine.length === 0) continue;
     if (product.min_units === null) {
       noMinimum += 1;

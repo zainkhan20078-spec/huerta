@@ -150,7 +150,7 @@ describe("a scale day with its products typed in (test 17)", () => {
     const raw = eveningRaw();
     const view = eveningView({
       days: [eveningShopDay(1), eveningShopDay(2), eveningShopDay(3, EVENING_DAY, { state: "detail", gross_margin_eur: 180, margin: 180, cost_known_revenue: 592.4 })],
-      products_sold: [{ product_id: raw.stock[2].product_id, product_name: "Naranja", category_bracket: "Fruta", sold_by: "weight", shop_id: 3, grams_sold: sold, units_sold: null, revenue: 592.4, cost_eur: 412.4, gross_margin_eur: 180, lines_without_cost: 0, cost_known_revenue: 592.4 }],
+      products_sold: [{ product_id: raw.stock[2].product_id, product_name: "Naranja", category_bracket: "Fruta", sold_by: "weight", shop_id: 3, grams_sold: sold, units_sold: null, revenue: 592.4, till_grams: null, till_units: null, till_revenue: null, cost_eur: 412.4, gross_margin_eur: 180, lines_without_cost: 0, cost_known_revenue: 592.4 }],
       stock: [...raw.stock.slice(0, 2), { ...raw.stock[2], sold_grams: sold, closing_grams: raw.stock[2].closing_grams - sold }],
       currency: { shops: [], since: raw.currency.since },
     });
