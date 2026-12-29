@@ -171,13 +171,12 @@ const definitions = {
   },
   close_shop: {
     name: "Cerrar tienda",
-    description: "Los pasos del cierre en la tablet. El informe de la noche sale cuando cierra la última tienda, como tarde a las 22:30.",
+    description: "Los pasos del cierre en la tablet.",
     group: "cerrar",
     neededAs: { name: "«Cerrar tienda»", off: "apagada" },
     defaultOn: true,
     perShop: true,
     affectsTills: true,
-    pending: true,
   },
   scale_sales: {
     name: "Ventas de la balanza",

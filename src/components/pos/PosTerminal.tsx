@@ -20,13 +20,19 @@ import { withoutOffers } from "@/lib/features/till";
 import { getBrowserOutbox, type Entry } from "@/lib/offline/outbox";
 import { chargedText } from "@/lib/offline/sync-status";
 import { randomUuid } from "@/lib/pos/device";
+import { CLOSING_STEPS, type ClosingStepId } from "@/lib/closing/types";
 import { mendOf } from "@/lib/pos/pending-words";
 import { EMPTY_TICKET, MAX_TICKET_LINES, ticketReducer, ticketTotal } from "@/lib/pos/ticket";
 import type { TillPoll } from "@/lib/pos/till-poll";
 import { checkWeighing, type WeighingCheck } from "@/lib/pos/weighing";
 import { Weighing } from "@/lib/pos/weighing-guard";
 import type { Shop } from "@/lib/shops";
+import { cashDoor } from "./closing/cash/door";
+import { ClosingShell, type ClosingStart } from "./closing/ClosingShell";
+import { STEP_FEATURES, STEPS } from "./closing/steps";
+import { UnfinishedLine } from "./closing/UnfinishedLine";
 import { PosTopBar, type PosTab } from "./PosTopBar";
+import { pricesDoor } from "./prices/door";
 import { SaleView, type TapNotice } from "./SaleView";
 import type { SaleTab } from "./sale-tabs";
 import { ScaleSettingsModal } from "./ScaleSettingsModal";
@@ -34,6 +40,7 @@ import { ScaleSimulatorPanel, ShortScreenWeights } from "./ScaleSimulatorPanel";
 import { displayShopName } from "./shop-display-name";
 import { ClockNotice } from "./pending/ClockNotice";
 import { StockHub } from "./StockHub";
+import { SyncStatus } from "./SyncStatus";
 import { TicketPanel } from "./TicketPanel";
 import { TillProvider } from "./till-context";
 import { TillOff } from "./TillOff";
@@ -49,7 +56,14 @@ export interface PosTerminalProps {
   initialLoadFailed: boolean;
   /** Public demo: start on the simulated scale (there is no hardware) and say it is a demo. */
   demo?: boolean;
+  role?: "staff" | "owner";
+  /** The page was opened on "Cerrar tienda" (?cerrar=…&paso=…). */
+  closing?: ClosingStart;
+  /** The owner came from Cierre to look at a day: only its closing is shown, and this is the way back. */
+  backTo?: string;
 }
+
+const isStep = (kind: string): kind is ClosingStepId => (CLOSING_STEPS as readonly string[]).includes(kind);
 
 /**
  * The ticket's size, set once on the till's root: a 24rem (xl: 26rem) column beside the product
@@ -73,14 +87,18 @@ function weighingNotice(check: Extract<WeighingCheck, { ok: false }>): TapNotice
  * offline-safe checkout, merma and the multi-shop stock hub. This component only wires the
  * screens together; it never subscribes to scale readings (see useSerialScale).
  */
-export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed, demo = false }: PosTerminalProps) {
+export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed, demo = false, role = "staff", closing, backTo }: PosTerminalProps) {
   const scale = useSerialScale(demo);
   const queue = useSaleQueue();
-  const catalog = useLiveCatalog(initial, shopId);
+  const catalog = useLiveCatalog(initial, shopId, backTo === undefined ? undefined : (closing?.day ?? undefined));
   const checkout = useCheckout(queue, shopId);
   const spoilage = useSpoilageMode();
 
-  const [tab, setTab] = useState<PosTab>("venta");
+  const [tab, setTab] = useState<PosTab>(closing ? "cerrar" : "venta");
+  /** Where "Cerrar tienda" opens; `no` makes each opening a new one. */
+  const [closingStart, setClosingStart] = useState<ClosingStart & { no: number }>({ day: null, part: null, ...closing, no: 0 });
+  const [stepOpen, setStepOpen] = useState(false);
+  const [moneyOpen, setMoneyOpen] = useState(false);
   const [category, setCategory] = useState<SaleTab>("top");
   const [ticket, dispatch] = useReducer(ticketReducer, EMPTY_TICKET);
   const [payment, setPayment] = useState<PaymentMethod>("cash");
@@ -99,14 +117,20 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   const { clearError: clearCheckoutError } = checkout;
 
   // The owner's switches ("Funciones"): a change waits for the ticket or merma in progress.
-  const features = useTillFeatures(catalog.features, lineCount > 0 || checkout.checkingOut || spoilage.target !== null);
+  const features = useTillFeatures(catalog.features, lineCount > 0 || checkout.checkingOut || spoilage.target !== null || stepOpen || moneyOpen);
   const on = (key: FeatureKey) => isOn(features, key, shopId);
   const tillOn = on("till");
   const wasteOn = on("waste");
   const stockOn = on("other_shop_stock");
   // With the till off the product screen is the merma: there is nothing to sell.
   const spoilageActive = wasteOn && (!tillOn || spoilage.active);
-  const shownTab: PosTab = !stockOn ? "venta" : !tillOn && !wasteOn ? "stock" : tab;
+  const pricesOn = pricesDoor !== null && !tillOn && on("scale_price_list");
+  const closeOn = on("close_shop") || backTo !== undefined;
+  /** What this tablet is for: the first of these that is on. */
+  const home: PosTab | null = tillOn || wasteOn ? "venta" : stockOn ? "stock" : pricesOn ? "precios" : closeOn ? "cerrar" : null;
+  const there: Record<PosTab, boolean> = { venta: tillOn || wasteOn, stock: stockOn, precios: pricesOn, cerrar: closeOn };
+  const shownTab: PosTab = there[tab] ? tab : (home ?? "venta");
+  const moneyOn = cashDoor !== null && on(cashDoor.feature);
   const offersOn = on("offers");
   const products = useMemo(() => (offersOn ? catalog.products : withoutOffers(catalog.products)), [offersOn, catalog.products]);
   const shownCategory: SaleTab = offersOn || category !== "Ofertas" ? category : "Todo";
@@ -186,9 +210,23 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
     spoilage.finish();
   };
 
-  /** A refused waste entry is put right in the sheet, while its product is still on sale. */
+  const openClosing = (start: ClosingStart = { day: null, part: null }) => {
+    setClosingStart((last) => ({ ...start, no: last.no + 1 }));
+    setTab("cerrar");
+  };
+  const openWasteScreen = () => {
+    clearNotice();
+    setTab("venta");
+    if (tillOn && !spoilage.active) spoilage.toggle();
+  };
+
+  /** A refused entry is put right in its own form: waste in the sheet, while its product is still on sale, a step's in its step. */
   const wayToCorrect = (entry: Entry) => {
     const { event } = entry;
+    if (isStep(event.kind) && event.shop_id === shopId && closeOn && mendOf(entry) === "correct") {
+      const part = event.kind;
+      return STEPS.some((s) => s.id === part) && on(STEP_FEATURES[part]) ? () => openClosing({ day: event.day, part, entry }) : undefined;
+    }
     if (event.kind !== "waste" || event.shop_id !== shopId || !wasteOn || mendOf(entry) !== "correct") return undefined;
     const product = products.find((p) => p.id === event.payload.product_id);
     return product && (() => openWaste(product, entry));
@@ -204,12 +242,37 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   );
 
   // Nothing left for this tablet: it says so, and keeps sending the sales charged before.
-  if (!tillOn && !wasteOn && !stockOn) {
+  if (home === null) {
     return inTill(
       <>
         <TillOff shopId={shopId} shopName={displayShopName(shops, shopId)} queue={queue} onStay={sayStays} />
         <Toast text={toast} onDismiss={clearToast} placement="bottom" />
       </>,
+    );
+  }
+
+  if (shownTab === "cerrar") {
+    return inTill(
+      <div data-till className={cn("flex min-h-dvh flex-col bg-canvas text-ink tall:h-dvh tall:overflow-hidden", TICKET_SIZE)}>
+        {!demo && <ClockNotice />}
+        <ClosingShell
+          key={closingStart.no}
+          start={closingStart}
+          actor={role}
+          tillOn={tillOn}
+          demo={demo}
+          openTicket={ticketTotal(ticket.lines)}
+          status={<SyncStatus queue={queue} shopId={shopId} catalogError={catalog.syncError} neverLoaded={initialLoadFailed && catalog.lastSyncAt === null} onStay={sayStays} onCorrect={wayToCorrect} />}
+          onLeave={home === "cerrar" ? null : () => setTab(home ?? "venta")}
+          backTo={backTo}
+          onWaste={wasteOn ? openWasteScreen : null}
+          onMoney={moneyOn ? () => setMoneyOpen(true) : null}
+          onStay={sayStays}
+          onBusy={setStepOpen}
+        />
+        {moneyOpen && moneyOn && cashDoor && <cashDoor.Dialog onClose={() => setMoneyOpen(false)} say={showToast} />}
+        <Toast text={toast} onDismiss={clearToast} placement="bottom" />
+      </div>,
     );
   }
 
@@ -231,7 +294,10 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         neverLoaded={initialLoadFailed && catalog.lastSyncAt === null}
         onStay={sayStays}
         onCorrect={wayToCorrect}
+        onMoney={moneyOn ? () => setMoneyOpen(true) : null}
+        onCloseShop={closeOn ? () => openClosing() : null}
       />
+      {closeOn && <UnfinishedLine tillOn={tillOn} onFinish={(day) => openClosing({ day, part: null })} />}
       {/* A visitor's clock is his own affair. */}
       {!demo && <ClockNotice />}
       {/* Nothing is weighed on "Otras tiendas": only the real shop's warning stays there. */}
@@ -292,6 +358,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
             />
           )}
         </div>
+      ) : shownTab === "precios" && pricesDoor ? (
+        <pricesDoor.Screen say={showToast} />
       ) : (
         <StockHub
           products={products}
@@ -306,6 +374,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
       )}
 
       {settingsOpen && <ScaleSettingsModal controller={scale} onClose={() => setSettingsOpen(false)} />}
+
+      {moneyOpen && moneyOn && cashDoor && <cashDoor.Dialog onClose={() => setMoneyOpen(false)} say={showToast} />}
 
       {spoilage.target && <WasteSheet key={spoilage.target.id} target={spoilage.target} simulator={simulatorOn} onClose={spoilage.cancel} onStored={handleWasteStored} />}
 
