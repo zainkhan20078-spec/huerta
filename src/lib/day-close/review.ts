@@ -1,6 +1,7 @@
 import { eur, kg } from "@/lib/admin/figures";
 import { shortShops } from "@/lib/admin/shop-words";
-import { CRATE_WORDS, formatCount, formatPercent } from "@/lib/money";
+import type { OtherPriceDifference } from "@/lib/closing/types";
+import { CRATE_WORDS, formatCount, formatPercent, toCents } from "@/lib/money";
 import type { Unit } from "@/lib/quantity";
 import { bookedLater } from "@/lib/shop-day";
 import type { DayCloseProduct, DayCloseShop, DayCloseView, Figures, Source } from "./types";
@@ -40,6 +41,34 @@ export const SOURCE_TEXT: Record<Source, { record: string; ledger: string }> = {
 };
 
 type Input = Omit<DayCloseView, "review">;
+
+/** A day's line is rounded ticket by ticket: this near to what a price comes to, it is that price. */
+const nearly = (cents: number, price: number) => Math.abs(cents - price) <= Math.max(2, price / 100);
+
+/**
+ * A line of a shop's own scale away from the published price. Where a price of the days before explains its money,
+ * the scale still had that one.
+ */
+export function scaleLineReason({ grams, units, amount, list_amount, old_prices }: OtherPriceDifference): string {
+  const [cents, list] = [toCents(amount), toCents(list_amount)];
+  const money = (c: number) => `${eur(c)}\u00a0€`;
+  const what = `${units === null ? `${kg(grams ?? 0)}\u00a0kg` : formatCount(units, UNIT_WORDS)} por ${money(cents)}`;
+  const before = old_prices ?? [];
+  const off = (price: number) => Math.abs(cents - toCents(price));
+  const whole = before.filter((o) => nearly(cents, toCents(o.amount)) && off(o.amount) < Math.abs(cents - list)).sort((a, b) => off(a.amount) - off(b.amount))[0];
+  // Between that price and today's: some of it was still sold at the old one.
+  const part = before.find((o) => (toCents(o.amount) - cents) * (list - cents) < 0);
+  const old = whole ?? part;
+  if (!old) return `${what}. Al precio publicado serían ${money(list)}.`;
+  // The same price is listed with and without its offer, where the offers switch changed. Goods by unit say which,
+  // unless both come to the same money.
+  const twin = before.some((o) => o !== old && o.price === old.price && toCents(o.amount) === toCents(old.amount));
+  const offer = units === null || twin ? "" : old.offer_units !== null && old.offer_price !== null ? ` con la oferta ${old.offer_units} por ${eur(toCents(old.offer_price))}` : " sin oferta";
+  const price = `${eur(toCents(old.price))}\u00a0€${units === null ? "/kg" : " la unidad"}${offer}`;
+  return `${whole ? "Se vendió" : "Una parte pudo venderse"} al precio de antes, ${price}: ${what}. Al publicado serían ${money(list)}.`;
+}
+
+const UNIT_WORDS = { one: "unidad", other: "unidades" } as const;
 
 interface Hit {
   product: DayCloseProduct;
@@ -158,13 +187,16 @@ export function reviewItems(view: Input): ReviewItem[] {
       return item("high_waste", "warn", h, reason, quantity(h, h.f.waste));
     });
 
-  const offList: ReviewItem[] = [...view.offList]
+  const offList: ReviewItem[] = [
+    ...view.offList.map((o) => ({ ...o, reason: offListReason(o) })),
+    ...(view.scaleOffList ?? []).map((d) => ({ shopIndex: d.shopIndex, productId: d.product_id, name: d.name, differenceCents: toCents(d.difference), reason: scaleLineReason(d) })),
+  ]
     .sort((a, b) => a.differenceCents - b.differenceCents || a.name.localeCompare(b.name, "es"))
     .map((o) => ({
       kind: "off_list",
       tone: "warn",
       title: `${o.name}, ${shop(o.shopIndex)}`,
-      reason: offListReason(o),
+      reason: o.reason,
       amount: { cents: o.differenceCents },
       productId: o.productId,
       shopIndex: o.shopIndex,

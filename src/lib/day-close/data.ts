@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
 import { loadDrawers } from "@/lib/admin/cash-data";
+import { OtherPriceDifferencesSchema } from "@/lib/closing/types";
 import { PaymentMethodSchema, SHOP_IDS, type ShopId } from "@/lib/contracts";
 import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { loadFeatureOverrides } from "@/lib/features/server";
@@ -59,6 +60,7 @@ const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays" | "
   costed: CostedRowsSchema,
   spoilage: z.array(SpoilageRow),
   price_mismatches: PriceMismatchRowsSchema,
+  other_price_differences: OtherPriceDifferencesSchema,
   price_differences: z.array(
     z.object({ shop_id: DbInt, product_id: DbId, sold_price_per_kg: DbNum, list_price_per_kg: DbNum, difference: DbNum }),
   ),

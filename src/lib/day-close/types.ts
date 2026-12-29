@@ -1,4 +1,4 @@
-import type { CashDay, ClosingOverview } from "@/lib/closing/types";
+import type { CashDay, ClosingOverview, OtherPriceDifference } from "@/lib/closing/types";
 import type { Unit } from "@/lib/quantity";
 import type { ShopDay, ShopDayState } from "@/lib/shop-day";
 import type { ReviewItem } from "./review";
@@ -210,6 +210,8 @@ export interface DayCloseView {
   /** Ledger movement kinds of the day that have no column of their own, sorted. */
   otherKinds: string[];
   offList: OffListSale[];
+  /** Lines of the shops' own scales away from the published price, with what the prices of before would have come to. */
+  scaleOffList?: Array<OtherPriceDifference & { shopIndex: number; name: string }>;
   unpublished: UnpublishedDelivery[];
   /** Tickets that reached the server after the closing report's time; laterDay = after midnight. */
   /** When the night's message read its figures, "21:50"; null: none went out, so none left anything out. */

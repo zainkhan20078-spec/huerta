@@ -1,6 +1,6 @@
 "use client";
 
-import { PencilLine } from "lucide-react";
+import { ListPlus, PencilLine } from "lucide-react";
 import { InEnglish } from "@/components/demo/InEnglish";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { Modal } from "@/components/ui/Modal";
@@ -29,6 +29,13 @@ function Step({ step, evening, signInHref }: { step: EveningStep; evening: ShopE
           </ButtonLink>
         )}
       </div>
+      {step.extra && (
+        <div className="pb-2">
+          <ButtonLink href={step.extra.href} icon={<ListPlus className="size-6" aria-hidden />}>
+            {step.extra.label}
+          </ButtonLink>
+        </div>
+      )}
       {step.id === "cash_count" && DrawerDay && evening.drawer && <DrawerDay shopId={evening.shopId} day={evening.day} drawer={evening.drawer} />}
       {step.notes.length > 0 && <EveningNotes notes={step.notes} signInHref={signInHref} />}
     </section>
