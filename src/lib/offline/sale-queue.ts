@@ -57,6 +57,11 @@ export function waitIsOver(until: number | null, now: number): boolean {
   return until === null || now >= until || until - now > BACKOFF_MAX_MS;
 }
 
+/** Server faults on one sale after which it no longer keeps the ones behind it waiting. */
+const STEP_OVER_AFTER = 2;
+
+const isBroken = (sale: QueuedSale): boolean => (sale.server_errors ?? 0) >= STEP_OVER_AFTER;
+
 /** Oldest sale first; ties broken by queue time then id so the order is total. */
 export function compareQueuedSales(a: QueuedSale, b: QueuedSale): number {
   return (
@@ -72,6 +77,8 @@ export type SaleFate = "waiting" | "sent" | "rejected";
 export interface SaleQueueSnapshot {
   pendingCount: number;
   failedCount: number;
+  /** Of the pending ones, those the server fails on while it takes others. They go on being tried. */
+  stuckCount: number;
   syncing: boolean;
   /** epoch ms of the last moment everything was confirmed by the server. */
   lastSyncedAt: number | null;
@@ -89,6 +96,7 @@ export interface SaleQueueSnapshot {
 export const INITIAL_QUEUE_SNAPSHOT: SaleQueueSnapshot = Object.freeze({
   pendingCount: 0,
   failedCount: 0,
+  stuckCount: 0,
   syncing: false,
   lastSyncedAt: null,
   authError: false,
@@ -101,7 +109,7 @@ export const INITIAL_QUEUE_SNAPSHOT: SaleQueueSnapshot = Object.freeze({
 /** What one delivery attempt of one sale ended in (see classifySyncResult). */
 type SendOutcome =
   | { kind: "done" }
-  | { kind: "retry"; reason: string; offline: boolean }
+  | { kind: "retry"; reason: string; message: string; offline: boolean }
   | { kind: "failed"; status: number; code: string; message: string }
   | { kind: "auth" };
 
@@ -111,6 +119,8 @@ export interface FlushResult {
   stoppedBy: "retry" | "auth" | null;
   skipped: boolean;
 }
+
+const NO_RECEIPT = "El servidor no ha confirmado la venta.";
 
 type LockLike = Pick<LockManager, "request">;
 
@@ -148,6 +158,10 @@ export class SaleQueue {
   private held: readonly QueuedSale[] = [];
   private inflight: Promise<FlushResult> | null = null;
   private consecutiveFailures = 0;
+  /** Nothing is sent before this moment: the last try got no answer, or the server is not well. */
+  private closedUntil: number | null = null;
+  /** The broken sales are not tried before this one; the others do not wait for it. */
+  private brokenUntil: number | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(opts: SaleQueueOptions) {
@@ -203,12 +217,12 @@ export class SaleQueue {
   }
 
   /** What the two lists say, whichever tab changed them. The last sale is on neither once the server has it. */
-  private counted(pending: readonly QueuedSale[], failed: readonly FailedSale[]): Pick<SaleQueueSnapshot, "pendingCount" | "failedCount" | "lastSale"> {
+  private counted(pending: readonly QueuedSale[], failed: readonly FailedSale[]): Pick<SaleQueueSnapshot, "pendingCount" | "failedCount" | "stuckCount" | "lastSale"> {
     this.held = [...pending, ...failed];
     const last = this.snapshot.lastSale;
     const on = (sales: readonly QueuedSale[]) => sales.some((s) => s.sale_id === last?.id);
     const fate = on(pending) ? "waiting" : on(failed) ? "rejected" : "sent";
-    return { pendingCount: pending.length, failedCount: failed.length, lastSale: last === null || last.fate === fate ? last : { ...last, fate } };
+    return { pendingCount: pending.length, failedCount: failed.length, stuckCount: pending.filter((s) => s.passed).length, lastSale: last === null || last.fate === fate ? last : { ...last, fate } };
   }
 
   /** The sales the server does not have yet, waiting or refused. */
@@ -281,7 +295,8 @@ export class SaleQueue {
   }
 
   /**
-   * Sends pending sales one by one, oldest sold_at first. Concurrent calls in
+   * Sends pending sales one by one, oldest sold_at first. One the server has failed on twice is stepped over:
+   * it stays, is tried again on a wait of its own, and never holds up the others. Concurrent calls in
    * this tab share one run; navigator.locks keeps other tabs from sending the
    * same sales at the same time. `force` ignores the backoff window and a
    * previous auth error (used for "online" events and manual retries); `due` only the
@@ -294,11 +309,12 @@ export class SaleQueue {
     if (!fetchImpl) return Promise.resolve(skipped);
     if (!opts.force) {
       if (this.snapshot.authError) return Promise.resolve(skipped);
-      if (!opts.due && !waitIsOver(this.snapshot.nextRetryAt, this.now())) return Promise.resolve(skipped);
+      if (!opts.due && !waitIsOver(this.closedUntil, this.now())) return Promise.resolve(skipped);
     }
+    const broken = opts.force || opts.due || waitIsOver(this.brokenUntil, this.now());
     const run = async (): Promise<FlushResult> => {
       try {
-        const work = () => this.drain(fetchImpl);
+        const work = () => this.drain(fetchImpl, broken);
         return this.locks ? await this.locks.request(SALE_QUEUE_LOCK, work) : await work();
       } catch (err) {
         // Storage failure: nothing was lost (sales stay where they were); try again later.
@@ -315,15 +331,24 @@ export class SaleQueue {
     return this.inflight;
   }
 
-  private async drain(fetchImpl: FetchLike): Promise<FlushResult> {
+  private async drain(fetchImpl: FetchLike, withBroken: boolean): Promise<FlushResult> {
     const store = await this.store();
     const result: FlushResult = { sent: 0, failed: 0, stoppedBy: null, skipped: false };
     const attempted = new Set<string>();
+    /** Broken sales met in a row. */
+    let row = 0;
+    let probing = false;
     this.set({ authError: false });
 
     for (;;) {
       // Re-list each round: another tab may have sent some, and new sales may have been queued meanwhile.
-      const next = (await store.list()).filter((s) => !attempted.has(s.sale_id)).sort(compareQueuedSales)[0];
+      const waiting = (await store.list()).filter((s) => !attempted.has(s.sale_id) && (withBroken || !isBroken(s))).sort(compareQueuedSales);
+      let next = waiting.at(0);
+      if (row >= 2) {
+        // It may be the server and not these sales. The one it has failed on least decides, so that none is passed over for ever.
+        next = waiting.reduce<QueuedSale | undefined>((least, s) => (least === undefined || (s.server_errors ?? 0) < (least.server_errors ?? 0) ? s : least), undefined);
+        probing = true;
+      }
       if (!next) break;
       attempted.add(next.sale_id);
       this.set({ syncing: true });
@@ -334,7 +359,9 @@ export class SaleQueue {
         await store.remove(next.sale_id);
         result.sent += 1;
         this.consecutiveFailures = 0;
-        this.set({ offline: false, nextRetryAt: null });
+        this.closedUntil = null;
+        [row, probing] = [0, false];
+        this.set({ offline: false });
         continue;
       }
       if (outcome.kind === "failed") {
@@ -348,6 +375,7 @@ export class SaleQueue {
           last_error: outcome.code,
         });
         result.failed += 1;
+        [row, probing] = [0, false];
         this.set({ offline: false });
         continue;
       }
@@ -356,8 +384,16 @@ export class SaleQueue {
         result.stoppedBy = "auth";
         break;
       }
-      // retry: keep it, back off, and stop (no point hammering a server we cannot reach).
-      await store.put({ ...next, attempts: next.attempts + 1, last_error: outcome.reason });
+      // retry: keep it.
+      const tried: QueuedSale = { ...next, attempts: next.attempts + 1, last_error: outcome.reason };
+      if (!outcome.offline) Object.assign(tried, { server_errors: (next.server_errors ?? 0) + 1, last_message: outcome.message });
+      await store.put(tried);
+      if (!outcome.offline && isBroken(tried) && !probing) {
+        row += 1;
+        this.set({ offline: false });
+        continue;
+      }
+      // Back off, and stop (no point hammering a server we cannot reach).
       this.consecutiveFailures += 1;
       this.scheduleRetry(backoffDelay(this.consecutiveFailures));
       this.set({ offline: outcome.offline });
@@ -365,13 +401,32 @@ export class SaleQueue {
       break;
     }
 
+    if (result.sent > 0) {
+      for (const sale of await store.list()) if (isBroken(sale) && !sale.passed) await store.put({ ...sale, passed: true });
+    }
     const [pending, failed] = await Promise.all([store.list(), store.listFailed()]);
+    if (result.stoppedBy === null) this.planBroken(pending.filter(isBroken), withBroken);
     this.set({
       ...this.counted(pending, failed),
-      ...(pending.length === 0 && result.stoppedBy === null ? { lastSyncedAt: this.now(), nextRetryAt: null } : {}),
+      ...(pending.length === 0 && result.stoppedBy === null ? { lastSyncedAt: this.now() } : {}),
     });
     if (result.sent > 0 || result.failed > 0) this.notifyOtherTabs();
     return result;
+  }
+
+  /** After a run that ended well for the others: when the broken ones are tried again. */
+  private planBroken(broken: readonly QueuedSale[], tried: boolean): void {
+    this.closedUntil = null;
+    if (broken.length === 0) {
+      this.brokenUntil = null;
+      this.clearTimer();
+    } else if (tried || this.brokenUntil === null || this.retryTimer === null) {
+      const delay = backoffDelay(Math.min(...broken.map((s) => s.server_errors ?? 0)));
+      this.brokenUntil = this.now() + delay;
+      this.startTimer(delay);
+    }
+    // While others get through, the till is neither offline nor waiting: stuckCount says it.
+    this.set({ nextRetryAt: broken.some((s) => !s.passed) ? this.brokenUntil : null });
   }
 
   private async send(fetchImpl: FetchLike, sale: QueuedSale): Promise<SendOutcome> {
@@ -385,23 +440,32 @@ export class SaleQueue {
     });
     if (result.ok) {
       // A 2xx proves delivery only with this sale's acknowledgement; resending is safe (idempotent).
-      return result.data.sale_id === sale.sale_id ? { kind: "done" } : { kind: "retry", reason: "INVALID_ACK", offline: false };
+      return result.data.sale_id === sale.sale_id ? { kind: "done" } : { kind: "retry", reason: "INVALID_ACK", message: NO_RECEIPT, offline: false };
     }
     // No answer at all (NETWORK, TIMEOUT): as far as the till can tell, the device is offline.
-    if (result.status === null) return { kind: "retry", reason: result.code, offline: true };
+    if (result.status === null) return { kind: "retry", reason: result.code, message: result.message, offline: true };
     // A 2xx whose body is not an acknowledgement (e.g. a login page after a redirect) was never delivered.
-    if (result.code === "INVALID_RESPONSE") return { kind: "retry", reason: "INVALID_ACK", offline: false };
+    if (result.code === "INVALID_RESPONSE") return { kind: "retry", reason: "INVALID_ACK", message: NO_RECEIPT, offline: false };
     const cls = classifySyncResult(result.status);
     if (cls === "auth") return { kind: "auth" };
     if (cls === "failed") return { kind: "failed", status: result.status, code: result.code, message: result.message };
-    return { kind: "retry", reason: result.code, offline: false };
+    return { kind: "retry", reason: result.code, message: result.message, offline: false };
   }
 
   private scheduleRetry(delayMs: number): void {
-    const at = this.now() + delayMs;
-    this.set({ nextRetryAt: at });
-    if (!this.autoRetry) return;
+    this.closedUntil = this.now() + delayMs;
+    this.set({ nextRetryAt: this.closedUntil });
+    this.startTimer(delayMs);
+  }
+
+  private clearTimer(): void {
     if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
+
+  private startTimer(delayMs: number): void {
+    this.clearTimer();
+    if (!this.autoRetry) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
       void this.flush({ due: true });
@@ -410,8 +474,7 @@ export class SaleQueue {
 
   /** Releases timers and the cross-tab channel (tests / teardown). */
   dispose(): void {
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.retryTimer = null;
+    this.clearTimer();
     if (this.broadcast) {
       this.broadcast.onmessage = null;
       this.broadcast.close();

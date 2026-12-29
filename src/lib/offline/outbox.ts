@@ -734,7 +734,8 @@ export class EntryOutbox {
         this.publish({ offline: true });
         return "offline";
       }
-      if (result.skipped || result.stoppedBy !== null) return null;
+      // Nothing moved: what is left is a sale the server always fails on.
+      if (result.skipped || result.stoppedBy !== null || result.sent + result.failed === 0) return null;
     }
     return null;
   }

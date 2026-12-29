@@ -164,6 +164,15 @@ function setup() {
   return { rt, net, store };
 }
 
+it("a ledger row that happened more than a minute ago is not subtracted: the till asks for the stock (DB31)", () => {
+  const { rt, net, store } = setup();
+  const row = (id: number, secondsAgo: number) => ({ eventType: "INSERT", new: { id, shop_id: 1, product_id: A, grams_delta: -1_000, happened_at: new Date(Date.now() - secondsAgo * 1000).toISOString() }, old: {} });
+  rt.emit("inventory_ledger", row(101, 5));
+  expect([stockGrams(store.getSnapshot().inventory, 1, A), net.pendingCount]).toEqual([9_000, 0]);
+  rt.emit("inventory_ledger", row(102, 3_600));
+  expect([stockGrams(store.getSnapshot().inventory, 1, A), net.pendingCount]).toEqual([9_000, 1]);
+});
+
 describe("LiveCatalogStore reconciliation vs Realtime", () => {
   it("a snapshot read before a publish/approval committed does not undo the Realtime changes received meanwhile", async () => {
     const { rt, net, store } = setup();

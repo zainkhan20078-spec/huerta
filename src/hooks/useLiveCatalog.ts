@@ -50,6 +50,7 @@ export function useLiveCatalog(initial: TillPoll, shopId: ShopId): LiveCatalog {
         realtimeAvailable,
         shopId,
         polls: OUTBOX_POLLS,
+        shopTime: () => getBrowserOutbox().clock.now().getTime(),
       }),
   );
   // The store is seeded from server props, so the server snapshot is the same object.

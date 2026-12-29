@@ -10,7 +10,7 @@ import { FakeServer, paidOut, refusal, saleOf, scaleTotal, Tablet, takeBack, uui
  * At every moment: whatever a person has saved is on the screen, from the queue or from the poll.
  * At the end, once the network is back: every entry is on the server exactly once, or is here as a question,
  * a refusal or waiting (only what always fails, and what refers to it). Nothing undone or taken away was ever
- * stored there, nothing the form kept was, and every sale has arrived once.
+ * stored there, nothing the form kept was, and every sale has arrived once or is one the server always fails on.
  *
  * To run one history again: HISTORY=123 npx vitest run tests/pos/outbox-property.test.ts
  */
@@ -42,7 +42,7 @@ interface Made {
   target?: string;
 }
 
-const seen = { sent: 0, applied: 0, undone: 0, removed: 0, revised: 0, retried: 0, kills: 0, form: 0, sales: 0, left: 0, lostAnswers: 0 };
+const seen = { sent: 0, applied: 0, undone: 0, removed: 0, revised: 0, retried: 0, kills: 0, form: 0, sales: 0, left: 0, lostAnswers: 0, salesStuck: 0 };
 
 class History {
   readonly server = new FakeServer();
@@ -164,6 +164,7 @@ class History {
     if (dice < 0.3) this.submit(tab, this.pick(["waste", "waste", "money", "cancel", "total"] as const) ?? "waste");
     else if (dice < 0.42) {
       const sale = saleOf(500_000 + this.sold++, new Date(tablet.now()).toISOString());
+      if (this.chance(0.12)) this.server.broken.add(sale.sale_id);
       void tab.queue.enqueue(sale).then(() => {
         this.sales.push(sale.sale_id);
         return tab.queue.flush();
@@ -261,8 +262,13 @@ async function live(seed: number): Promise<void> {
 
   const name = `history ${seed}`;
   expect(new Set(server.applied).size, `${name}: something was stored twice`).toBe(server.applied.length);
-  expect(history.sales.filter((id) => !server.sales.has(id)), `${name}: sales left behind`).toEqual([]);
-  expect(await tablet.sales.list(), `${name}: sales waiting`).toEqual([]);
+  const stay = new Set((await tablet.sales.list()).map((s) => s.sale_id));
+  const shown = new Set(tablet.tabs[0]?.queue.unsentSales().map((s) => s.sale_id));
+  for (const id of history.sales) {
+    expect(server.sales.has(id), `${name}: sale ${id} is on both sides or on neither`).toBe(!stay.has(id));
+    if (stay.has(id)) expect(server.broken.has(id) && shown.has(id), `${name}: sale ${id} waits for nothing, or is not shown`).toBe(true);
+  }
+  seen.salesStuck += [...stay].filter((id) => server.broken.has(id)).length;
 
   const screen = new Map((tablet.tabs.at(0)?.outbox.entries() ?? []).map((e) => [e.id, e]));
   for (const { id, outcome, gone, asked, sort, target } of made.values()) {

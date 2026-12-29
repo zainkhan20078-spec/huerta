@@ -22,6 +22,8 @@ import { TillPollResponseSchema, weighedOnly, type TillPoll } from "./till-poll"
 export const INVENTORY_ENDPOINT = "/api/pos/inventory";
 export const LIVE_RECONCILE_MS = 30_000;
 export const POLLING_RECONCILE_MS = 8_000;
+/** A ledger row older than this may already be taken back by a count, with a row the till does not receive. */
+export const LATE_ROW_MS = 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
 
 const OFFLINE_ERROR: RequestError = { code: "NETWORK", message: "Sin conexión: el stock puede no estar actualizado." };
@@ -56,6 +58,8 @@ export interface LiveCatalogDeps {
   realtimeAvailable?: () => boolean;
   fetchImpl?: FetchLike;
   now?: () => number;
+  /** The time in the shop, right also on a tablet whose clock is wrong. */
+  shopTime?: () => number;
   /** The till's shop: the poll brings its closing, and what a switch makes the server withhold is kept until the till applies it. */
   shopId?: ShopId;
   /** Around each poll: what `started` returns is given back with what the poll brought. */
@@ -241,6 +245,12 @@ export class LiveCatalogStore {
     const parsed = LedgerEventSchema.safeParse(payload.new);
     if (!parsed.success) {
       log.warn("pos.live_catalog.malformed_change", { table: "inventory_ledger", issues: zodSummary(parsed.error) });
+      return;
+    }
+    const { happened_at } = parsed.data;
+    const age = happened_at ? (this.deps.shopTime ?? Date.now)() - Date.parse(happened_at) : 0;
+    if (age > LATE_ROW_MS) {
+      void this.refresh();
       return;
     }
     this.applyLedger(parsed.data);
