@@ -84,6 +84,8 @@ export interface ClosingListProps {
   lit: ClosingPart | null;
   /** null: the shop has closed, and the rows only tell. */
   onOpen: ((part: ClosingPart) => void) | null;
+  /** There are packaged goods to count: without any, the closing has no word of them (IJ.md 6, test 23). */
+  packagedGoods: boolean;
   /** The till's own waste screen, while the closing has none; null where it cannot be opened. */
   onWaste: (() => void) | null;
   onMoney: (() => void) | null;
@@ -94,7 +96,7 @@ export interface ClosingListProps {
 }
 
 /** The left side of "Cerrar tienda": what there is to do before the door shuts, and after the last sale. */
-export function ClosingList({ day, evening, current, lit, onOpen, onWaste, onMoney, thrown, children }: ClosingListProps) {
+export function ClosingList({ day, evening, current, lit, onOpen, packagedGoods, onWaste, onMoney, thrown, children }: ClosingListProps) {
   const on = useFeatures();
   const step = (s: StepState) => (
     <Row
@@ -112,7 +114,7 @@ export function ClosingList({ day, evening, current, lit, onOpen, onWaste, onMon
   const before = evening.steps.filter((s) => !AFTER_LAST_SALE.includes(s.id));
   const after = evening.steps.filter((s) => AFTER_LAST_SALE.includes(s.id));
   const waste = on("waste");
-  const packaged = PACKAGED_ROW !== null && on(PACKAGED_ROW.feature) ? PACKAGED_ROW : null;
+  const packaged = PACKAGED_ROW !== null && packagedGoods && on(PACKAGED_ROW.feature) ? PACKAGED_ROW : null;
   // What is thrown away now is today's: an earlier day only shows what it had.
   const openWaste = !onOpen || !current ? undefined : WASTE_ROW ? () => onOpen("waste") : (onWaste ?? undefined);
   return (

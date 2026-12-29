@@ -20,6 +20,7 @@ import { closedAtText, longDay, missingHead, missingList, STEP_WORDS } from "@/l
 import { useFeatures } from "@/lib/features/client";
 import { formatEur, formatInt } from "@/lib/money";
 import { draftKey, getBrowserDrafts } from "@/lib/offline/drafts";
+import { soldByUnit } from "@/lib/pos/unit-stock";
 import { OutboxError, type Entry } from "@/lib/offline/outbox";
 import { whenText } from "@/lib/pos/pending-words";
 import { EntryQuestion } from "../pending/EntryQuestion";
@@ -440,7 +441,7 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
       {prices}
       <StepFrame act={act}>
         {failure}
-        <ClosingList thrown={{ lines: wasteLines(day.waste, entries), nameOf: (id) => products.find((p) => p.id === id)?.name ?? "Producto", actor }} day={day} evening={evening} current={current} lit={lit} onOpen={closed && !changing ? null : (id) => go(id)} onWaste={backTo === undefined ? onWaste : null} onMoney={backTo === undefined && onMoney ? () => onMoney(place.day) : null}>
+        <ClosingList packagedGoods={products.some(soldByUnit)} thrown={{ lines: wasteLines(day.waste, entries), nameOf: (id) => products.find((p) => p.id === id)?.name ?? "Producto", actor }} day={day} evening={evening} current={current} lit={lit} onOpen={closed && !changing ? null : (id) => go(id)} onWaste={backTo === undefined ? onWaste : null} onMoney={backTo === undefined && onMoney ? () => onMoney(place.day) : null}>
           {backTo === undefined && (unfinished || !current) && (
             <SegmentedControl
               label="Día"
