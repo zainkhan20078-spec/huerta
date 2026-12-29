@@ -154,8 +154,11 @@ export const ClosingDaySchema = z.object({
     amount: DbNum.nullable(),
     day: z.string().nullable(),
     after_cash: DbNum.nullable(),
-    /** Put in, or below zero taken out, on the days off since `day`. `amount` has it already; this is to say why. */
-    moved: DbNum.nullable(),
+    /**
+     * Put in, or below zero taken out, on the days off since `day`. `amount` has it already; this is to say why. The server
+     * always sends it; optional for a screen that builds the next day itself.
+     */
+    moved: DbNum.nullable().optional(),
     counted_before: z.boolean(),
   }),
   movements: z.array(CashMovementSchema),
