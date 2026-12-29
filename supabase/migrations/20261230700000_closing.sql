@@ -7,8 +7,6 @@
 --   closing_overview(day)      every shop's evening, for the owner
 -- =============================================================================
 
--- Waste is noted all day and is no step of the closing.
-alter table public.shop_closings drop column if exists waste_done;
 comment on table public.shop_closings is
   'How far each shop''s closing got. finished_at: when the shop closed ("Terminar", or the last step still missing); finish_received_at: when that arrived.';
 
@@ -53,7 +51,7 @@ begin
   if not exists (select 1 from public.cash_counts x where x.shop_id = p_shop_id and x.day < p_day) then
     return '{"amount": null, "day": null, "after_cash": null, "counted_before": false}'::jsonb;
   end if;
-  v_day := private.previous_business_day(p_shop_id, p_day);
+  v_day := private.drawer_day_before(p_shop_id, p_day);
   k := private.standing_cash_count(p_shop_id, v_day);
   return jsonb_build_object(
     'amount', k.float_left, 'day', v_day,

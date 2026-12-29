@@ -111,6 +111,18 @@ describe("the change of the day before", () => {
     const r = await count(1, { counted: 150 });
     expect([verdict(r)![1], r.status !== "none" && r.previous_day]).toEqual([["previous_count"], day(-1)]);
   });
+
+  it("is that of a day off on which the shop opened and counted all the same", async () => {
+    await setOpeningDays(db, 1, EVERY_DAY.filter((w) => w !== 0), day(-60)); // DAY is a Monday
+    await clock("21:30", day(-2));
+    await count(1, { counted: 200, float_left: 100 }, { day: day(-2) });
+    await clock("14:30", day(-1));
+    await count(1, { counted: 250, float_left: 60 }, { day: day(-1) });
+    await clock("21:30");
+    expect(await float(DAY)).toEqual({ amount: 60, day: day(-1), after_cash: 0, counted_before: true });
+    await sell(1, 50, "18:00");
+    expect(await count(1, { opening_float: 60, counted: 110 })).toMatchObject({ status: "ok", previous_day: day(-1) });
+  });
 });
 
 it("the owner's month keeps every version of a count and every movement, also those taken back", async () => {

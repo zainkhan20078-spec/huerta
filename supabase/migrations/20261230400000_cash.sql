@@ -59,6 +59,19 @@ as $$
   select k from public.cash_counts k where k.shop_id = p_shop_id and k.day = p_day order by k.made_at desc, k.seq desc limit 1
 $$;
 
+-- The day whose count left the change that is in the drawer: the last opening day, or a later day off on which somebody
+-- counted it all the same.
+create or replace function private.drawer_day_before(p_shop_id smallint, p_day date)
+returns date
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select greatest(private.previous_business_day(p_shop_id, p_day),
+                  (select max(k.day) from public.cash_counts k where k.shop_id = p_shop_id and k.day < p_day))
+$$;
+
 -- The one place the cash is worked out: the tablet, the evening screen, the message and the month list read this.
 -- status: none (not counted) · unknown (missing says why) · ok (within 1,00 €) · short · over
 --   after_count    what was charged that day after the money was counted: not in the sum
@@ -128,7 +141,7 @@ begin
   if v_unsent > 0 then v_missing := v_missing || 'unsent_sales'::text; end if;
   -- A night nobody counted: its cash may still be in the drawer. The very first count is exempt.
   if exists (select 1 from public.cash_counts k where k.shop_id = p_shop_id and k.day < p_day) then
-    v_previous := private.previous_business_day(p_shop_id, p_day);
+    v_previous := private.drawer_day_before(p_shop_id, p_day);
     if (private.standing_cash_count(p_shop_id, v_previous)).float_left is null then
       v_missing := v_missing || 'previous_count'::text;
     end if;

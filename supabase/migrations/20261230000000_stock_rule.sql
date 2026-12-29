@@ -270,7 +270,8 @@ as $$
          order by x.counted_at desc, x.seq desc
          limit 1) c on true
   ),
-  shops as (
+  -- Materialized: once per shop, whatever the statistics say (20261229000300).
+  shops as materialized (
     select p.shop_id,
            greatest(private.last_unrecorded_day(p.shop_id, min(p.days_from), t.day - 1),
                     (select max(d.day) from private.till_part_days(p.shop_id, min(p.days_from), t.day, p_at) as d (day))) as last_unrecorded,

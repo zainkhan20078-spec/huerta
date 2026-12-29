@@ -38,6 +38,8 @@ declare
   v_ivas integer[] := '{}';
   v_cases integer[] := '{}';
   v_promos boolean[] := '{}';
+  v_compared boolean[] := '{}';
+  v_was numeric[] := '{}';
   v_line record;
   v_pos integer;
   v_post record;
@@ -67,11 +69,22 @@ begin
     v_ivas := array_append(v_ivas, private.jsonb_int(v_item -> 'iva_percent', v_label || '.iva_percent', 4, 21, false)::integer);
     v_cases := array_append(v_cases, private.jsonb_int(v_item -> 'units_per_case', v_label || '.units_per_case', 1, 10000, false)::integer);
     v_promos := v_promos || private.jsonb_bool(v_item -> 'is_promo', v_label || '.is_promo');
+    -- The price the screen showed when he decided; null = it had none. Left out = nothing to compare.
+    v_compared := v_compared || (v_item ? 'price_was');
+    v_was := array_append(v_was, private.jsonb_num(v_item -> 'price_was', v_label || '.price_was', 0, 999.99, 2, false));
   end loop;
 
   -- Lock every requested line in a deterministic order (by id) to avoid deadlocks
   -- with concurrent publishes / unloadings.
   perform 1 from public.invoice_lines l where l.id = any (v_ids) order by l.id for update;
+
+  -- Then their products, in id order as well: neither the price nor the way they are sold changes until these lines are in.
+  -- FOR NO KEY UPDATE does not block concurrent sales (their FK checks take FOR KEY SHARE).
+  perform 1
+     from public.products p
+    where p.id in (select l.product_id from public.invoice_lines l where l.id = any (v_ids))
+    order by p.id
+      for no key update;
 
   -- Then every shop these lines will post to, in id order: a line's own order would let two publishes,
   -- or a publish and a transfer, each hold the shop the other needs.
@@ -84,8 +97,11 @@ begin
    where not exists (select 1 from public.invoice_lines l where l.id = x.id);
 
   for v_line in
-    select l.id, l.product_id, l.status, l.sold_by, l.units_per_case, l.line_amount, l.crates_bought, l.cost_per_unit, l.iva_percent
-      from public.invoice_lines l where l.id = any (v_ids) order by l.id
+    select l.id, l.product_id, l.status, l.sold_by, l.units_per_case, l.line_amount, l.crates_bought, l.cost_per_unit, l.iva_percent,
+           p.sold_by as product_sold_by,
+           -- The price in the shops. A product nobody has published has none, whatever was proposed for it (shopPriceOf, src/lib/admin/drafts.ts).
+           case when p.is_active then coalesce(p.unit_price, nullif(p.current_retail_price_per_kg, 0)) end as price
+      from public.invoice_lines l join public.products p on p.id = l.product_id where l.id = any (v_ids) order by l.id
   loop
     if v_line.status <> 'draft' then
       v_skipped := v_skipped || jsonb_build_object('invoice_line_id', v_line.id, 'reason', 'ALREADY_PUBLISHED');
@@ -93,6 +109,11 @@ begin
     end if;
 
     v_pos := array_position(v_ids, v_line.id);
+    -- Kilos of a product that is sold by unit by now, or the other way round, never reach the stock (private.products_guard).
+    if v_line.sold_by <> v_line.product_sold_by then
+      v_skipped := v_skipped || jsonb_build_object('invoice_line_id', v_line.id, 'reason', 'UNIT_CHANGED');
+      continue;
+    end if;
     if (v_line.sold_by = 'unit') <> (v_unit_prices[v_pos] is not null) then
       perform private.invalid_payload(format('p_items[%s]: el precio no corresponde a cómo se vende', v_pos - 1));
     end if;
@@ -104,6 +125,11 @@ begin
     -- Nor is a rate.
     if coalesce(v_ivas[v_pos], v_line.iva_percent) is null then
       v_skipped := v_skipped || jsonb_build_object('invoice_line_id', v_line.id, 'reason', 'IVA_MISSING');
+      continue;
+    end if;
+    -- The price was changed while his screen was open: he decides again with the new one in front of him.
+    if v_compared[v_pos] and nullif(v_was[v_pos], 0) is distinct from v_line.price then
+      v_skipped := v_skipped || jsonb_build_object('invoice_line_id', v_line.id, 'reason', 'PRICE_CHANGED');
       continue;
     end if;
     update public.invoice_lines
@@ -130,14 +156,6 @@ begin
   end loop;
 
   if cardinality(v_published_ids) > 0 then
-    -- Product rows locked in id order as well; FOR NO KEY UPDATE does not block
-    -- concurrent sales (their FK checks take FOR KEY SHARE).
-    perform 1
-       from public.products p
-      where p.id in (select l.product_id from public.invoice_lines l where l.id = any (v_published_ids))
-      order by p.id
-        for no key update;
-
     -- If a product appears on several lines, the most recently created line sets
     -- price and promo. The photo comes from the most recently created line that HAS
     -- one (the crate crop may have been confirmed against an older line).
@@ -431,7 +449,9 @@ begin
   end if;
 
   v_product_id := private.upsert_product(v_name, v_category, v_crate_weight::integer, coalesce(v_price, 0));
-  -- Refused (PRODUCT_UNIT_FIXED) for a product already published in the other unit.
+  -- Another form that is saving this product right now is waited for: its draft decides how it is sold.
+  perform 1 from public.products p where p.id = v_product_id for no key update;
+  -- Refused for a product already published in the other unit (PRODUCT_UNIT_FIXED) or with a draft in it (PRODUCT_UNIT_IN_DRAFT).
   update public.products
      set sold_by = case when v_unit then 'unit' else 'weight' end,
          current_retail_price_per_kg = case when v_unit then 0 else current_retail_price_per_kg end
@@ -478,7 +498,8 @@ $$;
 
 -- Takes crates off the list of those still to unload: not_arrived ("No llegó"), entry_error ("Error al apuntar") or
 -- cleared ("Quitarlas todas": they came and nobody scanned them). Null puts them back. Never touches stock. Lines with
--- nothing left are passed over. Returns how many lines changed.
+-- nothing left are passed over, and by cleared also those already closed: they keep their own reason. Returns how many
+-- lines changed.
 create or replace function public.close_leftover_lines(p_invoice_line_ids uuid[], p_reason text)
 returns integer
 language plpgsql
@@ -499,7 +520,8 @@ begin
   perform 1 from public.invoice_lines l where l.id = any (p_invoice_line_ids) order by l.id for update;
   update public.invoice_lines
      set leftover_closed_at = case when p_reason is null then null else now() end, leftover_closed_reason = p_reason
-   where id = any (p_invoice_line_ids) and status = 'published' and crates_left > 0 and leftover_closed_reason is distinct from p_reason;
+   where id = any (p_invoice_line_ids) and status = 'published' and crates_left > 0 and leftover_closed_reason is distinct from p_reason
+     and (p_reason is distinct from 'cleared' or leftover_closed_at is null);
   get diagnostics v_changed = row_count;
   return v_changed;
 end;

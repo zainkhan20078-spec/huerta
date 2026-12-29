@@ -63,7 +63,8 @@ comment on column public.products.sold_by is 'weight: grams and €/kg. unit: wh
 comment on column public.products.unit_price is 'Price of one unit. Null = no price yet (never 0).';
 comment on column public.products.offer_units is 'Offer "offer_units por offer_price": groups of N at that price, the rest at unit_price.';
 
--- Once published, a product keeps its unit: its past rows are in it.
+-- Once published, a product keeps its unit: its past rows are in it. A draft waiting for its price holds it too: kilos
+-- published into the stock of a product sold by unit would refuse every later sale of it.
 create or replace function private.products_guard()
 returns trigger
 language plpgsql
@@ -78,6 +79,11 @@ begin
        or exists (select 1 from public.invoice_lines il where il.product_id = old.id and il.status = 'published')) then
     raise exception 'PRODUCT_UNIT_FIXED'
       using detail = format('El producto %s ya se ha publicado: no puede pasar de peso a unidades ni al revés', old.id), errcode = 'P0001';
+  end if;
+  if new.sold_by is distinct from old.sold_by
+     and exists (select 1 from public.invoice_lines il where il.product_id = old.id and il.status = 'draft' and il.sold_by <> new.sold_by) then
+    raise exception 'PRODUCT_UNIT_IN_DRAFT'
+      using detail = format('El producto %s tiene un borrador vendido como %s', old.id, old.sold_by), errcode = 'P0001';
   end if;
   return new;
 end;
@@ -236,10 +242,12 @@ alter table public.sale_items
 alter table public.sale_items alter column grams_sold drop not null;
 alter table public.sale_items alter column price_per_kg_snapshot drop not null;
 alter table public.sale_items drop constraint if exists sale_items_kind_check;
+-- Each kind first counts what it must have: a comparison with null alone is not false, and a check lets it pass.
 alter table public.sale_items add constraint sale_items_kind_check check (
   (num_nonnulls(grams_sold, price_per_kg_snapshot) = 2
    and num_nonnulls(units_sold, unit_price_snapshot, offer_units, offer_price, cost_per_unit_snapshot, list_line_total) = 0)
-  or (num_nonnulls(grams_sold, price_per_kg_snapshot, cost_per_kg_snapshot, list_price_per_kg) = 0
+  or (num_nonnulls(units_sold, unit_price_snapshot) = 2
+      and num_nonnulls(grams_sold, price_per_kg_snapshot, cost_per_kg_snapshot, list_price_per_kg) = 0
       and units_sold > 0 and unit_price_snapshot >= 0 and num_nonnulls(offer_units, offer_price) in (0, 2)));
 comment on column public.sale_items.offer_units is 'The offer as charged, saved with the ticket: a later change of the offer never touches it.';
 comment on column public.sale_items.list_line_total is 'What the units would have cost at the list price and offer (private.sale_items_snapshot).';

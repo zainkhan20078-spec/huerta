@@ -408,6 +408,11 @@ export const PublishItemSchema = z.object({
   is_promo: z.boolean(),
   /** The rate chosen on the card; the product has it from then on. Left out = the line's own. */
   iva_percent: IvaRateSchema.optional(),
+  /**
+   * The product's price on the screen when he decided; null = it had none. If it is another by now the line stays a
+   * draft (PRICE_CHANGED). Left out = not compared.
+   */
+  price_was: PricePerKgSchema.nullable().optional(),
 });
 export const PublishDraftsInputSchema = z.object({
   items: z.array(PublishItemSchema).min(1).max(500),

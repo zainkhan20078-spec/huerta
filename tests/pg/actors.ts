@@ -36,6 +36,10 @@ export const restart = (db: Connection, shop: number) => call(db, "public.restar
 
 export const poll = (db: Connection) => call<{ max_ledger_id: number }>(db, "public.inventory_snapshot()");
 
+/** One shop's half of a transfer, as a statement of its own. */
+export const move = (db: Connection, shop: number, product: string, grams: number) =>
+  db.query("insert into public.inventory_ledger (shop_id, product_id, grams_delta, movement_type, reference_id) values ($1, $2, $3, ($4)::public.movement_type, gen_random_uuid())", [shop, product, grams, grams < 0 ? "transfer_out" : "transfer_in"]);
+
 export const lockShops = (db: Connection, shops: number[]) => db.query("select private.lock_shop_stock($1::smallint[])", [shops]);
 
 export async function product(db: Connection, name: string): Promise<string> {

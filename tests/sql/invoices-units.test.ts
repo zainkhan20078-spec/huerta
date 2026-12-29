@@ -134,6 +134,39 @@ describe("goods by the case", () => {
     expect(await rows(db, "select shop_id, units::int as units from public.stock_levels order by shop_id")).toEqual([{ shop_id: 1, units: 6 }, { shop_id: 3, units: 12 }]);
     expect(await product(res.product_id)).toMatchObject({ iva_percent: 10, unit_price: 3 });
   });
+
+  describe("one product by the kilo and by the case", () => {
+    const byHand = (o: object) =>
+      value<Line>(db, "public.create_manual_item($1::jsonb)", [JSON.stringify({ product_name: "Cola", category_bracket: "Envasados", iva_percent: 21, markup_percent: 35, is_promo: false, ...o })]);
+    const KILO = { total_weight_grams: 10_000, cost_per_kg: 1, final_retail_price_per_kg: 2, crates_by_shop: { 1: 1 } };
+    const CASE = { sold_by: "unit", units_per_case: 12, cost_per_unit: 1, final_unit_price: 1.5, crates_by_shop: { 2: 1 } };
+
+    it("by hand it keeps the way of the draft that is waiting for its price, and nothing is left of the refused one", async () => {
+      await byHand(KILO);
+      await byHand({ ...CASE, product_name: "Zumo" });
+      expect(await code(byHand(CASE))).toBe("PRODUCT_UNIT_IN_DRAFT");
+      expect(await code(byHand({ ...KILO, product_name: "Zumo" }))).toBe("PRODUCT_UNIT_IN_DRAFT");
+      expect(await rows(db, "select p.name, p.sold_by, l.sold_by as draft from public.invoice_lines l join public.products p on p.id = l.product_id order by p.name")).toEqual([
+        { name: "Cola", sold_by: "weight", draft: "weight" },
+        { name: "Zumo", sold_by: "unit", draft: "unit" },
+      ]);
+      await byHand(KILO); // the same way again
+    });
+
+    it("a draft of the other way is never published: its kilos in the stock would refuse every later sale by unit", async () => {
+      const kilo = await byHand(KILO);
+      // Two devices in the same second: neither saw the other's draft.
+      await db.exec("set session_replication_role = replica");
+      await db.query("update public.products set sold_by = 'unit', current_retail_price_per_kg = 0 where id = $1", [kilo.product_id]);
+      await db.exec("set session_replication_role = origin");
+      const unit = await byHand(CASE);
+      const res = await publish([{ invoice_line_id: kilo.invoice_line_id, final_retail_price_per_kg: 2 }, { invoice_line_id: unit.invoice_line_id, final_unit_price: 1.5 }]);
+      expect([res.published.length, res.skipped]).toEqual([1, [{ invoice_line_id: kilo.invoice_line_id, reason: "UNIT_CHANGED" }]]);
+      expect(await value(db, "(select status::text from public.invoice_lines where id = $1)", [kilo.invoice_line_id])).toBe("draft");
+      await recordSale(db, { shopId: 1, items: [{ product_id: unit.product_id, units_sold: 1, unit_price: 1.5 }] });
+      expect(await rows(db, "select shop_id, units::int as units, grams from public.stock_levels order by shop_id")).toEqual([{ shop_id: 1, units: -1, grams: null }, { shop_id: 2, units: 12, grams: null }]);
+    });
+  });
 });
 
 describe("leftovers and prices", () => {
@@ -169,6 +202,50 @@ describe("leftovers and prices", () => {
     expect([await all(null), await listed()]).toEqual([40, 40]);
     expect(await stock()).toEqual(before);
     expect(await code(all("lost"))).toBe("INVALID_PAYLOAD");
+  });
+
+  it("«Quitarlas todas» leaves alone what somebody had already closed, with its reason and its time", async () => {
+    const lines = await ingest(["Kiwi", "Lima", "Mango"].map((name) => weighed(name)));
+    const ids = lines.map((l) => l.invoice_line_id);
+    await publish(ids.map((invoice_line_id) => ({ invoice_line_id, final_retail_price_per_kg: 2 })));
+    const close = (which: string[], reason: string | null) => value(db, "public.close_leftover_lines($1::uuid[], $2)", [which, reason]);
+    const closed = () => rows(db, "select leftover_closed_reason as reason, leftover_closed_at as at from public.invoice_lines order by array_position($1::uuid[], id)", [ids]);
+    await close([ids[0]], "not_arrived");
+    await close([ids[1]], "entry_error");
+    const before = await closed();
+    expect(await close(ids, "cleared")).toBe(1);
+    expect(await closed()).toEqual([before[0], before[1], { reason: "cleared", at: expect.any(Date) }]);
+    // One by one a reason can still be put right.
+    expect(await close([ids[2]], "not_arrived")).toBe(1);
+  });
+
+  it("publishes against the price the screen saw: one changed since then leaves the line a draft", async () => {
+    const lines = await ingest([weighed("Pera"), cases("Cola 2 L", { units_per_case: 12, iva_percent: 21 }), weighed("Uva")]);
+    const [pear, cola, grape] = lines.map((l) => l.invoice_line_id);
+    // New products have no price: null is what the screen saw.
+    expect((await publish([{ invoice_line_id: pear, final_retail_price_per_kg: 2.39, price_was: null }, { invoice_line_id: cola, final_unit_price: 1.5, price_was: null }])).skipped).toEqual([]);
+
+    const next = (await ingest([weighed("Pera"), cases("Cola 2 L"), weighed("Pera")], "2")).map((l) => l.invoice_line_id);
+    const before = await rows(db, "select * from public.invoice_lines where id = any($1) order by id", [next]);
+    const items = (was: { pear: number | null; cola: number | null }) => [
+      { invoice_line_id: next[0], final_retail_price_per_kg: 2.39, price_was: was.pear },
+      { invoice_line_id: next[1], final_unit_price: 1.5, price_was: was.cola },
+      { invoice_line_id: next[2], final_retail_price_per_kg: 2.49, price_was: was.pear },
+    ];
+    // Changed on another device while this screen was open.
+    await db.query("select public.set_product_price($1, '{\"price_per_kg\": 1.99}')", [lines[0].product_id]);
+    await db.query("select public.set_product_price($1, '{\"unit_price\": 1.8}')", [lines[1].product_id]);
+    for (const was of [{ pear: 2.39, cola: 1.5 }, { pear: null, cola: null }]) {
+      const res = await publish(items(was));
+      expect([res.published, res.skipped.map((s) => s.reason)]).toEqual([[], ["PRICE_CHANGED", "PRICE_CHANGED", "PRICE_CHANGED"]]);
+    }
+    expect(await rows(db, "select * from public.invoice_lines where id = any($1) order by id", [next])).toEqual(before);
+    expect([await product(lines[0].product_id), await product(lines[1].product_id)]).toMatchObject([{ kg: 1.99 }, { unit_price: 1.8 }]);
+    // Two lines of one product see the price from before both.
+    expect((await publish(items({ pear: 1.99, cola: 1.8 }))).published).toHaveLength(3);
+    // A screen that says nothing of it publishes as always.
+    expect((await publish([{ invoice_line_id: grape, final_retail_price_per_kg: 3 }])).published).toHaveLength(1);
+    expect(await code(publish([{ invoice_line_id: grape, final_retail_price_per_kg: 3, price_was: "2,39" }]))).toBe("INVALID_PAYLOAD");
   });
 
   it("a price changed directly touches no stock and keeps the old price with its time; an offer never turns dearer than single units", async () => {
