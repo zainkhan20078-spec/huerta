@@ -7,6 +7,7 @@ import { ButtonLink } from "@/components/ui/ButtonLink";
 import { SegmentedControl, type SegmentOption } from "@/components/ui/SegmentedControl";
 import { useLeaveTill } from "@/hooks/useLeaveTill";
 import { usePhone } from "@/hooks/usePhone";
+import { useScaleStatus } from "@/hooks/useSerialScale";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import type { RequestError } from "@/lib/client/request";
 import type { ShopId } from "@/lib/contracts";
@@ -15,7 +16,7 @@ import { useFeature } from "@/lib/features/client";
 import type { ScaleController } from "@/lib/scale/controller";
 import { cashDoor } from "./closing/cash/door";
 import { pricesDoor } from "./prices/door";
-import { ScaleControls } from "./ScaleControls";
+import { ScaleControls, scaleParts } from "./ScaleControls";
 import { SyncStatus } from "./SyncStatus";
 import { WeightDisplay } from "./WeightDisplay";
 
@@ -83,6 +84,7 @@ export function PosTopBar({
 }) {
   const leave = useLeaveTill(onStay);
   const till = useFeature("till");
+  const { weight } = scaleParts(till, useScaleStatus(scale));
   const otherShopStock = useFeature("other_shop_stock");
   const waste = useFeature("waste");
   const phone = usePhone();
@@ -134,7 +136,7 @@ export function PosTopBar({
           )}
         </div>
         {/* From sm up the keys drop to a second line rather than over the weight. */}
-        <WeightDisplay controller={scale} className="flex-1 sm:min-w-fit" />
+        {weight ? <WeightDisplay controller={scale} className="flex-1 sm:min-w-fit" /> : <div className="flex-1" />}
         {/* The two keys, last of the one row when low. */}
         <div className="contents low:order-last low:flex low:gap-2">
           <ScaleControls controller={scale} onOpenSettings={onOpenScaleSettings} demo={demo} />
