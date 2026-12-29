@@ -13,7 +13,7 @@ const ACROSS = {
     panel: "@min-[44rem]/slate:px-6 @min-[44rem]/slate:pt-5 @min-[44rem]/slate:pb-5",
     line: "@min-[44rem]/slate:grid @min-[44rem]/slate:grid-cols-(--terms) @min-[44rem]/slate:gap-x-10",
     next: "@min-[44rem]/slate:mt-4 @min-[44rem]/slate:border-t @min-[44rem]/slate:border-tiza/20 @min-[44rem]/slate:pt-4",
-    term: "@min-[44rem]/slate:block @min-[44rem]/slate:p-0",
+    term: "@min-[44rem]/slate:flex-col @min-[44rem]/slate:items-stretch @min-[44rem]/slate:gap-0 @min-[44rem]/slate:p-0",
     label: "@min-[44rem]/slate:py-0",
     value: "@min-[44rem]/slate:relative @min-[44rem]/slate:h-14 @min-[44rem]/slate:text-readout",
     figure: "@min-[44rem]/slate:text-3xl @min-[44rem]/slate:leading-none @min-[54rem]/slate:text-4xl",
@@ -28,7 +28,7 @@ const ACROSS = {
     panel: "@min-[56rem]/slate:px-8 @min-[56rem]/slate:pt-6 @min-[56rem]/slate:pb-6.5",
     line: "@min-[56rem]/slate:grid @min-[56rem]/slate:grid-cols-(--terms) @min-[56rem]/slate:gap-x-9 @min-[68rem]/slate:gap-x-12",
     next: "@min-[56rem]/slate:mt-4.5 @min-[56rem]/slate:border-t @min-[56rem]/slate:border-tiza/20 @min-[56rem]/slate:pt-4.5",
-    term: "@min-[56rem]/slate:block @min-[56rem]/slate:p-0",
+    term: "@min-[56rem]/slate:flex-col @min-[56rem]/slate:items-stretch @min-[56rem]/slate:gap-0 @min-[56rem]/slate:p-0",
     label: "@min-[56rem]/slate:py-0",
     value: "@min-[56rem]/slate:relative @min-[56rem]/slate:h-14 @min-[56rem]/slate:text-readout",
     figure: "@min-[56rem]/slate:text-3xl @min-[56rem]/slate:leading-none @min-[68rem]/slate:text-4xl",
@@ -64,10 +64,10 @@ function Sign({ sign, look, result }: { sign: SumTerm["sign"]; look: Look; resul
   );
 }
 
-function Line({ sum, look, figure, next }: { sum: Sum; look: Look; figure: string; next: boolean }) {
+function Line({ sum, look, figure, next, place }: { sum: Sum; look: Look; figure: string; next: boolean; place?: string }) {
   const { terms, result } = sum;
   return (
-    <dl className={cn(next && "mt-5 print:mt-0", look.line, next && look.next)}>
+    <dl className={cn(next && "mt-5 print:mt-0", look.line, next && look.next, place)}>
       {terms.map((term) => (
         <div key={term.label} className={cn("relative flex items-baseline justify-between gap-3 pl-6", look.term)}>
           <dt className={cn("py-1 leading-6 font-semibold text-tiza", look.label)}>{term.label}</dt>
@@ -89,8 +89,9 @@ function Line({ sum, look, figure, next }: { sum: Sum; look: Look; figure: strin
   );
 }
 
-/** `label`: what the sum is, for screen readers. */
-export function SlateSum({ label, sums }: { label: string; sums: readonly Sum[] }) {
+/** `label`: what the sum is, for screen readers. `lastFirstOnPhones`: down a phone the last sum comes first, so that it is in sight. */
+export function SlateSum({ label, sums, lastFirstOnPhones = false }: { label: string; sums: readonly Sum[]; lastFirstOnPhones?: boolean }) {
+  const turned = lastFirstOnPhones && sums.length === 2;
   const terms = Math.max(3, ...sums.map((s) => s.terms.length));
   const look = terms <= 3 ? ACROSS.few : ACROSS.many;
   const figure = terms <= 4 ? look.figure : terms === 5 ? look.fifth : look.sixth;
@@ -99,10 +100,10 @@ export function SlateSum({ label, sums }: { label: string; sums: readonly Sum[] 
     <section aria-label={label} className="@container/slate">
       <div
         style={{ "--terms": columns } as React.CSSProperties}
-        className={cn("rounded-card bg-pizarra px-4 pt-4 pb-5 text-white print:grid print:auto-cols-fr print:grid-flow-col print:gap-10 print:border print:border-ink print:bg-white print:text-ink print:**:text-ink", look.panel)}
+        className={cn("rounded-card bg-pizarra px-4 pt-4 pb-5 text-white print:grid print:auto-cols-fr print:grid-flow-col print:gap-10 print:border print:border-ink print:bg-white print:text-ink print:**:text-ink", turned && "max-sm:flex max-sm:flex-col", look.panel)}
       >
         {sums.map((sum, i) => (
-          <Line key={sum.result.label} sum={sum} look={look} figure={figure} next={i > 0} />
+          <Line key={sum.result.label} sum={sum} look={look} figure={figure} next={i > 0} place={turned ? (i === 0 ? "max-sm:mt-5" : "max-sm:order-first max-sm:mt-0") : undefined} />
         ))}
       </div>
     </section>

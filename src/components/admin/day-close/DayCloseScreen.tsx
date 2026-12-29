@@ -111,7 +111,8 @@ export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, 
       <ChangedSinceSeen day={day} now={seenOf(view, now)} />
       {!quiet && sums.length > 0 && (
         <div className="mt-4 lg:mt-5">
-          <SlateSum label="La cuenta del día" sums={sums} />
+          {/* With a scale in it the money is what covers every shop: it must not be below a phone's first screen. */}
+          <SlateSum label="La cuenta del día" sums={sums} lastFirstOnPhones={view.summary.total.scaleCents !== 0} />
         </div>
       )}
       {/* Under the sum: what puts a shop right never pushes the day's figures off a phone. */}
