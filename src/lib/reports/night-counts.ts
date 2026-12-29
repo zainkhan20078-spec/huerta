@@ -43,9 +43,11 @@ export async function loadOddCounts(client: ServiceClient, date: string, overvie
   for (const row of [...rows].sort((a, b) => Date.parse(a.counted_at) - Date.parse(b.counted_at) || a.seq - b.seq)) last.set(`${row.shop_id}:${row.product_id}`, row);
   const odd = [...last.values()].filter((c) => c.doubtful && c.grams !== null);
   if (odd.length === 0) return [];
+  /** Every count of the evening of that shop and product: together they are what the evening moved. */
+  const evening = (c: { shop_id: number; product_id: string }) => rows.filter((r) => r.shop_id === c.shop_id && r.product_id === c.product_id).map((r) => r.id);
   const [events, ledger] = await Promise.all([
     client.from("till_events").select("event_id, late, payload").in("event_id", odd.flatMap((c) => (c.event_id === null ? [] : [c.event_id]))),
-    client.from("inventory_ledger").select("reference_id, grams_delta").eq("movement_type", "count").in("reference_id", odd.map((c) => c.id)),
+    client.from("inventory_ledger").select("reference_id, grams_delta").eq("movement_type", "count").in("reference_id", odd.flatMap(evening)),
   ]);
   const sent = readRows("till_events.counts", EventRows, events);
   const moved = readRows("inventory_ledger.counts", LedgerRows, ledger);
@@ -54,8 +56,9 @@ export async function loadOddCounts(client: ServiceClient, date: string, overvie
       const event = sent.find((e) => e.event_id === c.event_id);
       if (event?.late) return null;
       const tillOn = overview.find((s) => s.shop_id === c.shop_id)?.till_on ?? true;
-      // What the count moved is what it differed from the record by.
-      const record = (c.grams ?? 0) - moved.filter((m) => m.reference_id === c.id).reduce((sum, m) => sum + (m.grams_delta ?? 0), 0);
+      // The record there was before the evening's counts, which is what the server judged it against.
+      const mine = new Set(evening(c));
+      const record = (c.grams ?? 0) - moved.filter((m) => m.reference_id !== null && mine.has(m.reference_id)).reduce((sum, m) => sum + (m.grams_delta ?? 0), 0);
       const answered = AnsweredSchema.safeParse(event?.payload);
       return {
         shopId: c.shop_id,

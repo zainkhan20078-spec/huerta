@@ -18,7 +18,7 @@ export interface StepProgress {
   figure: string | null;
 }
 
-const PROGRESS: Record<ClosingStepId, (day: ClosingDay) => StepProgress> = {
+const PROGRESS: Record<ClosingStepId, (day: ClosingDay, hour?: { now: Date; tillOn: boolean }) => StepProgress> = {
   counts: countsProgress,
   scale_sales: scaleSalesProgress,
   cash_count: cashProgress,
@@ -47,6 +47,8 @@ export interface EveningOptions {
   current: boolean;
   /** The shop sells on the tablet. */
   tillOn: boolean;
+  /** The shop's time, on a screen where something is still to do: a count goes stale where the scale sells on. */
+  now?: Date;
   /** This tablet's entries, in every state. */
   entries?: readonly Entry[];
   /** What is typed and not saved, in the step's words: "falta contar el dinero". */
@@ -74,10 +76,10 @@ function isOffered(id: ClosingStepId, day: ClosingDay, { actor, current, tillOn 
 }
 
 export function eveningOf(day: ClosingDay, options: EveningOptions): Evening {
-  const { entries = [], drafts = {}, actor, tillOn } = options;
+  const { entries = [], drafts = {}, actor, tillOn, now } = options;
   const steps = options.steps.filter((id) => isOffered(id, day, options)).map((id): StepState => {
     const own = entries.filter((e) => e.event.kind === id && concerns(e, day.day));
-    const { status, figure } = PROGRESS[id](day);
+    const { status, figure } = PROGRESS[id](day, now && { now, tillOn });
     // Money of the scale beside tickets of the same day: only the owner can say that they are other sales.
     const mixed = id === "scale_sales" && day.booking === null && (tillOn || day.tickets.count > 0);
     return {

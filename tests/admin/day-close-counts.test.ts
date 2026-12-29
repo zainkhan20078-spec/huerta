@@ -253,7 +253,7 @@ describe("the owner's screen (2.4)", () => {
       ["Lechuga", "Tienda 3", null],
     ]);
     for (const [i, shop] of view.shops.entries()) if (view.kilos.shops[i].closing !== null && view.kilos.shops[i].opening !== null) expect(listed(list, shop.name), shop.name).toBe(view.kilos.shops[i].other.count ?? 0);
-    expect(odd.map((o) => [o.title, o.reason])).toEqual([["Tomate Daniela, Tienda 2", "Han contado 0 y debía haber 40 kg. Confirmado en la tienda."]]);
+    expect(odd.map((o) => [o.title, o.reason])).toEqual([["Tomate Daniela, Tienda 2", "Han contado 0,000 kg y debía haber 40,000 kg. Confirmado en la tienda."]]);
     expect(list!.summary).toBe("Contados 3 productos en la Tienda 1, 1 en la 2 y 1 en la 3; de los demás habla el registro.");
   });
 
@@ -272,11 +272,26 @@ describe("the owner's screen (2.4)", () => {
     const rpc = vi.spyOn(client, "rpc");
     const night = await loadNight(client, day, []);
     const text = nightHead(night, { locale: "es", style: "plain" }).join("\n");
-    expect(text).toContain("Tienda 2, Tomate Daniela: han contado 0 y debía haber 40 kg.");
+    expect(text).toContain("Tienda 2, Tomate Daniela: han contado 0,000 kg y debía haber 40,000 kg.");
     // Confirmed in the shop: it is not said to be unconfirmed.
     expect(text).not.toContain("Sin confirmar");
     expect(text.match(/han contado/g)).toHaveLength(1);
     expect(rpc.mock.calls.map(([name]) => name)).not.toContain("day_counts");
+  });
+
+  it("gives a correction the record there was before the evening, in the message and in Cierre", async () => {
+    const product = await createProduct(db, { name: "Pera", crateWeightGrams: 10_000 });
+    await stocked(2, product, 8_350, await at(addDays(day, -1), "12:00"));
+    await clock(await at(day, "20:50"));
+    for (const grams of [0, 150_000]) {
+      await submitEntry(db, "counts", 2, day, { context: "closing", items: [{ id: randomUUID(), product_id: product, counted_at: await at(day, grams === 0 ? "20:48" : "20:49"), grams }] });
+    }
+    const sentence = "han contado 150,000 kg y debía haber 8,350 kg.";
+    const night = await loadNight(supabaseOver(db), day, []);
+    expect(nightHead(night, { locale: "es", style: "plain" }).join("\n")).toContain(`Tienda 2, Pera: ${sentence} Sin confirmar.`);
+    const { odd, list } = await cierre(day);
+    expect(odd.find((o) => o.title === "Pera, Tienda 2")!.reason.toLowerCase()).toBe(`${sentence} sin confirmar.`);
+    expect(lines(list).find((l) => l.product === "Pera")).toMatchObject({ record: 8_350, difference: 141_650 });
   });
 
   it("writes the words of the list, never a name or euros", async () => {

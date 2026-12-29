@@ -56,6 +56,8 @@ export interface ClosingShellProps {
   /** The till's own waste screen. */
   onWaste: (() => void) | null;
   onMoney: ((day: string) => void) | null;
+  /** A short line at the foot of the screen: "Contados 8 productos." */
+  say?: (line: string) => void;
   /** A way out was tapped without a network. */
   onStay: () => void;
   /** A step is open: switches changed meanwhile wait. */
@@ -95,7 +97,7 @@ const rowOf = (part: ClosingPart | null) => (part === "waste" ? WASTE_ROW : part
  * tablet before it is on the server, so all of it works without a network and is there again after a customer, a
  * reload, a restart and midnight.
  */
-export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, onLeave, backTo, onWaste, onMoney, onStay, onBusy }: ClosingShellProps) {
+export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, onLeave, backTo, onWaste, onMoney, say, onStay, onBusy }: ClosingShellProps) {
   const { shop, clock, closing: info, polledAt, outbox, sales, settle, products, chargedSince } = useTill();
   const on = useFeatures();
   const leaveTo = useLeaveTill(onStay);
@@ -203,7 +205,7 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
   const wordsOf = (s: AnyClosingStep, draft: unknown) => (draft === null || draft === undefined ? null : s.unsaved(draft));
   const typed = Object.fromEntries(STEPS.map((s, i) => [s.id, wordsOf(s, drafts[i])])) as Partial<Record<ClosingStepId, string | null>>;
   const read = (own: readonly Entry[], words: Partial<Record<ClosingStepId, string | null>>, from: ClosingInfo = info): Evening =>
-    eveningOf(mergedDay(from, place.day, own, clock.wrongBy(), connected), { steps: switchedOn, actor, current, tillOn, entries: own, drafts: words });
+    eveningOf(mergedDay(from, place.day, own, clock.wrongBy(), connected), { steps: switchedOn, actor, current, tillOn, now: clock.now(), entries: own, drafts: words });
   const evening = read(entries, typed);
 
   // -- what is typed, as it is at this moment -------------------------------
@@ -314,6 +316,7 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
       submit: (entry) => submit(part, entry),
       openStep: (id) => leave(() => go(id, part)),
       onDone: () => go(place.from ?? null),
+      say,
     };
     const doubt = step && entries.find((e) => e.event.kind === step.id && concerns(e, day.day) && (e.state === "question" || e.state === "refused") && e.id !== correcting?.id);
     const saveDraft = (draft: unknown) => {
