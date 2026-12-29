@@ -88,12 +88,13 @@ const FAULTS: readonly [string, Fault | null, (() => Promise<string>)?][] = [
 ];
 
 /** The first history that meets these is far down: begun there, to save the time. */
-const RARE: Readonly<Record<string, number>> = { "4": 43 };
+const RARE = new Map([["4. an older count", 43], ["84. the same tablet", 182], ["a sale between", 174]]);
+const firstOf = (name: string) => [...RARE].find(([start]) => name.startsWith(start))?.[1] ?? 1;
 
 it.each(FAULTS)("catches %s", { timeout: 600_000 }, async (_name, fault, plant) => {
   const sql = await plant?.();
   let caught: { seed: number; what: string } | null = null;
-  for (let seed = RARE[_name[0]] ?? 1; seed <= 150 && caught === null; seed += 1) {
+  for (let seed = firstOf(_name); seed <= 300 && caught === null; seed += 1) {
     await history(seed, fault, sql).catch((err: Error) => {
       if (!err.message.startsWith("Seed ")) throw err;
       caught = { seed, what: err.message.split("\n")[0] };

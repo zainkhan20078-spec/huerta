@@ -389,7 +389,8 @@ export class DrawerWorld {
     // "¿Se ha usado después?", as it was.
     if (answer && answer.status !== "none" && answer.silent && answer.missing.join() === "silent_tablet") {
       await this.hear();
-      if (![...this.seen].some(([dev, at]) => at < c.at && dev !== this.dev(till) && !this.settled(dev))) this.fail(`preview of ${day} asks about a tablet of which somebody has said "No"`);
+      const worked = (dev: string) => this.done.some((x) => x.dev === dev && this.stored.has(x.id) && x.at <= c.at);
+      if (![...this.seen].some(([dev, at]) => at < c.at && dev !== this.dev(till) && worked(dev) && !this.settled(dev))) this.fail(`preview of ${day} asks about a tablet of which somebody has said "No"`);
       const used = this.usedAfter(Date.parse(answer.silent.since), this.dev(till), c.at);
       this.count1(`asked: ${used ? "used" : "not used"}`);
       this.tell(`the other tablet since ${answer.silent.since}: ${used ? "used" : "not used"}`);
