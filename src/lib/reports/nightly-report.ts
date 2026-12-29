@@ -2,6 +2,7 @@ import { crateGramsOrNull } from "@/lib/crates";
 import { addMarginBases, marginPercent, type MarginBase } from "@/lib/margin";
 import { gramsToCrates, roundHalfUp, sumEur, toCents } from "@/lib/money";
 import { shopLabel } from "@/lib/shops";
+import type { Night } from "./night";
 import type { NightlyInputs, NightlySalesRow, NightlySpoilageRow } from "./nightly-data";
 import type { PriceMismatchRow } from "./price-mismatch";
 
@@ -86,6 +87,8 @@ export interface NightlyReport {
   unknown_shops: number[];
   /** Shops whose till was off for part of the day. */
   part_day_shops: number[];
+  /** Where a shop closes with the tablet: every shop's evening, above the products. */
+  night?: Night;
 }
 
 /** One decimal, rounded once from the unrounded base, as the message prints it. */

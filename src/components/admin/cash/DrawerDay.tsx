@@ -1,11 +1,14 @@
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { drawerSum, eurSigned, notChecked, reasonLabel, verdict, whyNot, withoutBizum } from "@/lib/closing/cash-words";
-import type { CashDay } from "@/lib/closing/types";
+import type { CashDay, CashResult } from "@/lib/closing/types";
 import { cn } from "@/lib/cn";
 import { formatEur, toCents } from "@/lib/money";
 import { formatTimeMadrid } from "@/lib/time";
 
 /** A drawer's evening, for the owner: the sum, every time it was counted and what was taken out or put in. */
+
+/** One evening of cash_days(), as far as this block reads it. */
+export type DrawerCash = CashResult & Pick<CashDay, "day" | "counts" | "movements">;
 
 /** Where a month of one shop is read. */
 export const cashMonthHref = (shop: number, month: string) => `/admin/cierre/dinero?tienda=${shop}&mes=${month}`;
@@ -21,8 +24,8 @@ function seen(shown: Record<string, unknown> | null): string {
   return `${cents < 0 ? "faltaban" : "sobraban"} ${plain(Math.abs(difference))}`;
 }
 
-/** `monthLink`: false on the month itself. */
-export function DrawerDay({ shopId, cash, monthLink = true }: { shopId: number; cash: CashDay; monthLink?: boolean }) {
+/** `monthLink`: false on the month itself. `correct`: false where the screen around it has that key already. */
+export function DrawerDay({ shopId, cash, monthLink = true, correct = true }: { shopId: number; cash: DrawerCash; monthLink?: boolean; correct?: boolean }) {
   const cancelled = new Set(cash.movements.map((m) => m.cancels));
   const movements = cash.movements.filter((m) => m.cancels === null);
   const sum = cash.status === "none" ? null : drawerSum(cash);
@@ -95,7 +98,7 @@ export function DrawerDay({ shopId, cash, monthLink = true }: { shopId: number; 
         </div>
       </div>
       <div className="flex flex-wrap gap-3">
-        <ButtonLink href={`/pos/${shopId}?cerrar=${cash.day}&paso=dinero`}>{cash.status === "none" ? "Apuntar el recuento" : "Corregir"}</ButtonLink>
+        {correct && <ButtonLink href={`/pos/${shopId}?cerrar=${cash.day}&paso=dinero`}>{cash.status === "none" ? "Apuntar el recuento" : "Corregir"}</ButtonLink>}
         {monthLink && <ButtonLink href={cashMonthHref(shopId, cash.day.slice(0, 7))}>Ver el mes</ButtonLink>}
       </div>
     </div>

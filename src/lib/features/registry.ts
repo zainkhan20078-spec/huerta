@@ -171,7 +171,8 @@ const definitions = {
   },
   close_shop: {
     name: "Cerrar tienda",
-    description: "Los pasos del cierre en la tablet.",
+    description: "Los pasos del cierre; el informe sale con la última tienda, como tarde a las 22:30.",
+    offWarning: "Apagado en todas las tiendas, el informe de la noche sale a las 21:30.",
     group: "cerrar",
     neededAs: { name: "«Cerrar tienda»", off: "apagada" },
     defaultOn: true,
@@ -361,8 +362,8 @@ const definitions = {
     perShop: false,
   },
   nightly_report: {
-    name: "Informe de cierre (21:30)",
-    description: "Envía cada noche las ventas, el margen, la merma y lo que queda.",
+    name: "Informe de cierre",
+    description: "Envía ventas, margen y merma al cerrar la última tienda, como tarde a las 22:30.",
     group: "informes",
     defaultOn: true,
     perShop: false,

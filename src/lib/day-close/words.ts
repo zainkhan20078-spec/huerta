@@ -142,13 +142,20 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   const parts = differenceSentences(view);
   const differs = parts.length > 0;
 
-  if (balanced.length > 0) {
+  // Less than nothing on the shelf cannot be: the sums hold, and an entry is missing. That is not "cuadra".
+  const below = balanced.filter((s) => view.products.some((p) => p.shops[shops.indexOf(s)].closing < 0));
+  const sound = balanced.filter((s) => !below.includes(s));
+  if (sound.length > 0) {
     // The short form stands for every shop: not while one's stock is unknown.
-    const everyOpenShop = balanced.length === shops.length - closed.length && !differs && hidden.length === 0;
-    const verb = balanced.length === 1 ? "cuadra" : "cuadran";
+    const everyOpenShop = sound.length === shops.length - closed.length && !differs && hidden.length === 0;
+    const verb = sound.length === 1 ? "cuadra" : "cuadran";
     // Beside a shop that sells on its scale: "los kilos", which its money is not.
-    const some = scale.length > 0 ? `Los kilos cuadran al gramo en ${shopsObject(named(balanced))}` : `${theShops(named(balanced))} ${verb} al gramo`;
+    const some = scale.length > 0 ? `Los kilos cuadran al gramo en ${shopsObject(named(sound))}` : `${theShops(named(sound))} ${verb} al gramo`;
     parts.push(everyOpenShop ? "Cuadra al gramo, según lo registrado." : `${some}, según lo registrado.`);
+  }
+  if (below.length > 0) {
+    const all = below.length === shops.length - closed.length;
+    parts.push(`${all ? "Las cuentas salen" : `En ${parts.length > 0 ? shortShops(named(below)) : shopsObject(named(below))} las cuentas salen`}, pero falta alguna entrada: hay productos por debajo de cero.`);
   }
   if (unchecked.length === shops.length) parts.push("No se puede comprobar: ninguna tienda tiene ventas por producto ese día.");
   else if (unchecked.length > 0) parts.push(`${theOthers(named(unchecked))} no se ${unchecked.length === 1 ? "puede" : "pueden"} comprobar.`);
@@ -168,7 +175,7 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   if (view.openDay) parts.push(`Datos hasta las ${asOf}.`);
 
   // The check is for every open shop: one on its scale was not checked.
-  const tone = differs || unchecked.length > 0 || unknown.length > 0 || forgotten.length > 0 ? "warn" : balanced.length > 0 && scale.every((s) => s.state === "closed") ? "ok" : "none";
+  const tone = differs || unchecked.length > 0 || unknown.length > 0 || forgotten.length > 0 || below.length > 0 ? "warn" : balanced.length > 0 && scale.every((s) => s.state === "closed") ? "ok" : "none";
   return { tone, text: parts.join(" ") };
 }
 
@@ -259,11 +266,11 @@ export function smallPrint(view: DayCloseView): string[] {
   const partDay = view.shops.filter((s) => s.partDay && s.state === "detail");
   if (partDay.length > 0) out.push(`La caja de ${shortShops(named(partDay))} estuvo apagada parte del día: faltan ventas.`);
   const { lateSales, summary } = view;
-  if (lateSales.tickets > 0) {
+  if (lateSales.tickets > 0 && view.reportTime !== null) {
     const shops = lateSales.shopIndexes.map((i) => view.shops[i]);
     const one = lateSales.tickets === 1;
     out.push(
-      `Incluye ${formatCount(lateSales.tickets, TICKET_WORDS)} de ${shopsObject(named(shops))} (${eur(lateSales.totalCents)} €) que ${one ? "llegó" : "llegaron"} después de las ${REPORT_TIME}: el mensaje de cierre no ${one ? "lo" : "los"} incluía.`,
+      `Incluye ${formatCount(lateSales.tickets, TICKET_WORDS)} de ${shopsObject(named(shops))} (${eur(lateSales.totalCents)} €) que ${one ? "llegó" : "llegaron"} después de las ${view.reportTime ?? REPORT_TIME}: el mensaje de cierre no ${one ? "lo" : "los"} incluía.`,
     );
     if (lateSales.laterDayTickets > 0) out.push(`${formatCount(lateSales.laterDayTickets, { one: "llegó", other: "llegaron" })} ya otro día, de una venta sin conexión.`);
   }

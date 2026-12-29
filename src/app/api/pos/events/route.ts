@@ -1,11 +1,16 @@
+import { after } from "next/server";
 import { assertShopAccess, requireSession } from "@/lib/auth/session";
 import { correctedTime } from "@/lib/closing/clock";
 import { eventFeature, TillEventAnswerSchema, TillEventRequestSchema } from "@/lib/closing/events";
 import { requireFeatureAt } from "@/lib/features/server";
 import { jsonOk, parseBody, route } from "@/lib/http";
+import { nightAfterClosing } from "@/lib/reports/night-cron";
 import type { Json } from "@/lib/supabase/database.types";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import { getServiceClient } from "@/lib/supabase/server";
+
+/** The night's message may go out after the answer. */
+export const maxDuration = 60;
 
 /**
  * POST /api/pos/events — one entry of the tablet's outbox (waste, a count, a scale total, the drawer, prices
@@ -20,5 +25,7 @@ export const POST = route("pos/events", async (request) => {
   await requireFeatureAt(eventFeature(event), event.shop_id, new Date(correctedTime(event.occurred_at, event.sent_at)), db);
   // The database puts the times right itself. Who is asking comes from the session, never from the tablet.
   const answer = await callRpc(db, "submit_till_event", { p_event: { ...event, actor: session.role } as Json }, TillEventAnswerSchema);
+  // The last shop to close sends the night's message. The tablet does not wait for it.
+  if (event.kind === "day_finish") after(() => nightAfterClosing(event.shop_id, event.day));
   return jsonOk(answer);
 });

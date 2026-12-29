@@ -1,9 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import Link from "next/link";
 import { KeyLink } from "@/components/admin/KeyLink";
 import { ScreenHead } from "@/components/admin/ScreenHead";
 import { SlateSum } from "@/components/admin/sum/SlateSum";
-import { segmentClass, segmentGroupClass } from "@/components/ui/SegmentedControl";
 import type { CashMonth, MonthRow } from "@/lib/admin/cash-month";
 import type { Sum, SumSign } from "@/lib/admin/sum";
 import { eurSigned } from "@/lib/closing/cash-words";
@@ -12,6 +10,7 @@ import { cn } from "@/lib/cn";
 import { formatEur, formatInt } from "@/lib/money";
 import { WEEKDAY_NAMES_ES, weekdayOf } from "@/lib/time";
 import { cashMonthHref, DrawerDay } from "./DrawerDay";
+import { ShopChooser } from "./ShopChooser";
 
 export interface CashMonthScreenProps {
   /** "2026-12" */
@@ -90,13 +89,7 @@ export function CashMonthScreen({ month, thisMonth, shop, shops, figures, days: 
         }
         wideKeys={
           shops.length < 2 ? undefined : (
-            <nav aria-label="Tienda" className={segmentGroupClass({})}>
-              {shops.map((s) => (
-                <Link key={s.id} href={cashMonthHref(s.id, month)} aria-current={s.id === shop.id ? "page" : undefined} className={segmentClass({ selected: s.id === shop.id })}>
-                  {s.name}
-                </Link>
-              ))}
-            </nav>
+            <ShopChooser chosen={shop.id} shops={shops.map((s) => ({ ...s, href: cashMonthHref(s.id, month) }))} />
           )
         }
       />

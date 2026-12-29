@@ -1,0 +1,97 @@
+import { eveningOf } from "@/lib/closing/status";
+import { CLOSING_STEPS, type ClosingOverview, type ClosingStepId } from "@/lib/closing/types";
+import { STEP_SWITCHES } from "@/lib/day-close/shop-evening";
+import { markOf } from "@/lib/closing/mark";
+import type { FeatureKey } from "@/lib/features/registry";
+import { toCents } from "@/lib/money";
+import type { ShopDay } from "@/lib/shop-day";
+import type { Told, ToldShop } from "./told";
+
+/**
+ * The evening of every shop as the messages tell it: who has closed, the money, the drawer, the waste. Pure; the
+ * rows come from loadNight (./night-data.ts), the words are in ./night-format.ts.
+ */
+
+export interface NightShop {
+  id: number;
+  name: string;
+  /** "Cerrar tienda" is on and the shop is not known to be shut: the message waits for it. */
+  expected: boolean;
+  /** Expected, and not closed yet. */
+  open: boolean;
+  closedAt: string | null;
+  /** Only the owner said that it had closed: he needs no message about it. */
+  byOwner: boolean;
+  /** It did not open that day. */
+  shut: boolean;
+  day: ShopDay | undefined;
+  told: ToldShop;
+  missing: ClosingStepId[];
+  /** Waste somebody has to look at. */
+  doubtful: Array<{ product: string; grams: number | null; units: number | null }>;
+}
+
+export interface Night {
+  date: string;
+  /** A shop closes with the tablet. If none does, the message is the released one, at 21:30. */
+  closes: boolean;
+  shops: NightShop[];
+  /** Nobody recorded anything anywhere, and nobody has said on which days the shops open. */
+  silent: boolean;
+}
+
+export interface NightRows {
+  date: string;
+  shops: ReadonlyArray<{ id: number; name: string }>;
+  overview: ClosingOverview["shops"];
+  days: readonly ShopDay[];
+  /** Who sent "Terminar", per shop. */
+  finishes: ReadonlyArray<{ shop_id: number; actor: string }>;
+  nameOf: (productId: string) => string;
+  on: (key: FeatureKey, shopId: number) => boolean;
+}
+
+export function buildNight({ date, shops, overview, days, finishes, nameOf, on }: NightRows): Night {
+  const made = shops.map(({ id, name }): NightShop => {
+    const closing = overview.find((c) => c.shop_id === id);
+    const day = days.find((d) => d.shop_id === id);
+    const recorded = closing !== undefined && (closing.finished_at !== null || closing.tickets.count > 0 || closing.waste.length > 0 || closing.counted.length > 0 || closing.booking !== null || closing.movements.length > 0 || closing.cash.status !== "none");
+    const shut = (day?.state === "closed" || closing?.state === "closed") && !recorded;
+    const expected = on("close_shop", id) && !shut;
+    const closedAt = closing?.finished_at ?? null;
+    const evening = closing && eveningOf(closing, { steps: CLOSING_STEPS.filter((step) => on(STEP_SWITCHES[step], id)), actor: "owner", current: true, tillOn: closing.till_on });
+    const waste = closing?.waste.filter((w) => w.voided_at === null) ?? [];
+    const cash = closing?.cash;
+    // Nothing sold so far is not known to be nothing: at night a shop without a ticket has no figure, never a zero.
+    const money = day === undefined || day.revenue === null || (day.state === "not_yet" && day.booking_id === null) ? null : toCents(day.revenue);
+    const mine = finishes.filter((f) => f.shop_id === id);
+    return {
+      id,
+      name,
+      expected,
+      open: expected && closedAt === null,
+      closedAt,
+      byOwner: mine.length > 0 && mine.every((f) => f.actor === "owner"),
+      shut,
+      day,
+      told: {
+        open: expected && closedAt === null,
+        money,
+        cash: !on("cash_count", id) || cash === undefined ? null : cash.status === "none" ? { status: "none", difference: null } : { status: cash.missing.includes("bizum") && cash.status === "unknown" ? "no_bizum" : cash.status, difference: cash.difference === null ? null : toCents(cash.difference) },
+        waste: waste.reduce((sum, w) => sum + (w.grams ?? 0), 0),
+        counts: on("shelf_count", id) && closing?.to_count ? [Math.min(closing.count_list === null ? closing.counted.length : closing.counted.filter((c) => closing.count_list?.includes(c.product_id)).length, closing.to_count), closing.to_count] : null,
+      },
+      missing: expected ? (evening?.missing ?? []) : [],
+      doubtful: waste.filter((w) => markOf(w)?.warn && !w.late).map((w) => ({ product: nameOf(w.product_id), grams: w.grams, units: w.units })),
+    };
+  });
+  const something = (s: NightShop) => s.shut || s.closedAt !== null || s.told.money !== null || s.told.waste > 0 || (s.told.cash !== null && s.told.cash.status !== "none") || (s.told.counts?.[0] ?? 0) > 0;
+  return {
+    date,
+    closes: shops.some((s) => on("close_shop", s.id)),
+    shops: made,
+    silent: !made.some(something) && made.every((s) => s.day === undefined || s.day.opening === "unset"),
+  };
+}
+
+export const toldOf = (night: Night): Told => Object.fromEntries(night.shops.map((s) => [String(s.id), s.told]));

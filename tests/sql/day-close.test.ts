@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { loadDayClose } from "@/lib/day-close/data";
 import type { DayCloseProduct, DayCloseView } from "@/lib/day-close/types";
 import { loadNightlyInputs } from "@/lib/reports/nightly-data";
+import { loadNight } from "@/lib/reports/night-data";
 import { buildNightlyReport } from "@/lib/reports/nightly-report";
 import { roundHalfUp, toCents } from "@/lib/money";
 import { addDays, madridToday } from "@/lib/time";
@@ -377,14 +378,15 @@ describe("agreement with the nightly report", () => {
         const report = buildNightlyReport(await loadNightlyInputs(client, day));
         const v = await loadDayClose(client, day, { openDay: day === today, now });
 
-        // GAP until F3: the message as released reads tickets only, so of a shop on its scale it says 0 where Cierre has the
-        // typed total. F3 takes these lines out, and then both say the same.
-        const typed = v.shops.map((s, i) => (s.state === "total" ? v.summary.shops[i].revenueCents : 0));
+        // Every shop's money, a scale's total too: in the lines above the products (closing_overview and shop_day_sales).
+        const night = await loadNight(client, day, []);
+        const known = (i: number) => v.summary.shops[i].moneyKnown && v.shops[i].state !== "not_yet";
+        expect(night.shops.map((shop) => shop.told.money), day).toEqual(v.shops.map((_, i) => (known(i) ? v.summary.shops[i].revenueCents : null)));
+        expect(night.shops.every((shop) => shop.told.money !== 0), day).toBe(true);
+        const onScale = v.shops.map((shop) => shop.state === "total");
         for (const [i, total] of report.shop_totals.entries()) {
-          if (typed[i] > 0) {
-            expect([total.shop_name, total.revenue]).toEqual(["Tienda 3", 0]);
-            continue;
-          }
+          // Its products and tickets are not known: the blocks below say "sin datos" for it.
+          if (onScale[i]) continue;
           expect(v.summary.shops[i], `${day} ${total.shop_name}`).toMatchObject({
             name: total.shop_name,
             revenueCents: toCents(total.revenue),
@@ -395,7 +397,7 @@ describe("agreement with the nightly report", () => {
           expectPercent(v.summary.shops[i].marginPercent, total.margin_percent);
         }
         expect(v.summary.total).toMatchObject({
-          revenueCents: toCents(report.combined.revenue) + typed.reduce((a, b) => a + b, 0),
+          revenueCents: toCents(report.combined.revenue) + onScale.reduce((sum, yes, i) => sum + (yes ? v.summary.shops[i].revenueCents : 0), 0),
           tickets: report.combined.tickets,
           marginCents: toCents(report.combined.gross_margin_eur),
         });

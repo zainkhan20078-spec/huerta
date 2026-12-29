@@ -4,6 +4,9 @@ import { getServiceClient } from "@/lib/supabase/server";
 import { createFakeSupabase, type FakeResult, type RpcCall } from "../support/fake-supabase";
 import { asOwner, asStaff, resetRequest } from "../support/session";
 
+const later = vi.hoisted(() => ({ work: [] as (() => Promise<void>)[], told: [] as unknown[] }));
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: (work: () => Promise<void>) => void later.work.push(work) }));
+vi.mock("@/lib/reports/night-cron", () => ({ nightAfterClosing: async (...args: unknown[]) => void later.told.push(args) }));
 vi.mock("next/headers", async () => (await import("../support/session")).nextHeadersMock());
 vi.mock("@/lib/supabase/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/supabase/server")>()), getServiceClient: vi.fn() }));
 
@@ -55,6 +58,22 @@ afterEach(() => {
 });
 
 describe("POST /api/pos/events", () => {
+  it("looks at the night's message after every answer to a closing, a repeated one too, and after nothing else", async () => {
+    await asStaff(1);
+    later.work.length = later.told.length = 0;
+    const finish = wasteAt("12:20", { kind: "day_finish", payload: {} });
+    expect((await post(finish)).status).toBe(200);
+    answer = () => ({ data: { event_id: ID, duplicate: true, result: { first: true } }, error: null });
+    expect((await post(finish)).status).toBe(200);
+    expect((await post(wasteAt("12:20"))).status).toBe(200);
+    answer = () => ({ data: null, error: { message: "ENTRY_DAY_NOT_ALLOWED", code: "P0001" } });
+    expect((await post(finish)).status).toBe(422);
+    // Not before the answer.
+    expect(later.told).toEqual([]);
+    for (const work of later.work) await work();
+    expect(later.told).toEqual([[1, "2026-12-28"], [1, "2026-12-28"]]);
+  });
+
   it("401 without a session, before anything is read", async () => {
     expect((await post("{not json")).status).toBe(401);
     expect(fake.rpcCalls).toEqual([]);
