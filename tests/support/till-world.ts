@@ -3,7 +3,7 @@ import type { RecordSaleRequest } from "@/lib/contracts";
 import { EntryOutbox, EVENTS_ENDPOINT, type NewEntry } from "@/lib/offline/outbox";
 import { MemoryOutboxStore, type OutboxStore } from "@/lib/offline/outbox-store";
 import { SaleQueue, SALES_ENDPOINT } from "@/lib/offline/sale-queue";
-import { MemorySaleStore, type SaleStore } from "@/lib/offline/sale-store";
+import { MemorySaleStore, type QueuedSale, type SaleStore } from "@/lib/offline/sale-store";
 import { TillClock } from "@/lib/offline/till-clock";
 
 /**
@@ -159,11 +159,15 @@ export class Tablet {
   readonly tabs: Tab[] = [];
   /** The tablet's clock less the real one. */
   skew = 0;
+  /** sales.device_id; undefined = a browser that keeps nothing. */
+  device: string | undefined;
+  /** A sale the server has just taken. */
+  onSent: ((sale: QueuedSale) => void) | undefined;
   /** true = this write or read fails, as on a full disk. */
   storageFails: () => boolean = () => false;
   storageDelay: () => number = () => 0;
 
-  constructor(readonly server: FakeServer) {}
+  constructor(readonly server: { fetch(url: string, init: RequestInit): Promise<Response> }) {}
 
   readonly now = () => Date.now() + this.skew;
 
@@ -192,7 +196,7 @@ export class Tab {
         throw err;
       }
     };
-    this.queue = new SaleQueue({ store: this.living<SaleStore>(tablet.sales, () => false), fetchImpl, now: tablet.now, autoRetry: true, locks: tablet.locks.of(this), broadcast: this.channel("sales") });
+    this.queue = new SaleQueue({ store: this.living<SaleStore>(tablet.sales, () => false), fetchImpl, now: tablet.now, autoRetry: true, locks: tablet.locks.of(this), broadcast: this.channel("sales"), onSent: (sale) => tablet.onSent?.(sale) });
     this.core = new EntryOutbox({
       store: this.living<OutboxStore>(tablet.entries, () => tablet.storageFails()),
       sales: this.queue,
@@ -201,6 +205,7 @@ export class Tab {
       locks: tablet.locks.of(this),
       channel: this.channel("outbox"),
       now: tablet.now,
+      deviceId: () => tablet.device,
     });
   }
 
