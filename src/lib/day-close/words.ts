@@ -174,8 +174,10 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   if (forgotten.length > 0) parts.push(`De ${shortShops(named(forgotten))} no hay datos de ventas.`);
   if (view.openDay) parts.push(`Datos hasta las ${asOf}.`);
 
-  // The check is for every open shop: one on its scale was not checked.
-  const tone = differs || unchecked.length > 0 || unknown.length > 0 || forgotten.length > 0 || below.length > 0 ? "warn" : balanced.length > 0 && scale.every((s) => s.state === "closed") ? "ok" : "none";
+  // Beside a shop on its scale, whose kilos nobody can check, the check waits until every shop that opened has
+  // closed: the sentence says which shops the kilos stand for (DECISIONS 79).
+  const allShut = open.every((s) => view.closings?.some((c) => c.shop_id === s.id && c.finished_at !== null));
+  const tone = differs || unchecked.length > 0 || unknown.length > 0 || forgotten.length > 0 || below.length > 0 ? "warn" : balanced.length > 0 && (!open.some(onScale) || allShut) ? "ok" : "none";
   return { tone, text: parts.join(" ") };
 }
 

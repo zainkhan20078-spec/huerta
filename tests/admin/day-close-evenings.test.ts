@@ -33,6 +33,12 @@ describe("the evening with one shop on its scale (test 11)", () => {
     expect(view.review.filter((r) => r.shopIndex === 2)).toEqual([]);
   });
 
+  it("keeps the green check once every shop that opened has closed, the scale shop among them", () => {
+    const shut = (ids: number[]) => ({ ...view, closings: view.shops.map((shop) => ({ shop_id: shop.id, finished_at: ids.includes(shop.id) ? `${view.day}T20:00:00Z` : null })) as DayCloseView["closings"] });
+    expect(dayVerdict(shut([1, 2, 3]), "21:50").tone).toBe("ok");
+    expect(dayVerdict(shut([1, 2]), "21:50").tone).toBe("none");
+  });
+
   it("keeps the day's sum first and whole: kilos of two shops, money of three", () => {
     expect(spoken(view)).toEqual([
       ["Había en 1 y 2 1.103,662", "+Entró 336,021", "+Traspasos 55,000", "−Vendido 656,825", "−Merma 4,470", "= Queda 833,388"],
