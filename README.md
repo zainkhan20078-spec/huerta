@@ -457,11 +457,11 @@ Measured on 29 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Unit, route and SQL tests (Vitest) | **2,774 tests passed in 224 files; 24 lock tests in 1 more file skipped**, for want of a PostgreSQL server (CI has one) |
-| SQL test suites among them, running the real migrations on in-process Postgres | 47 |
-| End-to-end tests (Playwright, local demo) | **84 tests in 24 files, plus the sign-in setup steps**, in Microsoft Edge: 83 passed in one run of the whole suite; the one that failed was waiting too little, was fixed and passed with the rest of its file. 6 more, which only run on request, were skipped |
-| Public demo tests (Playwright) | **14 tests in 3 files**: 13 passed in the last run; one gave up waiting for a sign-in while the laptop was busy with other work |
-| Database | 37 tables; row-level security on all 37, with 6 read policies and everything else denied; 179 SQL functions (55 public, 124 private helpers) |
+| Unit, route and SQL tests (Vitest) | **2,952 tests passed in 243 files; 35 lock tests in 1 more file skipped**, for want of a PostgreSQL server (CI has one) |
+| SQL test suites among them, running the real migrations on in-process Postgres | 54 |
+| End-to-end tests (Playwright, local demo) | **91 tests in 26 files, plus the sign-in setup steps**, in Microsoft Edge, all passed by `npm run test:e2e`. 6 more, which only run on request, were skipped |
+| Public demo tests (Playwright) | **14 tests in 3 files**, all passed on its production build |
+| Database | 39 tables; row-level security on all 39, with 6 read policies and everything else denied; 207 SQL functions (59 public, 148 private helpers) |
 | `any`, `@ts-ignore`, `@ts-expect-error` in `src/` | 0 |
 
 <details>
@@ -469,11 +469,11 @@ Measured on 29 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Application code | 50,684 non-blank lines of TypeScript in 506 files (313 `.ts`, 193 `.tsx`) |
-| Test code | 42,138 non-blank lines in 293 files, and 2,610 in 18 for the simulations in `tests/load/`, which are started by hand |
-| SQL | 11,318 non-blank lines: migrations 10,567, local demo seed 377, public demo 296, local stubs 78 |
-| App routes | 10 pages and 17 API route handlers (one of them serves only the local demo) |
-| React component files | 166 |
+| Application code | 55,317 non-blank lines of TypeScript in 532 files (328 `.ts`, 204 `.tsx`) |
+| Test code | 45,393 non-blank lines in 314 files, and 2,610 in 18 for the simulations in `tests/load/`, which are started by hand |
+| SQL | 13,751 non-blank lines: migrations 13,000, local demo seed 377, public demo 296, local stubs 78 |
+| App routes | 11 pages and 17 API route handlers (one of them serves only the local demo) |
+| React component files | 176 |
 | `eslint-disable` in `src/` | 4 lines, each on a `require()` that keeps the public demo out of a shop's build |
 
 File and line counts are over git-tracked files, from the repository root. "Non-blank" means not
@@ -506,18 +506,17 @@ being prepared to run in the owner's three shops in Zaragoza.
 
 **Verified so far** (on 29 December 2026, on the development laptop where nothing else is said)
 
-- The Vitest suite passes: 2,774 tests in 224 files, including the SQL suites that run the real
-  migrations on in-process Postgres. The 24 lock tests in `tests/pg/` need a PostgreSQL server and
+- The Vitest suite passes: 2,952 tests in 243 files, including the SQL suites that run the real
+  migrations on in-process Postgres. The 35 lock tests in `tests/pg/` need a PostgreSQL server and
   were skipped here; CI runs them.
-- The Playwright suite passes against the local demo backend: 84 end-to-end tests, in Microsoft
-  Edge (83 in one run, the other fixed and run with its file); 6 more, which only run on request, were skipped. One of them changes a price in a second tab
-  while a delivery waits in the first: publishing leaves that line, and the new price stands.
-- 13 of the public demo's 14 Playwright tests passed on its production build in the last run; the other timed out
-  signing in while the laptop was busy, and had passed on an earlier build of this release.
+- The Playwright suite passes against the local demo backend: 91 end-to-end tests in Microsoft Edge; 6 more,
+  which only run on request, were skipped. One of them sells offline while a price and an offer change: the
+  amounts stand, and the day close says by how much they differ.
+- All 14 Playwright tests of the public demo passed on its production build.
 - `npm run check`, the CI quality gate, passes with no environment file.
-- The pictures and walkthroughs on this page were made from the public demo built in production
-  mode. Those of the till, the start page, the other shops, the scale's total, the drawer and the day
-  close walkthrough are from the previous release.
+- The walkthroughs and the pictures of the till by the unit, the closing list, the new prices, the scale's
+  products, the day close and buying were made from the public demo built in production mode for this
+  release; the other pictures on this page are from earlier releases.
 
 **Verified on the previous version only** (28 December 2026), not run again since
 
@@ -535,6 +534,8 @@ e2e badges at the top show the latest result.
 - **A real Supabase project.** The app has never run against one. The Realtime path (1 h JWT,
   `postgres_changes`) is written and unit-tested, but in the demos Realtime is off and the tills
   poll every 8 s instead.
+- **Packaged goods, a scale's products and the drawer's history in a shop.** They have only run with invented
+  figures, and the invoice reader has not seen a drinks invoice.
 - **A real scale.** Only the simulator has been used. The frame parser and the scale driver are
   covered by unit tests, not yet by hardware. No paper of a scale's day total has been seen either.
 - **Closing a shop in a shop.** The evening and the drawer have only run with invented figures.
