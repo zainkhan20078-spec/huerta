@@ -48,8 +48,8 @@ describe("turning a till off (test 20)", () => {
   });
 
   it("says where to put the total where totals are typed, and promises no counting before there is one", () => {
-    // Both are still unfinished: switched on here as they will be.
-    const unfinished = (["close_shop", "scale_sales"] as const).map((key) => FEATURES[key] as { pending?: true });
+    // Still unfinished: switched on here as it will be.
+    const unfinished = (["scale_sales"] as const).map((key) => FEATURES[key] as { pending?: true });
     for (const spec of unfinished) delete spec.pending;
     try {
       const { notes } = planChange([...tills, on("close_shop", 2), on("scale_sales", 2)], "till", 2, false, shopName);

@@ -46,8 +46,8 @@ const QUARTERS = [
 const TYPED: Readonly<Record<string, PadKey>> = { ",": ",", ".": ",", "+": "+", Backspace: "del", ...Object.fromEntries(["0", ...DIGITS].map((d) => [d, d as PadKey])) };
 
 const WORDS = "px-2 text-xl leading-tight";
-/** On phones and in windows too low for five rows, + and "Siguiente" stand in a fourth column. */
-const FOURTH = "compact:col-span-1 compact:col-start-4 compact:h-full";
+/** On phones and under 720 px (five rows, a figure and the green key do not fit), + and "Siguiente" stand in a fourth column. */
+const FOURTH = "low-pad:col-span-1 low-pad:col-start-4 low-pad:h-full";
 /** Literal, so that Tailwind finds them. */
 const SIDE_ROWS = ["row-start-1", "row-start-2", "row-start-3", "row-start-4"] as const;
 
@@ -144,14 +144,14 @@ export function NumberPad({ value, onChange, kind, max, plus, next, onEnter, cor
   );
   const whole = kind === "units" || kind === "crates";
   const last = plus === true || next !== undefined;
-  const rows = plus && next ? "compact:row-span-2" : "compact:row-span-4";
+  const rows = plus && next ? "low-pad:row-span-2" : "low-pad:row-span-4";
 
   return (
     <div
       ref={pad}
       role="group"
       aria-label="Teclado de números"
-      className={cn("grid w-full gap-2", side ? "grid-cols-4" : "grid-cols-3", !side && last && "compact:grid-cols-[1fr_1fr_1fr_minmax(6.5rem,1fr)]")}
+      className={cn("grid w-full gap-2", side ? "grid-cols-4" : "grid-cols-3", !side && last && "low-pad:grid-cols-[1fr_1fr_1fr_minmax(6.5rem,1fr)]")}
     >
       <span role="status" className="sr-only">
         {padShown(value)}
@@ -169,12 +169,12 @@ export function NumberPad({ value, onChange, kind, max, plus, next, onEnter, cor
         </PadButton>
       ))}
       {!side && plus && (
-        <PadButton spoken="más" onPress={() => type("+")} className={cn("text-3xl compact:row-start-1", !next && "col-span-3", FOURTH, rows)}>
+        <PadButton spoken="más" onPress={() => type("+")} className={cn("text-3xl low-pad:row-start-1", !next && "col-span-3", FOURTH, rows)}>
           +
         </PadButton>
       )}
       {!side && next && (
-        <PadButton onPress={next} className={cn("px-2 text-lg", plus ? "col-span-2 compact:row-start-3" : "col-span-3 compact:row-start-1", FOURTH, rows)}>
+        <PadButton onPress={next} className={cn("px-2 text-lg", plus ? "col-span-2 low-pad:row-start-3" : "col-span-3 low-pad:row-start-1", FOURTH, rows)}>
           Siguiente
         </PadButton>
       )}

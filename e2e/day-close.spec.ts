@@ -97,9 +97,9 @@ test("a past day is shown as closed, and the day after today is not offered", as
   await expect(owner).toHaveURL(/\/admin\/cierre(\?dia=\d{4}-\d{2}-\d{2})?$/);
   await expect(asOf).toHaveCount(0);
 
-  // Before the demo's history: no sales, so no verdict and no zeros.
+  // Before the demo's history: no sales, so no verdict and no zeros. Tienda 3 sells on its scale: its row says what is missing there.
   await owner.goto(`/admin/cierre?dia=${addDays(madridToday(), -40)}`);
-  await expect(owner.getByText("No se puede comprobar: ninguna tienda tiene ventas por producto ese día.")).toBeVisible();
+  await expect(owner.getByText("La 1 y la 2 no se pueden comprobar.")).toBeVisible();
   const sold = owner.getByRole("row").filter({ has: owner.getByRole("rowheader", { name: "Ventas" }) });
   await expect(sold.getByRole("cell")).toHaveText(["s/d", "s/d", "s/d", "s/d"]);
   await expect(owner.getByText("Cuadra al gramo")).toHaveCount(0);

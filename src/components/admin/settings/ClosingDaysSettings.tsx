@@ -16,6 +16,8 @@ export async function ClosingDaysSettings() {
       </h2>
       <p className="mb-4 max-w-[40rem] text-ink-muted">
         Marca los días que no abre cada tienda, para que un día de descanso no cuente como un día sin ventas. Los festivos ya salen del calendario. Si abren todos los días, guarda sin marcar nada.
+        {/* What is said for the first time counts from today. */}
+        {shops.some((s) => s.weekdays !== null) && " Un cambio cuenta desde mañana."}
       </p>
       <ClosingDaysEditor shops={shops} />
     </section>

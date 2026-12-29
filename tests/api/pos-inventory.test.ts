@@ -113,6 +113,19 @@ describe("GET /api/pos/inventory", () => {
       expect(fake.rpcCalls).toEqual([{ fn: "till_snapshot", args: { p_shop_id: 1 } }]);
     });
 
+    it("&day brings that day's closing, to the owner only; the stock comes whatever becomes of it", async () => {
+      const ofDay = (day: string) => GET(new Request(`http://localhost/api/pos/inventory?v=2&shop=1&day=${day}`));
+      snapshot = { data: { max_ledger_id: 7, rows: [row(1)], closing: null, server_time: "2026-12-28T20:40:00+00:00" }, error: null };
+      await asStaff(1);
+      expect((await ofDay("2026-12-20")).status).toBe(403);
+      expect(fake.rpcCalls).toEqual([]);
+      await asOwner();
+      // The same answer for both calls here: as a closing it cannot be read.
+      const body = await (await ofDay("2026-12-20")).json();
+      expect(body).toMatchObject({ closing: null, inventory: [row(1)] });
+      expect(fake.rpcCalls.map((c) => [c.fn, c.args])).toEqual([["till_snapshot", { p_shop_id: 1 }], ["closing_info", { p_shop_id: 1, p_day: "2026-12-20" }]]);
+    });
+
     it("the stock comes though the closing cannot be read", async () => {
       await asStaff(1);
       vi.spyOn(console, "warn").mockImplementation(() => undefined);

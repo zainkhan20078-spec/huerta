@@ -40,15 +40,16 @@ const OUTBOX_POLLS: PollListener = {
 
 /**
  * Products, per-shop stock and transfer requests, seeded from the server render
- * and kept live with Supabase Realtime plus periodic reconciliation.
+ * and kept live with Supabase Realtime plus periodic reconciliation. `day`: the owner's, see LiveCatalogDeps.
  */
-export function useLiveCatalog(initial: TillPoll, shopId: ShopId): LiveCatalog {
+export function useLiveCatalog(initial: TillPoll, shopId: ShopId, day?: string): LiveCatalog {
   const [store] = useState(
     () =>
       new LiveCatalogStore(initial, {
         getClient: browserClientOrNull,
         realtimeAvailable,
         shopId,
+        day,
         polls: OUTBOX_POLLS,
         shopTime: () => getBrowserOutbox().clock.now().getTime(),
       }),
