@@ -2,6 +2,7 @@ import { shopsObject } from "@/lib/admin/shop-words";
 import { closesWeekly, isWeeklyClosure } from "@/lib/closing-days";
 import { CATEGORY_BRACKETS } from "@/lib/contracts";
 import { adviceFor, gapsOf, type AdviceInputs } from "@/lib/forecast/advice";
+import type { ProductUse } from "@/lib/forecast/use";
 import { alertMagnitude, FIESTA_WINDOW_DAYS, pickFiesta } from "@/lib/forecast/advisor";
 import type { ShopFacts } from "@/lib/forecast/shop-facts";
 import { daysUpTo, stillSelling } from "@/lib/forecast/whole-days";
@@ -12,7 +13,7 @@ import { addDays, daysBetween, madridToday } from "@/lib/time";
 import { countedDay, percentChange } from "./counted-days";
 import { reasonText, rowReason } from "./reasons";
 import { outOfStockDays } from "./stock-outs";
-import { CALENDAR_DAYS_AFTER, type CalendarDay, type PurchaseRow, type PurchaseView } from "./types";
+import { CALENDAR_DAYS_AFTER, type CalendarDay, type PurchaseRow, type PurchaseView, type RowEstimate } from "./types";
 
 /**
  * The buying screen's view model. The figures are the advice of the 04:30 message (adviceFor);
@@ -36,6 +37,28 @@ function warnings(stockByShop: ReadonlyArray<number | null>, shops: readonly Sho
   });
   return out;
 }
+
+/** What a row rests on beyond sales and the record; undefined when it is nothing but those. */
+function estimateOf(usualPart: number, use: ProductUse | undefined, usualShops: readonly string[], shops: readonly Shop[], counted: RowEstimate["counted"]): RowEstimate | undefined {
+  const name = (id: number) => shops.find((s) => s.id === id)?.name ?? "";
+  const counts = (use?.uses ?? []).map(({ shopId, grams, days, estimate: e }) => ({
+    shopId,
+    shop: name(shopId),
+    grams,
+    days,
+    first: { id: e.first_count_id, at: e.first_at, grams: e.first_quantity },
+    last: { id: e.last_count_id, at: e.last_at, grams: e.last_quantity },
+    received: e.received,
+    transfers: e.transfers,
+    waste: e.waste,
+  }));
+  const stock = (use?.stock ?? []).map((s) => ({ ...s, shop: name(s.shopId) }));
+  if (usualPart === 0 && counts.length === 0 && stock.length === 0 && counted.length === 0) return undefined;
+  return { estimated: usualPart > 0 || counts.length > 0, counts, usualShops: usualPart > 0 ? [...usualShops] : [], stock, counted };
+}
+
+/** "Tienda 3, según lo contado en 9 días" */
+export const countedBasis = (e: RowEstimate) => e.counts.map((c) => `${c.shop}, según lo contado en ${c.days} ${c.days === 1 ? "día" : "días"}`).join("; ");
 
 /** The first of these is said on the row: what can be put right comes first, and one day without stock is within the calculation's 10 %. `leftOut`: shops that carry it, with neither sales of their own nor a usual order to stand in. */
 function doubtOf(row: Omit<PurchaseRow, "doubt">, shops: readonly Shop[], stockUnknownIn: readonly string[], leftOut: readonly string[]): string | null {
@@ -73,8 +96,19 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
   // A fiesta of a whole category is said once, on the category: what it does to a product of its own is not.
   const fiestaOf = new Map(CATEGORY_BRACKETS.map((c) => [c as string, pickFiesta(day, nothingKnown ? [] : calendar, { product_id: "", category_bracket: c })]));
 
+  const open = advice.shops.filter((s) => s.opensThen);
+  const lastCounts = new Map((inputs.buying?.shops ?? []).map((r) => [`${r.shop_id}:${r.product_id}`, r]));
   const figures = result.products.map((p): Omit<PurchaseRow, "doubt"> => {
-    const stockByShop = shops.map((s) => facts.get(s.id)?.stockOf(p.product_id) ?? null);
+    const use = advice.uses.get(p.product_id);
+    const byCounts = new Set(use?.uses.map((u) => u.shopId));
+    const counted = new Map(use?.stock.map((s) => [s.shopId, s.grams]));
+    // A count stands in where nobody else knows, and is what was taken off.
+    const stockByShop = shops.map((s) => (byCounts.has(s.id) ? (counted.get(s.id) ?? null) : (facts.get(s.id)?.stockOf(p.product_id) ?? counted.get(s.id) ?? null)));
+    const seen = shops.flatMap((s, i) => {
+      const row = lastCounts.get(`${s.id}:${p.product_id}`);
+      return stockByShop[i] === null && row?.counted != null && row.counted_at !== null ? [{ shopId: s.id, grams: row.counted, countedAt: row.counted_at }] : [];
+    });
+    const estimate = estimateOf(p.usual_part_grams, use, onUsual.filter((s) => !byCounts.has(s.id)).map((s) => s.name), shops, seen);
     const unknown = stockByShop.filter((g) => g === null).length;
     const holding = carriedBy.get(p.product_id)?.size ?? 0;
     const crates = unpublished.get(p.product_id) ?? 0;
@@ -84,7 +118,8 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
     const reasons = p.reasons.filter((r) => unknown === 0 || r.kind !== "stock").map((r) => reasonText(r, day, today, { atClosing: toSell > 0 }));
     const worked = p.recommended_grams - p.usual_part_grams;
     return {
-      source: "sales",
+      source: !estimate || estimate.counts.length === 0 ? "sales" : p.grams_sold_7d > 0 ? "mixed" : "counts",
+      ...(estimate && { estimate }),
       id: p.product_id,
       name: p.product_name,
       category: p.category_bracket,
@@ -111,7 +146,7 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
       safetyBuffer: p.safety_buffer,
       // ceil(buffered − stock at closing) is what the shops counted need, so this is their buffered demand whenever they need something.
       buffered: worked > 0 ? worked + p.current_stock_grams : roundHalfUp(p.expected_demand_grams * p.safety_buffer, 0),
-      reasons: reasons.length > 0 ? reasons : [nothingKnown ? "Pedido habitual" : "Media de los últimos 7 días"],
+      reasons: reasons.length > 0 ? reasons : [nothingKnown ? "Pedido habitual" : byCounts.size > 0 ? "Según lo contado" : "Media de los últimos 7 días"],
       warnings: warnings(stockByShop, shops, out, crates),
       outOfStockDays: out,
       unpublishedCrates: crates,
@@ -125,10 +160,18 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
 
   // A shop that gives only its daily total has no known stock of almost anything: that is said once.
   const stockUnknownIn = named(advice.shops.filter((s) => !s.stockKnown));
-  const rows: PurchaseRow[] = figures.map((row) => ({
-    ...row,
-    doubt: doubtOf(row, shops, stockUnknownIn, row.usualCrates === null ? named(onUsual.filter((s) => carriedBy.get(row.id)?.has(s.id))) : []),
-  }));
+  const rows: PurchaseRow[] = figures.map((row) => {
+    const use = advice.uses.get(row.id);
+    const review = named(open.filter((s) => use?.review.includes(s.id)));
+    // What is written down wrong can be put right: it comes before every other doubt.
+    if (review.length > 0) return { ...row, doubt: `Revisa las descargas de ${shopsObject(review)}`, doubtAmber: true };
+    const leftOut = row.usualCrates === null ? named(onUsual.filter((s) => carriedBy.get(row.id)?.has(s.id) && !use?.uses.some((u) => u.shopId === s.id))) : [];
+    const doubt = doubtOf(row, shops, stockUnknownIn, leftOut);
+    if (doubt !== null) return { ...row, doubt };
+    const gone = named(advice.shops.filter((s) => use?.soldOut.includes(s.id)));
+    if (gone.length > 0) return { ...row, doubt: use!.soldOutEverywhere ? "Se acabó" : `Se acabó en ${shopsObject(gone)}` };
+    return { ...row, doubt: row.estimate && row.estimate.counts.length > 0 ? countedBasis(row.estimate) : null };
+  });
 
   const calendarDays: CalendarDay[] = [];
   // From the day before (and never later than today, for the day chips) to 8 days after.

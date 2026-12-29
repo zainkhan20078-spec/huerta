@@ -18,6 +18,8 @@ const RECEIVED_DAYS = 14;
 export interface ShopFacts {
   id: number;
   name: string;
+  /** Whether it opens on a day. */
+  opensOn: (day: string) => boolean;
   /** It opens on the day bought for: only then does anything of it count. */
   opensThen: boolean;
   tillOn: boolean;
@@ -78,12 +80,17 @@ export function shopFacts({ day, now, shops, history, calendar, closingDays, not
         (first: string | undefined) => stockKnownAtStart(first, withGapDays(recorded && { ...recorded, gapOnDay: false }, [...part, ...(recorded?.gapOnDay ? [today] : [])], addDays(today, 1)));
     const stock = new Map(history.current.filter((r) => r.shop_id === id).map((r) => [r.product_id, r.grams]));
     const unknown = [...since.values()].filter((first) => !known(first)).length;
-    // All that moved but the sales: deliveries and transfers, less what was thrown away. A restart takes away what was there, and that was received.
-    const received = perProduct(days.filter((d) => d.day >= receivedFrom && d.day <= last), (d) => (d.day === recorded?.restartDay ? Math.max(0, d.net_grams + d.sold_grams) : d.net_grams + d.sold_grams));
+    // All that moved but the sales and the counts: deliveries and transfers, less what was thrown away. A restart takes away what was there, and that was received.
+    const received = perProduct(days.filter((d) => d.day >= receivedFrom && d.day <= last), (d) => {
+      // A count corrects the record: nothing came in with it.
+      const moved = d.net_grams + d.sold_grams - (d.count_grams ?? 0);
+      return d.day === recorded?.restartDay ? Math.max(0, moved) : moved;
+    });
 
     return {
       id,
       name,
+      opensOn: (d) => !rests(d) && !holidays.has(d),
       opensThen: !rests(day),
       tillOn: !tillsOff.includes(id),
       selling: stillSelling(now) && opens(today),

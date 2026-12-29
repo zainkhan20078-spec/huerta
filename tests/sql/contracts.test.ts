@@ -5,6 +5,8 @@ import { classifyEventAnswer, eventFeature, TillEventAnswerSchema, TillEventRequ
 import { wasteQuestion } from "@/lib/closing/questions";
 import { NewSaleSchema, PublishDraftsInputSchema, RecordSaleResponseSchema } from "@/lib/contracts";
 import { applyMarkup, sumEur, trueCost } from "@/lib/money";
+import { BuyingInputsSchema, PurchaseOrderChangesSchema, PurchaseOrderSchema, UsualOrderInputSchema } from "@/lib/buying";
+import { ClosingInfoSchema, ScalePriceStatusSchema } from "@/lib/closing/types";
 import { catalogFromSnapshot, shownStockOf, stockRowOf } from "@/lib/pos/catalog";
 import { saleItemTotal } from "@/lib/pos/sale-items";
 import { InventorySnapshotSchema } from "@/lib/pos/schemas";
@@ -12,7 +14,7 @@ import { PriceBookSchema } from "@/lib/price-book";
 import { ProductDaysSchema, shopDayNote, ShopDaysSchema, totalShopDays } from "@/lib/shop-day";
 import { stockLabel } from "@/lib/stock";
 import { addDays, madridToday } from "@/lib/time";
-import { createTestDb, EVERY_DAY, rows, setOpeningDays, setTills, unload, value } from "./helpers";
+import { createTestDb, EVERY_DAY, rows, setOpeningDays, setTills, submitEntry, unload, value } from "./helpers";
 
 /**
  * One use of each shared contract, the way a feature uses it. Look here first when you start one;
@@ -132,4 +134,26 @@ it("prices and costs: one book, the tax of each product", async () => {
   expect([drink.name, drink.iva_percent, drink.unit_price, drink.last_purchase?.cost_per_unit]).toEqual(["Cola 2 L", 21, 1.7, 1]);
   expect([vegetable.name, vegetable.iva_percent, vegetable.price_per_kg, vegetable.before]).toEqual(["Tomate", 4, 1.41, null]);
   expect([trueCost(1, 21), trueCost(1, 4)]).toEqual([1.262, 1.045]);
+});
+
+it("prices for the scale: the list comes with the poll, and what the tablet showed goes back", async () => {
+  await db.query("select public.set_product_price($1, '{\"price_per_kg\": 1.5}')", [tomato]);
+  const list = async () => ClosingInfoSchema.parse((await value<{ closing: unknown }>(db, "public.till_snapshot(3::smallint)")).closing).prices!;
+  const shown = await list();
+  expect(shown).toMatchObject([{ product_id: tomato, price_per_kg: 1.5, old_price_per_kg: null }]);
+  await submitEntry(db, "prices_set", 3, today, { prices: shown.map((p) => ({ product_id: p.product_id, price_per_kg: p.price_per_kg })) });
+  expect(await list()).toEqual([]);
+  expect(ScalePriceStatusSchema.parse(await value(db, "public.scale_price_status()"))).toMatchObject([{ shop_id: 3, prices: [], unchecked: 0, overdue: false }]);
+});
+
+it("an order: only absolute figures, each with its time; what it rests on in one read", async () => {
+  const market = addDays(today, 1);
+  const changes = PurchaseOrderChangesSchema.parse({ budget: 600, lines: [{ product_id: tomato, crates: 6, calculated: 4, written_at: new Date().toISOString() }] });
+  const order = PurchaseOrderSchema.parse(await value(db, "public.save_purchase_order($1, $2::jsonb)", [market, JSON.stringify(changes)]));
+  const usual = UsualOrderInputSchema.parse({ product_id: tomato, weekday: new Date(`${market}T12:00:00Z`).getUTCDay(), crates: 9 });
+  await db.query("select public.set_usual_order($1, $2::smallint, $3)", [usual.product_id, usual.weekday, usual.crates]);
+  const b = BuyingInputsSchema.parse(await value(db, "public.buying_inputs($1)", [market]));
+  expect(b.order).toEqual(order);
+  expect(order).toMatchObject({ budget: 600, budget_set: true, lines: [{ crates: 6, calculated: 4 }] });
+  expect([b.set_by_hand[tomato], b.costs.find((c) => c.product_id === cola)]).toMatchObject([9, { cost_per_unit: 1, iva_percent: 21, true_cost: 1.262, crates: 3, units_per_case: 12 }]);
 });

@@ -1,8 +1,9 @@
 import "server-only";
 import { z } from "zod";
+import { BuyingInputsSchema } from "@/lib/buying";
 import { isWeeklyClosure, weeklyClosures } from "@/lib/closing-days";
 import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
-import type { FeatureOverride } from "@/lib/features/resolve";
+import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { loadFeatureOverrides } from "@/lib/features/server";
 import type { StockHistory } from "@/lib/purchase/stock-outs";
 import { loadPartDays, loadStockCurrency, tillOffShops } from "@/lib/shop-facts";
@@ -13,7 +14,9 @@ import type { ServiceClient } from "@/lib/supabase/server";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
 import { addDays, madridToday } from "@/lib/time";
 import type { AdviceInputs } from "./advice";
-import type { CalendarEventRow, ForecastProductRow } from "./advisor";
+import { FIESTA_WINDOW_DAYS, type CalendarEventRow, type ForecastProductRow } from "./advisor";
+import { usualOrders } from "./usual";
+import { shopFacts } from "./shop-facts";
 
 /**
  * Every read behind the buying advice, for the message and the screen alike, Zod-parsed: a failed
@@ -31,6 +34,8 @@ import type { CalendarEventRow, ForecastProductRow } from "./advisor";
 
 /** Days read before today (or an earlier day bought for): the 7 averaged, and the 14 that say what each shop receives. */
 export const HISTORY_DAYS = 14;
+/** The usual order looks at the last four same weekdays before the day bought for. */
+const USUAL_DAYS = 28;
 /** How far ahead of the day bought for the calendar is read, for the next open day. */
 export const CALENDAR_SEARCH_DAYS = 14;
 
@@ -61,7 +66,7 @@ const StockRow = z.object({ shop_id: DbInt, product_id: DbId, grams: DbInt });
 const HistorySchema: z.ZodType<StockHistory> = z.object({
   current: z.array(StockRow),
   opening: z.array(StockRow),
-  days: z.array(z.object({ shop_id: DbInt, product_id: DbId, day: z.iso.date(), net_grams: DbInt, sold_grams: DbInt })),
+  days: z.array(z.object({ shop_id: DbInt, product_id: DbId, day: z.iso.date(), net_grams: DbInt, sold_grams: DbInt, count_grams: DbInt.optional() })),
   unpublished: z.array(z.object({ shop_id: DbInt, product_id: DbId, crates: DbInt })),
 });
 
@@ -102,7 +107,7 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date, 
     switches,
     switches.then((overrides) => loadPartDays(client, overrides)),
   ]);
-  return {
+  const read: AdviceInputs = {
     day,
     now,
     shops: normalizeShops(closingDays),
@@ -116,4 +121,21 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date, 
     tillsOff: tillOffShops(overrides),
     partDays,
   };
+  if (isOn(overrides, "buy_order")) return withUsualOrders(client, read);
+  // Without his order only the counts are wanted, and only where a shop's sales or stock are not known.
+  const wanted = read.tillsOff.length > 0 || read.currency.since.length > 0 || shopFacts(read).some((s) => s.opensThen && !s.salesKnown);
+  return wanted ? { ...read, buying: await callRpc(client, "buying_inputs", { p_day: read.day }, BuyingInputsSchema) } : read;
+}
+
+/**
+ * While he writes his orders, the usual order of a weekday leaves out the days a fiesta moved, and what
+ * was bought on fewer than half of them is no usual order (usualOrders). What he set by hand stays.
+ */
+async function withUsualOrders(client: ServiceClient, read: AdviceInputs): Promise<AdviceInputs> {
+  const [buying, fiestas] = await Promise.all([
+    callRpc(client, "buying_inputs", { p_day: read.day }, BuyingInputsSchema),
+    loadEvents(client, addDays(read.day, -USUAL_DAYS), addDays(read.day, FIESTA_WINDOW_DAYS)),
+  ]);
+  const usual = usualOrders(buying.usual, read.products, fiestas);
+  return { ...read, buying, usual, products: read.products.map((p) => ({ ...p, historical_baseline_crates: usual.get(p.product_id)?.crates ?? null })) };
 }

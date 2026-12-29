@@ -122,7 +122,10 @@ describe("the tablet that does not answer (decision 81)", () => {
     const context = till();
     const form = sayOthers(formOf(counted, 0), false, T("21:20"));
     expect(countPayload(form, readForm(form, context), form.counted_at!, 100)).toMatchObject({ others_used: false, others_at: T("21:20").toISOString(), corrects: counted.count_id });
-    expect(formOf({ ...counted, others_used: false, others_at: at("21:20") }, 0)).toMatchObject({ others_used: false });
+    // One that the count has already is not given again: the server keeps it, and somebody may have put it right since.
+    expect(formOf({ ...counted, others_used: false, others_at: at("21:20") }, 0)).toMatchObject({ others_used: undefined, others_at: undefined });
+    // That of an entry which never got through was given for it.
+    expect(formOf(countPayload(form, readForm(form, context), form.counted_at!, 100), 0)).toMatchObject({ others_used: false, others_at: T("21:20").toISOString() });
     expect(countAgain(form, false).others_used).toBeUndefined();
     expect(sayCounted(form, { total: "1" }, T("21:30")).others_used).toBeUndefined();
   });

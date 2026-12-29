@@ -7,18 +7,22 @@ import { keepTogether } from "@/lib/admin/figures";
 import { seenOf } from "@/lib/day-close/changed";
 import { YESTERDAY_UNTIL_HOUR } from "@/lib/day-close/day";
 import { shopEvenings } from "@/lib/day-close/evening";
+import type { CountListView } from "@/lib/day-close/counts";
 import type { ShopEvening } from "@/lib/day-close/shop-evening";
 import { dayShopTable } from "@/lib/day-close/shop-table";
 import type { DayCloseProduct, DayCloseView } from "@/lib/day-close/types";
 import type { FeatureKey } from "@/lib/features/registry";
 import { daySums, isQuietClosedDay, nothingToReview, smallPrint, togetherSentence } from "@/lib/day-close/words";
 import { cn } from "@/lib/cn";
+import { loginHref } from "@/lib/auth/login-href";
+import { DAY_CLOSE_PATH } from "@/lib/day-close/day";
 import { formatLongDayEs, formatTimeMadrid } from "@/lib/time";
 import { RefreshButton } from "../RefreshButton";
 import { ScreenHead } from "../ScreenHead";
 import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 import { SlateSum } from "../sum/SlateSum";
 import { ChangedSinceSeen } from "./ChangedSinceSeen";
+import { CountList } from "./CountList";
 import { DayKeys } from "./DayKeys";
 import { ProductLedger } from "./ProductLedger";
 import { ReviewList, type ReviewLinks } from "./ReviewList";
@@ -44,6 +48,8 @@ export interface DayCloseScreenProps {
   shopEvenings?: readonly ShopEvening[];
   /** The shop whose evening is open on arrival (?tienda=, from Resumen). */
   openShop?: number | null;
+  /** "Recuento": what the day's counts changed; null where nothing was counted. */
+  counts?: CountListView | null;
 }
 
 /** Without sales by product in any shop, only what came in, was binned or was counted says something. */
@@ -61,7 +67,7 @@ export function dayCloseTitle(day: string, today: string): string {
  * The day as a sum: does it add up, the day in kilos and in euros on slate, then each shop's day
  * where there is something to say of it, what needs a look, the sums by shop and every product.
  */
-export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, links, switchedOn, shopEvenings: details, openShop = null }: DayCloseScreenProps) {
+export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, links, switchedOn, shopEvenings: details, openShop = null, counts = null }: DayCloseScreenProps) {
   const { day } = view;
   const sums = daySums(view);
   const quiet = isQuietClosedDay(view);
@@ -155,6 +161,11 @@ export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, 
               </>
             )}
           </div>
+          {counts && (
+            <div className="mt-7 lg:mt-8 print:hidden">
+              <CountList view={counts} signInHref={loginHref(`${DAY_CLOSE_PATH}?dia=${day}`)} />
+            </div>
+          )}
           <ProductLedger view={{ ...view, closings: undefined, products: listed(view) }} />
         </>
       )}

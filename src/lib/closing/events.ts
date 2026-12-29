@@ -179,9 +179,16 @@ export const ShownPriceSchema = z
     offer_units: z.number().int().min(2).max(100).optional(),
     offer_price: EurSchema.optional(),
   })
-  .refine((p) => (p.price_per_kg === undefined) !== (p.unit_price === undefined), { message: "price_per_kg or unit_price, one of the two" });
+  .refine((p) => (p.price_per_kg === undefined) !== (p.unit_price === undefined), { message: "price_per_kg or unit_price, one of the two" })
+  .refine((p) => (p.offer_units === undefined) === (p.offer_price === undefined) && (p.offer_units === undefined || p.unit_price !== undefined), { message: "an offer has its units and its price, and only goods by unit have one" });
 
-export const PricesSetPayloadSchema = z.object({ prices: z.array(ShownPriceSchema).min(1).max(1000) });
+export const PricesSetPayloadSchema = z.object({
+  prices: z
+    .array(ShownPriceSchema)
+    .min(1)
+    .max(1000)
+    .refine((prices) => new Set(prices.map((p) => p.product_id)).size === prices.length, { message: "each product once" }),
+});
 
 /** The shop has closed. The tablet sends it behind the entry that fills the last gap, or at "Terminar". */
 export const DayFinishPayloadSchema = z.object({});

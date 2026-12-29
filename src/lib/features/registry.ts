@@ -260,7 +260,6 @@ const definitions = {
     defaultOn: true,
     perShop: true,
     affectsTills: true,
-    pending: true,
   },
   packaged_goods: {
     name: "Envasados por unidades",
@@ -302,6 +301,7 @@ const definitions = {
     group: "compras",
     defaultOn: true,
     perShop: false,
+    neededAs: { name: "«Compra para mañana»", off: "apagada" },
   },
 
   purchase_check: {
@@ -341,7 +341,6 @@ const definitions = {
     defaultOn: true,
     perShop: false,
     requires: ["tomorrow_buying"],
-    pending: true,
   },
   buy_budget: {
     name: "Presupuesto del pedido",
@@ -350,7 +349,6 @@ const definitions = {
     defaultOn: true,
     perShop: false,
     requires: ["tomorrow_buying"],
-    pending: true,
   },
 
   // ---- Cierre e informes ---------------------------------------------------

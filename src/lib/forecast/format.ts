@@ -23,20 +23,26 @@ import {
 
 export const MAX_ALERT_LINES = 25;
 
+/** Said after a product that rests on shelf counts. */
+const byCounts = (locale: BotLocale, p: ProductForecast) => (p.counted_daily_grams > 0 ? (locale === "es" ? " (por recuentos)" : " (by shelf counts)") : "");
+
 export function forecastLineFor(locale: BotLocale, p: ProductForecast): string {
-  return forecastLine(locale, {
+  const line = forecastLine(locale, {
     productName: p.product_name,
     recommendedCrates: p.recommended_crates,
     baselineCrates: p.baseline_crates,
     reasons: p.reasons,
   });
+  return line + byCounts(locale, p);
 }
 
 export function formatForecastMessage(
   result: ForecastResult,
-  { locale, style, gaps = NO_GAPS, maxLines = MAX_ALERT_LINES }: { locale: BotLocale; style: MessageStyle; gaps?: ForecastGaps; maxLines?: number },
+  { locale, style, gaps = NO_GAPS, maxLines = MAX_ALERT_LINES, odd = [] }: { locale: BotLocale; style: MessageStyle; gaps?: ForecastGaps; maxLines?: number; odd?: readonly string[] },
 ): string {
   const k = styleKit(style);
+  // Counts of the last closing that cannot be right: last, where they are not taken for something to buy.
+  const look = odd.length === 0 ? "" : `\n\n${[k.bold(locale === "es" ? "Para mirar" : "To check"), ...odd.map((line) => `• ${k.text(line)}`)].join("\n")}`;
   if (result.closed) {
     const note = forecastClosedNote(locale, result.closed.event_name);
     return `${k.bold(note.title)} ${k.text(note.body)}`;
@@ -50,7 +56,8 @@ export function formatForecastMessage(
     const hidden = lines.length - shown.length;
     return [...shown, ...(hidden > 0 ? [k.text(forecastMore(locale, hidden))] : [])].join("\n");
   };
-  if (gaps.nothingKnown) return usual.length === 0 ? head : `${head}\n\n${list(usual.map((p) => forecastUsualLine(locale, p.recommended_crates, p.product_name)))}`;
-  if (result.alerts.length === 0) return `${head}\n\n${k.text(forecastNoChanges(locale, gaps.onUsual.length === 0))}`;
-  return `${head}\n\n${list(result.alerts.map((p) => forecastLineFor(locale, p)))}\n\n${k.italic(forecastFootnote(locale, gaps.stockOf))}`;
+  // With no shop's sales the list is the order itself: the usual one, and what the counts change.
+  if (gaps.nothingKnown || gaps.noSales) return (usual.length === 0 ? head : `${head}\n\n${list(usual.map((p) => forecastUsualLine(locale, p.recommended_crates, p.product_name) + byCounts(locale, p)))}`) + look;
+  if (result.alerts.length === 0) return `${head}\n\n${k.text(forecastNoChanges(locale, gaps.onUsual.length === 0))}${look}`;
+  return `${head}\n\n${list(result.alerts.map((p) => forecastLineFor(locale, p)))}\n\n${k.italic(forecastFootnote(locale, gaps.stockOf, (gaps.byCounts?.length ?? 0) > 0))}${look}`;
 }

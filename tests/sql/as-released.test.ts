@@ -95,6 +95,11 @@ function withoutRestartDay(answer: { shops: Array<{ gap_before: string | null; g
   return { ...answer, shops: answer.shops.map((s) => ({ ...s, gap_before: s.gap_before === s.restart_day ? null : s.gap_before, gap_on_day: s.gap_on_day && !s.restarted })) };
 }
 
+/** A day of stock_history also says what a count or a restart changed; the rest of the row is as it was. */
+function releasedHistory(history: { days: Array<Record<string, unknown>> }) {
+  return { ...history, days: history.days.map((day) => Object.fromEntries(Object.entries(day).filter(([k]) => k !== "count_grams"))) };
+}
+
 const MINUTE = 60_000;
 const PRICES = ["1.50", "2.25", "3.90"];
 
@@ -274,7 +279,7 @@ class Weeks {
       await this.both("public.stock_currency($1::date)", [day], withoutRestartDay);
       for (const report of ["report_sales_by_product_shop", "daily_spoilage", "daily_price_mismatches", "forecast_inputs"]) await this.both(list(`public.${report}($1::date)`), [day]);
     }
-    await this.both("public.stock_history($1::date, $2::date)", [addDays(today, -14), today]);
+    await this.both("public.stock_history($1::date, $2::date)", [addDays(today, -14), today], releasedHistory);
     for (const report of ["daily_shop_sales", "daily_costed_sales"]) await this.both(list(`public.${report}($1::date, $2::date)`), [addDays(today, -7), today]);
     for (const view of ["v_shop_live_inventory", "v_daily_shop_sales", "v_calendar_events"]) await this.both(list(`public.${view}`));
     await this.both("public.till_snapshot()");
@@ -381,6 +386,17 @@ class Weeks {
 }
 
 describe("a shop that uses nothing new", () => {
+  it("answers about it as if nothing had been written", async () => {
+    const db = await createTestDb({ seed: false });
+    try {
+      const today = madridToday();
+      expect(await value(db, "public.scale_price_status()")).toMatchObject([1, 2, 3].map((shop_id) => ({ shop_id, confirmed_at: null, prices: [], unchecked: 0, overdue: false })));
+      expect(await value(db, "public.buying_inputs($1)", [today])).toMatchObject({ order: { budget: null, budget_set: false, last_budget: null, updated_at: null, lines: [] }, detail_days: [], counts: [], shops: [], usual: [], set_by_hand: {}, costs: [] });
+    } finally {
+      await db.close();
+    }
+  });
+
   it("gets the release's answers, rows and figures from a database with the new files", { timeout: 600_000 }, async () => {
     const total = { calls: 0, refused: 0, figures: 0, stockAnswers: 0, stockUnknown: 0, states: new Set<string>() };
     for (const history of HISTORIES) {

@@ -5,6 +5,7 @@ import { CRATE_WORDS, formatCount } from "@/lib/money";
 import { onDay } from "@/lib/purchase/reasons";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { purchaseGroups } from "@/lib/purchase/view";
+import { nowSays, paperOrderSentence } from "@/lib/purchase/order-words";
 import { basisSentence, countedSentence, orderSentence } from "@/lib/purchase/words";
 import { formatLongDayEs } from "@/lib/time";
 
@@ -25,7 +26,10 @@ export function PrintSheet({ view, rows, demo }: { view: PurchaseView; rows: rea
   const counted = countedSentence(view);
   const usual = rows.filter((r) => r.crates === 0 && (r.usualCrates ?? 0) > 0).sort((a, b) => a.name.localeCompare(b.name, "es"));
   const groups = purchaseGroups(buy, { list: "all", query: "" });
-  const hasReason = (row: PurchaseRow) => row.bigChange && row.reason !== "";
+  // Under a line only that the calculation has moved, or why the change is large.
+  const under = (row: PurchaseRow) => (row.own?.marked && row.own.calculated !== null ? nowSays(row.own.calculated) : row.bigChange && row.reason !== "" ? row.reason : null);
+  const hasReason = (row: PurchaseRow) => under(row) !== null;
+  const head = paperOrderSentence(view);
   const lines = buy.length + buy.filter(hasReason).length + groups.length * 1.5;
   const layout = LAYOUTS.find((l) => lines <= l.lines) ?? LAYOUTS[2];
   return (
@@ -38,6 +42,7 @@ export function PrintSheet({ view, rows, demo }: { view: PurchaseView; rows: rea
         <p>
           <strong className="font-bold">{total}</strong> para un día: {parts}. {counted}
         </p>
+        {head !== null && <p className="font-bold">{head}</p>}
         <p>
           {basisSentence(view, { withDate: true })}
           {demo && " Demo: datos inventados."}
@@ -65,7 +70,7 @@ export function PrintSheet({ view, rows, demo }: { view: PurchaseView; rows: rea
                       <span className="cartel text-right text-base leading-4">{int(row.crates)}</span>
                       <span>
                         {row.name}
-                        {hasReason(row) && <span className="block">{row.reason}</span>}
+                        {hasReason(row) && <span className="block">{under(row)}</span>}
                       </span>
                       <span className="text-right font-bold">{row.deltaCrates !== null && row.deltaCrates !== 0 && signed(row.deltaCrates, int)}</span>
                     </li>

@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 import { formatEur, toCents } from "@/lib/money";
 import { formatTimeMadrid } from "@/lib/time";
 
-import { OtherTablet } from "./OtherTablet";
+import { ChangeAnswer, OtherTablet } from "./OtherTablet";
 
 /** A drawer's evening, for the owner: the sum, every time it was counted and what was taken out or put in. */
 
@@ -35,6 +35,7 @@ export function DrawerDay({ shopId, cash, monthLink = true, correct = true }: { 
   return (
     <div className="flex flex-col gap-4">
       {cash.status !== "none" && asksOfOthers(cash) && <OtherTablet countId={cash.count_id} day={cash.day} cash={cash} />}
+      {cash.status !== "none" && !asksOfOthers(cash) && cash.answered != null && <ChangeAnswer countId={cash.count_id} day={cash.day} answered={cash.answered} />}
       <div className="grid gap-x-10 gap-y-4 md:grid-cols-[minmax(0,18rem)_1fr]">
         <div className="num">
           {cash.status === "none" && <p className="font-semibold">Sin contar.</p>}

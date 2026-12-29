@@ -103,8 +103,10 @@ describe("proxy: APIs", () => {
     expect((await proxy(request("/api/pos/sales", { authorization: `Bearer ${INTERNAL_SECRET}` }))).status).toBe(401);
   });
 
-  it("does not gate /api/admin anymore (no such routes exist)", () => {
-    expect(config.matcher.some((m) => m.startsWith("/api/admin"))).toBe(false);
+  it("gates /api/admin for the owner: no session is 401, before the route asks again", async () => {
+    expect(config.matcher).toContain("/api/admin/:path*");
+    const res = await proxy(request("/api/admin/purchase-order"));
+    expect([res.status, res.headers.get("cache-control")]).toEqual([401, "no-store"]);
   });
 });
 

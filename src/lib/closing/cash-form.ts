@@ -167,8 +167,10 @@ export function formOf(count: Counted | CountPayload, wrongBy: number): CashDraf
     counting_from: here(count.counting_from),
     counted_at: here(count.counted_at),
     corrects: own ? own.corrects : (count as Counted).count_id,
-    others_used: count.others_used ?? undefined,
-    others_at: here(count.others_at),
+    // What was said of the other tablets stays with the count on the server, and may have been put right since: only what
+    // somebody says now is sent, or what an entry held that never got through.
+    others_used: own?.others_used,
+    others_at: here(own?.others_at),
     leave: text(count.float_left),
   };
 }

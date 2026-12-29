@@ -266,6 +266,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         {!demo && <ClockNotice />}
         <ClosingShell
           key={closingStart.no}
+          say={showToast}
           start={closingStart}
           actor={role}
           tillOn={tillOn}

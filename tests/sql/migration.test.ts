@@ -5,7 +5,10 @@ import type { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { InventoryRowSchema } from "@/lib/contracts";
+import { adviceFor } from "@/lib/forecast/advice";
+import { readAdvice } from "@/lib/forecast/data";
 import { ShopDaysSchema } from "@/lib/shop-day";
+import { supabaseOver } from "../support/pglite-supabase";
 import { addDays, madridToday } from "@/lib/time";
 import { applyMigrations, createTestDb, migrationFiles, one, readSql, ROOT, rows, setNow, setupTestDb, SQL_FILES, value } from "./helpers";
 
@@ -63,6 +66,10 @@ describe("migration", () => {
       "supabase/migrations/20261230700000_closing.sql",
       "supabase/migrations/20261230800000_weighed_reports.sql",
       "supabase/migrations/20261230900000_day_close_counts.sql",
+      "supabase/migrations/20261231000000_scale_prices.sql",
+      "supabase/migrations/20261231100000_buying.sql",
+      "supabase/migrations/20261231200000_silent_tablet_answers.sql",
+      "supabase/migrations/20261231300000_count_corrections.sql",
     ]);
   });
 
@@ -225,5 +232,31 @@ describe("demo seed", () => {
       "select product_name, grams_sold_7d::int as grams from public.forecast_inputs((now() at time zone 'Europe/Madrid')::date) where grams_sold_7d > 0",
     );
     expect(forecast.length).toBeGreaterThan(5);
+  });
+});
+
+describe("the seed for the features of release 3", () => {
+  it.each(["2026-12-29", "2026-12-31", "2027-01-08", "2027-01-09"])("made on %s, his order is not marked as changed since", { timeout: 60_000 }, async (day) => {
+    const own = await createTestDb({ clock: true });
+    try {
+      const now = `${day}T19:00:00Z`;
+      await setNow(own, now);
+      await own.exec(readSql(SQL_FILES.seed));
+      const [order] = await rows<{ day: string }>(own, "select market_day::text as day from public.purchase_orders");
+      const { result } = adviceFor(await readAdvice(supabaseOver(own), order.day, new Date(now)));
+      for (const line of await rows<{ product_id: string; calculated: number }>(own, "select product_id, calculated_crates as calculated from public.purchase_order_lines")) {
+        const said = result.products.find((p) => p.product_id === line.product_id)!.recommended_crates;
+        expect(Math.abs(said - line.calculated), `${order.day}: ${said} and ${line.calculated}`).toBeLessThan(2);
+      }
+    } finally {
+      await own.close();
+    }
+  });
+
+  it("gives Tienda 3 four prices to key in and the next opening day a budget with two lines", async () => {
+    const [shop] = await value<{ shop_id: number; prices: { name: string; old_price_per_kg: number }[]; unchecked: number; overdue: boolean }[]>(db(), "public.scale_price_status()");
+    expect([shop.shop_id, shop.prices.map((p) => p.name).sort(), shop.prices.every((p) => p.old_price_per_kg !== null), shop.unchecked, shop.overdue]).toEqual([3, ["Naranja", "Patata", "Tomate Daniela", "Uva Blanca"], true, 0, false]);
+    const [{ day }] = await rows<{ day: string }>(db(), "select market_day::text as day from public.purchase_orders");
+    expect(await value(db(), "public.buying_inputs($1)", [day])).toMatchObject({ opens: { 1: true }, order: { budget: 600, budget_set: true, lines: [{ calculated: expect.any(Number) }, { calculated: expect.any(Number) }] } });
   });
 });

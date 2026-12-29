@@ -29,6 +29,7 @@ export const dateLine = (day: string) => capital(formatLongDayEs(day));
 export function basisSentence(view: PurchaseView, { withDate = false }: { withDate?: boolean } = {}): string {
   if (view.gaps.nothingKnown) return `Es tu pedido habitual de un ${weekdayName(view.day)}.`;
   const on = madridToday(new Date(view.asOf));
+  if (view.gaps.noSales) return `Calculado el ${withDate ? shortDate(on) : weekdayName(on)} a las ${formatTimeMadrid(view.asOf)} con lo contado.`;
   return `Calculado el ${withDate ? shortDate(on) : weekdayName(on)} a las ${formatTimeMadrid(view.asOf)} con las ventas de 7 días, hasta el ${weekdayName(view.week.to)}.`;
 }
 
@@ -154,17 +155,25 @@ function stockTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[] {
   const counted = view.shops.flatMap((s, i) => (view.counted.includes(s.name) ? [{ name: s.name, known: row.stockByShop[i] !== null }] : []));
   const known = counted.filter((s) => s.known).map((s) => s.name);
   const unknown = counted.filter((s) => !s.known).map((s) => s.name);
-  if (known.length === 0) return [{ sign: "−", label: "Stock", note: "no se sabe: no se resta", value: UNKNOWN }];
+  // What a shop worked out by its counts has left, each with when it was counted.
+  const byCounts = (row.estimate?.stock ?? []).filter((s) => row.estimate?.counts.some((c) => c.shopId === s.shopId));
+  const countTerms: ProductTerm[] = byCounts.map((s) => ({
+    sign: "−",
+    label: `Queda en ${shopsObject([s.shop])}`,
+    note: `contado el ${weekdayName(madridToday(new Date(s.countedAt)))} a las ${formatTimeMadrid(s.countedAt)}${s.lessExpected ? ", menos lo que se esperaba desde entonces" : ""}`,
+    value: `${kg(s.grams)} kg`,
+  }));
+  if (known.length === 0) return countTerms.length > 0 ? countTerms : [{ sign: "−", label: "Stock", note: "no se sabe: no se resta", value: UNKNOWN }];
   const terms: ProductTerm[] = [
     {
       sign: "−",
       label: known.length === view.shops.length ? `Queda en las ${known.length} tiendas` : `Queda en ${shopsObject(known)}`,
       note: unknown.length === 0 ? undefined : `lo de ${shopsObject(unknown)} no se sabe: no se resta`,
-      value: `${kg(row.stock)} kg`,
+      value: `${kg(row.stock - byCounts.reduce((acc, s) => acc + s.grams, 0))} kg`,
     },
   ];
   if (row.stillToSell > 0) terms.push({ sign: "+", label: "Se venderá hoy todavía", note: "lo que se espera menos lo ya vendido", value: roughly(row.stillToSell) });
-  return terms;
+  return [...terms, ...countTerms];
 }
 
 /** How one product's crates come out, step by step, as the advice works them out (adviceFor). */
@@ -182,9 +191,24 @@ export function productTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[
   ].join(", ");
   const worked = row.needed - row.usualPart;
   const missing = (grams: number) => (grams === 0 ? "nada" : roughly(grams));
-  return [
+  const counts = row.estimate?.counts ?? [];
+  const sales: ProductTerm[] = view.counted.length === 0 ? [] : [
     { sign: "", label: "Vendido en 7 días", note: soldNote, value: `${kg(row.sold)} kg` },
     { sign: "÷", label: days, value: `${kg(row.average)} kg` },
+  ];
+  // Each shop's counts give its own use a day, added to what the others sell.
+  const perDay = (c: (typeof counts)[number]) => Math.round(c.grams / c.days);
+  const daily: ProductTerm[] = counts.map((c, i) => ({
+    sign: i === 0 && sales.length === 0 ? "" : "+",
+    label: `Sale en ${shopsObject([c.shop])}`,
+    note: `según lo contado en ${formatCount(c.days, { one: "día", other: "días" })}`,
+    value: `${kg(perDay(c))} kg`,
+  }));
+  const together: ProductTerm[] = counts.length === 0 || (sales.length === 0 && counts.length === 1) ? [] : [{ sign: "=", label: "Sale al día", value: `${kg((sales.length === 0 ? 0 : row.average) + counts.reduce((acc, c) => acc + perDay(c), 0))} kg`, result: true }];
+  return [
+    ...sales,
+    ...daily,
+    ...together,
     ...(row.weekdayFactor === 1 ? [] : [{ sign: "×", label: capital(weekdayName(view.day)), value: factor(row.weekdayFactor) } as const]),
     ...(row.fiestaName === null
       ? []
@@ -196,8 +220,8 @@ export function productTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[
     ...(row.usualPart === 0
       ? []
       : ([
-          { sign: "=", label: `Falta en ${shopsObject(view.counted)}`, value: missing(worked), result: true },
-          { sign: "+", label: `Lo de siempre en ${shopsObject(view.gaps.onUsual)}`, note: `su parte de ${usualDay.toLowerCase()}`, value: roughly(row.usualPart) },
+          { sign: "=", label: `Falta en ${shopsObject([...view.counted, ...counts.map((c) => c.shop)])}`, value: missing(worked), result: true },
+          { sign: "+", label: `Lo de siempre en ${shopsObject(row.estimate?.usualShops ?? view.gaps.onUsual)}`, note: `su parte de ${usualDay.toLowerCase()}`, value: roughly(row.usualPart) },
         ] as const)),
     { sign: "=", label: "Falta", value: missing(row.needed), result: true },
     { sign: "÷", label: `${(row.crateSize / 1000).toLocaleString("es-ES", { maximumFractionDigits: 3 })} kg por caja`, note: "se redondea hacia arriba", value: formatCount(row.crates, CRATE_WORDS) },

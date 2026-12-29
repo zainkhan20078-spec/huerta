@@ -148,7 +148,9 @@ export function productSum(view: DayCloseView, product: DayCloseProduct, scope: 
   const counted = countedFigures(view, product, scope, shops);
   const { figures: f } = counted;
   const transfers = f.transferIn - f.transferOut;
-  const other = Object.values(f.other).reduce((acc, n) => acc + n, 0);
+  const { count = 0, ...others } = f.other;
+  const other = Object.values(others).reduce((acc, n) => acc + n, 0);
+  const whole = counted.opening && counted.sales && counted.closing;
   const sold: SumTerm[] =
     scope === "all"
       ? shops.map((i) => ({ label: `Vendido en ${view.shops[i].name}`, sign: "−", value: figure(view.shops[i].salesKnown ? product.shops[i].sold : null, kg) }))
@@ -161,6 +163,7 @@ export function productSum(view: DayCloseView, product: DayCloseProduct, scope: 
       ...(other === 0 ? [] : [signedTerm("Otros", other, kg)]),
       ...sold,
       { label: "Merma", sign: "−", value: figure(f.waste, kg) },
+      ...(count === 0 ? [] : [whole ? signedTerm("Recuento", count, kg) : { label: "Recuento", sign: "±" as const, value: UNKNOWN }]),
       ...(counted.sales && f.difference !== 0 ? [signedTerm("No coincide", f.difference, kg)] : []),
     ],
     closing: counted.closing ? kg(f.closing) : UNKNOWN,

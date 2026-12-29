@@ -21,14 +21,19 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 // A day whose shops have no closing days set and with something sold out: one notice leads to each screen.
 vi.mock("@/lib/day-close/data", () => ({ loadDayClose: async () => view({ closingDays: [{ id: 1, name: "Delicias", weekdays: null }] }) }));
+// The links are the calculation's: his order, which adds none, is not read here.
 vi.mock("@/lib/purchase/data", () => ({
-  loadPurchase: async () =>
-    purchaseView({
+  orderSwitches: () => ({ writing: false, money: false }),
+  loadOrdering: async () => ({
+    data: null,
+    switches: { writing: false, money: false },
+    view: purchaseView({
       closingDays: SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: null })),
       // A day of the first shop is missing, and so is its stock.
       currency: { shops: [{ shop_id: 1, gap_before: "2026-12-26", gap_on_day: false }], since: [{ shop_id: 1, product_id: GRAPE, day: "2026-12-01" }] },
       tillsOff: h.tillsOff,
     }),
+  }),
 }));
 vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }) }));
 

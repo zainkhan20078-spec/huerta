@@ -141,6 +141,9 @@ export function forecastClosedNote(locale: BotLocale, eventName: string): { titl
 export interface ForecastGaps {
   /** Shops with too few sales per product: each gets its part of the usual order. */
   onUsual: readonly string[];
+  /** Of those, the ones whose counts stand in for some products, and how many. `noSales`: no shop has sales. */
+  byCounts?: ReadonlyArray<{ shop: string; products: number }>;
+  noSales?: boolean;
   /** No shop has them: the whole advice is the usual order. */
   nothingKnown: boolean;
   /** Shops with sales of their own whose stock nobody knows. */
@@ -156,7 +159,7 @@ export const NO_GAPS: ForecastGaps = { onUsual: [], nothingKnown: false, stockUn
 const inEnglish = (names: readonly string[]) => new Intl.ListFormat("en-GB", { type: "conjunction" }).format(names);
 
 /** Said before the list, one sentence each: whose figures are not worked out, and what stands in for them. */
-export function forecastGapNotes(locale: BotLocale, { onUsual, nothingKnown, stockUnknown, fiestas }: ForecastGaps, hasUsual: boolean): string[] {
+export function forecastGapNotes(locale: BotLocale, { onUsual, nothingKnown, stockUnknown, fiestas, byCounts = [], noSales = false }: ForecastGaps, hasUsual: boolean): string[] {
   const es = locale === "es";
   if (nothingKnown) {
     if (!hasUsual) return [es ? "Faltan ventas por producto y no hay pedido habitual: no se puede calcular la compra." : "Not enough sales per product and no usual order: there is nothing to work out."];
@@ -166,7 +169,18 @@ export function forecastGapNotes(locale: BotLocale, { onUsual, nothingKnown, sto
     ];
   }
   const notes: string[] = [];
-  if (onUsual.length > 0) {
+  const products = (n: number) => `${n} ${es ? (n === 1 ? "producto" : "productos") : n === 1 ? "product" : "products"}`;
+  const uncounted = onUsual.filter((s) => !byCounts.some((c) => c.shop === s));
+  if (noSales && byCounts.length > 0) {
+    const n = Math.max(...byCounts.map((c) => c.products));
+    notes.push(es ? `Sin ventas por producto: ${products(n)} ${n === 1 ? "va" : "van"} por recuentos y los demás son lo de siempre.` : `No sales per product: ${products(n)} go by what was counted and the rest are the usual order.`);
+  } else {
+    for (const c of byCounts) {
+      notes.push(es ? `De ${shopsObject([c.shop])}, ${products(c.products)} según lo que contaron; el resto, lo de siempre.` : `For ${c.shop}, ${products(c.products)} by what was counted; the rest, the usual order.`);
+    }
+  }
+  if (uncounted.length > 0 && !(noSales && byCounts.length > 0)) {
+    const onUsual = uncounted;
     const one = onUsual.length === 1;
     notes.push(
       es
@@ -197,8 +211,9 @@ export function forecastNoChanges(locale: BotLocale, all = true): string {
     : "No changes: your usual order covers the expected demand.";
 }
 
-export function forecastFootnote(locale: BotLocale, stockOf: readonly string[] | null = null): string {
-  const base = locale === "es" ? "Media de 7 días × día de la semana × fiestas, +10 % de seguridad" : "7-day average × weekday × fiestas, +10% safety buffer";
+export function forecastFootnote(locale: BotLocale, stockOf: readonly string[] | null = null, byCounts = false): string {
+  const average = locale === "es" ? (byCounts ? "Media de 7 días o de los recuentos" : "Media de 7 días") : byCounts ? "7-day average or shelf counts" : "7-day average";
+  const base = locale === "es" ? `${average} × día de la semana × fiestas, +10 % de seguridad` : `${average} × weekday × fiestas, +10% safety buffer`;
   if (stockOf === null) return locale === "es" ? `${base}, menos el stock de las 3 tiendas.` : `${base}, minus stock across the 3 shops.`;
   if (stockOf.length === 0) return locale === "es" ? `${base}, sin restar stock.` : `${base}, with no stock subtracted.`;
   return locale === "es" ? `${base}, menos el stock de ${shopsObject(stockOf)}.` : `${base}, minus the stock of ${inEnglish(stockOf)}.`;

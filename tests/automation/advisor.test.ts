@@ -331,8 +331,11 @@ describe("the reads behind the advice", () => {
           forecast_inputs: () => ({ data: [], error: null }),
           stock_history: () => ({ data: { current: [], opening: [], days: [], unpublished: [] }, error: null }),
           stock_currency: () => ({ data: { shops: [], since: [] }, error: null }),
+          // No shop has sales here, so the counts are asked for: none.
+          buying_inputs: ({ p_day }) => ({ data: { day: p_day, order: { market_day: p_day, budget: null, budget_set: false, last_budget: null, last_budget_day: null, updated_at: null, lines: [] }, opens: {}, detail_days: [], counts: [], shops: [], waiting: [], usual: [], set_by_hand: {}, costs: [], products: [] }, error: null }),
         },
-        from: { v_calendar_events: () => ({ data: [], error: null }), shops: () => ({ data: [], error: null }), shop_closed_days: () => ({ data: [], error: null }), feature_settings: () => ({ data: [], error: null }), feature_setting_changes: () => ({ data: null, error: { message: "no such table" } }) },
+        from: { v_calendar_events: () => ({ data: [], error: null }), shops: () => ({ data: [], error: null }), shop_closed_days: () => ({ data: [], error: null }), // Without his written orders, which read their own four weeks.
+        feature_settings: () => ({ data: [{ key: "buy_order", shop_id: null, enabled: false }], error: null }), feature_setting_changes: () => ({ data: null, error: { message: "no such table" } }) },
       });
       const read = await readAdvice(fake.client, day, new Date("2026-12-16T11:00:00+01:00"));
       // A till whose changes cannot be read counts as on all day: the message still goes out.

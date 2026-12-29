@@ -41,6 +41,8 @@ export interface ForecastInputRow extends ForecastProductRow {
   grams_sold_7d: number;
   open_days_7d: number;
   current_stock_grams: number;
+  /** What left the shelf of each shop worked out by its counts: grams in so many opening days (./use.ts). */
+  used?: ReadonlyArray<{ grams: number; days: number }>;
   /** How much of the usual order the shops without sales per product stand for: `part` of `of`. Absent when every shop's sales are known. */
   usual_part?: { part: number; of: number };
 }
@@ -81,6 +83,8 @@ export interface ProductForecast {
   /** avg × dow × fiesta, rounded to whole grams for display. */
   expected_demand_grams: number;
   safety_buffer: number;
+  /** Grams a day that left the shops worked out by counts, rounded for display; 0 with none. */
+  counted_daily_grams: number;
   /** Of recommended_grams, what comes from the usual order for shops without sales per product. */
   usual_part_grams: number;
   recommended_grams: number;
@@ -201,13 +205,21 @@ export function forecastProduct(date: string, row: ForecastInputRow, events: rea
   const crateWeight = crateKnown ? row.default_crate_weight_grams : DEFAULT_CRATE_GRAMS;
   const sold = Math.max(0, row.grams_sold_7d);
   const stock = Math.max(0, row.current_stock_grams);
+  const used = row.used ?? [];
   // Nothing is worked out: neither the weekday nor a fiesta says anything of a usual order.
-  const onlyUsual = sold === 0 && row.usual_part !== undefined;
+  const onlyUsual = sold === 0 && used.length === 0 && row.usual_part !== undefined;
   const fiesta = onlyUsual ? { hundredths: 100, event: null } : pickFiesta(date, events, row);
 
+  // What leaves a day: the sales over their days, plus each shop's counts over theirs, as one exact fraction.
+  let [daily, days] = [BigInt(sold), BigInt(openDays)];
+  let [byCounts, countDays] = [BigInt(0), BigInt(1)];
+  for (const u of used) {
+    [byCounts, countDays] = [byCounts * BigInt(u.days) + BigInt(u.grams) * countDays, countDays * BigInt(u.days)];
+  }
+  [daily, days] = [daily * countDays + byCounts * days, days * countDays];
   // grams × percent × hundredths × percent over (days × 10^6)
-  const num = BigInt(sold) * BigInt(dowPct) * BigInt(fiesta.hundredths) * BigInt(SAFETY_BUFFER_PERCENT);
-  const den = BigInt(openDays) * BigInt(1_000_000);
+  const num = daily * BigInt(dowPct) * BigInt(fiesta.hundredths) * BigInt(SAFETY_BUFFER_PERCENT);
+  const den = days * BigInt(1_000_000);
   const baseline = resolveBaseline(row);
   const usualPart =
     row.usual_part === undefined || baseline.crates === null || row.usual_part.of <= 0
@@ -230,7 +242,7 @@ export function forecastProduct(date: string, row: ForecastInputRow, events: rea
   if (!crateKnown) reasons.push({ kind: "bad_crate", grams: row.default_crate_weight_grams });
   const stockCratesWhole = roundHalfUp(stock / crateWeight, 0);
   if (stockCratesWhole >= 1) reasons.push({ kind: "stock", crates: stockCratesWhole });
-  if (sold === 0 && !onlyUsual) reasons.push({ kind: "no_sales" });
+  if (sold === 0 && used.length === 0 && !onlyUsual) reasons.push({ kind: "no_sales" });
   if (dowPct !== 100 && !onlyUsual) reasons.push({ kind: "weekday", weekday, trend: dowPct < 100 ? "slow" : "busy" });
   if (fiesta.event) {
     reasons.push({
@@ -255,7 +267,8 @@ export function forecastProduct(date: string, row: ForecastInputRow, events: rea
     day_of_week_factor: dowPct / 100,
     fiesta_multiplier: fiesta.hundredths / 100,
     fiesta: fiesta.event,
-    expected_demand_grams: Number(roundDiv(BigInt(sold) * BigInt(dowPct) * BigInt(fiesta.hundredths), BigInt(openDays) * BigInt(10_000))),
+    expected_demand_grams: Number(roundDiv(daily * BigInt(dowPct) * BigInt(fiesta.hundredths), days * BigInt(10_000))),
+    counted_daily_grams: Number(roundDiv(byCounts, countDays)),
     safety_buffer: SAFETY_BUFFER_PERCENT / 100,
     usual_part_grams: usualPart,
     recommended_grams: recommendedGrams,
@@ -282,7 +295,7 @@ export function computeForecast(date: string, rows: readonly ForecastInputRow[],
   const closedEvent = events.find((e) => e.event_date === date && e.shops_closed);
   if (closedEvent) return { ...base, closed: { event_name: closedEvent.event_name }, products: [], alerts: [], skipped: rows.length };
 
-  const considered = rows.filter((r) => r.grams_sold_7d > 0 || resolveBaseline(r).crates !== null);
+  const considered = rows.filter((r) => r.grams_sold_7d > 0 || (r.used?.length ?? 0) > 0 || resolveBaseline(r).crates !== null);
   const products = considered.map((r) => forecastProduct(date, r, events)).sort((a, b) => a.product_name.localeCompare(b.product_name, "es"));
   const alerts = products
     .filter((p) => p.alert)
