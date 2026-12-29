@@ -17,7 +17,7 @@ import {
   type DashboardInputs,
   type DashboardSales,
 } from "@/lib/admin/dashboard";
-import type { DailyShopSalesDto, DashboardDto, TransferDto } from "@/lib/admin/types";
+import type { DailyShopSalesDto, DashboardDto, TransferDto } from "@/lib/admin/dashboard";
 import type { ShopId } from "@/lib/contracts";
 import { normalizeShops } from "@/lib/shops";
 

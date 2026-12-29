@@ -1,0 +1,136 @@
+import { randomUUID } from "node:crypto";
+
+/**
+ * Everything that writes the stock ledger, as one call each, and what must be true afterwards.
+ * tests/pg/locking.test.ts runs them against each other on a real server;
+ * tests/sql/ledger-actors.test.ts runs them one after another in PGlite, so a mistake in a call
+ * shows on every machine and not only in CI.
+ */
+
+export interface Connection {
+  query<T extends Record<string, unknown>>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>;
+}
+
+export async function call<T = unknown>(db: Connection, expression: string, params: unknown[] = []): Promise<T> {
+  return (await db.query<{ r: T }>(`select ${expression} as r`, params)).rows[0].r;
+}
+
+/** Minutes ago, as a tablet writes it. */
+export const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+export const sale = (db: Connection, shop: number, product: string, grams: number, at: string, id: string = randomUUID()) =>
+  call(db, "public.record_sale($1::smallint, 'cash', $2::jsonb, $3::uuid, $4::timestamptz)", [shop, JSON.stringify([{ product_id: product, grams_sold: grams, price_per_kg: 2 }]), id, at]);
+
+export const waste = (db: Connection, shop: number, product: string, grams: number, at: string, id: string = randomUUID()) =>
+  call(db, "public.record_spoilage(p_event_id => $1::uuid, p_shop_id => $2::smallint, p_product_id => $3::uuid, p_grams => $4::int, p_happened_at => $5::timestamptz)", [id, shop, product, grams, at]);
+
+export const voidWaste = (db: Connection, id: string) => call(db, "public.void_spoilage($1::uuid)", [id]);
+
+export const count = (db: Connection, shop: number, product: string, grams: number, at: string, id: string = randomUUID()) =>
+  call(db, "private.post_count($1::uuid, $1::uuid, $2::smallint, $3::uuid, $4::timestamptz, null, $5::bigint, null, null, false)", [id, shop, product, at, grams]);
+
+export const voidCount = (db: Connection, id: string) => call(db, "private.void_count($1::uuid)", [id]);
+
+/** "Empezar de cero": every product of the shop to nothing, now. */
+export const restart = (db: Connection, shop: number) => call(db, "public.restart_shop_stock($1::smallint)", [shop]);
+
+export const poll = (db: Connection) => call<{ max_ledger_id: number }>(db, "public.inventory_snapshot()");
+
+/** One shop's half of a transfer, as a statement of its own. */
+export const move = (db: Connection, shop: number, product: string, grams: number) =>
+  db.query("insert into public.inventory_ledger (shop_id, product_id, grams_delta, movement_type, reference_id) values ($1, $2, $3, ($4)::public.movement_type, gen_random_uuid())", [shop, product, grams, grams < 0 ? "transfer_out" : "transfer_in"]);
+
+export const lockShops = (db: Connection, shops: number[]) => db.query("select private.lock_shop_stock($1::smallint[])", [shops]);
+
+export async function product(db: Connection, name: string): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    "insert into public.products (name, category_bracket, default_crate_weight_grams, current_retail_price_per_kg, is_active) values ($1, 'Fruta', 10000, 2, true) returning id",
+    [name],
+  );
+  return rows[0].id;
+}
+
+/** A line of one crate of 10 kg per shop in `shops`, left there two days ago in that order and not priced yet. */
+export async function delivery(db: Connection, productId: string, shops: readonly number[]): Promise<string> {
+  const { rows } = await db.query<{ id: string }>(
+    `with i as (insert into public.invoices (source) values ('manual') returning id)
+     insert into public.invoice_lines (invoice_id, product_id, crates_bought, total_weight_grams, cost_per_kg, final_retail_price_per_kg)
+     select i.id, $1::uuid, $2::int, $2::int * 10000, 1, 2 from i returning id`,
+    [productId, shops.length],
+  );
+  // Directly, because record_unloading_event dates it now, which is after the counts of these tests.
+  await db.query(
+    `insert into public.unloading_events (invoice_line_id, shop_id, confirmed_crates, created_at)
+     select $1::uuid, s, 1, now() - interval '2 days' + n * interval '1 second' from unnest($2::smallint[]) with ordinality as t (s, n)`,
+    [rows[0].id, shops],
+  );
+  return rows[0].id;
+}
+
+export const publish = (db: Connection, lines: readonly string[]) =>
+  call<{ published: unknown[] }>(db, "public.publish_invoice_lines($1::jsonb)", [JSON.stringify(lines.map((id) => ({ invoice_line_id: id, markup_percent: 35, final_retail_price_per_kg: 2, is_promo: false })))]);
+
+export async function requestTransfer(db: Connection, from: number, to: number, productId: string): Promise<string> {
+  return (await call<{ transfer: { id: string } }>(db, "public.request_stock_transfer($1::smallint, $2::smallint, $3::uuid, 1)", [from, to, productId])).transfer.id;
+}
+export const approveTransfer = (db: Connection, id: string) => call(db, "public.approve_stock_transfer($1::uuid)", [id]);
+
+/** Every count that stands says what was counted, and the kept stock is the sum of the ledger. */
+export async function broken(db: Connection): Promise<unknown[]> {
+  const counts = await db.query(
+    `select 'count' as what, c.id::text as id from public.stock_counts c
+      where c.voided_at is null
+        and coalesce(c.grams, c.units) <> (
+          select coalesce(sum(l.grams_delta), 0) + coalesce(sum(l.units_delta), 0)
+            from public.inventory_ledger l
+            left join public.stock_counts k on l.movement_type = 'count' and k.id = l.reference_id
+           where l.shop_id = c.shop_id and l.product_id = c.product_id
+             and (l.happened_at < c.counted_at or (l.happened_at = c.counted_at and (k.id is null or k.seq <= c.seq))))`,
+  );
+  const levels = await db.query("select 'level' as what, shop_id, product_id from private.stock_levels_check()");
+  return [...counts.rows, ...levels.rows];
+}
+
+/** What the stock of a product in a shop is made of, by who wrote it. takenBack: rows that undo another one. */
+export async function parts(db: Connection, shop: number, productId: string) {
+  const { rows } = await db.query<{ delivered: number; counted: number; takenBack: number; sold: number; stock: number }>(
+    `select coalesce(sum(grams_delta) filter (where movement_type = 'unloading'), 0)::int as delivered,
+            coalesce(sum(grams_delta) filter (where movement_type = 'count' and corrects_id is null), 0)::int as counted,
+            coalesce(sum(grams_delta) filter (where corrects_id is not null), 0)::int as "takenBack",
+            coalesce(sum(grams_delta) filter (where movement_type = 'sale' and corrects_id is null), 0)::int as sold,
+            coalesce(sum(grams_delta), 0)::int as stock
+       from public.inventory_ledger where shop_id = $1 and product_id = $2`,
+    [shop, productId],
+  );
+  return rows[0];
+}
+
+/**
+ * The message of a failed case: every row that was written, with its transaction, when it happened and when its
+ * transaction began, then the counts and the restarts of the shop. A row's id is given before its writer waits.
+ */
+export async function story(db: Connection, shop: number, productId: string): Promise<string> {
+  const { rows } = await db.query<{ line: string }>(
+    `select x.line from (
+       select 1 as part, l.id::numeric as n,
+              format('row %s, transaction %s: %s %s g, happened %s, transaction began %s%s%s', l.id, l.xmin, l.movement_type, l.grams_delta,
+                     to_char(l.happened_at, 'DD HH24:MI:SS.US'), to_char(l.created_at, 'DD HH24:MI:SS.US'), ', takes back row ' || l.corrects_id, ' (' || l.note || ')') as line
+         from public.inventory_ledger l where l.shop_id = $1 and l.product_id = $2
+       union all
+       select 2, c.seq, format('count of %s g at %s, transaction began %s', c.grams, to_char(c.counted_at, 'DD HH24:MI:SS.US'), to_char(c.created_at, 'DD HH24:MI:SS.US'))
+         from public.stock_counts c where c.shop_id = $1 and c.product_id = $2
+       union all
+       select 3, 0, format('restart of shop %s at %s', r.shop_id, to_char(r.restarted_at, 'DD HH24:MI:SS.US'))
+         from public.shop_stock_restarts r where r.shop_id = $1) x
+     order by x.part, x.n`,
+    [shop, productId],
+  );
+  return `\n${rows.map((r) => r.line).join("\n")}\n`;
+}
+
+/** Every case starts in shops nobody has restarted: a restart holds for its whole shop, also for goods that come later. */
+export const forgetRestarts = (db: Connection) => db.query("delete from public.shop_stock_restarts");
+
+export async function stock(db: Connection, shop: number, productId: string): Promise<number> {
+  return (await db.query<{ g: number }>("select coalesce(sum(grams_delta), 0)::int as g from public.inventory_ledger where shop_id = $1 and product_id = $2", [shop, productId])).rows[0].g;
+}

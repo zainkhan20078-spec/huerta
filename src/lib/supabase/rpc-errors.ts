@@ -14,32 +14,43 @@ import type { ServiceClient } from "./server";
  *   raise exception '<CODE>' using detail = '…', errcode = 'P0001';
  * which PostgREST surfaces as { code: "P0001", message: "<CODE>" }.
  *
- * Status rule: missing row 404, state conflict 409, invalid input or business rule 422.
+ * Status rule: missing row 404, state conflict 409, invalid input or business rule 422, and 503
+ * for something only a newer database knows.
  * Never 401: the till treats 401 as "session expired" (src/lib/offline/sale-queue.ts).
  */
 
 /** Exactly the codes the migrations raise (tests/lib/supabase/rpc-errors.test.ts checks it). */
 export const RPC_ERROR_CODES = [
+  "ANSWER_NEEDED",
+  "COUNT_NOT_FOUND",
   "CRATES_EXCEED_REMAINING",
   "CRATE_WEIGHT_INVALID",
   "DAY_HAS_TICKETS",
   "DAY_NOT_ALLOWED",
+  "ENTRY_DAY_NOT_ALLOWED",
+  "ENTRY_TOO_OLD",
+  "EVENT_ID_CONFLICT",
   "INVALID_PAYLOAD",
   "INVOICE_LINE_NOT_FOUND",
   "INVOICE_LINE_NOT_PUBLISHED",
   "INVOICE_LINE_PUBLISHED",
   "LEDGER_APPEND_ONLY",
+  "OFFER_DEARER",
   "PIN_ATTEMPT_NOT_FOUND",
+  "PRODUCT_UNIT_FIXED",
+  "PRODUCT_UNIT_IN_DRAFT",
   "SALE_ID_CONFLICT",
   "SALE_TOO_OLD",
   "SETTINGS_CONFLICT",
   "SHOP_NOT_FOUND",
   "SPOILAGE_ID_CONFLICT",
+  "SPOILAGE_NOT_FOUND",
   "TRANSFER_ALREADY_APPROVED",
   "TRANSFER_ALREADY_REJECTED",
   "TRANSFER_ALREADY_RESOLVED",
   "TRANSFER_EXCEEDS_STOCK",
   "TRANSFER_NOT_FOUND",
+  "UNKNOWN_EVENT",
   "UNKNOWN_PRODUCT",
   "UNLOADING_ALREADY_POSTED",
   "UNLOADING_EVENT_IMMUTABLE",
@@ -49,31 +60,45 @@ export const RPC_ERROR_CODES = [
 export type RpcErrorCode = (typeof RPC_ERROR_CODES)[number];
 
 export interface RpcErrorEntry {
-  status: 404 | 409 | 422;
+  /** 503 only for what a newer database would accept: the tablet keeps it and tries again. */
+  status: 404 | 409 | 422 | 503;
   message: string;
+  /** The error's DETAIL is JSON for the client (AppError.details), not a line for the log. */
+  detailForClient?: true;
 }
 
 export const RPC_ERRORS = {
+  /** details: QuestionSchema (src/lib/closing/events.ts). Nothing was written. */
+  ANSWER_NEEDED: { status: 409, message: "Falta una respuesta antes de guardarlo.", detailForClient: true },
+  COUNT_NOT_FOUND: { status: 404, message: "Ese recuento ya no existe. Actualiza la pantalla." },
   CRATE_WEIGHT_INVALID: { status: 422, message: `El peso por caja tiene que estar ${CRATE_WEIGHT_RANGE}.` },
   CRATES_EXCEED_REMAINING: { status: 422, message: "No quedan tantas cajas pendientes en esa factura. Baja el número de cajas." },
   DAY_HAS_TICKETS: { status: 409, message: "Ese día tiene tickets: la tienda abrió. Actualiza la pantalla." },
   DAY_NOT_ALLOWED: { status: 422, message: "Ese día todavía no ha llegado." },
+  ENTRY_DAY_NOT_ALLOWED: { status: 422, message: "Ese día ya no se puede cambiar desde aquí." },
+  ENTRY_TOO_OLD: { status: 422, message: "Se apuntó hace demasiados días y ya no se puede guardar." },
+  EVENT_ID_CONFLICT: { status: 409, message: "Esto ya se guardó con otros datos." },
   INVALID_PAYLOAD: { status: 422, message: "Los datos no son válidos. Revísalos e inténtalo de nuevo." },
   INVOICE_LINE_NOT_FOUND: { status: 404, message: "Esa línea de factura ya no existe. Actualiza la pantalla." },
   INVOICE_LINE_NOT_PUBLISHED: { status: 409, message: "Esa línea todavía no está publicada." },
   INVOICE_LINE_PUBLISHED: { status: 409, message: "Esa línea ya está publicada y no se puede cambiar." },
   LEDGER_APPEND_ONLY: { status: 409, message: "Los movimientos de stock no se pueden cambiar ni borrar." },
+  OFFER_DEARER: { status: 422, message: "La oferta sale más cara que las unidades sueltas." },
+  PRODUCT_UNIT_FIXED: { status: 409, message: "Ya se ha publicado: no puede pasar de peso a unidades ni al revés." },
+  PRODUCT_UNIT_IN_DRAFT: { status: 409, message: "Ese producto ya espera su precio y se vende de la otra forma. Elige la misma: por peso o por unidades." },
   PIN_ATTEMPT_NOT_FOUND: { status: 404, message: "Ese intento de PIN ya no existe. Vuelve a introducir el PIN." },
   SALE_ID_CONFLICT: { status: 409, message: "Este identificador de venta ya existe en otra tienda." },
   SALE_TOO_OLD: { status: 422, message: "La venta tiene más de 30 días y no se puede registrar." },
   SETTINGS_CONFLICT: { status: 409, message: "Las funciones han cambiado en otro dispositivo. Revísalas y vuelve a intentarlo." },
   SHOP_NOT_FOUND: { status: 404, message: "La tienda no existe o está desactivada." },
   SPOILAGE_ID_CONFLICT: { status: 409, message: "Esta merma ya se registró con otros datos. Vuelve a pesar y regístrala de nuevo." },
+  SPOILAGE_NOT_FOUND: { status: 404, message: "Esa merma ya no existe. Actualiza la pantalla." },
   TRANSFER_ALREADY_APPROVED: { status: 409, message: "Ese traspaso ya estaba aprobado." },
   TRANSFER_ALREADY_REJECTED: { status: 409, message: "Ese traspaso ya estaba rechazado." },
   TRANSFER_ALREADY_RESOLVED: { status: 409, message: "Ese traspaso ya está resuelto." },
   TRANSFER_EXCEEDS_STOCK: { status: 422, message: "La tienda que da no tiene tanto stock." },
   TRANSFER_NOT_FOUND: { status: 404, message: "Esa solicitud de traspaso ya no existe." },
+  UNKNOWN_EVENT: { status: 503, message: "El servidor todavía no conoce este apunte. Se guardará solo cuando se actualice." },
   UNKNOWN_PRODUCT: { status: 404, message: "El producto ya no existe. Actualiza la pantalla." },
   UNLOADING_ALREADY_POSTED: { status: 409, message: "Esa descarga ya está en el stock y no se puede deshacer." },
   UNLOADING_EVENT_IMMUTABLE: { status: 409, message: "Esa descarga ya no se puede modificar." },
@@ -111,7 +136,7 @@ const DETAILED: Partial<Record<RpcErrorCode, (detail: unknown) => string | null>
   },
 };
 
-function parseDetail(text: string | undefined): unknown {
+function parseDetail(text: string | null | undefined): unknown {
   if (!text) return undefined;
   try {
     return JSON.parse(text);
@@ -126,10 +151,12 @@ export function isRpcErrorCode(value: string): value is RpcErrorCode {
 
 /**
  * AppError for a code the migrations raise, with the status and message of RPC_ERRORS; a code
- * with figures (DETAILED) says them when the database sent them, as `details`.
+ * with figures (DETAILED) says them when the database sent them, as `details`. One marked
+ * detailForClient hands its detail on as it is.
  */
-export function rpcAppError(code: RpcErrorCode, detailText?: string): AppError {
+export function rpcAppError(code: RpcErrorCode, detailText?: string | null): AppError {
   const entry: RpcErrorEntry = RPC_ERRORS[code];
+  if (entry.detailForClient) return new AppError(entry.status, code, entry.message, parseDetail(detailText));
   const detail = DETAILED[code] ? parseDetail(detailText) : undefined;
   const message = detail === undefined ? null : DETAILED[code]?.(detail);
   return message ? new AppError(entry.status, code, message, detail) : new AppError(entry.status, code, entry.message);
@@ -150,7 +177,8 @@ const SQLSTATE_ERRORS: Readonly<Record<string, { status: number; code: string; m
 interface PostgrestErrorLike {
   code?: string;
   message?: string;
-  details?: string;
+  /** The DETAIL of the raise. */
+  details?: string | null;
 }
 
 function toThrowable(fn: string, error: PostgrestErrorLike): AppError | DbError {

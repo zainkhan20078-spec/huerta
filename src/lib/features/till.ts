@@ -26,7 +26,11 @@ export function withholdFromTill<T extends PosInventoryResponse>(data: T, sessio
 /** Client side: `next` is the snapshot just received, `current` what the till shows. */
 export function keepWithheld(current: CatalogState, next: CatalogState, overrides: readonly FeatureOverride[], shopId: ShopId): CatalogState {
   let out = next;
-  if (!isOn(overrides, "other_shop_stock", shopId)) out = { ...out, inventory: { ...current.inventory, ...next.inventory } };
+  if (!isOn(overrides, "other_shop_stock", shopId)) {
+    // What the server no longer sends stays as it was; what it does send is as it says now.
+    const withheld = Object.fromEntries(Object.entries(current.notCurrent).filter(([key]) => !(key in next.inventory)));
+    out = { ...out, inventory: { ...current.inventory, ...next.inventory }, notCurrent: { ...withheld, ...next.notCurrent } };
+  }
   if (!isOn(overrides, "transfers", shopId)) out = { ...out, transfers: current.transfers };
   return out;
 }

@@ -19,3 +19,8 @@ export const DbInt = DbNum.pipe(z.number().int());
 
 /** uuid column. */
 export const DbId = z.uuid();
+
+/** Many-to-one embeds arrive as an object; tolerate a one-element array too. */
+export function firstIfArray(v: unknown): unknown {
+  return Array.isArray(v) ? (v[0] ?? null) : v;
+}

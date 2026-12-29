@@ -1,3 +1,4 @@
+import { trueCost } from "../money";
 import { addDays, madridParts } from "../time";
 import { AFTERNOON, dayNumber, diceFor, OPENING, productDays, SLOTS, type DemoEvent, type DemoProduct, type ProductDay } from "./product-day";
 
@@ -42,7 +43,7 @@ export const invoiceNumberOn = (day: string): number => 104 + 3 * Math.round((Da
 export const TRADE_COLUMNS = {
   invoices: "id, supplier_id, invoice_date, source, status, created_at, updated_at",
   invoice_lines:
-    "id, invoice_id, supplier_id, product_id, raw_product_name, crates_bought, crates_unloaded, total_weight_grams, cost_per_kg, markup_percent, final_retail_price_per_kg, is_promo, status, created_at, updated_at, published_at",
+    "id, invoice_id, supplier_id, product_id, raw_product_name, crates_bought, crates_unloaded, total_weight_grams, cost_per_kg, iva_percent, markup_percent, final_retail_price_per_kg, is_promo, status, created_at, updated_at, published_at",
   unloading_events: "id, invoice_line_id, shop_id, confirmed_crates, created_at, posted_to_ledger_at",
   stock_transfers: "id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, status, requested_at, resolved_at, requested_by",
   sales: "id, shop_id, total_amount, payment_method, created_at, received_at",
@@ -186,10 +187,10 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
       const bought = crates.reduce((a, b) => a + b, 0);
       if (bought > 0) {
         const [invoiceId, lineId] = [idOf("invoice", next()), idOf("line", next())];
-        const markup = Math.min(999.99, (p.priceCents / 100 / trueCost(p) - 1) * 100).toFixed(2);
+        const markup = Math.min(999.99, (p.priceCents / 100 / trueCost(p.cost, p.iva) - 1) * 100).toFixed(2);
         const supplier = suppliers[SUPPLIER_OF[p.category]];
         rows.invoices.push([invoiceId, supplier, day, "manual", "published", morning, morning]);
-        rows.invoice_lines.push([lineId, invoiceId, supplier, p.id, p.name, bought, bought, bought * p.crateGrams, p.cost, markup, euros(p.priceCents), p.isPromo, "published", morning, morning, morning]);
+        rows.invoice_lines.push([lineId, invoiceId, supplier, p.id, p.name, bought, bought, bought * p.crateGrams, p.cost, p.iva, markup, euros(p.priceCents), p.isPromo, "published", morning, morning, morning]);
         crates.forEach((count, shop) => {
           if (count === 0) return;
           const eventId = idOf("unloading", next());
@@ -227,7 +228,7 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
           const itemId = idOf("item", next());
           const lineCents = Math.floor((grams * cents + 500) / 1000);
           totalCents += lineCents;
-          rows.sale_items.push([itemId, saleId, p.id, grams, euros(cents), trueCost(p).toFixed(4), euros(lineCents), now, euros(p.priceCents)]);
+          rows.sale_items.push([itemId, saleId, p.id, grams, euros(cents), trueCost(p.cost, p.iva).toFixed(4), euros(lineCents), now, euros(p.priceCents)]);
           move(shop, p, -grams, "sale", itemId, null, now);
         }
         rows.sales.push([saleId, shops[shop].id, euros(totalCents), payment, now, now]);
@@ -237,11 +238,6 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
       rows = emptyRows();
     }
   }
-}
-
-/** Cost with 4 % IVA + 0,5 % recargo, 4 decimals (private.true_cost_per_kg). */
-function trueCost(p: Pick<DemoProduct, "cost">): number {
-  return Math.floor((Math.round(p.cost * 100) * 10_450 + 50) / 100) / 10_000;
 }
 
 /** `rows` as COPY text: tab-separated, \N for null. No value has a tab, newline or backslash. */

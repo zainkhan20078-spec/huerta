@@ -16,8 +16,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The required status check: red unless every job it needs is green. It always runs, also after a failed or cancelled
+  # job: GitHub skips a job whose needs failed, and counts a skipped required check as passed.
   check:
     name: check
+    needs: [gate, locking]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The gate and the locks of the stock ledger are green
+        env:
+          RESULTS: ${{ needs.gate.result }} ${{ needs.locking.result }}
+        run: |
+          echo "gate, locking: $RESULTS"
+          test "$RESULTS" = "success success"
+
+  gate:
+    name: npm run check
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -77,6 +93,39 @@ jobs:
             .next/public-demo-*.log
           include-hidden-files: true
           retention-days: 14
+
+  # Two connections at once, which PGlite cannot have: the stock ledger's locks (tests/pg, and
+  # docs/DATABASE.md, "Locking"). PostgreSQL 15 is the version Supabase runs.
+  locking:
+    name: locking on PostgreSQL 15
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres # a throwaway server inside this job
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run test:pg
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          REQUIRE_TEST_DATABASE: "1" # without a server these tests fail here instead of being skipped
 
   migrations:
     name: migrations are append-only

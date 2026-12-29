@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { InventoryRowSchema } from "@/lib/contracts";
-import { createProduct, createTestDb, expectPgError, expectRpcError, one, recordSale, rows, setupTestDb, stockedProduct, value } from "./helpers";
+import { createProduct, createTestDb, expectPgError, expectRpcError, one, recordSale, rows, setTills, setupTestDb, stockedProduct, value } from "./helpers";
 
 const SnapshotSchema = z.object({ max_ledger_id: z.number().int(), rows: z.array(InventoryRowSchema) });
 
@@ -155,6 +155,35 @@ describe("record_spoilage", () => {
   });
 });
 
+describe("the tills' poll", () => {
+  it("asks once per shop about its days, whatever the statistics say of the stock: every sale waits meanwhile", async () => {
+    const own = await createTestDb();
+    try {
+      await own.exec(`
+        insert into public.products (name, category_bracket, default_crate_weight_grams, current_retail_price_per_kg, is_active)
+          select 'Producto ' || g, 'Fruta', 10000, 2, true from generate_series(1, 60) g;
+        insert into public.inventory_ledger (shop_id, product_id, grams_delta, movement_type, reference_id)
+          select s.id, p.id, 100000, 'unloading', gen_random_uuid() from public.shops s, public.products p where p.name like 'Producto %'`);
+      await own.exec("set track_functions = 'all'");
+      const asked = () => value<number>(own, "(select coalesce(sum(calls), 0)::int from pg_stat_xact_user_functions where funcname in ('last_unrecorded_day', 'till_part_days', 'sells_unrecorded'))");
+      // As after a new shop's first day, or a rebuild: the last ANALYZE saw no rows, or one.
+      for (const seen of [0, 1]) {
+        await own.exec(`delete from public.stock_levels where product_id not in (select id from public.products order by id limit ${seen}); analyze public.stock_levels; select private.rebuild_stock_levels()`);
+        // In one transaction: between two of them PostgreSQL may put its counters back to zero.
+        await own.exec("begin");
+        const before = await asked();
+        await own.exec("select public.inventory_snapshot()");
+        const questions = (await asked()) - before;
+        await own.exec("commit");
+        // Three for each of the three shops, and not for each of their 180 products.
+        expect([seen, questions]).toEqual([seen, 9]);
+      }
+    } finally {
+      await own.close();
+    }
+  });
+});
+
 describe("v_shop_live_inventory", () => {
   it("returns remaining grams / kg / crates per shop and product", async () => {
     const shop2 = await one<{ grams: number; kg: string; crates: string; shop_name: string; last: boolean }>(
@@ -199,6 +228,7 @@ describe("v_shop_live_inventory", () => {
 
 describe("inventory_snapshot", () => {
   it("returns max_ledger_id consistent with the rows of active products", async () => {
+    await setTills(db(), [1, 2, 3]);
     const snap = SnapshotSchema.parse(await value(db(), "public.inventory_snapshot()"));
     expect(snap.max_ledger_id).toBe(await value<number>(db(), "(select max(id)::int from public.inventory_ledger)"));
 

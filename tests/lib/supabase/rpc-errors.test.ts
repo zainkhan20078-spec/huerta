@@ -55,7 +55,8 @@ describe("RPC error table", () => {
   it("never answers 401 (the till reads 401 as an expired session) and words every message in Spanish", () => {
     for (const code of RPC_ERROR_CODES) {
       const entry = RPC_ERRORS[code];
-      expect([404, 409, 422], code).toContain(entry.status);
+      // 503 = "keep it and try again": only for an entry this database is too old to know.
+      expect(code === "UNKNOWN_EVENT" ? [503] : [404, 409, 422], code).toContain(entry.status);
       expect(entry.message.length, code).toBeGreaterThan(10);
       expect(entry.message, code).toMatch(/\.$/);
     }
@@ -74,6 +75,15 @@ describe("callRpc", () => {
     const schema = z.object({ sale_id: z.string(), total_amount: z.coerce.number() });
     expect(await callRpc(client, "inventory_snapshot", {}, schema)).toEqual({ sale_id: "x", total_amount: 4.68 });
     expect(calls).toEqual([{ fn: "inventory_snapshot", args: {} }]);
+  });
+
+  it("hands a question on to the client, and no other error's detail", async () => {
+    const details = '{"question": "over_stock", "data": {"product_name": "Tomate"}}';
+    const asked = await failureOf(callRpc(fakeClient({ data: null, error: { message: "ANSWER_NEEDED", code: "P0001", details } }).client, "submit_till_event", { p_event: {} }, z.unknown()));
+    expect(asked).toMatchObject({ status: 409, code: "ANSWER_NEEDED", details: { question: "over_stock", data: { product_name: "Tomate" } } });
+    const refused = await failureOf(callRpc(fakeClient({ data: null, error: { message: "INVALID_PAYLOAD", code: "P0001", details: "p_grams…" } }).client, "submit_till_event", { p_event: {} }, z.unknown()));
+    expect((refused as AppError).details).toBeUndefined();
+    expect(rpcAppError("ANSWER_NEEDED", "not json").details).toBeUndefined();
   });
 
   it.each(RPC_ERROR_CODES.map((code) => [code] as const))("maps P0001 %s to its table status and message", async (code: RpcErrorCode) => {

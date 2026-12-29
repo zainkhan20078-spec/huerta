@@ -3,8 +3,8 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { loadDashboard, loadTransfers } from "@/lib/admin/queries";
-import { DRAFT_LINES_SELECT, TRANSFERS_SELECT } from "@/lib/admin/query-parsers";
+import { loadDashboard, loadTransfers, TRANSFERS_SELECT } from "@/lib/admin/dashboard-data";
+import { DRAFT_LINES_SELECT } from "@/lib/admin/query-parsers";
 import { BASE_URL, ROOT, demoClient, demoFetch, setupDemoEnv, type DemoEnv } from "./helpers";
 
 /**

@@ -104,7 +104,7 @@ test("a two-line ticket paid by card is recorded with the till's total and takes
 
   const sent = RecordSaleRequestSchema.parse(response.request().postDataJSON());
   expect(sent.payment_method).toBe("card");
-  expect(sent.items.map((i) => i.grams_sold)).toEqual(LINES.map((l) => l.grams));
+  expect(sent.items.map((i) => ("grams_sold" in i ? i.grams_sold : null))).toEqual(LINES.map((l) => l.grams));
   expect(response.status()).toBe(200);
   expect(toCents(RecordSaleResponseSchema.parse(await response.json()).total_amount)).toBe(expectedCents);
 

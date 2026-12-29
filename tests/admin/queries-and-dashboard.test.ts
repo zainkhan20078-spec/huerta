@@ -1,16 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { OPEN_PUBLISHED_WINDOW_DAYS } from "@/lib/admin/drafts";
-import {
-  DailySalesRowSchema,
-  DraftRowSchema,
-  mapDailySalesRows,
-  mapDraftRow,
-  mapTransferRows,
-  openPublishedLines,
-  openPublishedSince,
-  TransferRowSchema,
-} from "@/lib/admin/query-parsers";
+import { DailySalesRowSchema, mapDailySalesRows, mapTransferRows, TransferRowSchema } from "@/lib/admin/dashboard-data";
+import { DraftRowSchema, mapDraftRow, openPublishedLines, openPublishedSince } from "@/lib/admin/query-parsers";
 import { uuid } from "./fixtures";
 
 describe("draft row parsing", () => {
@@ -33,6 +25,9 @@ describe("draft row parsing", () => {
     needs_review: true,
     status: "draft",
     created_at: "2026-12-16T06:00:00+00:00",
+    iva_percent: 4,
+    iva_printed: null,
+    published_at: null,
     products: { name: "Tomate Daniela", category_bracket: "Hortaliza", image_url: null, current_retail_price_per_kg: 2.5, is_active: true },
     suppliers: [{ name: "Frutas Ebro SL" }],
     invoices: { invoice_number: "A-100", invoice_date: "2026-12-16", source: "ai" },

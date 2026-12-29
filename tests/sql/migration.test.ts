@@ -47,6 +47,13 @@ describe("migration", () => {
       "supabase/migrations/20261228200000_feature_switches.sql",
       "supabase/migrations/20261228210000_calendar_2027_official.sql",
       "supabase/migrations/20261228220000_till_fixes.sql",
+      "supabase/migrations/20261229000000_enum_values.sql",
+      "supabase/migrations/20261229000100_ledger_counts.sql",
+      "supabase/migrations/20261229000200_units_tax_prices.sql",
+      "supabase/migrations/20261229000300_shop_days.sql",
+      "supabase/migrations/20261229000400_invoice_units.sql",
+      "supabase/migrations/20261229000500_till_events.sql",
+      "supabase/migrations/20261229000600_waste_entries.sql",
     ]);
   });
 
@@ -91,7 +98,7 @@ describe("demo seed", () => {
     );
     expect(invoices).toEqual([
       { number: "DEMO-2026-0001", status: "published", lines: 16 },
-      { number: "DEMO-2026-0002", status: "draft", lines: 5 },
+      { number: "DEMO-2026-0002", status: "draft", lines: 6 },
     ]);
 
     const mismatch = await rows<{ id: string }>(
@@ -99,12 +106,14 @@ describe("demo seed", () => {
       `select l.id
          from public.invoice_lines l
          join public.invoices i on i.id = l.invoice_id and i.invoice_number = 'DEMO-2026-0001'
-        where l.crates_unloaded <> l.crates_bought
-           or l.total_weight_grams <> (select sum(g.grams_delta) from public.inventory_ledger g
+        where l.crates_unloaded <> l.crates_bought and l.raw_product_name <> 'KIWI HAYWARD 27'
+           or l.total_weight_grams * l.crates_unloaded / l.crates_bought <> (select sum(g.grams_delta) from public.inventory_ledger g
                                         join public.unloading_events e on e.id = g.reference_id
                                        where g.movement_type = 'unloading' and e.invoice_line_id = l.id)`,
     );
     expect(mismatch).toEqual([]);
+    // One crate of kiwi was never unloaded: "Descarga" has something left over to show.
+    expect(await rows(db(), "select raw_product_name as name, crates_left from public.invoice_lines where status = 'published' and crates_left > 0")).toEqual([{ name: "KIWI HAYWARD 27", crates_left: 1 }]);
   });
 
   it("has a week of sales, never driving stock negative", async () => {

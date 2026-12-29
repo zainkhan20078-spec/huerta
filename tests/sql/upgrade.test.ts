@@ -8,10 +8,21 @@ import { migrationFiles, one, readSql, rows, SQL_FILES } from "./helpers";
  */
 
 /** The migrations on the main branch. A release adds the ones it publishes. */
-const PUBLISHED = [SQL_FILES.init, SQL_FILES.calendar, "supabase/migrations/20261227000000_cost_surcharge_price_check.sql"];
+const PUBLISHED = [
+  SQL_FILES.init,
+  SQL_FILES.calendar,
+  "supabase/migrations/20261227000000_cost_surcharge_price_check.sql",
+  "supabase/migrations/20261228100000_day_close.sql",
+  "supabase/migrations/20261228100100_stock_history.sql",
+  "supabase/migrations/20261228100190_count_movements.sql",
+  "supabase/migrations/20261228100200_closing_days_and_current_stock.sql",
+  "supabase/migrations/20261228200000_feature_switches.sql",
+  "supabase/migrations/20261228210000_calendar_2027_official.sql",
+  "supabase/migrations/20261228220000_till_fixes.sql",
+];
 
-/** The one deliberate change to existing data: a holiday the official calendar added (20261228210000). */
-const NEW_HOLIDAYS = ["2027-08-16"];
+/** Deliberate changes to existing data: holidays a new version adds to the calendar. None since the last one. */
+const NEW_HOLIDAYS: readonly string[] = [];
 
 type Row = Record<string, unknown>;
 interface Picture {
@@ -22,6 +33,12 @@ interface Picture {
 let db: PGlite;
 let before: Picture;
 let after: Picture;
+
+/** What `now` says of everything `old` has: a new version may add a key or a column to an answer, never change one. */
+function asBefore(old: unknown, now: unknown): unknown {
+  if (typeof old !== "object" || old === null || old instanceof Date || typeof now !== "object" || now === null) return now;
+  return Object.fromEntries(Object.entries(old).map(([key, value]) => [key, asBefore(value, Reflect.get(now, key))]));
+}
 
 /** Every row of every table the published version has, and every figure it answers. */
 async function picture(tables: Record<string, string[]>): Promise<Picture> {
@@ -36,7 +53,7 @@ async function picture(tables: Record<string, string[]>): Promise<Picture> {
   const queries: Record<string, string> = {
     stock: "select shop_id, product_id, remaining_grams from public.v_shop_live_inventory order by 1, 2",
     // The till's poll, without the newest row number.
-    till: "select r from jsonb_array_elements(public.inventory_snapshot() -> 'rows') r order by r::text",
+    till: "select r from jsonb_array_elements(public.inventory_snapshot() -> 'rows') r order by (r ->> 'shop_id')::int, r ->> 'product_id'",
     "sales per shop and day": "select * from public.daily_shop_sales(current_date - 9, current_date + 1) order by 1, 2",
     "sales view": "select * from public.v_daily_shop_sales order by 1, 2",
     "nightly report": `select days.day, r.* from ${days}, public.report_sales_by_product_shop(days.day) r order by days.day, r::text`,
@@ -86,7 +103,7 @@ describe("an update of a shop that already sells", () => {
     expect(before.figures.stock.some((r) => Number(r.remaining_grams) < 0)).toBe(true);
   });
 
-  it("keeps every row, and adds only the new holiday", () => {
+  it("keeps every row, and adds only new holidays", () => {
     for (const [table, stored] of Object.entries(before.tables)) {
       if (table === "calendar_events") continue;
       expect([table, after.tables[table]]).toEqual([table, stored]);
@@ -100,16 +117,15 @@ describe("an update of a shop that already sells", () => {
 
   it("shows every figure as before", () => {
     for (const [name, figure] of Object.entries(before.figures)) {
-      // A new version may add a column to an answer; the ones there were keep their values.
-      const old = figure.length > 0 ? Object.keys(figure[0]) : [];
-      const now = after.figures[name].map((r) => Object.fromEntries(old.map((c) => [c, r[c]])));
-      expect([name, now]).toEqual([name, figure]);
+      expect([name, after.figures[name].length]).toEqual([name, figure.length]);
+      expect([name, figure.map((r, i) => asBefore(r, after.figures[name][i]))]).toEqual([name, figure]);
     }
   });
 
-  it("keeps every till on, and goes on selling to the gram", async () => {
+  it("keeps every till as it was, and goes on selling to the gram", async () => {
+    // As the seed has them: Shop 3 sells on its scale.
     const tills = await rows<{ shop_id: number; enabled: boolean }>(db, "select shop_id, enabled from public.feature_settings where key = 'till' order by shop_id");
-    expect(tills).toEqual([1, 2, 3].map((shop_id) => ({ shop_id, enabled: true })));
+    expect(tills).toEqual([1, 2, 3].map((shop_id) => ({ shop_id, enabled: shop_id !== 3 })));
     const { product_id, remaining_grams } = await one<{ product_id: string; remaining_grams: number }>(db, "select product_id, remaining_grams::int from public.v_shop_live_inventory where shop_id = 1 and remaining_grams > 1000 order by product_id limit 1");
     await db.exec(`select public.record_sale(1::smallint, 'cash', jsonb_build_array(jsonb_build_object('product_id', '${product_id}', 'grams_sold', 735, 'price_per_kg', 1)))`);
     const left = await one<{ remaining_grams: number }>(db, `select remaining_grams::int from public.v_shop_live_inventory where shop_id = 1 and product_id = '${product_id}'`);

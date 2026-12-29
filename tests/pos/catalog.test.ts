@@ -7,6 +7,7 @@ import {
   catalogFromSnapshot,
   filterProducts,
   inventoryKey,
+  shownStockOf,
   stockGrams,
   stockLevel,
   upsertProduct,
@@ -106,6 +107,24 @@ describe("catalog state", () => {
     expect(stockGrams(s.inventory, 1, A)).toBe(5_000);
     expect(stockGrams(s.inventory, 2, A)).toBe(0);
     expect(s.maxLedgerId).toBe(100);
+  });
+
+  it("remembers whose stock is not current, and shows the last count or nothing for it, never the recorded grams", () => {
+    const counted = { basis: "count" as const, counted_at: "2026-12-15T20:30:00Z", counted_grams: 25_000, arrived_since: true };
+    const inventory = [...snapshot.inventory, { shop_id: 2 as const, product_id: A, remaining_grams: 180_000, remaining_crates: 18, basis: "none" as const }];
+    let s = catalogFromSnapshot({ ...snapshot, inventory: inventory.map((r) => (r.shop_id === 3 ? { ...r, ...counted } : r)) });
+    const shown = () => ([1, 2, 3] as const).map((shop) => shownStockOf(s, shop, A));
+    const lastCount = { kind: "counted", quantity: { amount: 25_000, unit: "g" }, at: "2026-12-15T20:30:00Z", arrivedSince: true };
+    expect(shown()).toEqual([{ kind: "current", quantity: { amount: 5_000, unit: "g" } }, { kind: "unknown" }, lastCount]);
+    // A sale heard live changes the record, not what is known of it.
+    s = applyLedgerToCatalog(applyLedgerToCatalog(s, ev(101, -1_000)), ev(102, -1_000, 3));
+    expect(shown()).toEqual([{ kind: "current", quantity: { amount: 4_000, unit: "g" } }, { kind: "unknown" }, lastCount]);
+    expect(stockGrams(s.inventory, 3, A)).toBe(39_000);
+    // The next snapshot decides again.
+    s = catalogFromSnapshot({ ...snapshot, max_ledger_id: 102 }, s.recentEvents);
+    expect(shown()[2]).toEqual({ kind: "current", quantity: { amount: 40_000, unit: "g" } });
+    // A product that never arrived in a shop: there is none.
+    expect(shownStockOf(s, 2, B)).toEqual({ kind: "current", quantity: { amount: 0, unit: "g" } });
   });
 
   it("replays realtime events that are newer than a fresh snapshot (reconciliation race)", () => {

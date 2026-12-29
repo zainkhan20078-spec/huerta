@@ -6,7 +6,8 @@ import { z } from "zod";
 
 /**
  * next.config.ts and vercel.json: the security headers every response carries, and the
- * Vercel settings the deployment docs rely on (docs/DEPLOYMENT.md).
+ * Vercel settings the deployment docs rely on (docs/DEPLOYMENT.md). And what the one required
+ * check on main waits for (docs/SETUP.md).
  */
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -93,5 +94,18 @@ describe("vercel.json", () => {
       const file = path.join(ROOT, "src/app", new URL(cron.path, "https://x").pathname, "route.ts");
       expect(existsSync(file), cron.path).toBe(true);
     }
+  });
+});
+
+describe(".github/workflows/ci.yml", () => {
+  const jobs = readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8").replaceAll("\r\n", "\n").split(/^ {2}(?=[a-z-]+:\n)/m);
+  const job = (id: string) => jobs.find((j) => j.startsWith(`${id}:\n`)) ?? "";
+
+  it("keeps main closed while the locks of the stock ledger are red: a check that is skipped would count as passed", () => {
+    expect(job("check")).toMatch(/^ {4}needs: \[gate, locking\]$/m);
+    expect(job("check")).toMatch(/^ {4}if: \$\{\{ always\(\) \}\}$/m);
+    expect(job("check")).toContain('test "$RESULTS" = "success success"');
+    expect(job("gate")).toContain("run: npm run check");
+    expect(job("locking")).toMatch(/run: npm run test:pg\n[\s\S]*REQUIRE_TEST_DATABASE: "1"/);
   });
 });

@@ -1,10 +1,11 @@
-import type { CategoryBracket, InvoiceStatus, ShopId, TransferStatus } from "@/lib/contracts";
+import type { CategoryBracket, InvoiceStatus, IvaRate, ShopId } from "@/lib/contracts";
+import type { PriceBookRow } from "@/lib/price-book";
+import type { LastPurchase } from "./last-purchase";
 import type { Shop } from "@/lib/shops";
-import type { DashboardDay } from "./dashboard";
 
 /**
- * Serializable DTOs passed from the admin server components (queries.ts) to the
- * client components. Plain JSON only: no Dates, no Maps, no class instances.
+ * Serializable DTOs passed from the unloading page (queries.ts) to its client components.
+ * The dashboard's are in dashboard.ts. Plain JSON only: no Dates, no Maps, no class instances.
  */
 
 export type CratesByShop = Record<ShopId, number>;
@@ -29,6 +30,18 @@ export interface DraftLineDto {
   product_image_url: string | null;
   /** Price the POS shows today (used to count real price changes). */
   product_current_price_per_kg: number;
+  /** The OFERTA mark the shops show today. */
+  product_is_promo: boolean;
+  /** The product's own rate today; null = nobody has said it. */
+  product_iva: IvaRate | null;
+  /** The newest published purchase; null = never bought before. */
+  last_purchase: LastPurchase | null;
+  /** The line's rate; null = asked and not said. */
+  iva_percent: IvaRate | null;
+  /** What the paper says, whatever it is; null = nothing printed. */
+  iva_printed: number | null;
+  /** When it was published (published lines only). */
+  published_at: string | null;
   /** false for products created by the AI/manual flow that were never published. */
   product_is_active: boolean;
   supplier_name: string | null;
@@ -57,6 +70,16 @@ export interface DraftLineDto {
   crates_by_shop: CratesByShop;
 }
 
+export type LeftoverReason = "not_arrived" | "entry_error" | "cleared";
+
+export interface ClearedLine {
+  invoice_line_id: string;
+  product_name: string;
+  crates: number;
+  reason: LeftoverReason;
+  closed_at: string;
+}
+
 export interface DraftWorkspaceDto {
   /** Draft lines: the price cards, and everything "Publicar en las 3 tiendas" sends. */
   drafts: DraftLineDto[];
@@ -67,49 +90,10 @@ export interface DraftWorkspaceDto {
    */
   openPublished: DraftLineDto[];
   shops: Shop[];
-}
-
-export interface DailyShopSalesDto {
-  day: string;
-  shop_id: ShopId;
-  tickets: number;
-  revenue: number;
-  avg_basket: number;
-  /** Over the lines that have a cost; null when none has one. */
-  gross_margin_eur: number | null;
-}
-
-/** A transfer on the dashboard: one that waits for the owner, or that was decided a moment ago. */
-export interface TransferDto {
-  id: string;
-  from_shop_id: ShopId;
-  to_shop_id: ShopId;
-  product_id: string;
-  product_name: string;
-  crates_requested: number;
-  grams_amount: number;
-  requested_at: string;
-  requested_by: string | null;
-  status: TransferStatus;
-}
-
-/** Today's lines of one shop × product charged at another price than the list price. */
-export interface PriceMismatchDto {
-  shop_id: number;
-  product_id: string;
-  product_name: string;
-  sold_price_per_kg: number;
-  list_price_per_kg: number;
-  lines: number;
-}
-
-export interface DashboardDto {
-  today: string;
-  /** ISO time of the figures. */
-  asOf: string;
-  shops: Shop[];
-  /** Newest first: today and the seven days before it, every shop in each. */
-  days: DashboardDay[];
-  priceMismatches: PriceMismatchDto[];
-  draftCount: number;
+  /** Every product with its price, rate and last purchase (rpc price_book). */
+  products: PriceBookRow[];
+  /** Leftover crates taken off in the last days: they can still come back. */
+  cleared: ClearedLine[];
+  /** false while no crate of any scanned invoice was ever unloaded: the old leftovers are then only counted. */
+  cratesEverScanned: boolean;
 }

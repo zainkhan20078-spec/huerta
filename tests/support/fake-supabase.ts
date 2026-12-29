@@ -62,6 +62,12 @@ class FakeQuery implements PromiseLike<FakeResult> {
   eq(...args: unknown[]) {
     return this.record("eq", args);
   }
+  gt(...args: unknown[]) {
+    return this.record("gt", args);
+  }
+  is(...args: unknown[]) {
+    return this.record("is", args);
+  }
   gte(...args: unknown[]) {
     return this.record("gte", args);
   }

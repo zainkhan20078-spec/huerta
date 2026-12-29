@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { useMutation } from "@/hooks/useMutation";
 import { kg } from "@/lib/admin/figures";
-import type { TransferDto } from "@/lib/admin/types";
+import type { TransferDto } from "@/lib/admin/dashboard";
 import { loginHref } from "@/lib/auth/login-href";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
 import { shopLabel, shopName, type Shop } from "@/lib/shops";

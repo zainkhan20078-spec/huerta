@@ -1,0 +1,170 @@
+import { sumEur, toCents } from "@/lib/money";
+import { mostThereCanBe, type StockRow } from "@/lib/stock";
+import { addDays } from "@/lib/time";
+import type { Question, TillEventPayload } from "./events";
+import type { ClosingInfo, ScaleTotal } from "./types";
+
+/**
+ * What the tablet asks before it queues an entry, while the person is still there. The server
+ * applies the same rules when the entry arrives (private.apply_*). Of a scale total it asks again
+ * what was not answered. Waste and counts it never holds back: it stores them and marks the odd
+ * ones (doubtful), and the owner reads "Sin confirmar". tests/fixtures/question-cases.ts holds
+ * the cases both must agree on.
+ *
+ * Each function returns the first question still open, or null. Put the answer into the
+ * payload's `answers` and ask again. The tablet may ask once more than the server (it cannot
+ * tell a product never recorded from one that ran out), never less. No question ever says what
+ * the record holds. Pure and client-safe.
+ */
+
+export interface StockContext {
+  /** The product's row for this shop, as the poll gave it. */
+  row: StockRow | undefined;
+  /** Grams of a crate, or units of a case. */
+  caseSize: number;
+  /** On the shelf but not priced yet, so not in the stock (ClosingInfo.waiting). */
+  waiting?: number;
+}
+
+/** "¿Seguro?": more than half a crate above what there is, or more than 2 crates where nobody knows how much there is. */
+export function wasteQuestion(amount: number, { row, caseSize }: StockContext): Question | null {
+  const known = row !== undefined && row.basis === undefined;
+  const most = known ? Math.max(mostThereCanBe(row), 0) + caseSize / 2 : 2 * caseSize;
+  return amount > most ? { question: "over_stock", data: {} } : null;
+}
+
+/**
+ * "¿Seguro?" for a count. With current stock: off by more than one crate and more than half.
+ * Without: "Nada" although two crates or more should be there, or more than could be there.
+ * A first count with nothing recorded before it is an opening balance: never asked.
+ */
+export function countQuestion(amount: number, { row, caseSize, waiting = 0 }: StockContext): Question | null {
+  if (row === undefined) return null;
+  const record = mostThereCanBe(row);
+  const off = Math.abs(amount - record);
+  const ceiling = record + waiting;
+  const odd =
+    row.basis === undefined
+      ? off > caseSize && off * 2 > Math.abs(record)
+      : !(row.basis === "none" && ceiling === 0) && ((amount === 0 && ceiling >= 2 * caseSize) || amount > Math.max(ceiling, 0) + Math.floor(caseSize / 4));
+  return odd ? { question: "far_off", data: { nothing: amount === 0 } } : null;
+}
+
+type ScaleSales = TillEventPayload<"scale_sales">;
+type ScaleInUse = Extract<ScaleSales["scales"][number], { printed_total: number }>;
+
+interface Booking {
+  day: string;
+  dayFrom: string;
+  /** One row per scale. */
+  scales: ScaleTotal[];
+  /** null when no scale was used. */
+  takings: number | null;
+}
+
+function bookingsOf(totals: readonly ScaleTotal[]): Booking[] {
+  const byDay = new Map<string, ScaleTotal[]>();
+  for (const t of totals) byDay.set(t.day, [...(byDay.get(t.day) ?? []), t]);
+  return [...byDay.entries()]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([day, scales]) => {
+      const known = scales.flatMap((s) => (s.takings === null ? [] : [s.takings]));
+      return { day, dayFrom: scales[0].day_from, scales, takings: known.length === 0 ? null : sumEur(known) };
+    });
+}
+
+const inUse = (scale: ScaleSales["scales"][number]): scale is ScaleInUse => "printed_total" in scale;
+
+/** The takings of the closing being typed: the printed totals less what they still held. */
+export function takingsOf(payload: ScaleSales, info: Pick<ClosingInfo, "scale_totals">): number {
+  return sumEur(payload.scales.filter(inUse).map((s) => s.printed_total - (s.deducts === true ? (previousOf(s.scale_no, payload.day_from, info)?.printed_total ?? 0) : 0)));
+}
+
+/** The last total of that scale before `day`. */
+function previousOf(scaleNo: number, day: string, info: Pick<ClosingInfo, "scale_totals">): ScaleTotal | undefined {
+  return info.scale_totals.filter((t) => t.scale_no === scaleNo && !t.unused && t.day < day).sort((a, b) => b.day.localeCompare(a.day))[0];
+}
+
+/**
+ * The first question about a scale total, in the server's order. `day` is the entry's day.
+ * A day on which the tablet sold is refused to staff outright (DAY_HAS_TICKETS): the screen does
+ * not offer this step then.
+ */
+export function scaleQuestion(payload: ScaleSales, day: string, info: Pick<ClosingInfo, "today" | "previous_day" | "days" | "scale_totals">): Question | null {
+  const answers = payload.answers ?? {};
+  const covered = info.days.filter((d) => d.day >= payload.day_from && d.day <= day);
+  if (covered.some((d) => d.tickets.count > 0) && answers.mixed === undefined) return { question: "mixed", data: { day } };
+
+  const booked = covered.find((d) => d.booking !== null)?.booking;
+  if (booked && payload.replaces !== booked.id) return { question: "replace", data: { booking_id: booked.id, takings: booked.takings } };
+
+  // The closing being replaced does not count as an earlier one.
+  const earlier = bookingsOf(info.scale_totals.filter((t) => t.day < payload.day_from));
+  const last = earlier.at(0);
+  const oneDay = payload.day_from === day;
+  if (last && oneDay && day === info.today && answers.skipped_day === undefined && info.previous_day > last.day) {
+    const sold = info.days.some((d) => d.day === info.previous_day && d.tickets.count > 0);
+    if (!sold) return { question: "skipped_day", data: { day: info.previous_day } };
+  }
+
+  const used = payload.scales.filter(inUse);
+  for (const [i, scale] of used.entries()) {
+    const previous = previousOf(scale.scale_no, payload.day_from, info);
+    if (previous?.was_reset === false && scale.deducts === undefined) {
+      const left = toCents(scale.printed_total) - toCents(previous.printed_total ?? 0);
+      return {
+        question: "not_reset",
+        data: { scale_no: scale.scale_no, day: previous.day, previous_total: previous.printed_total, printed_total: scale.printed_total, today: left >= 0 ? left / 100 : null },
+      };
+    }
+    if (scale.printed_total > 0 && answers.repeat === undefined) {
+      const same = (total: number | null) => total !== null && toCents(total) === toCents(scale.printed_total);
+      const tonight = used.slice(0, i).find((s) => same(s.printed_total));
+      const before = info.scale_totals.filter((t) => t.day >= addDays(day, -7) && t.day < payload.day_from && same(t.printed_total)).sort((a, b) => b.day.localeCompare(a.day))[0];
+      const twin = tonight ? { day, scale_no: tonight.scale_no } : before;
+      if (twin) return { question: "repeat", data: { scale_no: scale.scale_no, total: scale.printed_total, same_as_day: twin.day, same_as_scale: twin.scale_no } };
+    }
+    const rest = scale.products && restOf(scale.products);
+    if (rest && (rest.amount !== 0 || rest.grams !== 0) && answers.unexplained === undefined) {
+      return { question: "unexplained", data: { scale_no: scale.scale_no, amount: rest.amount, grams: rest.grams } };
+    }
+  }
+
+  const named = new Set(payload.scales.map((s) => s.scale_no));
+  const gone = last?.scales.map((s) => s.scale_no).sort((a, b) => a - b).find((n) => !named.has(n));
+  if (gone !== undefined && answers.scale_missing === undefined) return { question: "scale_missing", data: { scale_no: gone } };
+
+  const takings = toCents(takingsOf(payload, info));
+  const singleDays = earlier.filter((b) => b.dayFrom === b.day && b.takings !== null).map((b) => toCents(b.takings ?? 0));
+  const lastTakings = last && last.dayFrom === last.day ? toCents(last.takings ?? 0) : 0;
+  const deducting = used.some((s) => s.deducts === true);
+  if (oneDay && !deducting && answers.includes_previous === undefined && lastTakings > 0 && 2 * takings >= 3 * lastTakings) {
+    return { question: "includes_previous", data: { last_day: last?.day, last_takings: lastTakings / 100, takings: takings / 100 } };
+  }
+  const highest = Math.max(0, ...singleDays);
+  if (singleDays.length >= 3 && takings > 2 * highest && answers.much_higher === undefined) {
+    return { question: "much_higher", data: { takings: takings / 100, highest: highest / 100 } };
+  }
+  return null;
+}
+
+type ScaleProducts = NonNullable<ScaleInUse["products"]>;
+
+/** What the rows still miss of the printed totals: "Faltan: 3 artículos · 1,240 kg · 4,35 €". */
+export function restOf(products: ScaleProducts): { articles: number; amount: number; grams: number } {
+  const amount = toCents(products.amount) - products.rows.reduce((sum, r) => sum + toCents(r.amount), 0);
+  const grams = products.grams === undefined ? 0 : products.grams - products.rows.reduce((sum, r) => sum + (r.grams ?? 0), 0);
+  return { articles: products.articles - products.rows.length, amount: amount / 100, grams };
+}
+
+/**
+ * Why these rows cannot be booked, or null: every article must be there, and at most 1 % of the
+ * amount and of the weight may be missing (SCALE_TOTALS_MISMATCH on the server).
+ */
+export function productsProblem(products: ScaleProducts): "articles" | "amount" | "weight" | null {
+  const rest = restOf(products);
+  if (rest.articles !== 0) return "articles";
+  if (Math.abs(toCents(rest.amount)) * 100 > toCents(products.amount)) return "amount";
+  if (products.grams !== undefined && Math.abs(rest.grams) * 100 > products.grams) return "weight";
+  return null;
+}

@@ -1,4 +1,5 @@
 import { assertShopAccess, requireSession } from "@/lib/auth/session";
+import { correctedTime } from "@/lib/closing/clock";
 import { NewSaleSchema, RecordSaleResponseSchema } from "@/lib/contracts";
 import { jsonOk, parseBody, route } from "@/lib/http";
 import { callRpc } from "@/lib/supabase/rpc-errors";
@@ -20,8 +21,9 @@ export const POST = route("pos/sales", async (request) => {
       p_sale_id: sale.sale_id,
       p_shop_id: sale.shop_id,
       p_payment_method: sale.payment_method,
-      p_items: sale.items.map((i) => ({ product_id: i.product_id, grams_sold: i.grams_sold, price_per_kg: i.price_per_kg })),
-      p_sold_at: sale.sold_at,
+      // Weighed lines or units: the schema has already dropped anything else.
+      p_items: sale.items,
+      p_sold_at: correctedTime(sale.sold_at, sale.sent_at),
       ...(sale.device_id ? { p_device_id: sale.device_id } : {}),
     },
     RecordSaleResponseSchema,

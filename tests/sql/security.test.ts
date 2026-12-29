@@ -10,14 +10,16 @@ const PUBLIC_TABLES = [
   "shops", "suppliers", "products", "invoices", "invoice_lines", "unloading_events", "inventory_ledger", "sales",
   "sale_items", "stock_transfers", "calendar_events", "purchase_baselines", "webhook_events", "cron_runs", "auth_pin_attempts",
   "feature_settings", "feature_setting_changes", "shop_closed_days", "shop_stock_restarts", "manual_item_requests",
+  "stock_counts", "stock_levels", "product_prices", "shop_closings", "till_events", "scale_bookings", "scale_reports", "scale_report_rows",
+  "scale_codes",
 ];
 /** Every function in `public`, i.e. the whole RPC surface PostgREST exposes. */
 const PUBLIC_RPCS = [
-  "approve_stock_transfer", "begin_pin_attempt", "claim_webhook_event", "create_manual_item", "create_manual_item_once", "daily_costed_sales", "daily_price_mismatches", "daily_shop_sales", "daily_spoilage", "day_close",
+  "approve_stock_transfer", "begin_pin_attempt", "claim_webhook_event", "close_leftover_line", "close_leftover_lines", "create_manual_item", "create_manual_item_once", "daily_costed_sales", "daily_price_mismatches", "daily_shop_sales", "daily_spoilage", "day_close",
   "delete_unloading_event", "feature_settings_snapshot", "finish_cron_run", "forecast_inputs", "ingest_parsed_invoice", "inventory_snapshot",
-  "mark_pin_attempt_succeeded", "mark_shop_not_opened", "publish_invoice_lines", "record_sale", "record_spoilage", "record_unloading_event",
-  "reject_stock_transfer", "report_sales_by_product_shop", "request_stock_transfer", "restart_shop_stock", "set_feature_settings", "set_shop_closed_weekdays",
-  "stock_currency", "stock_history", "till_snapshot", "try_start_cron_run",
+  "mark_pin_attempt_succeeded", "mark_shop_not_opened", "price_book", "product_day_sales", "product_stock", "publish_invoice_lines", "record_sale", "record_spoilage", "record_unloading_event",
+  "reject_stock_transfer", "report_sales_by_product_shop", "request_stock_transfer", "restart_shop_stock", "set_feature_settings", "set_product_price", "set_shop_closed_weekdays",
+  "shop_day_sales", "stock_currency", "stock_history", "submit_till_event", "till_snapshot", "try_start_cron_run", "void_spoilage",
 ];
 const APP_READABLE =["shops", "products", "inventory_ledger", "stock_transfers", "calendar_events"];
 const RECORD_SALE = "public.record_sale(smallint, public.payment_method, jsonb, uuid, timestamptz, text)";
@@ -109,14 +111,13 @@ describe("schema hardening", () => {
 });
 
 describe("RLS for the PIN-derived realtime JWT (role authenticated)", () => {
-  it("lets staff and owner read the 5 realtime/catalog tables, the live inventory view and the calendar view", async () => {
+  it("lets staff and owner read the 5 realtime/catalog tables and the calendar view", async () => {
     const calendarRows = await value<number>(db(), "(select count(*)::int from public.calendar_events)");
     expect(calendarRows).toBe(35); // 34 production rows (the calendar migrations) + 1 test row
     for (const claims of [STAFF, OWNER]) {
       const counts = await asRole(db(), "authenticated", claims, async (tx) => {
         const out: Record<string, number> = {};
         for (const t of APP_READABLE) out[t] = await value<number>(tx, `(select count(*)::int from public.${t})`);
-        out.view = await value<number>(tx, "(select count(*)::int from public.v_shop_live_inventory where product_id = $1)", [productId]);
         out.calendarView = await value<number>(tx, "(select count(*)::int from public.v_calendar_events where event_name = 'Evento de prueba')");
         return out;
       });
@@ -124,9 +125,21 @@ describe("RLS for the PIN-derived realtime JWT (role authenticated)", () => {
       expect(counts.products).toBeGreaterThan(0);
       expect(counts.inventory_ledger).toBeGreaterThan(0);
       expect(counts.calendar_events).toBe(calendarRows);
-      expect(counts.view).toBe(3);
       expect(counts.calendarView).toBe(1);
     }
+  });
+
+  it("does not tell a tablet how far the record was off: the row a count writes is the owner's", async () => {
+    await db().query("select private.post_count(gen_random_uuid(), gen_random_uuid(), 1::smallint, $1, now(), null, 40000, null, null, false)", [productId]);
+    const countRows = (claims: typeof STAFF | typeof OWNER) =>
+      asRole(db(), "authenticated", claims, (tx) => value<number>(tx, "(select count(*)::int from public.inventory_ledger where movement_type = 'count')"));
+    expect([await countRows(STAFF), await countRows(OWNER)]).toEqual([0, 1]);
+    // Adding up what is left would give a tablet a wrong stock, and the difference with its own the owner's figure.
+    for (const claims of [STAFF, OWNER]) {
+      await expectPgError(asRole(db(), "authenticated", claims, (tx) => tx.query("select remaining_grams from public.v_shop_live_inventory")), /permission denied for view v_shop_live_inventory/);
+    }
+    // What it changed is undone, so the tests below see the stock they expect.
+    await db().query("select private.void_count(id) from public.stock_counts");
   });
 
   it("returns no rows to an authenticated JWT without an app_role", async () => {
@@ -135,7 +148,10 @@ describe("RLS for the PIN-derived realtime JWT (role authenticated)", () => {
   });
 
   it("denies confidential tables (costs, sales) and the sales view to staff", async () => {
-    for (const t of ["invoice_lines", "invoices", "suppliers", "sales", "sale_items", "unloading_events", "auth_pin_attempts", "cron_runs"]) {
+    for (const t of [
+      "invoice_lines", "invoices", "suppliers", "sales", "sale_items", "unloading_events", "auth_pin_attempts", "cron_runs",
+      "stock_counts", "stock_levels", "product_prices", "till_events", "shop_closings", "scale_bookings", "scale_reports", "scale_report_rows",
+    ]) {
       await expectPgError(
         asRole(db(), "authenticated", STAFF, (tx) => tx.query(`select * from public.${t}`)),
         new RegExp(`permission denied for table ${t}`),

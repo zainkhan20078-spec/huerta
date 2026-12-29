@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { GramsSchema, InventoryRowSchema, ProductSchema, ShopIdSchema, StockTransferSchema, UuidSchema } from "@/lib/contracts";
+import { GramsSchema, InventoryRowSchema, ProductSchema, ShopIdSchema, StockTransferSchema, UnitInventoryRowSchema, UuidSchema } from "@/lib/contracts";
 import { FeatureOverrideSchema } from "@/lib/features/resolve";
 import { DbInt } from "@/lib/supabase/values";
 
@@ -17,7 +17,7 @@ export const InventorySnapshotSchema = z.object({
   max_ledger_id: DbInt.nullable()
     .transform((id) => id ?? 0)
     .pipe(z.number().nonnegative()),
-  rows: z.array(InventoryRowSchema),
+  rows: z.array(z.union([InventoryRowSchema, UnitInventoryRowSchema])),
   features: z.object({ overrides: z.array(FeatureOverrideSchema) }).nullish().catch(null),
 });
 export type InventorySnapshot = z.infer<typeof InventorySnapshotSchema>;

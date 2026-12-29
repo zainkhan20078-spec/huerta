@@ -1,8 +1,9 @@
-import { CATEGORY_BRACKETS, SHOP_IDS, type AnalyzeCratePhotoResponse, type CategoryBracket } from "@/lib/contracts";
+import { CATEGORY_BRACKETS, SHOP_IDS, type AnalyzeCratePhotoResponse, type CategoryBracket, type IvaRate } from "@/lib/contracts";
 import { formatInt } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
-import { formatLongDayEs } from "@/lib/time";
-import { initPricing, pricingFromInputs, withCost, type PricingSource, type PricingState } from "./pricing";
+import { formatLongDayEs, madridToday } from "@/lib/time";
+import { initPricing, keptPrice, pricingFromInputs, withCost, withIva, type PricingSource, type PricingState } from "./pricing";
+import { draftRate } from "./rates";
 import type { CratesByShop, DraftLineDto, UnloadingEventDto } from "./types";
 
 /** Below this AI confidence the owner must confirm which invoice line the crates belong to. */
@@ -109,6 +110,7 @@ export interface LineChoice {
   score: number | null;
   /** Already published: its crates enter inventory as soon as they are unloaded. */
   published: boolean;
+  invoice_date: string;
 }
 
 function toChoice(line: DraftLineDto, score: number | null): LineChoice {
@@ -120,6 +122,7 @@ function toChoice(line: DraftLineDto, score: number | null): LineChoice {
     remaining: remainingCrates(line),
     score,
     published: line.status === "published",
+    invoice_date: line.invoice_date,
   };
 }
 
@@ -128,12 +131,23 @@ export function assignableDrafts(drafts: readonly DraftLineDto[]): DraftLineDto[
   return drafts.filter((d) => remainingCrates(d) > 0).sort(compareDrafts);
 }
 
-/** The AI match is used directly only when confident AND the line still has crates left. */
-export function autoMatchedLineId(analysis: AnalyzeCratePhotoResponse, drafts: readonly DraftLineDto[]): string | null {
+/** Published on an earlier day: what is unloaded on it enters the stock at once, so he taps it himself. */
+function ofAnotherDay(line: DraftLineDto, today: string): boolean {
+  return line.status === "published" && madridToday(new Date(line.published_at ?? line.created_at)) < today;
+}
+
+/** The AI match is used directly only when confident, the line has crates left and it is not one of another day. */
+export function autoMatchedLineId(analysis: AnalyzeCratePhotoResponse, drafts: readonly DraftLineDto[], today: string = madridToday()): string | null {
   const id = analysis.matched_invoice_line_id;
   if (id === null || analysis.confidence_score < AUTO_MATCH_MIN_CONFIDENCE) return null;
   const line = drafts.find((d) => d.invoice_line_id === id);
-  return line && remainingCrates(line) > 0 ? id : null;
+  return line && remainingCrates(line) > 0 && !ofAnotherDay(line, today) ? id : null;
+}
+
+/** "factura de hoy", "factura del 19 de diciembre" */
+export function invoiceDayWords(invoiceDate: string, today: string = madridToday()): string {
+  const long = formatLongDayEs(invoiceDate);
+  return invoiceDate === today ? "factura de hoy" : `factura del ${long.slice(long.indexOf(" ") + 1)}`;
 }
 
 /** AI candidates (best first) resolved against the *current* drafts (fresher remaining counts). */
@@ -168,7 +182,8 @@ export function pickLineNotice(analysis: AnalyzeCratePhotoResponse, drafts: read
   if (analysis.matched_invoice_line_id === null || analysis.confidence_score < AUTO_MATCH_MIN_CONFIDENCE) {
     return "En la foto no queda claro qué producto es. Elígelo en la factura.";
   }
-  if (autoMatchedLineId(analysis, drafts) !== null) return "Elige el producto de la factura.";
+  const matched = drafts.find((d) => d.invoice_line_id === analysis.matched_invoice_line_id);
+  if (matched && remainingCrates(matched) > 0) return "Elige el producto de la factura.";
   return "Esa línea ya no tiene cajas pendientes. Elige otra.";
 }
 
@@ -199,6 +214,16 @@ export interface DraftEdit {
   source: PricingSource;
   isPromo: boolean;
   updatedAt: number;
+  /** The rate he tapped. Left out = not asked or not answered; edits stored before it stay valid. */
+  iva?: IvaRate;
+  /** The price the shops had when it was saved (null = none). Left out in edits stored before. */
+  shopPrice?: number | null;
+  /** Only OFERTA or a rate was tapped: the price is still the proposed one. */
+  untouched?: boolean;
+  /** OFERTA was tapped. */
+  offerSet?: boolean;
+  /** Publishing skipped the line because the price had changed: the shops' price stands until he types one. */
+  followShop?: boolean;
 }
 
 export interface ResolvedDraft {
@@ -206,25 +231,56 @@ export interface ResolvedDraft {
   pricing: PricingState;
   isPromo: boolean;
   edited: boolean;
+  /** He has tapped a rate for this line: nothing more to ask about it. */
+  rateAnswered: boolean;
 }
 
 /**
  * Server row + optional local edit. An edit always wins over server values; if the
- * server cost changed since the edit, the owner's driving field is kept (withCost).
+ * server cost or rate changed since the edit, the owner's driving field is kept.
+ *
+ * `keepPrice` (switch keep_price, DECISIONS 40 and 53): a product on sale starts at the price it has,
+ * with its OFERTA mark, and the margin follows. A new product, and every one with the switch off,
+ * starts at cost + 35 %. What was typed into "Añadir a mano" is his own price.
  */
-export function resolveDraft(line: DraftLineDto, edit: DraftEdit | undefined): ResolvedDraft {
-  if (!edit) {
-    return {
-      line,
-      pricing: initPricing(line.cost_per_kg, { markup: line.markup_percent, price: line.final_retail_price_per_kg }),
-      isPromo: line.is_promo,
-      edited: false,
-    };
+export function resolveDraft(line: DraftLineDto, edit: DraftEdit | undefined, keepPrice: boolean): ResolvedDraft {
+  const iva = edit?.iva ?? draftRate(line);
+  const shop = shopPriceOf(line);
+  if (edit?.followShop && shop !== null) {
+    return { line, pricing: keptPrice(line.cost_per_kg, iva, shop), isPromo: edit.isPromo, edited: true, rateAnswered: edit.iva !== undefined };
   }
-  const restored = pricingFromInputs(edit.cost, edit.markupInput, edit.priceInput, edit.source);
-  return { line, pricing: withCost(restored, line.cost_per_kg), isPromo: edit.isPromo, edited: true };
+  if (edit) {
+    // A price saved against another shop price is stale: publishing it would undo the newer one.
+    const stale = edit.shopPrice !== undefined && edit.source === "price" && edit.shopPrice !== shopPriceOf(line);
+    if (edit.untouched || stale) {
+      const fresh = resolveDraft(line, undefined, keepPrice);
+      const pricing = withIva(fresh.pricing, iva);
+      return { line, pricing, isPromo: edit.offerSet ? edit.isPromo : fresh.isPromo, edited: true, rateAnswered: edit.iva !== undefined };
+    }
+    const restored = pricingFromInputs(edit.cost, iva, edit.markupInput, edit.priceInput, edit.source);
+    return { line, pricing: withCost(restored, line.cost_per_kg), isPromo: edit.isPromo, edited: true, rateAnswered: edit.iva !== undefined };
+  }
+  if (line.invoice_source === "manual") {
+    return { line, pricing: initPricing(line.cost_per_kg, iva, { markup: line.markup_percent, price: line.final_retail_price_per_kg }), isPromo: line.is_promo, edited: false, rateAnswered: false };
+  }
+  if (keepPrice && line.product_is_active && line.product_current_price_per_kg > 0) {
+    return { line, pricing: keptPrice(line.cost_per_kg, iva, line.product_current_price_per_kg), isPromo: line.product_is_promo, edited: false, rateAnswered: false };
+  }
+  // The price stored with a scanned line was worked out when it was read: the markup is what counts.
+  return { line, pricing: initPricing(line.cost_per_kg, iva, { markup: line.markup_percent }), isPromo: line.is_promo, edited: false, rateAnswered: false };
 }
 
-export function toDraftEdit(pricing: PricingState, isPromo: boolean, updatedAt: number): DraftEdit {
-  return { cost: pricing.cost, markupInput: pricing.markupInput, priceInput: pricing.priceInput, source: pricing.source, isPromo, updatedAt };
+/** The price the shops have for the line's product; null = none. */
+export function shopPriceOf(line: Pick<DraftLineDto, "product_is_active" | "product_current_price_per_kg">): number | null {
+  return line.product_is_active && line.product_current_price_per_kg > 0 ? line.product_current_price_per_kg : null;
+}
+
+export function toDraftEdit(
+  pricing: PricingState,
+  isPromo: boolean,
+  updatedAt: number,
+  iva?: IvaRate,
+  saw: Pick<DraftEdit, "shopPrice" | "untouched" | "offerSet"> = {},
+): DraftEdit {
+  return { cost: pricing.cost, markupInput: pricing.markupInput, priceInput: pricing.priceInput, source: pricing.source, isPromo, updatedAt, ...(iva === undefined ? {} : { iva }), ...saw };
 }

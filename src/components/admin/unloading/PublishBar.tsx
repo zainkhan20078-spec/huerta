@@ -1,6 +1,6 @@
 import { CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/Button";
-import type { PublishSummary } from "@/lib/admin/publish-summary";
+import { blockedSentence, type PublishSummary } from "@/lib/admin/publish-summary";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
 
 /**
@@ -18,7 +18,7 @@ export function PublishBar({ summary, onOpen }: { summary: PublishSummary; onOpe
         </Button>
         {blocked > 0 ? (
           <p role="alert" className="num font-semibold text-alert-ink">
-            {formatCount(blocked, { one: "producto tiene", other: "productos tienen" })} un precio no válido.
+            {blockedSentence(summary.blocked)}
           </p>
         ) : (
           <p className="num text-ink-muted">

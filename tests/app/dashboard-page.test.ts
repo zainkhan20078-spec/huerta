@@ -1,7 +1,6 @@
 import { renderToReadableStream } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DashboardDto, TransferDto } from "@/lib/admin/types";
-import { buildDashboardDays } from "@/lib/admin/dashboard";
+import { buildDashboardDays, type DashboardDto, type TransferDto } from "@/lib/admin/dashboard";
 import { normalizeShops } from "@/lib/shops";
 import { asOwner, resetRequest } from "../support/session";
 
@@ -22,7 +21,7 @@ vi.mock("@/lib/supabase/server", () => ({
     from: () => ({ select: async () => ({ data: h.off.map((key) => ({ key, shop_id: null, enabled: false, baseline: false })), error: null }) }),
   }),
 }));
-vi.mock("@/lib/admin/queries", () => ({ loadTransfers: h.transfers, loadDashboard: h.dashboard }));
+vi.mock("@/lib/admin/dashboard-data", () => ({ loadTransfers: h.transfers, loadDashboard: h.dashboard }));
 vi.mock("@/app/admin/actions", () => ({ approveTransfer: vi.fn(), rejectTransfer: vi.fn() }));
 vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }) }));
 

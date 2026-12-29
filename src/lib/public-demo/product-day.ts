@@ -1,3 +1,4 @@
+import type { IvaRate } from "../contracts";
 import { addDays, weekdayOf } from "../time";
 
 /**
@@ -22,6 +23,8 @@ export interface DemoProduct {
   crateGrams: number;
   /** Invoice cost €/kg, before tax. */
   cost: number;
+  /** Its IVA rate. */
+  iva: IvaRate;
   dailyGrams: number;
   basketGrams: number;
   isPromo: boolean;

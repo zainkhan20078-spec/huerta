@@ -56,7 +56,7 @@ describe("feature registry", () => {
 
   it("locks PIN access, the stock ledger, saving and syncing sales, and the menu itself", () => {
     const locked = FEATURE_KEYS.filter((k) => FEATURES[k].locked !== undefined);
-    expect(locked.sort()).toEqual(["feature_menu", "pin_access", "sales_sync", "stock_ledger"]);
+    expect(locked.sort()).toEqual(["feature_menu", "pin_access", "product_tax", "sales_sync", "stock_ledger"]);
     for (const key of locked) {
       expect(FEATURES[key].locked).toMatch(/^Sin /);
       expect(FEATURES[key].defaultOn).toBe(true);

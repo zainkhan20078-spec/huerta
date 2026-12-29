@@ -44,9 +44,9 @@ const KG = fixed(3);
 const EUR = fixed(2);
 const INT = fixed(0);
 
-/** A quantity in the figures of its unit: grams as "12,345" (kg). State the unit in a header or column. */
+/** A quantity in the figures of its unit: grams as "12,345" (kg), units as "36". State the unit in a header or column. */
 export function csvQuantity({ amount, unit }: Quantity): CsvNumber {
-  const formats = { g: () => KG.format(amount / 1000 + 0) };
+  const formats = { g: () => KG.format(amount / 1000 + 0), unit: () => INT.format(amount + 0) };
   return { number: formats[unit]() };
 }
 

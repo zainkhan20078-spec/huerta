@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { lineTotal, MAX_COST_PER_KG, MAX_MARKUP_PERCENT, MAX_PRICE_PER_KG, MIN_MARKUP_PERCENT } from "./money";
+import { MAX_COST_PER_KG, MAX_MARKUP_PERCENT, MAX_PRICE_PER_KG, MIN_MARKUP_PERCENT } from "./money";
+import { saleItemTotal } from "./pos/sale-items";
 import { DbInt, DbNum } from "./supabase/values";
 
 /**
@@ -28,9 +29,31 @@ export function isShopId(n: unknown): n is ShopId {
   return typeof n === "number" && (SHOP_IDS as readonly number[]).includes(n);
 }
 
+/** The categories of weighed goods: what a screen offers unless it also handles goods sold by unit. */
 export const CATEGORY_BRACKETS = ["Fruta", "Verdura", "Hortaliza", "Frutos Secos", "Otros"] as const;
-export type CategoryBracket = (typeof CATEGORY_BRACKETS)[number];
-export const CategoryBracketSchema = z.enum(CATEGORY_BRACKETS);
+/** Every category of the database. "Envasados" holds the packaged goods, sold by unit. */
+export const ALL_CATEGORY_BRACKETS = [...CATEGORY_BRACKETS, "Envasados"] as const;
+export type CategoryBracket = (typeof ALL_CATEGORY_BRACKETS)[number];
+export const CategoryBracketSchema = z.enum(ALL_CATEGORY_BRACKETS);
+
+/** weight: integer grams and €/kg. unit: whole units, cases of units_per_case and € per unit. Never both. */
+export const SoldBySchema = z.enum(["weight", "unit"]);
+export type SoldBy = z.infer<typeof SoldBySchema>;
+
+/** IVA of a product or an invoice line, in %. The recargo that goes with it is in src/lib/money.ts. */
+export const IVA_RATES = [4, 10, 21] as const;
+export type IvaRate = (typeof IVA_RATES)[number];
+export const IvaRateSchema = z.union([z.literal(4), z.literal(10), z.literal(21)]);
+
+/**
+ * The rate of a line that is sent to the database. The key left out = this screen does not ask about rates, and the
+ * product keeps its own. null = it asked, and nobody has said: a new product that is not fruit, vegetables or greens
+ * then has no rate, and publish_invoice_lines skips it (IVA_MISSING) until somebody does.
+ */
+const AskedIvaSchema = IvaRateSchema.nullable().optional();
+
+/** What the paper says, whatever it is ("5 %"): kept beside the rate to ask about it. */
+export const PrintedIvaSchema = z.number().min(0).max(99.9).nullable().optional();
 
 /** Categories the AI invoice parser may emit (per spec). Subset of CATEGORY_BRACKETS. */
 export const AI_CATEGORY_BRACKETS = ["Fruta", "Verdura", "Hortaliza", "Otros"] as const;
@@ -45,7 +68,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   bizum: "Bizum",
 };
 
-export const MOVEMENT_TYPES = ["unloading", "sale", "transfer_in", "transfer_out", "spoilage"] as const;
+export const MOVEMENT_TYPES = ["unloading", "sale", "transfer_in", "transfer_out", "spoilage", "count"] as const;
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 
 export const TRANSFER_STATUSES = ["pending", "approved", "rejected"] as const;
@@ -80,6 +103,25 @@ export const MarkupPercentSchema = z
   .refine((n) => Math.abs(Math.round(n * 100) - n * 100) < 1e-6, { message: "max 2 decimals" });
 
 export const CratesSchema = z.number().int().min(0).max(10_000);
+
+/** Whole units on one line: 1..1000, as record_sale and record_spoilage accept. */
+export const UnitsSchema = z.number().int().min(1).max(1000);
+
+/** An amount of money: 0..99 999.99 € with at most 2 decimals. */
+export const EurSchema = z
+  .number()
+  .min(0)
+  .max(99_999.99)
+  .refine((n) => Math.abs(Math.round(n * 100) - n * 100) < 1e-6, { message: "max 2 decimals" });
+
+/**
+ * An amount somebody was asked for. A number, or null for "No lo sé". Leaving the key out is
+ * an error: a figure nobody gave is never zero.
+ */
+export const AnsweredEurSchema = EurSchema.nullable();
+
+/** "offer_units por offer_price": groups of N at that price, the rest at the unit price. Both or neither. */
+const OfferFields = { offer_units: z.number().int().min(2).max(100).optional(), offer_price: EurSchema.optional() };
 
 /** Most crates one till may ask for in a single transfer request. */
 export const MAX_CRATES_PER_TRANSFER = 50;
@@ -119,12 +161,22 @@ export type ActionResult<T> = { ok: true; data: T } | { ok: false; error: { code
 // POS: sales (POST /api/pos/sales -> rpc record_sale)
 // ---------------------------------------------------------------------------
 
-export const SaleItemInputSchema = z.object({
+/** What every till has sent since the first release. */
+export const WeighedSaleItemSchema = z.object({
   product_id: UuidSchema,
   grams_sold: GramsSchema,
   /** €/kg shown on the POS when the item was weighed (snapshot). */
   price_per_kg: PricePerKgSchema,
 });
+export type WeighedSaleItem = z.infer<typeof WeighedSaleItemSchema>;
+
+/** Packaged goods. The offer travels with the ticket, so a later change never touches what was charged. */
+export const UnitSaleItemSchema = z
+  .object({ product_id: UuidSchema, units_sold: UnitsSchema, unit_price: PricePerKgSchema, ...OfferFields })
+  .refine((i) => (i.offer_units === undefined) === (i.offer_price === undefined), { message: "an offer needs units and price" });
+export type UnitSaleItem = z.infer<typeof UnitSaleItemSchema>;
+
+export const SaleItemInputSchema = z.union([WeighedSaleItemSchema, UnitSaleItemSchema]);
 export type SaleItemInput = z.infer<typeof SaleItemInputSchema>;
 
 export const RecordSaleRequestSchema = z.object({
@@ -135,6 +187,8 @@ export const RecordSaleRequestSchema = z.object({
   items: z.array(SaleItemInputSchema).min(1).max(200),
   /** ISO timestamp of the moment "Cobrar" was tapped (device clock). */
   sold_at: z.iso.datetime({ offset: true }),
+  /** The device clock at this attempt: added when sending, never stored (src/lib/closing/clock.ts). */
+  sent_at: z.iso.datetime({ offset: true }).optional(),
   device_id: z.string().trim().min(1).max(64).optional(),
 });
 export type RecordSaleRequest = z.infer<typeof RecordSaleRequestSchema>;
@@ -143,7 +197,7 @@ export type RecordSaleRequest = z.infer<typeof RecordSaleRequestSchema>;
  * A sale being made now: it has an amount. Apart from RecordSaleRequestSchema, which also reads the
  * sales already stored on a tablet: one of those must stay in view, to be refused and discarded.
  */
-export const NewSaleSchema = RecordSaleRequestSchema.refine((sale) => sale.items.some((item) => lineTotal(item.grams_sold, item.price_per_kg) > 0), {
+export const NewSaleSchema = RecordSaleRequestSchema.refine((sale) => sale.items.some((item) => saleItemTotal(item) > 0), {
   message: "La venta no puede ser de 0,00 €",
   path: ["items"],
 });
@@ -212,16 +266,47 @@ export const ProductSchema = z.object({
   is_promo: z.boolean(),
   is_active: z.boolean(),
   updated_at: z.string(),
+  /** Absent = "weight": the price is current_retail_price_per_kg and none of the fields below apply. */
+  sold_by: SoldBySchema.optional(),
+  units_per_case: z.number().int().nullish(),
+  /** € per unit; current_retail_price_per_kg is then 0 and must not be shown. */
+  unit_price: DbNum.nullish(),
+  offer_units: z.number().int().nullish(),
+  offer_price: DbNum.nullish(),
 });
 export type Product = z.infer<typeof ProductSchema>;
+
+/**
+ * Only on a row whose stock is not current (a day without sales per product has passed):
+ * `count` = show the last count and its date, `none` = show nothing. remaining_* is then "at most
+ * this" and is never shown. shownStock() in src/lib/stock.ts turns a row into what a person sees.
+ */
+const StockBasisFields = {
+  basis: z.enum(["count", "none"]).optional(),
+  counted_at: z.string().optional(),
+  counted_grams: DbInt.optional(),
+  counted_units: DbInt.optional(),
+  /** Something was delivered or transferred in after that count. */
+  arrived_since: z.boolean().optional(),
+};
 
 export const InventoryRowSchema = z.object({
   shop_id: ShopIdSchema,
   product_id: UuidSchema,
   remaining_grams: DbInt,
   remaining_crates: DbNum,
+  ...StockBasisFields,
 });
 export type InventoryRow = z.infer<typeof InventoryRowSchema>;
+
+/** The row of a product sold by unit. */
+export const UnitInventoryRowSchema = z.object({
+  shop_id: ShopIdSchema,
+  product_id: UuidSchema,
+  remaining_units: DbInt,
+  ...StockBasisFields,
+});
+export type UnitInventoryRow = z.infer<typeof UnitInventoryRowSchema>;
 
 // ---------------------------------------------------------------------------
 // AI: POST /api/ai/parse-invoices
@@ -239,6 +324,8 @@ export const ParsedInvoiceLineSchema = z.object({
   cost_per_kg: z.number(),
   /** 35 % markup on the cost with IVA + recargo (applyMarkup); cost_per_kg stays as printed. */
   suggested_retail_price: z.number(),
+  iva_percent: AskedIvaSchema,
+  iva_printed: PrintedIvaSchema,
 });
 export type ParsedInvoiceLine = z.infer<typeof ParsedInvoiceLineSchema>;
 
@@ -315,6 +402,13 @@ export const PublishItemSchema = z.object({
   markup_percent: MarkupPercentSchema,
   final_retail_price_per_kg: PricePerKgSchema,
   is_promo: z.boolean(),
+  /** The rate chosen on the card; the product has it from then on. Left out = the line's own. */
+  iva_percent: IvaRateSchema.optional(),
+  /**
+   * The product's price on the screen when he decided; null = it had none. If it is another by now the line stays a
+   * draft (PRICE_CHANGED). Left out = not compared.
+   */
+  price_was: PricePerKgSchema.nullable().optional(),
 });
 export const PublishDraftsInputSchema = z.object({
   items: z.array(PublishItemSchema).min(1).max(500),
@@ -333,5 +427,6 @@ export const ManualItemInputSchema = z.object({
   final_retail_price_per_kg: PricePerKgSchema,
   is_promo: z.boolean(),
   supplier_name: z.string().trim().max(120).nullable(),
+  iva_percent: AskedIvaSchema,
 });
 export type ManualItemInput = z.infer<typeof ManualItemInputSchema>;

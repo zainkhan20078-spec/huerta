@@ -5,6 +5,7 @@ import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { applyLedgerToCatalog, catalogFromSnapshot, stockGrams, type CatalogState } from "@/lib/pos/catalog";
 import type { DemoShop } from "@/lib/public-demo/engine";
 import { HISTORY_DAYS } from "@/lib/public-demo/trade";
+import { VISITOR_RPCS } from "@/lib/public-demo/visitor";
 import { Browser, closeAll, NOON, open, read, sql } from "./harness";
 
 afterAll(closeAll);
@@ -17,7 +18,7 @@ describe("the invented week", () => {
       `select
          (select count(*) from sales s where total_amount <> (select sum(line_total) from sale_items i where i.sale_id = s.id))::int as totals,
          (select count(*) from sale_items where line_total <> round(grams_sold * price_per_kg_snapshot / 1000, 2))::int as lines,
-         (select count(*) from sale_items i join demo.products d using (product_id) where i.cost_per_kg_snapshot <> private.true_cost_per_kg(d.cost))::int as costs,
+         (select count(*) from sale_items i join demo.products d using (product_id) where i.cost_per_kg_snapshot <> private.true_cost(d.cost, d.iva))::int as costs,
          (select count(*) from sale_items i full join (select * from inventory_ledger where movement_type = 'sale') l on l.reference_id = i.id
            where i.id is null or l.id is null or l.grams_delta <> -i.grams_sold or l.created_at <> i.created_at)::int as ledger_of_sales,
          (select count(*) from invoice_lines l where status = 'published' and crates_unloaded <> (select sum(confirmed_crates) from unloading_events e where e.invoice_line_id = l.id))::int as crates,
@@ -27,6 +28,8 @@ describe("the invented week", () => {
          (select count(*) from sales where created_at > '2027-01-23T11:30:00Z')::int as future`,
     );
     expect(broken).toEqual({ totals: 0, lines: 0, costs: 0, ledger_of_sales: 0, crates: 0, deliveries: 0, transfers: 0, future: 0 });
+    // The stock kept beside the ledger, which its own trigger did not see being loaded.
+    expect(await sql(shop, "select * from private.stock_levels_check()")).toEqual([]);
   });
 
   it("follows the weekday and the real holidays, and has something to look at every day", async () => {
@@ -175,6 +178,14 @@ describe("visitors", () => {
     expect(ana.cookie).toBe(cookie);
   });
 
+  it("keep whatever the app can change: every function that writes is one of theirs", async () => {
+    const shop = await open();
+    const writing = await sql<{ name: string }>(shop, "select distinct p.proname as name from pg_proc p where p.pronamespace = 'public'::regnamespace and p.provolatile = 'v' and p.prorettype <> 'trigger'::regtype order by 1");
+    // They write nothing a visitor should see again: sign-in, the scheduled messages, the bot. The two snapshots only lock.
+    const others = ["begin_pin_attempt", "claim_webhook_event", "finish_cron_run", "inventory_snapshot", "mark_pin_attempt_succeeded", "till_snapshot", "try_start_cron_run"];
+    expect(writing.map((f) => f.name)).toEqual([...VISITOR_RPCS, ...others].sort());
+  });
+
   it("lose any other write at once", async () => {
     const [shop, ana] = [await open(), new Browser()];
     await read(ana.client(shop).from("products").update({ name: "Oops" }).eq("name", "Naranja").select("id"));
@@ -312,7 +323,9 @@ describe("visitors", () => {
     expect(await tickets(ana, one, -60, 0)).toEqual(await tickets(luis, one, -60, 0)); // what was sold before stays
     // The goods those customers would have taken are still there, in every shop's books.
     const stock = async (browser: Browser) => (await read<Snapshot>(browser.client(two).rpc("inventory_snapshot"))).rows.filter((r) => r.shop_id === 3).reduce((sum, r) => sum + r.remaining_grams, 0);
-    expect(await stock(ana)).toBeGreaterThan(await stock(luis));
+    expect(await stock(luis)).toBeLessThan(await stock(ana));
+    // Her copy is the one open now: the stock kept beside her ledger is what its rows add up to.
+    expect(await sql(two, "select * from private.stock_levels_check()")).toEqual([]);
 
     // A sale her tablet kept while it was offline still counts, and the customers come back with the till.
     const [product] = await read<{ id: string }[]>(ana.client(two).from("products").select("id").eq("is_active", true).limit(1));
