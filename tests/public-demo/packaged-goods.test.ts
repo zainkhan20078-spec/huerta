@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { applyMarkup, offerSaves, trueCost } from "@/lib/money";
 import { PriceBookSchema } from "@/lib/price-book";
-import { PACKAGED_COLUMNS, PACKAGED_GOODS, packagedGoodsRows } from "@/lib/public-demo/packaged-goods";
+import { PACKAGED_COLUMNS, PACKAGED_GOODS, packagedGoodsRows, packagedPicture } from "@/lib/public-demo/packaged-goods";
 import { createTestDb, recordSale, rows, setTills, value } from "../sql/helpers";
 
 /** Rows for a later release: they fit the database, and nothing of the demo loads them yet. */
@@ -36,6 +36,10 @@ it("no price is under its cost, no offer saves nothing, and none is sold under i
     expect([g.name, g.price / 100 > cost, applyMarkup(g.cost / 100, 0, g.iva) < g.price / 100]).toEqual([g.name, true, true]);
     if (g.offer) expect([g.name, offerSaves(g.price / 100, { units: g.offer.units, price: g.offer.price / 100 }), g.offer.price / 100 > g.offer.units * cost]).toEqual([g.name, true, true]);
   }
+});
+
+it("has a picture for every one of them", () => {
+  for (const g of PACKAGED_GOODS) expect(existsSync(`public${packagedPicture(g.name)}`), g.name).toBe(true);
 });
 
 it("nobody sees them: the demo's engine does not know the file", () => {

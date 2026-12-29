@@ -3,8 +3,9 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
+import type { Product } from "@/lib/contracts";
 import { useFeature } from "@/lib/features/client";
-import { SALE_TABS, type SaleTab } from "./sale-tabs";
+import { saleTabsFor, type SaleTab } from "./sale-tabs";
 
 const ARROWS: Partial<Record<string, 1 | -1>> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
@@ -13,6 +14,10 @@ const PART =
 
 /** How far the last tab reaches over the places left empty in the two-row layout. */
 const LAST_SPAN: Partial<Record<number, string>> = { 1: "@max-[46rem]:col-span-2", 2: "@max-[46rem]:col-span-3" };
+/** Nine places stand five over four, on twenty columns; the same for the last tab there. */
+const OF_FIVE = "@max-[46rem]:col-span-4";
+const OF_FOUR = "@max-[46rem]:col-span-5";
+const LAST_SPAN_OF_NINE: Partial<Record<number, string>> = { 0: OF_FOUR, 1: "@max-[46rem]:col-span-10" };
 
 /** A letter or "A–Z": a square key of at least 64 px. */
 const LETTER_KEY =
@@ -25,8 +30,10 @@ const LETTER_KEY =
  * opens the letters it has; without it the last tab fills the row. In a low window: one row that
  * scrolls sideways, after whatever `lead` puts before it.
  */
-export function SaleTabBar({ value, onChange, letters, onJump, lead }: {
+export function SaleTabBar({ value, products, onChange, letters, onJump, lead }: {
   value: SaleTab;
+  /** The catalogue: with packaged goods in it there is a tab for them. */
+  products: readonly Product[];
   onChange: (tab: SaleTab) => void;
   /** The letters of a long list, null for a short one (its place stays); leave out for no jump at all. */
   letters?: readonly string[] | null;
@@ -37,9 +44,11 @@ export function SaleTabBar({ value, onChange, letters, onJump, lead }: {
   const [choosing, setChoosing] = useState(false);
   const group = useRef<HTMLDivElement>(null);
   const offers = useFeature("offers");
-  const tabs = SALE_TABS.filter((t) => offers || t.value !== "Ofertas");
-  // Two rows of four: the places after the tabs, one of them taken by "A–Z" when it shows.
-  const spare = 8 - tabs.length - (letters ? 1 : 0);
+  const tabs = saleTabsFor(products, offers);
+  // Two rows of four hold eight places, "A–Z" one of them; one more and they stand five over four.
+  const nine = tabs.length + (letters === undefined ? 0 : 1) > 8;
+  // The places after the tabs, one of them taken by "A–Z" when it shows.
+  const spare = (nine ? 9 : 8) - tabs.length - (letters ? 1 : 0);
 
   // The ARIA radio group pattern: one tab stop, arrows move and choose.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -61,7 +70,7 @@ export function SaleTabBar({ value, onChange, letters, onJump, lead }: {
           role="radiogroup"
           aria-label="Categoría"
           onKeyDown={onKeyDown}
-          className="grid grid-cols-4 gap-px overflow-hidden rounded-key border border-line bg-line @[46rem]:flex @[46rem]:min-w-0 @[46rem]:flex-1 low:flex low:shrink-0"
+          className={cn("grid gap-px overflow-hidden rounded-key border border-line bg-line @[46rem]:flex @[46rem]:min-w-0 @[46rem]:flex-1 low:flex low:shrink-0", nine ? "grid-cols-20" : "grid-cols-4")}
         >
           {tabs.map((t, i) => {
             const selected = t.value === value;
@@ -73,14 +82,14 @@ export function SaleTabBar({ value, onChange, letters, onJump, lead }: {
                 aria-checked={selected}
                 tabIndex={selected ? 0 : -1}
                 onClick={() => onChange(t.value)}
-                className={cn(PART, i === tabs.length - 1 && LAST_SPAN[spare], selected ? "bg-ink text-white focus-visible:outline-white" : "bg-surface text-ink active:bg-canvas")}
+                className={cn(PART, nine && (i < 5 ? OF_FIVE : OF_FOUR), i === tabs.length - 1 && (nine ? LAST_SPAN_OF_NINE : LAST_SPAN)[spare], selected ? "bg-ink text-white focus-visible:outline-white" : "bg-surface text-ink active:bg-canvas")}
               >
                 {t.label}
               </button>
             );
           })}
           {/* The eighth place lies under the "A–Z" key. */}
-          {letters && <span aria-hidden className="bg-surface @[46rem]:hidden low:hidden" />}
+          {letters && <span aria-hidden className={cn("bg-surface @[46rem]:hidden low:hidden", nine && "col-span-5")} />}
         </div>
         {letters !== undefined && (
           <button

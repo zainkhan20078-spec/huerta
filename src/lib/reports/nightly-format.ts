@@ -174,9 +174,12 @@ export function formatNightlyReport(report: NightlyReport, { locale, style }: Fo
   parts.push(k.bold(L.products));
   for (const p of report.products) {
     // A shop without sales by product is in no product block: "Por tienda" says it below.
-    const rows: string[][] = p.by_shop.filter((s) => !unknown.has(s.shop_id)).map((s) => [shopName(report.shops, s.shop_id), fmtKg(s.grams_sold, locale), fmtEur(s.revenue, locale)]);
-    if (known.length > 0) rows.push([combinedLabel, fmtKg(p.total_grams, locale), fmtEur(p.total_revenue, locale)]);
-    rows.push(
+    // Goods sold by unit are said in units; the stock of the view is in grams, so there is no "unsold" line for them.
+    const byUnit = p.total_units !== undefined;
+    const units = (n: number) => `${fmtInt(n, locale)} ${locale === "es" ? (n === 1 ? "ud" : "uds") : n === 1 ? "unit" : "units"}`;
+    const rows: string[][] = p.by_shop.filter((s) => !unknown.has(s.shop_id)).map((s) => [shopName(report.shops, s.shop_id), byUnit ? units(s.units_sold ?? 0) : fmtKg(s.grams_sold, locale), fmtEur(s.revenue, locale)]);
+    if (known.length > 0) rows.push([combinedLabel, byUnit ? units(p.total_units ?? 0) : fmtKg(p.total_grams, locale), fmtEur(p.total_revenue, locale)]);
+    if (!byUnit) rows.push(
       p.stock_grams === null
         ? [L.unsold, L.marginUnknown, ""]
         : [

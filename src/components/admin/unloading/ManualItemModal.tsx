@@ -1,7 +1,8 @@
 "use client";
 
 import { PackagePlus } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { ManualUnitModal } from "./ManualUnitModal";
 import { createManualItem } from "@/app/admin/unloading/actions";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { Button } from "@/components/ui/Button";
@@ -38,8 +39,32 @@ const CATEGORY_OPTIONS = CATEGORY_BRACKETS.map((c) => ({ value: c, label: catego
 const CATEGORY_LAYOUT =
   "sm:*:px-2 max-sm:grid max-sm:grid-cols-6 max-sm:overflow-hidden max-sm:*:col-span-2 max-sm:*:rounded-none! max-sm:*:px-1 max-sm:*:nth-3:border-r-0 max-sm:*:nth-[n+4]:col-span-3 max-sm:*:nth-[n+4]:border-t max-sm:*:nth-[n+4]:border-line";
 
-/** "Añadir a mano": product, cost, weight, retail price and shop crate split without AI or factura. */
-export function ManualItemModal({ shops, products, onClose, onDone }: ManualItemModalProps) {
+type SoldByChoice = "weight" | "unit";
+const SOLD_BY_OPTIONS: Array<{ value: SoldByChoice; label: string }> = [
+  { value: "weight", label: "Por peso" },
+  { value: "unit", label: "Por unidades" },
+];
+
+/** "Se vende": asked only while packaged goods are used. */
+function SoldByChooser({ value, onChange }: { value: SoldByChoice; onChange: (next: SoldByChoice) => void }) {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-sm font-semibold text-ink-muted">Se vende</legend>
+      <SegmentedControl<SoldByChoice> label="Se vende" fullWidth value={value} onChange={onChange} options={SOLD_BY_OPTIONS} />
+    </fieldset>
+  );
+}
+
+/** "Añadir a mano": by weight as ever, or by the unit where packaged goods are used. */
+export function ManualItemModal(props: ManualItemModalProps) {
+  const packaged = useFeature("packaged_goods");
+  const [soldBy, setSoldBy] = useState<SoldByChoice>("weight");
+  const chooser = packaged ? <SoldByChooser value={soldBy} onChange={setSoldBy} /> : null;
+  return soldBy === "unit" && packaged ? <ManualUnitModal {...props} chooser={chooser} /> : <WeighedItemModal {...props} chooser={chooser} />;
+}
+
+/** Product, cost, weight, retail price and shop crate split without AI or factura. */
+function WeighedItemModal({ shops, products, onClose, onDone, chooser }: ManualItemModalProps & { chooser: ReactNode }) {
   const keepPrice = useFeature("keep_price");
   const [form, setForm] = useState<ManualItemForm>(initialManualItemForm);
   const [errors, setErrors] = useState<ManualItemFieldErrors>({});
@@ -104,6 +129,8 @@ export function ManualItemModal({ shops, products, onClose, onDone }: ManualItem
         }}
       >
         {create.error && <ErrorNotice title="No se ha podido añadir" error={create.error} signInHref={UNLOADING_SIGN_IN} />}
+
+        {chooser}
 
         <TextField
           id="manual-name"

@@ -43,7 +43,9 @@ export interface ProductReportLine {
   product_name: string;
   category_bracket: string;
   /** One entry per report shop (same order as NightlyReport.shops), zeros included. */
-  by_shop: Array<{ shop_id: number; grams_sold: number; revenue: number }>;
+  by_shop: Array<{ shop_id: number; grams_sold: number; revenue: number; units_sold?: number }>;
+  /** Set for a product sold by unit, whose grams are 0. */
+  total_units?: number;
   total_grams: number;
   total_revenue: number;
   /** Unsold stock of the shops whose stock is known (negative balances count as 0); null: none is. */
@@ -162,7 +164,8 @@ export function buildNightlyReport(inputs: NightlyInputs): NightlyReport {
     const stockGrams = counted.length === 0 ? null : (stock?.grams ?? 0);
     const by_shop = shops.map((s) => {
       const shopRows = rows.filter((r) => r.shop_id === s.id);
-      return { shop_id: s.id, grams_sold: shopRows.reduce((acc, r) => acc + r.grams_sold, 0), revenue: sumEur(shopRows.map((r) => r.revenue)) };
+      const units = shopRows.reduce((acc, r) => acc + (r.units_sold ?? 0), 0);
+      return { shop_id: s.id, grams_sold: shopRows.reduce((acc, r) => acc + r.grams_sold, 0), revenue: sumEur(shopRows.map((r) => r.revenue)), ...(rows.some((r) => r.units_sold !== undefined) && { units_sold: units }) };
     });
     return {
       product_id: productId,
@@ -174,6 +177,7 @@ export function buildNightlyReport(inputs: NightlyInputs): NightlyReport {
       stock_grams: stockGrams,
       stock_crates: stockGrams !== null && stock?.crateWeight ? gramsToCrates(stockGrams, stock.crateWeight) : null,
       stock_shops: counted,
+      ...(rows.some((r) => r.units_sold !== undefined) && { total_units: by_shop.reduce((acc, s) => acc + (s.units_sold ?? 0), 0) }),
     };
   });
   products.sort((a, b) => toCents(b.total_revenue) - toCents(a.total_revenue) || a.product_name.localeCompare(b.product_name, "es"));

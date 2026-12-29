@@ -2,7 +2,7 @@ import type { Part } from "@google/genai";
 import { z } from "zod";
 import { CrateAnalysisSchema } from "../ai/crate-analysis";
 import { AiError } from "../ai/errors";
-import { InvoiceExtractionSchema } from "../ai/invoice-extraction";
+import { InvoiceExtractionSchema, InvoiceUnitExtractionSchema } from "../ai/invoice-extraction";
 import { zodSummary } from "../log";
 import { demoCrateAnalysis, demoInvoiceExtraction } from "./ai-fixtures";
 
@@ -49,7 +49,7 @@ export function attachedBytes(parts: readonly Part[]): number {
 
 /** The canned answer for a factura scan or a crate photo; AiError for any other request. */
 export function demoStructuredOutput(request: DemoAiRequest): unknown {
-  if (request.zodSchema === InvoiceExtractionSchema) {
+  if (request.zodSchema === InvoiceExtractionSchema || request.zodSchema === InvoiceUnitExtractionSchema) {
     return demoInvoiceExtraction(attachedBytes(request.parts), promptList(request.parts, ExistingNamesSchema));
   }
   if (request.zodSchema === CrateAnalysisSchema) {

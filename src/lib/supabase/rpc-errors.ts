@@ -143,6 +143,7 @@ export const TransferShortfallSchema = z.object({
   crate_grams: z.number().int().positive(),
 });
 export type TransferShortfall = z.infer<typeof TransferShortfallSchema>;
+export type AnyTransferShortfall = TransferShortfall | z.infer<typeof UnitTransferShortfallSchema>;
 
 const CrateDetailSchema = z.object({ product: z.string(), crate_grams: z.number() });
 

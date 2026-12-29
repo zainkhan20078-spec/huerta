@@ -11,6 +11,8 @@ import { readRows } from "@/lib/supabase/read";
 import { callRpc, callRpcAllRows } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { loadShops } from "@/lib/supabase/shops";
+import { sumEur } from "@/lib/money";
+import { ProductDaysSchema } from "@/lib/shop-day";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
 import { PriceMismatchRowsSchema, type PriceMismatchRow } from "./price-mismatch";
 
@@ -84,7 +86,8 @@ export const CostedRowsSchema = z.array(z.object({ shop_id: DbInt, cost_known_re
 /** daily_spoilage(day): merma written off per shop × product, grams > 0. */
 const SpoilageRowsSchema = z.array(z.object({ shop_id: DbInt, product_id: DbId, product_name: z.string(), grams: DbInt }));
 
-export type NightlySalesRow = z.output<typeof SalesRowsSchema>[number];
+/** `units_sold`: a product sold by unit, whose grams are 0. */
+export type NightlySalesRow = z.output<typeof SalesRowsSchema>[number] & { units_sold?: number };
 export type NightlyDailyRow = z.output<typeof DailyRowsSchema>[number];
 export type CostedRow = z.output<typeof CostedRowsSchema>[number];
 export type NightlySpoilageRow = z.output<typeof SpoilageRowsSchema>[number];
@@ -212,6 +215,9 @@ export async function loadNightlyInputs(
     loadShops(client),
   ]);
 
+  // The rows above are of weighed goods. Money in the tickets beyond them is goods sold by unit: asked for only then.
+  const byUnit = sumEur(daily.map((d) => d.revenue)) > sumEur(sales.map((r) => r.revenue)) ? await loadUnitSales(client, date) : [];
+
   // The report shows unsold stock only for the products sold today.
   const soldIds = [...new Set(sales.map((r) => r.product_id))].sort();
   const [inventory, unknowns] = await Promise.all([
@@ -219,5 +225,25 @@ export async function loadNightlyInputs(
     loadUnknowns(client, date, shops, daily, soldIds, switches),
   ]);
 
-  return { date, shops, sales, inventory, daily, costed, spoilage: spoilage.filter((r) => r.grams > 0), priceMismatches, ...unknowns };
+  return { date, shops, sales: [...sales, ...byUnit], inventory, daily, costed, spoilage: spoilage.filter((r) => r.grams > 0), priceMismatches, ...unknowns };
+}
+
+/** What each shop sold by unit: its units, no grams. */
+async function loadUnitSales(client: ServiceClient, date: string): Promise<NightlySalesRow[]> {
+  const rows = await callRpc(client, "product_day_sales", { p_day: date }, ProductDaysSchema);
+  return rows
+    .filter((r) => r.sold_by === "unit")
+    .map((r) => ({
+      product_id: r.product_id,
+      product_name: r.product_name,
+      category_bracket: r.category_bracket,
+      shop_id: r.shop_id,
+      grams_sold: 0,
+      units_sold: r.units_sold ?? 0,
+      revenue: r.revenue,
+      cost_eur: r.cost_eur ?? 0,
+      gross_margin_eur: r.gross_margin_eur ?? 0,
+      lines_without_cost: r.lines_without_cost,
+      cost_known_revenue: r.cost_known_revenue ?? 0,
+    }));
 }

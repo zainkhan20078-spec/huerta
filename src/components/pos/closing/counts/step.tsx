@@ -29,7 +29,9 @@ import {
 } from "@/lib/closing/count-draft";
 import { useFeature } from "@/lib/features/client";
 import { draftKey, getBrowserDrafts } from "@/lib/offline/drafts";
+import { splitUnits } from "@/lib/closing/unit-count";
 import { randomUuid } from "@/lib/pos/device";
+import { soldByUnit } from "@/lib/pos/unit-stock";
 import { productsFor, type SaleTab } from "../../sale-tabs";
 import { useTill } from "../../till-context";
 import { AskPanel } from "../AskPanel";
@@ -37,6 +39,8 @@ import { closingStep, type ClosingStepProps } from "../closing-step";
 import { StepFrame } from "../frame";
 import { CountRow } from "./CountRow";
 import { MoreDialog } from "./MoreDialog";
+import { UnitCountRow, type UnitField } from "./UnitCountRow";
+import { UnitDialog } from "./UnitDialog";
 import { COUNTS_LABEL, SEND_AFTER_MS } from "./send";
 
 const AskedSchema = z.array(z.string());
@@ -56,13 +60,15 @@ interface Question {
   before: CountAnswer | undefined;
 }
 
-function CountsStep({ day, info, draft, saveDraft, submit, onDone, say, current }: ClosingStepProps<CountDraft>) {
+function CountsStep({ day, info, draft, saveDraft, submit, openStep, onDone, say, current }: ClosingStepProps<CountDraft>) {
   const { shop, products, clock, outbox, rowOf, sales } = useTill();
   const tillOn = useFeature("till");
   const [asked, saveAsked] = useDraft(shop.id, day.day, "counts-asked", AskedSchema);
   const [question, setQuestion] = useState<Question | null>(null);
   const [more, setMore] = useState<string | null>(null);
   const [picking, setPicking] = useState<SaleTab | null>(null);
+  const [typingUnits, setTypingUnits] = useState<{ id: string; field: UnitField } | null>(null);
+  const packaged = useFeature("packaged_goods") && products.some(soldByUnit);
 
   // The products stand as they stood when the step was opened: nothing moves under a finger when the next poll comes.
   const [pinned] = useState(() => countList(day, info, draft ?? emptyCountDraft, products));
@@ -105,17 +111,19 @@ function CountsStep({ day, info, draft, saveDraft, submit, onDone, say, current 
     return () => document.removeEventListener("visibilitychange", hidden);
   }, []);
 
-  const answer = (row: Row, grams: number, quarters: number | null) => {
+  /** `amount`: grams, or whole units of a product sold by unit. */
+  const answer = (row: Row, amount: number, quarters: number | null) => {
     // The step stays open over 06:00: what is tapped then belongs to no closing.
     if (!current || closingDayAt(clock.now()) !== day.day) return;
     // The same key again, also the second tap of a double tap.
-    if (row.chosen !== null && row.chosen.grams === grams && row.chosen.quarters === quarters) return;
+    const byUnit = soldByUnit(row.product);
+    if (row.chosen !== null && (byUnit ? row.chosen.units : row.chosen.grams) === amount && row.chosen.quarters === quarters) return;
     const id = row.product.id;
-    const given: CountAnswer = { id: randomUuid(), product_id: id, grams, quarters, at: new Date().toISOString() };
+    const given: CountAnswer = { id: randomUuid(), product_id: id, ...(byUnit ? { grams: null, units: amount } : { grams: amount }), quarters, at: new Date().toISOString() };
     const before = latest().answers.find((a) => a.product_id === id);
     saveDraft(answered(form, list, given));
     // Once per product and evening, so that nobody can find the record by trying keys.
-    if (!(asked ?? []).includes(id) && isOdd(grams, { product_id: id, crate: row.crate, row: rowOf(id), info, day, tillOn })) {
+    if (!(asked ?? []).includes(id) && isOdd(amount, { product_id: id, crate: byUnit ? (row.product.units_per_case ?? 1) : row.crate, row: rowOf(id), info, day, tillOn })) {
       saveAsked([...(asked ?? []), id]);
       setQuestion({ name: row.product.name, answer: given, before });
     }
@@ -131,14 +139,18 @@ function CountsStep({ day, info, draft, saveDraft, submit, onDone, say, current 
 
   const opened = rows.find((r) => r.product.id === more);
   const shown = new Set(rows.map((r) => r.product.id));
-  const others = picking === null ? [] : productsFor(picking, products, []).filter((p) => (p.sold_by ?? "weight") === "weight" && !shown.has(p.id));
+  const others = picking === null ? [] : productsFor(picking, products, []).filter((p) => !shown.has(p.id));
+  const typed = rows.find((r) => r.product.id === typingUnits?.id);
+  const quiet = picking !== null
+    ? [{ label: "Volver", onPress: () => setPicking(null) }]
+    : [{ label: "Contar otro", onPress: () => setPicking("Todo"), disabled: !current }, ...(packaged ? [{ label: "Contar envasados", onPress: () => openStep("packaged") }] : [])];
 
   return (
-    <StepFrame foot={{ quiet: [picking === null ? { label: "Contar otro", onPress: () => setPicking("Todo"), disabled: !current } : { label: "Volver", onPress: () => setPicking(null) }], action: { label: "Listo", onPress: () => void listo() } }}>
+    <StepFrame foot={{ quiet, action: { label: "Listo", onPress: () => void listo() } }}>
       {picking !== null ? (
         <>
           <p className="text-lg font-semibold">Toca el producto que quieres contar.</p>
-          <SegmentedControl label="Categoría" size="lg" value={picking} onChange={setPicking} options={TABS} />
+          <SegmentedControl label="Categoría" size="lg" value={picking} onChange={setPicking} options={packaged ? [...TABS, { value: "Envasados" as const, label: "Envasados" }] : TABS} />
           <div className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-2">
             {others.map((p) => (
               <button
@@ -174,9 +186,14 @@ function CountsStep({ day, info, draft, saveDraft, submit, onDone, say, current 
             <p className="text-lg text-ink-muted">Hoy no hay nada que contar. Si quieres, cuenta otro producto.</p>
           ) : (
             <ul className="divide-y divide-line rounded-card border border-line bg-surface">
-              {rows.map((row) => (
-                <CountRow key={row.product.id} row={row} locked={!current} onTap={(quarters) => answer(row, quarters === 0 ? 0 : gramsOfQuarters(quarters, row.crate ?? 0), quarters)} onMore={() => setMore(row.product.id)} />
-              ))}
+              {rows.map((row) => {
+                if (!soldByUnit(row.product)) {
+                  return <CountRow key={row.product.id} row={row} locked={!current} onTap={(quarters) => answer(row, quarters === 0 ? 0 : gramsOfQuarters(quarters, row.crate ?? 0), quarters)} onMore={() => setMore(row.product.id)} />;
+                }
+                const units = row.chosen?.units ?? null;
+                const split = units === null ? { cases: "", loose: "" } : splitUnits(units, row.product.units_per_case ?? 1);
+                return <UnitCountRow key={row.product.id} product={row.product} {...split} total={units} locked={!current} note={row.note} onPick={(field) => setTypingUnits({ id: row.product.id, field })} onNone={() => answer(row, 0, null)} />;
+              })}
             </ul>
           )}
         </div>
@@ -197,6 +214,19 @@ function CountsStep({ day, info, draft, saveDraft, submit, onDone, say, current 
           onSave={(grams, quarters) => {
             setMore(null);
             answer(opened, grams, quarters);
+          }}
+        />
+      )}
+      {typingUnits && typed && (
+        <UnitDialog
+          name={typed.product.name}
+          perCase={typed.product.units_per_case ?? 1}
+          field={typingUnits.field}
+          units={typed.chosen?.units ?? null}
+          onClose={() => setTypingUnits(null)}
+          onSave={(units) => {
+            setTypingUnits(null);
+            answer(typed, units, null);
           }}
         />
       )}

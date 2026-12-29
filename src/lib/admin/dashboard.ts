@@ -32,7 +32,9 @@ export interface TransferDto {
   product_id: string;
   product_name: string;
   crates_requested: number;
-  grams_amount: number;
+  /** null: goods sold by unit, which have units_amount. */
+  grams_amount: number | null;
+  units_amount?: number;
   requested_at: string;
   requested_by: string | null;
   status: TransferStatus;

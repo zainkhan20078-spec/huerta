@@ -1,7 +1,7 @@
-import { eur, kg } from "@/lib/admin/figures";
+import { eur, int, kg } from "@/lib/admin/figures";
 import { shortShops } from "@/lib/admin/shop-words";
 import type { OtherPriceDifference } from "@/lib/closing/types";
-import { CRATE_WORDS, formatCount, formatPercent, toCents } from "@/lib/money";
+import { CRATE_WORDS, formatCount, formatPercent, toCents, UNIT_WORDS } from "@/lib/money";
 import type { Unit } from "@/lib/quantity";
 import { bookedLater } from "@/lib/shop-day";
 import type { DayCloseProduct, DayCloseShop, DayCloseView, Figures, Source } from "./types";
@@ -52,7 +52,7 @@ const nearly = (cents: number, price: number) => Math.abs(cents - price) <= Math
 export function scaleLineReason({ grams, units, amount, list_amount, old_prices }: OtherPriceDifference): string {
   const [cents, list] = [toCents(amount), toCents(list_amount)];
   const money = (c: number) => `${eur(c)}\u00a0€`;
-  const what = `${units === null ? `${kg(grams ?? 0)}\u00a0kg` : formatCount(units, UNIT_WORDS)} por ${money(cents)}`;
+  const what = `${units === null ? `${kg(grams ?? 0)}\u00a0kg` : formatCount(units, SENTENCE_UNITS)} por ${money(cents)}`;
   const before = old_prices ?? [];
   const off = (price: number) => Math.abs(cents - toCents(price));
   const whole = before.filter((o) => nearly(cents, toCents(o.amount)) && off(o.amount) < Math.abs(cents - list)).sort((a, b) => off(a.amount) - off(b.amount))[0];
@@ -68,7 +68,10 @@ export function scaleLineReason({ grams, units, amount, list_amount, old_prices 
   return `${whole ? "Se vendió" : "Una parte pudo venderse"} al precio de antes, ${price}: ${what}. Al publicado serían ${money(list)}.`;
 }
 
-const UNIT_WORDS = { one: "unidad", other: "unidades" } as const;
+const SENTENCE_UNITS = { one: "unidad", other: "unidades" } as const;
+
+/** A quantity as its product is counted: kilos, or whole units. */
+const said = (unit: Unit, amount: number) => (unit === "unit" ? int(amount) : kg(amount));
 
 interface Hit {
   product: DayCloseProduct;
@@ -135,7 +138,7 @@ export function reviewItems(view: Input): ReviewItem[] {
     )
     .sort((a, b) => Math.abs(b.difference) - Math.abs(a.difference))
     .map(({ h, gaps, difference }) => {
-      const reasons = gaps.map((g) => `${SOURCE_TEXT[g.source].record}: ${kg(g.records)}; ${SOURCE_TEXT[g.source].ledger}: ${kg(g.ledger)}.`);
+      const reasons = gaps.map((g) => `${SOURCE_TEXT[g.source].record}: ${said(h.product.unit, g.records)}; ${SOURCE_TEXT[g.source].ledger}: ${said(h.product.unit, g.ledger)}.`);
       const reason = reasons.length > 0 ? reasons.join(" ") : "Las entradas y salidas registradas no dan el stock final.";
       return item("difference", "error", h, reason.charAt(0).toUpperCase() + reason.slice(1), difference === 0 ? null : quantity(h, difference));
     });
@@ -149,10 +152,11 @@ export function reviewItems(view: Input): ReviewItem[] {
     .sort((a, b) => a.f.closing - b.f.closing)
     .map((h) => {
       const had = h.f.opening + h.f.received + h.f.transferIn - h.f.transferOut;
-      const gone = h.f.waste > 0 ? `se vendieron ${kg(h.f.sold)} y se tiraron ${kg(h.f.waste)}` : `se vendieron ${kg(h.f.sold)}`;
+      const q = (amount: number) => said(h.product.unit, amount);
+      const gone = h.f.waste > 0 ? `se vendieron ${q(h.f.sold)} y se tiraron ${q(h.f.waste)}` : `se vendieron ${q(h.f.sold)}`;
       const crates = h.product.unpublishedCrates[h.i];
       const why = crates > 0 ? `Hay ${formatCount(crates, CRATE_WORDS)} ${crates === 1 ? "descargada" : "descargadas"} sin publicar.` : "Puede faltar una entrada.";
-      const start = had < 0 ? "Ya empezó el día en negativo" : `Había ${kg(had)}`;
+      const start = had < 0 ? "Ya empezó el día en negativo" : `Había ${q(had)}`;
       const what = h.f.sold > 0 || h.f.waste > 0 ? `${start} y ${gone}.` : "Sigue en negativo, sin ventas ese día.";
       return item("negative", "error", h, `${what} ${why}`, quantity(h, h.f.closing), crates > 0 ? "unloading" : null);
     });
@@ -236,5 +240,16 @@ export function reviewItems(view: Input): ReviewItem[] {
       ]
     : [];
 
-  return [...money, ...differences, ...noDetail, ...negative, ...unpublished, ...waste, ...offList, ...soldOut, ...closingDays];
+  const offUnits: ReviewItem[] = (view.unitDifferences ?? []).map((d) => ({
+    kind: "off_list",
+    tone: "warn",
+    title: `${d.name}, ${shop(d.shopIndex)}`,
+    reason: `${formatCount(d.units, UNIT_WORDS)} por ${eur(d.amountCents)} €. Con el precio de entonces, ${eur(d.listCents)}.`,
+    amount: { cents: d.amountCents - d.listCents },
+    productId: d.productId,
+    shopIndex: d.shopIndex,
+    goesTo: null,
+  }));
+
+  return [...money, ...differences, ...noDetail, ...negative, ...unpublished, ...waste, ...offList, ...offUnits, ...soldOut, ...closingDays];
 }

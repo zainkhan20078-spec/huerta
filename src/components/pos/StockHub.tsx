@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleCheck, CircleX, Clock, Radio, RefreshCw, Search, type LucideIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { InEnglish } from "@/components/demo/InEnglish";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -9,8 +9,10 @@ import { TextField } from "@/components/ui/TextField";
 import type { Tone } from "@/components/ui/tones";
 import type { Product, ShopId, StockTransfer, TransferStatus } from "@/lib/contracts";
 import { useFeature } from "@/lib/features/client";
-import { CRATE_WORDS, formatCount } from "@/lib/money";
-import { shownStockOf, type InventoryGrams, type NotCurrentStock } from "@/lib/pos/catalog";
+import { CRATE_WORDS, formatCount, UNIT_WORDS } from "@/lib/money";
+import { shownStockOf, type InventoryGrams, type InventoryUnits, type NotCurrentStock } from "@/lib/pos/catalog";
+import { shownUnitsOf, soldByUnit } from "@/lib/pos/unit-stock";
+import { PackagedCount } from "./closing/counts/PackagedCount";
 import type { CatalogMode } from "@/lib/pos/live-catalog-store";
 import { shopName, type Shop } from "@/lib/shops";
 import { formatTimeMadrid } from "@/lib/time";
@@ -34,6 +36,7 @@ function TransferRow({ t, productName, shops, direction }: { t: StockTransfer; p
         <p className="font-semibold">{productName}</p>
         <p className="text-sm text-ink-muted">
           <span className="num">{formatCount(t.crates_requested, CRATE_WORDS)}</span>{" "}
+          {t.units_amount != null && <span className="num">({formatCount(t.units_amount, UNIT_WORDS)}) </span>}
           {direction === "in" ? `desde ${shopName(shops, t.from_shop_id)}` : `para ${shopName(shops, t.to_shop_id)}`} a las{" "}
           <span className="num">{formatTimeMadrid(t.requested_at)}</span>
         </p>
@@ -78,17 +81,20 @@ export function StockHub({
   products,
   popular,
   inventory,
+  units = {},
   notCurrent,
   transfers,
   shopId,
   shops,
   mode,
   onTransferRequested,
+  onCounting,
 }: {
   products: readonly Product[];
   /** Ids for "Más vendidos", as on the till. */
   popular: readonly string[];
   inventory: InventoryGrams;
+  units?: InventoryUnits;
   notCurrent: NotCurrentStock;
   transfers: readonly StockTransfer[];
   shopId: ShopId;
@@ -96,6 +102,8 @@ export function StockHub({
   mode: CatalogMode;
   /** The request was stored and the owner alerted: the till shows this confirmation. */
   onTransferRequested: (message: string) => void;
+  /** The count of packaged goods is open: it takes the whole screen, as a step of the closing does. */
+  onCounting?: (on: boolean) => void;
 }) {
   const [category, setCategory] = useState<SaleTab>("Todo");
   // A name typed looks through every product; choosing a tab clears it.
@@ -103,17 +111,35 @@ export function StockHub({
   const [transferTarget, setTransferTarget] = useState<TransferTarget | null>(null);
   const offers = useFeature("offers");
   const transfersOn = useFeature("transfers");
-  const shownCategory = offers || category !== "Ofertas" ? category : "Todo";
+  const packaged = useFeature("packaged_goods") && products.some(soldByUnit);
+  const [countingUnits, setCountingUnits] = useState(false);
+  const gone = (category === "Ofertas" && !offers) || (category === "Envasados" && !packaged);
+  const shownCategory = gone ? "Todo" : category;
   const searching = query.trim() !== "";
   const visible = useMemo(() => (searching ? searchProducts(products, query) : productsFor(shownCategory, products, popular)), [searching, products, query, shownCategory, popular]);
   const productNames = useMemo(() => new Map(products.map((p) => [p.id, p.name])), [products]);
   const here = shopName(shops, shopId);
   const today = useTill().clock.day();
 
+  const fullScreen = countingUnits && packaged;
+  useEffect(() => {
+    onCounting?.(fullScreen);
+    return () => onCounting?.(false);
+  }, [fullScreen, onCounting]);
+
+  if (fullScreen) {
+    return (
+      <main className="flex min-h-0 flex-1 flex-col">
+        <PackagedCount onBack={() => setCountingUnits(false)} onDone={() => setCountingUnits(false)} say={onTransferRequested} />
+      </main>
+    );
+  }
+
   return (
     <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 short:flex-none short:overflow-visible">
       <SaleTabBar
         value={shownCategory}
+        products={products}
         onChange={(tab) => {
           setQuery("");
           setCategory(tab);
@@ -136,6 +162,7 @@ export function StockHub({
             Borrar
           </Button>
         )}
+        {packaged && <Button onClick={() => setCountingUnits(true)}>Contar envasados</Button>}
         <p className="ml-auto inline-flex items-center gap-2 text-sm font-semibold text-ink-muted max-sm:ml-0 max-sm:basis-full">
           {mode === "live" ? <Radio className="size-4 text-primary" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
           {mode === "live" ? "En directo" : "Se actualiza cada pocos segundos"}
@@ -144,7 +171,7 @@ export function StockHub({
 
       <InEnglish>Stock in the three shops. Tap another shop’s figure to ask for crates.</InEnglish>
 
-      <StockTable products={visible} inventory={inventory} notCurrent={notCurrent} today={today} shopId={shopId} shops={shops} onRequestTransfer={(product, fromShopId) => setTransferTarget({ product, fromShopId })} empty={searching ? "Ningún producto con ese nombre." : "No hay productos en esta categoría."} />
+      <StockTable products={visible} inventory={inventory} units={units} notCurrent={notCurrent} today={today} shopId={shopId} shops={shops} onRequestTransfer={(product, fromShopId) => setTransferTarget({ product, fromShopId })} empty={searching ? "Ningún producto con ese nombre." : "No hay productos en esta categoría."} />
 
       {transfersOn && (
         <>
@@ -175,7 +202,7 @@ export function StockHub({
           target={transferTarget}
           toShopId={shopId}
           shops={shops}
-          available={shownStockOf({ inventory, notCurrent }, transferTarget.fromShopId, transferTarget.product.id)}
+          available={(soldByUnit(transferTarget.product) ? shownUnitsOf({ inventory, units, notCurrent }, transferTarget.fromShopId, transferTarget.product.id) : shownStockOf({ inventory, notCurrent }, transferTarget.fromShopId, transferTarget.product.id))}
           today={today}
           onClose={() => setTransferTarget(null)}
           onDone={(message) => {

@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adviceFor } from "@/lib/forecast/advice";
 import { readAdvice } from "@/lib/forecast/data";
+import { PACKAGED_GOODS, packagedPicture } from "@/lib/public-demo/packaged-goods";
 import type { DemoShop } from "@/lib/public-demo/engine";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { buildShop } from "../../scripts/build-public-demo.mjs";
@@ -126,7 +127,9 @@ describe("catalogue", () => {
       ].map(([name, slug]) => ({ name, image_url: `/demo/products/${slug}.webp` })),
     );
     // The files of this checkout: each belongs to a product.
-    const files = existsSync("public/demo/products") ? readdirSync("public/demo/products").filter((f) => f.endsWith(".webp")).length : 0;
+    // Those of the packaged goods wait for their rows (packaged-goods.ts).
+    const waiting = new Set(PACKAGED_GOODS.map((g) => packagedPicture(g.name).split("/").pop()));
+    const files = existsSync("public/demo/products") ? readdirSync("public/demo/products").filter((f) => f.endsWith(".webp") && !waiting.has(f)).length : 0;
     expect(await scalar<number>(pg, "(select count(image_url)::int from public.products)")).toBe(files);
   });
 

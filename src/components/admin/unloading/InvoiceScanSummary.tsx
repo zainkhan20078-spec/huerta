@@ -87,8 +87,9 @@ function IssueList({ issues }: { issues: readonly ScanIssue[] }) {
 /** Result of "Escanear facturas": what was read, what to check, and the files that could not be. */
 export function InvoiceScanSummary({ result, onClose }: { result: ParseInvoicesResponse; onClose: () => void }) {
   const warnings = result.errors.filter((e) => WARNING_CODES.has(e.code));
-  const unreadable = result.errors.filter((e) => !WARNING_CODES.has(e.code));
-  const lineCount = result.invoices.reduce((acc, inv) => acc + inv.lines.length, 0);
+  const packaged = result.errors.filter((e) => e.code === "PACKAGED_LINE");
+  const unreadable = result.errors.filter((e) => !WARNING_CODES.has(e.code) && e.code !== "PACKAGED_LINE");
+  const lineCount = result.invoices.reduce((acc, inv) => acc + inv.lines.length, 0) + packaged.length;
   const reviewCount = result.invoices.reduce((acc, inv) => acc + inv.lines.filter((l) => l.needs_review).length, 0);
 
   return (
@@ -120,7 +121,14 @@ export function InvoiceScanSummary({ result, onClose }: { result: ParseInvoicesR
           </Notice>
         </div>
       )}
-      {result.invoices.map((inv) => (
+      {packaged.length > 0 && (
+        <div className="max-w-[40rem]">
+          <Notice tone="info" title="Envasados añadidos a «Por publicar»">
+            <IssueList issues={packaged} />
+          </Notice>
+        </div>
+      )}
+      {result.invoices.filter((inv) => inv.lines.length > 0 || inv.duplicate).map((inv) => (
         <InvoiceTable key={inv.invoice_id} invoice={inv} />
       ))}
     </section>

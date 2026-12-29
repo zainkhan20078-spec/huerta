@@ -56,5 +56,14 @@ export function wasteText(amount: WasteAmount, grams: number): string {
 
 /** An entry's own amount, for a sentence about it. */
 export function wastePayloadText({ grams, units }: TillEventPayload<"waste">): string {
-  return units === undefined ? formatKg(grams ?? 0) : `${formatInt(units)} ${units === 1 ? "unidad" : "unidades"}`;
+  return units === undefined ? formatKg(grams ?? 0) : counted(units, "unidad", "unidades");
+}
+
+const counted = (n: number, one: string, other: string): string => `${formatInt(n)} ${n === 1 ? one : other}`;
+
+/** "1 unidad", "12 unidades (1 caja)": whole cases are said as well. */
+export function unitWasteText(units: number, unitsPerCase: number): string {
+  const said = counted(units, "unidad", "unidades");
+  const cases = unitsPerCase > 1 && units % unitsPerCase === 0 ? units / unitsPerCase : 0;
+  return cases === 0 ? said : `${said} (${counted(cases, "caja", "cajas")})`;
 }

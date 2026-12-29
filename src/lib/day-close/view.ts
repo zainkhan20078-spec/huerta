@@ -2,6 +2,9 @@ import type { Coverage, DayCloseProduct, DayCloseShop, DayCloseView, Figures, St
 
 /** Search, filters, sorting and totals of the day-close table. Pure; runs in the browser. */
 
+/** Weighed products and those sold by unit. Their quantities are never added up. */
+export const allProducts = (view: Pick<DayCloseView, "products" | "unitProducts">): DayCloseProduct[] => [...view.products, ...(view.unitProducts ?? [])];
+
 /** "all" or the index of a shop in DayCloseView.shops. */
 export type Scope = "all" | number;
 

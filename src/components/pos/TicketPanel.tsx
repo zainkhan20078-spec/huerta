@@ -1,6 +1,6 @@
 "use client";
 
-import { Banknote, CreditCard, ReceiptEuro, Smartphone, X, type LucideIcon } from "lucide-react";
+import { Banknote, CreditCard, Minus, Plus, ReceiptEuro, Smartphone, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { InEnglish } from "@/components/demo/InEnglish";
 import { Button } from "@/components/ui/Button";
@@ -12,8 +12,9 @@ import { cn } from "@/lib/cn";
 import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from "@/lib/contracts";
 import { useFeatures } from "@/lib/features/client";
 import { PAYMENT_FEATURE } from "@/lib/features/registry";
-import { formatCount, formatEur, formatKg, formatPricePerKg } from "@/lib/money";
-import type { TicketLine } from "@/lib/pos/ticket";
+import { formatCount, formatEur, formatKg, formatPricePerKg, UNIT_WORDS } from "@/lib/money";
+import { lineOfferText } from "@/lib/offer-text";
+import { isUnitLine, MAX_LINE_UNITS, type TicketLine, type UnitLine, type WeighedLine } from "@/lib/pos/ticket";
 
 const PAYMENT_ICONS: Record<PaymentMethod, LucideIcon> = { cash: Banknote, card: CreditCard, bizum: Smartphone };
 
@@ -41,9 +42,9 @@ function highlight(element: Element | null | undefined): void {
  * × on the left, then the whole name over its weight, then the amount: every amount, the total
  * and "Cobrar" end on one edge.
  */
-function TicketRow({ line, disabled, onRemove }: { line: TicketLine; disabled: boolean; onRemove: () => void }) {
+function TicketRow({ line, disabled, onRemove }: { line: WeighedLine; disabled: boolean; onRemove: () => void }) {
   return (
-    <li className="flex items-center gap-1 py-1 pr-4">
+    <li data-line={line.line_id} className="flex items-center gap-1 py-1 pr-4">
       <IconButton label={`Quitar ${line.name}`} icon={<X className="text-ink-muted" aria-hidden />} disabled={disabled} onClick={onRemove} />
       <div className="min-w-0 flex-1">
         <p className="text-lg font-semibold hyphens-auto wrap-break-word">{line.name}</p>
@@ -56,8 +57,42 @@ function TicketRow({ line, disabled, onRemove }: { line: TicketLine; disabled: b
   );
 }
 
+const UNIT_KEY =
+  "inline-flex size-16 shrink-0 items-center justify-center rounded-key border border-line bg-surface text-ink shadow-key active:scale-[0.98] active:shadow-none disabled:opacity-40";
+
+/**
+ * Packaged goods: the name and the amount on the edges of the weighed lines, and under them one unit less, how many, one more,
+ * and what the amount is made of. With one unit left the first key takes the line off.
+ */
+function UnitRow({ line, disabled, onLess, onMore }: { line: UnitLine; disabled: boolean; onLess: () => void; onMore: () => void }) {
+  const last = line.units === 1;
+  return (
+    <li data-line={line.line_id} className="flex flex-col gap-1 py-1 pr-4">
+      <div className="flex items-baseline gap-1 pl-17">
+        <p className="min-w-0 flex-1 text-lg font-semibold hyphens-auto wrap-break-word">{line.name}</p>
+        <p className="num cartel shrink-0 pl-2 text-2xl">{formatEur(line.line_total)}</p>
+      </div>
+      <div className="flex items-center gap-1 pl-1">
+        <button type="button" aria-label={last ? `Quitar ${line.name}` : `Quitar una unidad de ${line.name}`} disabled={disabled} onClick={onLess} className={UNIT_KEY}>
+          {last ? <X className="size-7 text-ink-muted" aria-hidden /> : <Minus className="size-7" aria-hidden />}
+        </button>
+        <p className="num w-16 shrink-0 text-center text-lg font-bold whitespace-nowrap">{formatCount(line.units, UNIT_WORDS)}</p>
+        <button type="button" aria-label={`Añadir una unidad de ${line.name}`} disabled={disabled || line.units >= MAX_LINE_UNITS} onClick={onMore} className={UNIT_KEY}>
+          <Plus className="size-7" aria-hidden />
+        </button>
+        <p className="num min-w-0 flex-1 pl-2 text-base leading-5 text-ink-muted">{lineOfferText(line.units, line.unit_price, line.offer)}</p>
+      </div>
+    </li>
+  );
+}
+
 export interface TicketPanelProps {
   lines: readonly TicketLine[];
+  /** "+" and "−" on a line of packaged goods. */
+  onMore: (line: UnitLine) => void;
+  onLess: (lineId: string) => void;
+  /** The "Envasados" tab is open: an empty ticket says that nothing is weighed there. */
+  unitsTab?: boolean;
   total: number;
   payment: PaymentMethod;
   onPaymentChange: (method: PaymentMethod) => void;
@@ -82,7 +117,7 @@ export interface TicketPanelProps {
  * (a phone, or under 600 px high) shows only payment, the total ("4 líneas", which opens the lines)
  * and "Cobrar", so the products get the screen.
  */
-export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, onClear, onCheckout, checkingOut, paidAmount, savedText, error, storageWarning, className, toast }: TicketPanelProps) {
+export function TicketPanel({ lines, onMore, onLess, unitsTab = false, total, payment, onPaymentChange, onRemove, onClear, onCheckout, checkingOut, paidAmount, savedText, error, storageWarning, className, toast }: TicketPanelProps) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [linesOpen, setLinesOpen] = useState(false);
   const on = useFeatures();
@@ -91,7 +126,10 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
   const summaryRef = useRef<HTMLDivElement>(null);
   /** The phone-only key over the total; it has no box from sm up. */
   const openLinesRef = useRef<HTMLButtonElement>(null);
-  const previousCount = useRef<number | null>(null);
+  /** Each line as it was last drawn: its units, 0 for a weighed one. */
+  const drawn = useRef<ReadonlyMap<string, number> | null>(null);
+  /** The last change to a unit line, for those who do not see it. */
+  const [said, setSaid] = useState("");
   const empty = lines.length === 0;
   // "Cobrado" until the next ticket has its first line.
   const paid = empty ? paidAmount : null;
@@ -100,18 +138,27 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
   // nothing yet), so no product loses room.
   const howTo = process.env.PUBLIC_DEMO === "1" && empty && paid === null;
 
-  // The newest line is always in view. The scroll is instant, so no time is lost.
+  // The line that changed is always in view and green for a moment. The scroll is instant, so no time is lost.
   useEffect(() => {
-    const before = previousCount.current;
-    previousCount.current = lines.length;
+    const before = drawn.current;
+    drawn.current = new Map(lines.map((l) => [l.line_id, isUnitLine(l) ? l.units : 0]));
     const list = listRef.current;
-    const grew = before !== null && lines.length > before;
-    if (list && (before === null || grew)) list.scrollTo({ top: list.scrollHeight });
-    if (!grew) return;
-    highlight(list?.querySelector("li:last-child"));
+    if (before === null) {
+      list?.scrollTo({ top: list.scrollHeight });
+      return;
+    }
+    const changed = lines.find((l) => !before.has(l.line_id) || (isUnitLine(l) && before.get(l.line_id) !== l.units));
+    if (!changed) return;
+    const row = list?.querySelector(`li[data-line="${changed.line_id}"]`);
+    row?.scrollIntoView({ block: "nearest" });
+    // Units taken back are not lit: only what arrived.
+    const arrived = !before.has(changed.line_id) || (isUnitLine(changed) && changed.units > (before.get(changed.line_id) ?? 0));
+    if (isUnitLine(changed)) setSaid(`${changed.name}: ${formatCount(changed.units, UNIT_WORDS)}, ${formatEur(changed.line_total)}`);
+    if (!arrived) return;
+    highlight(row);
     // On phones the list is hidden, so the total key shows the line arrived.
     if (openLinesRef.current?.offsetParent) highlight(summaryRef.current);
-  }, [lines.length]);
+  }, [lines]);
 
   const vaciar = () => {
     setLinesOpen(false);
@@ -135,14 +182,18 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain compact:hidden">
         {empty && paid === null && (
           <div className="px-4 py-3">
-            <p className="text-lg text-ink-muted">Pon el producto en la balanza y toca su tarjeta.</p>
-            <InEnglish>Tap a weight, then a product, then Cobrar (charge).</InEnglish>
+            <p className="text-lg text-ink-muted">{unitsTab ? "Toca el producto: cada toque es una unidad. Aquí no se pesa nada." : "Pon el producto en la balanza y toca su tarjeta."}</p>
+            <InEnglish>{unitsTab ? "One tap, one unit. Then Cobrar (charge)." : "Tap a weight, then a product, then Cobrar (charge)."}</InEnglish>
           </div>
         )}
         <ol className="divide-y divide-line">
-          {lines.map((l) => (
-            <TicketRow key={l.line_id} line={l} disabled={checkingOut} onRemove={() => onRemove(l.line_id)} />
-          ))}
+          {lines.map((l) =>
+            isUnitLine(l) ? (
+              <UnitRow key={l.line_id} line={l} disabled={checkingOut} onLess={() => onLess(l.line_id)} onMore={() => onMore(l)} />
+            ) : (
+              <TicketRow key={l.line_id} line={l} disabled={checkingOut} onRemove={() => onRemove(l.line_id)} />
+            ),
+          )}
         </ol>
       </div>
 
@@ -190,6 +241,9 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
       <p role="status" className="sr-only">
         {paid !== null ? `Venta cobrada: ${formatEur(paid)}. ${savedText}` : ""}
       </p>
+      <p role="status" className="sr-only">
+        {empty ? "" : said}
+      </p>
 
       {/* Compact only: the lines the footer's total key opens. */}
       <Modal
@@ -208,18 +262,18 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
         }
       >
         <ol className="-mx-5 -mt-4 divide-y divide-line border-b border-line">
-          {lines.map((l) => (
-            <TicketRow
-              key={l.line_id}
-              line={l}
-              disabled={checkingOut}
-              onRemove={() => {
-                // Closing with the last line: the next line added must not reopen this sheet.
-                if (lines.length === 1) setLinesOpen(false);
-                onRemove(l.line_id);
-              }}
-            />
-          ))}
+          {lines.map((l) => {
+            // Closing with the last line: the next line added must not reopen this sheet.
+            const leaving = (away: () => void) => () => {
+              if (lines.length === 1) setLinesOpen(false);
+              away();
+            };
+            return isUnitLine(l) ? (
+              <UnitRow key={l.line_id} line={l} disabled={checkingOut} onLess={l.units === 1 ? leaving(() => onLess(l.line_id)) : () => onLess(l.line_id)} onMore={() => onMore(l)} />
+            ) : (
+              <TicketRow key={l.line_id} line={l} disabled={checkingOut} onRemove={leaving(() => onRemove(l.line_id))} />
+            );
+          })}
         </ol>
         <p className="flex items-baseline justify-between gap-3 pt-3">
           <span className="text-lg font-semibold text-ink-muted">Total</span> <span className="num cartel text-3xl">{formatEur(total)}</span>

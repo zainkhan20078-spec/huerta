@@ -1,4 +1,4 @@
-import { eur, figure, kg, UNKNOWN } from "@/lib/admin/figures";
+import { eur, figure, int, kg, UNKNOWN } from "@/lib/admin/figures";
 import { shopsObject, shortShops, theOthers, theShops, totalOf } from "@/lib/admin/shop-words";
 import { signedTerm, type Sum, type SumTerm } from "@/lib/admin/sum";
 import { closureReason } from "@/lib/calendar-names";
@@ -6,6 +6,7 @@ import { NOT_OPENED_NAME } from "@/lib/closing-days";
 import { formatCount, formatPercentWhole } from "@/lib/money";
 import { bookedLater, totalAtClosing } from "@/lib/shop-day";
 import { REPORT_TIME, type DayCloseShop, type DayCloseView, type Source } from "./types";
+import { allProducts } from "./view";
 
 /**
  * What the day close concludes, in the shop's words: the sentence under the title, the day as
@@ -62,7 +63,7 @@ export interface Verdict {
 export function isQuietClosedDay(view: DayCloseView): boolean {
   return (
     view.shops.every((s) => s.state === "closed") &&
-    view.products.every((p) => p.shops.every((f) => f.received === 0 && f.transferIn === 0 && f.transferOut === 0 && f.sold === 0 && f.waste === 0 && Object.keys(f.other).length === 0))
+    allProducts(view).every((p) => p.shops.every((f) => f.received === 0 && f.transferIn === 0 && f.transferOut === 0 && f.sold === 0 && f.waste === 0 && Object.keys(f.other).length === 0))
   );
 }
 
@@ -95,7 +96,7 @@ const SOURCE_SUBJECT: Record<Source | "sum", string> = {
 /** "Las ventas no cuadran en la Tienda 2: no coinciden 0,450 kg." */
 function differenceSentences(view: DayCloseView): string[] {
   const found: Array<{ subject: string; shop: number; grams: number }> = [];
-  for (const product of view.products) {
+  for (const product of allProducts(view).filter((p) => p.unit === "g")) {
     product.shops.forEach((f, shop) => {
       const gaps = product.gaps.filter((g) => g.shopIndex === shop);
       for (const g of gaps) found.push({ subject: SOURCE_SUBJECT[g.source], shop, grams: Math.abs(g.records - g.ledger) });
@@ -143,7 +144,7 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   const differs = parts.length > 0;
 
   // Less than nothing on the shelf cannot be: the sums hold, and an entry is missing. That is not "cuadra".
-  const below = balanced.filter((s) => view.products.some((p) => p.shops[shops.indexOf(s)].closing < 0));
+  const below = balanced.filter((s) => allProducts(view).some((p) => p.shops[shops.indexOf(s)].closing < 0));
   const sound = balanced.filter((s) => !below.includes(s));
   if (sound.length > 0) {
     // The short form stands for every shop: not while one's stock is unknown.
@@ -178,7 +179,8 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   // closed: the sentence says which shops the kilos stand for (DECISIONS 79).
   const allShut = open.every((s) => view.closings?.some((c) => c.shop_id === s.id && c.finished_at !== null));
   const tone = differs || unchecked.length > 0 || unknown.length > 0 || forgotten.length > 0 || below.length > 0 ? "warn" : balanced.length > 0 && (!open.some(onScale) || allShut) ? "ok" : "none";
-  return { tone, text: parts.join(" ") };
+  const text = parts.join(" ");
+  return { tone, text: view.unitProducts ? text.replaceAll("al gramo", "al gramo y a la unidad") : text };
 }
 
 /** "Quedan 9 avisos por revisar." */
@@ -215,6 +217,22 @@ export function daySums(view: DayCloseView): Sum[] {
     if (count !== 0) terms.push(signedTerm("Recuento", count, kg));
     if (kilos.difference !== 0) terms.push(signedTerm("No coincide", kilos.difference, kg));
     sums.push({ terms, result: { label: "Queda", value: kg(kilos.closing ?? 0), unit: "kg" } });
+  }
+  // Packaged goods have a sum of their own: units are never added to kilos.
+  const units = view.units?.total;
+  if (units) {
+    const quantity = (n: number | null) => figure(n, int);
+    const terms: SumTerm[] = [
+      { label: partial ? `Envasados en ${totalOf(counted, names.length)}` : "Envasados al abrir", sign: "", value: quantity(units.opening) },
+      { label: "Entró", sign: "+", value: quantity(units.received) },
+    ];
+    const moved = units.transferIn - units.transferOut;
+    if (moved !== 0) terms.push(signedTerm("Traspasos", moved, int));
+    terms.push({ label: "Vendido", sign: "−", value: quantity(units.sold) }, { label: "Merma", sign: "−", value: quantity(units.waste) });
+    const { count = 0 } = units.other;
+    if (count !== 0) terms.push(signedTerm("Recuento", count, int));
+    if (units.difference !== 0) terms.push(signedTerm("No coincide", units.difference, int));
+    sums.push({ terms, result: { label: "Queda", value: int(units.closing ?? 0), unit: "uds" } });
   }
 
   const { shops } = view.summary;
@@ -284,7 +302,7 @@ export function smallPrint(view: DayCloseView): string[] {
   if (summary.total.linesWithoutCost > 0) {
     out.push(`El margen no cuenta ${formatCount(summary.total.linesWithoutCost, { one: "línea sin coste", other: "líneas sin coste" })}.`);
   }
-  if (view.products.some((p) => p.stock.some((s) => !s.opening || !s.closing)) || view.shops.some((s) => !s.salesKnown)) {
+  if (allProducts(view).some((p) => p.stock.some((s) => !s.opening || !s.closing)) || view.shops.some((s) => !s.salesKnown)) {
     out.push("«s/d» es sin datos: el stock solo se da cuando hay ventas de todos los días desde que llegó el género.");
   }
   return out;

@@ -20,6 +20,16 @@ export const HIGH_WASTE_PERCENT = 5;
 /** Sold out: at most this much left in a shop that sold the product that day. */
 export const SOLD_OUT_MAX: Record<Unit, number> = { g: 99, unit: 0 };
 
+/** Till lines of goods by unit that took something else than the price and offer of their moment (rpc day_close). */
+export interface UnitDifference {
+  shopIndex: number;
+  productId: string;
+  name: string;
+  units: number;
+  amountCents: number;
+  listCents: number;
+}
+
 /** One shop's figures of one product, or their sum over shops or products. */
 export interface Figures {
   opening: number;
@@ -199,6 +209,11 @@ export interface MoneyGap {
 }
 
 export interface DayCloseView {
+  /** Goods sold by unit, apart: present only on a day that has some. */
+  unitProducts?: DayCloseProduct[];
+  /** Their day in units, as `kilos` is in grams. */
+  units?: DayCloseView["kilos"];
+  unitDifferences?: UnitDifference[];
   day: string;
   /** Each shop's evening (rpc closing_overview), where the page asked for it and it could be read. */
   closings?: ClosingOverview["shops"];

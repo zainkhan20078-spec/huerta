@@ -71,6 +71,36 @@ export function normalizeProductName(name: string, brand: string | null): string
   return cleaned ? truncateWords(sentenceCase(cleaned), MAX_PRODUCT_NAME_LENGTH) : "";
 }
 
+const SIZE_UNITS: Record<string, string> = { l: "L", lt: "L", litro: "L", litros: "L", cl: "cl", ml: "ml", g: "g", gr: "g", grs: "g", kg: "kg", kgs: "kg" };
+const SIZE = /^(\d+(?:[.,]\d+)?)\s*(l|lt|litros?|cl|ml|g|grs?|kgs?)$/i;
+/** How the goods are packed for the van: "caja 12", "12x", "pack 6". */
+const PACKING = /\b(?:caja|cj|cjs|pack|bulto|lote)\.?\s*(?:de\s*)?\d+(?:\s*(?:uds?|unidades|u))?\b\.?|\b\d+\s*(?:uds?|unidades)\b\.?|\b\d+\s*x\s*(?=\d)/gi;
+
+/**
+ * "REFRESCO COLA 2L" -> "Refresco cola 2 L": as normalizeProductName(), but the size stays in the name, because "2 L" and
+ * "33 cl" of one drink are two products.
+ */
+export function normalizePackagedName(name: string, brand: string | null): string {
+  const clean = collapseSpaces(name.normalize("NFC").replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/[*"“”«»_|]/g, " ").replace(PACKING, " "));
+  const brandWords = new Set(foldText(brand ?? "").split(" ").filter((w) => w.length >= 3));
+  const words: string[] = [];
+  let size: string | null = null;
+  const tokens = clean.split(" ").filter(Boolean);
+  for (let i = 0; i < tokens.length; i++) {
+    const alone = SIZE.exec(tokens[i]);
+    const split = /^\d+(?:[.,]\d+)?$/.test(tokens[i]) ? SIZE.exec(`${tokens[i]}${tokens[i + 1] ?? ""}`) : null;
+    const found = alone ?? split;
+    if (found) {
+      size = `${found[1].replace(".", ",")} ${SIZE_UNITS[found[2].toLowerCase()]}`;
+      if (!alone) i++;
+    } else if (!isNoiseWord(tokens[i], brandWords) || /^docena$/i.test(tokens[i])) words.push(tokens[i].replace(/^[-.,;:/]+|[-,;:/]+$/g, ""));
+  }
+  while (words.length > 0 && EDGE_STOPWORDS.has(foldText(words[words.length - 1]))) words.pop();
+  const text = words.join(" ").replace(/[.,;:-]+$/, "");
+  if (!text) return "";
+  return truncateWords([sentenceCase(text), size].filter(Boolean).join(" "), MAX_PRODUCT_NAME_LENGTH);
+}
+
 /** Lookup of existing product names by accent/case-insensitive key, to reuse their exact spelling. */
 export type ExistingNameIndex = ReadonlyMap<string, string>;
 
@@ -178,11 +208,14 @@ export function processExtractedLine(
   const name = existingName && existingName.length <= INGEST_TEXT_LIMITS.normalized_product_name ? existingName : candidateName;
   const displayName = name || raw || "(sin nombre)";
 
+  // A packaged line has been taken apart before: here a missing figure is one nobody can read.
+  const weightKg = item.total_weight_kg ?? 0;
+  const costPerKg = item.cost_per_kg ?? 0;
   const reasons = reviewReasons({
     productName: fromModel,
     crates: item.crates_bought,
-    weightKg: item.total_weight_kg,
-    costPerKg: item.cost_per_kg,
+    weightKg,
+    costPerKg,
     lineTotalEur: item.line_total_eur,
   });
 
@@ -190,18 +223,18 @@ export function processExtractedLine(
   const crates = Math.round(item.crates_bought);
   if (!(crates >= 1)) return { ok: false, productName: displayName, reason: "falta el número de cajas (bultos)" };
   if (crates > MAX_CRATES_PER_LINE) return { ok: false, productName: displayName, reason: "número de cajas fuera de rango" };
-  if (!(item.total_weight_kg > 0) || item.total_weight_kg > MAX_LINE_WEIGHT_KG) {
+  if (!(weightKg > 0) || weightKg > MAX_LINE_WEIGHT_KG) {
     return { ok: false, productName: displayName, reason: "peso total no válido" };
   }
-  const grams = kgToGrams(item.total_weight_kg);
+  const grams = kgToGrams(weightKg);
   if (grams < 1) return { ok: false, productName: displayName, reason: "peso total no válido" };
   // Not a review flag: the database refuses such a line, and with it the whole factura.
   if (!isCrateWeight(grams / crates)) {
     const reason = `salen ${formatKg(grams / crates)} por caja y una caja pesa ${CRATE_WEIGHT_RANGE}: revisa cajas y kilos`;
     return { ok: false, productName: displayName, reason };
   }
-  if (!(item.cost_per_kg >= 0)) return { ok: false, productName: displayName, reason: "coste por kg negativo" };
-  const cost = roundHalfUp(item.cost_per_kg, 4);
+  if (!(costPerKg >= 0)) return { ok: false, productName: displayName, reason: "coste por kg negativo" };
+  const cost = roundHalfUp(costPerKg, 4);
   if (cost > MAX_COST_PER_KG) return { ok: false, productName: displayName, reason: "coste por kg fuera de rango" };
   const printed = item.iva_percent != null && item.iva_percent > 0 && item.iva_percent <= 99.9 ? roundHalfUp(item.iva_percent, 1) : null;
   const said = isIvaRate(printed) ? printed : null;
@@ -223,6 +256,74 @@ export function processExtractedLine(
       cost_per_kg: cost,
       suggested_retail_price: suggested,
       line_total_eur: item.line_total_eur,
+      needs_review: review.length > 0,
+      review_reasons: review,
+      iva_percent: said,
+      iva_printed: printed,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Packaged goods
+// ---------------------------------------------------------------------------
+
+export interface ProcessedUnitLine {
+  raw_product_name: string;
+  normalized_product_name: string;
+  category_bracket: "Envasados";
+  brand_on_invoice: string | null;
+  crates_bought: number;
+  /** null = not printed. */
+  units_per_case: number | null;
+  line_amount: number;
+  /** null while the case size or the rate is not known. */
+  suggested_unit_price: number | null;
+  needs_review: boolean;
+  review_reasons: string[];
+  iva_percent: IvaRate | null;
+  iva_printed: number | null;
+}
+
+/** A line with no weight that says its case or that it is packaged. Fruit and vegetables without kilos stay rejected, as before. */
+export function isPackagedLine(item: ExtractedLineItem): boolean {
+  return !((item.total_weight_kg ?? 0) > 0) && (item.category_bracket === "Envasados" || (item.category_bracket === "Otros" && item.units_per_case != null));
+}
+
+export function processUnitLine(
+  item: ExtractedLineItem,
+  existing: ExistingNameIndex,
+  extraReasons: readonly string[] = [],
+  rates: ReadonlyMap<string, IvaRate> = new Map(),
+): { ok: true; line: ProcessedUnitLine } | { ok: false; productName: string; reason: string } {
+  const raw = truncateWords(collapseSpaces(item.raw_product_name), INGEST_TEXT_LIMITS.raw_product_name);
+  const brand = cleanOptional(item.brand_on_invoice, INGEST_TEXT_LIMITS.brand_on_invoice);
+  const candidate = normalizePackagedName(item.normalized_product_name, brand) || normalizePackagedName(raw, brand);
+  const name = (candidate && resolveExistingName(candidate, existing)) || candidate;
+  const displayName = name || raw || "(sin nombre)";
+  if (name.length < 2) return { ok: false, productName: displayName, reason: "nombre de producto ilegible" };
+  const crates = Math.round(item.crates_bought);
+  if (!(crates >= 1)) return { ok: false, productName: displayName, reason: "falta el número de cajas (bultos)" };
+  if (crates > MAX_CRATES_PER_LINE) return { ok: false, productName: displayName, reason: "número de cajas fuera de rango" };
+  const amount = item.line_total_eur;
+  if (amount === null || !(amount >= 0) || amount > 99_999_999) return { ok: false, productName: displayName, reason: "falta el importe de la línea" };
+  const size = item.units_per_case != null && Number.isInteger(item.units_per_case) && item.units_per_case >= 1 && item.units_per_case <= 10_000 ? item.units_per_case : null;
+  const printed = item.iva_percent != null && item.iva_percent > 0 && item.iva_percent <= 99.9 ? roundHalfUp(item.iva_percent, 1) : null;
+  const said = isIvaRate(printed) ? printed : null;
+  const rate = said ?? rates.get(name) ?? null;
+  const price = size !== null && rate !== null ? applyMarkup(roundHalfUp(amount / (crates * size), 4), SUGGESTED_MARKUP_PERCENT, rate) : null;
+  const review = [...extraReasons, ...(size === null ? ["La factura no dice cuántas unidades trae la caja."] : [])];
+  return {
+    ok: true,
+    line: {
+      raw_product_name: raw || name,
+      normalized_product_name: name,
+      category_bracket: "Envasados",
+      brand_on_invoice: brand,
+      crates_bought: crates,
+      units_per_case: size,
+      line_amount: roundHalfUp(amount, 2),
+      suggested_unit_price: price !== null && price >= 0.01 && price <= MAX_PRICE_PER_KG ? price : null,
       needs_review: review.length > 0,
       review_reasons: review,
       iva_percent: said,

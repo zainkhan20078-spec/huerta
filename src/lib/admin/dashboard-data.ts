@@ -24,7 +24,7 @@ const MAX_TRANSFERS = 100;
 /** How long a decided transfer keeps its place on the dashboard, so nothing moves under the hand that decided it. */
 const DECIDED_SHOWN_MINUTES = 10;
 
-export const TRANSFERS_SELECT = "id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, status, requested_at, requested_by, products(name)";
+export const TRANSFERS_SELECT = "id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, units_amount, status, requested_at, requested_by, products(name)";
 
 export const TransferRowSchema = z.object({
   id: DbId,
@@ -34,19 +34,20 @@ export const TransferRowSchema = z.object({
   crates_requested: DbInt,
   /** null: goods sold by unit. */
   grams_amount: DbInt.nullable(),
+  units_amount: DbInt.nullish(),
   status: z.enum(TRANSFER_STATUSES),
   requested_at: z.string(),
   requested_by: z.string().nullable(),
   products: z.preprocess(firstIfArray, z.object({ name: z.string() }).nullable()).optional(),
 });
 
-/** Transfer requests. Rows naming a shop outside 1..3 are ignored, and those in units until the tills sell goods by unit. */
+/** Transfer requests. Rows naming a shop outside 1..3 are ignored. */
 export function mapTransferRows(rows: ReadonlyArray<z.infer<typeof TransferRowSchema>>): TransferDto[] {
   const out: TransferDto[] = [];
   for (const r of rows) {
     const from = r.from_shop_id;
     const to = r.to_shop_id;
-    if (!isShopId(from) || !isShopId(to) || r.grams_amount === null) continue;
+    if (!isShopId(from) || !isShopId(to) || (r.grams_amount === null && r.units_amount == null)) continue;
     out.push({
       id: r.id,
       from_shop_id: from,
@@ -55,6 +56,7 @@ export function mapTransferRows(rows: ReadonlyArray<z.infer<typeof TransferRowSc
       product_name: r.products?.name ?? "Producto",
       crates_requested: r.crates_requested,
       grams_amount: r.grams_amount,
+      ...(r.units_amount == null ? {} : { units_amount: r.units_amount }),
       requested_at: r.requested_at,
       requested_by: r.requested_by,
       status: r.status,

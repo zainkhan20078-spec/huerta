@@ -73,12 +73,12 @@ describe("the till's state", () => {
   });
 });
 
-it("«Envasados por unidades» starts on where some shop has its till on, until he chooses; unfinished, it is off all the same (DB56)", () => {
+it("«Envasados por unidades» starts on where some shop has its till on, until he chooses; and then it is on (DB56)", () => {
   const till = (shop_id: number, enabled = true): FeatureOverride => ({ key: "till", shop_id, enabled });
   const goods = (enabled: boolean, baseline = false): FeatureOverride => ({ key: "packaged_goods", shop_id: null, enabled, baseline });
   const states = [[], [till(3)], [till(1, false), till(2, false)], [goods(true)], [till(1), goods(false)], [till(1), goods(false, true)], [{ ...till(2), baseline: true }]];
   expect(states.map((o) => switchValue(o, "packaged_goods", null))).toEqual([false, true, false, true, false, false, true]);
-  expect([defaultOf([till(1), goods(false)], "packaged_goods"), isOn([till(1)], "packaged_goods")]).toEqual([true, false]);
+  expect([defaultOf([till(1), goods(false)], "packaged_goods"), isOn([till(1)], "packaged_goods")]).toEqual([true, true]);
 });
 
 it("says in units what a shop does not have, and which sum of the scale's paper fails", () => {

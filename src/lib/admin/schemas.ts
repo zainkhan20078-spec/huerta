@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PricePerKgSchema, PublishDraftsInputSchema, PublishItemSchema, UuidSchema } from "@/lib/contracts";
+import { PricePerKgSchema, PublishDraftsInputSchema, PublishItemSchema, PublishUnitItemSchema, UuidSchema } from "@/lib/contracts";
 
 /** Admin-local action inputs (cross-module ones live in src/lib/contracts.ts). */
 
@@ -11,8 +11,9 @@ export type TransferDecisionInput = z.infer<typeof TransferDecisionInputSchema>;
 
 /** PublishDraftsInputSchema + each invoice line at most once (the RPC locks lines by id). */
 export const PublishDraftsActionSchema = PublishDraftsInputSchema.extend({
+  // A line is priced per kilo or per unit: PublishItemSchema and PublishUnitItemSchema each with its own key.
   items: z
-    .array(PublishItemSchema.extend({ price_was: PricePerKgSchema.nullable().optional() }))
+    .array(z.union([PublishItemSchema.extend({ price_was: PricePerKgSchema.nullable().optional() }), PublishUnitItemSchema]))
     .min(1)
     .max(500),
 }).superRefine((v, ctx) => {

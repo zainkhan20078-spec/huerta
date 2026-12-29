@@ -20,8 +20,10 @@ interface Term {
   result?: boolean;
 }
 
-function terms({ pricing }: ResolvedDraft): Term[] {
-  const { iva, price, cost } = pricing;
+function terms({ pricing, unit }: ResolvedDraft): Term[] {
+  const per = unit ? "€/ud" : "€/kg";
+  // Without the case size there is no sum to make.
+  const { iva, price, cost } = unit && unit.unitsPerCase === null ? { ...pricing, iva: null } : pricing;
   const printed = { sign: "", label: "En la factura", value: milli(Math.round(cost * 1000)) };
   if (iva === null) {
     return [
@@ -46,7 +48,7 @@ function terms({ pricing }: ResolvedDraft): Term[] {
       note: shareNote,
       value: sum.gain === null ? "s/d" : milli(Math.abs(sum.gain)),
     },
-    { sign: "=", label: "Precio", value: sum.price === null ? "s/d" : `${milli(sum.price)} €/kg`, result: true },
+    { sign: "=", label: "Precio", value: sum.price === null ? "s/d" : `${milli(sum.price)} ${per}`, result: true },
   ];
 }
 
@@ -58,11 +60,11 @@ function lastSentence({ line, pricing }: ResolvedDraft): string {
   const words = changeWords(percent);
   const difference = eur(Math.abs(toCents(pricing.cost) - toCents(last.cost_per_kg)));
   const now = words === null || percent === null ? "Ahora cuesta casi lo mismo." : `Ahora ${words.split(" ")[0]} ${difference} €, un ${formatPercent(Math.abs(percent))}.`;
-  return `Última compra: ${eur(toCents(last.cost_per_kg))} €/kg${last.supplier_name ? ` a ${last.supplier_name}` : ""}, el ${dayWords(last.invoice_date, line.invoice_date)}. ${now}`;
+  return `Última compra: ${eur(toCents(last.cost_per_kg))} ${line.unit ? "€/ud" : "€/kg"}${last.supplier_name ? ` a ${last.supplier_name}` : ""}, el ${dayWords(last.invoice_date, line.invoice_date)}. ${now}`;
 }
 
 /** The sum that makes one product's price, with its rate (standards, 4). */
-export function CostModal({ draft, onIva, onClose }: { draft: ResolvedDraft; onIva: (rate: IvaRate) => void; onClose: () => void }) {
+export function CostModal({ draft, onIva, onClose, onSoldBy }: { draft: ResolvedDraft; onIva: (rate: IvaRate) => void; onClose: () => void; onSoldBy?: () => void }) {
   const purchaseCheck = useFeature("purchase_check");
   const { line, pricing } = draft;
   return (
@@ -96,13 +98,18 @@ export function CostModal({ draft, onIva, onClose }: { draft: ResolvedDraft; onI
             ))}
           </tbody>
         </table>
-        {lossSentence(pricing) && <p className="font-semibold text-warn-ink">{lossSentence(pricing)}</p>}
+        {lossSentence(pricing) && <p className="font-semibold text-warn-ink">{lossSentence(pricing, draft.unit ? "unidad" : "kilo")}</p>}
         <div className="flex flex-col gap-1">
           <p className="text-sm font-semibold text-ink-muted">IVA</p>
           <RateChooser label={`IVA de ${line.product_name}`} selected={pricing.iva} onChoose={onIva} />
         </div>
         {purchaseCheck && <p className="text-ink-muted">{keepTogether(lastSentence(draft))}</p>}
-        {line.needs_review && <p className="text-warn-ink">Algo no cuadró al leer esta línea. Compara cajas, kilos y coste con la factura.</p>}
+        {line.needs_review && <p className="text-warn-ink">Algo no cuadró al leer esta línea. Compara cajas, {draft.unit ? "unidades" : "kilos"} y coste con la factura.</p>}
+        {onSoldBy && (
+          <Button size="lg" className="self-start" onClick={onSoldBy}>
+            {draft.unit ? "Se vende por peso" : "Se vende por unidades"}
+          </Button>
+        )}
       </div>
     </Modal>
   );

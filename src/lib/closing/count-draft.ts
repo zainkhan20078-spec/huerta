@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Product } from "@/lib/contracts";
 import { crateGramsOrNull } from "@/lib/crates";
-import { formatKg, roundHalfUp } from "@/lib/money";
+import { formatCount, formatKg, roundHalfUp, UNIT_WORDS } from "@/lib/money";
 import { quartersText, type StockRow } from "@/lib/stock";
 import { formatTimeMadrid } from "@/lib/time";
 import type { TillEvent, TillEventPayload } from "./events";
@@ -19,8 +19,10 @@ const AnswerSchema = z.object({
   /** The count's own id, made at the tap: sent twice, it is one count. */
   id: z.string(),
   product_id: z.string(),
-  grams: z.number().int().min(0),
-  /** As it was tapped; null = typed in kilos. */
+  /** null for goods sold by unit, which have `units`. */
+  grams: z.number().int().min(0).nullable(),
+  units: z.number().int().min(0).optional(),
+  /** As it was tapped; null = typed in kilos or units. */
   quarters: z.number().int().min(0).nullable(),
   /** The tablet's own clock. */
   at: z.string(),
@@ -59,7 +61,8 @@ export function crateOf(product: Pick<Product, "id" | "default_crate_weight_gram
 }
 
 /** "nada", "5 ½ cajas", "8,350 kg": the person's own answer, never anything else. */
-export function answerWords({ grams, quarters }: { grams: number | null; quarters: number | null }): string {
+export function answerWords({ grams, units, quarters }: { grams: number | null; units?: number | null; quarters: number | null }): string {
+  if (units != null) return units === 0 ? "nada" : formatCount(units, UNIT_WORDS);
   if (grams === 0) return "nada";
   return quarters !== null && quarters > 0 ? quartersText(quarters) : formatKg(grams ?? 0);
 }
@@ -81,8 +84,8 @@ export interface CountRow {
   /** One of the evening's list; false = added with "Contar otro". */
   listed: boolean;
   crate: number | null;
-  /** The chosen answer; null = not counted. */
-  chosen: { grams: number; quarters: number | null } | null;
+  /** The chosen answer; null = not counted. `units` only for goods sold by unit, whose grams are null. */
+  chosen: { grams: number | null; units?: number; quarters: number | null } | null;
   /** "Contado a las 20:47", "A las 17:30: 2 cajas. Cuenta otra vez." */
   note: string | null;
 }
@@ -100,17 +103,17 @@ export interface RowsInput {
   mine: ReadonlySet<string>;
 }
 
-const weighed = (p: Product) => (p.sold_by ?? "weight") === "weight";
 
 /** The evening's products: the list once somebody has fixed it, else what stood when the first key was tapped, else the candidates. */
 export function countList(day: ClosingDay, info: ClosingInfo, draft: CountDraft, products: readonly Product[]): string[] {
   const list = day.count_list ?? (draft.list.length > 0 ? draft.list : info.count_candidates);
-  const there = new Set(products.filter(weighed).map((p) => p.id));
+  // Goods sold by unit are in `products` only while the till sells them.
+  const there = new Set(products.map((p) => p.id));
   return list.filter((id) => there.has(id));
 }
 
 export function countRows({ day, info, draft, products, now, wrongBy, tillOn, mine }: RowsInput): CountRow[] {
-  const byId = new Map(products.filter(weighed).map((p) => [p.id, p]));
+  const byId = new Map(products.map((p) => [p.id, p]));
   const list = countList(day, info, draft, products);
   const others = [...new Set([...day.counted.map((c) => c.product_id), ...draft.extra, ...draft.answers.map((a) => a.product_id)])].filter((id) => byId.has(id) && !list.includes(id));
   const collator = new Intl.Collator("es");
@@ -123,15 +126,16 @@ export function countRows({ day, info, draft, products, now, wrongBy, tillOn, mi
     const known = day.counted.find((c) => c.product_id === id);
     const base = { product, listed: list.includes(id), crate: crateOf(product, info) };
     // The later tap stands, this tablet's or another's.
+    const amount = (of: { grams: number | null; units?: number | null; quarters: number | null }) => ({ grams: of.grams, ...(of.units == null ? {} : { units: of.units }), quarters: of.quarters });
     if (typed !== undefined && (known === undefined || Date.parse(typed.at) + wrongBy >= Date.parse(known.counted_at))) {
-      return { ...base, chosen: { grams: typed.grams, quarters: typed.quarters }, note: null };
+      return { ...base, chosen: amount(typed), note: null };
     }
-    if (known === undefined || known.grams === null) return { ...base, chosen: null, note: null };
+    if (known === undefined || (known.grams === null && known.units == null)) return { ...base, chosen: null, note: null };
     const hour = formatTimeMadrid(known.counted_at);
     if (stale(known.counted_at, day.finished_at, { now, tillOn })) {
       return { ...base, chosen: null, note: `A las ${hour}: ${answerWords(known)}. Cuenta otra vez.` };
     }
-    return { ...base, chosen: { grams: known.grams, quarters: known.quarters }, note: mine.has(id) ? null : `Contado a las ${hour}` };
+    return { ...base, chosen: amount(known), note: mine.has(id) ? null : `Contado a las ${hour}` };
   });
 }
 
@@ -191,7 +195,7 @@ export function countPayload(draft: CountDraft, list: readonly string[]): TillEv
       id: a.id,
       product_id: a.product_id,
       counted_at: a.at,
-      grams: a.grams,
+      ...(a.units === undefined ? { grams: a.grams ?? 0 } : { units: a.units }),
       ...(a.quarters === null ? {} : { quarters: a.quarters }),
       ...(a.confirmed ? { answers: { far_off: "yes" as const } } : {}),
     })),

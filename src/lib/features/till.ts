@@ -35,7 +35,16 @@ export function keepWithheld(current: CatalogState, next: CatalogState, override
   return out;
 }
 
-/** With "Ofertas" off no product looks on offer; the stored flags are untouched. */
+/** With "Ofertas" off no product looks on offer, and nothing is charged as one; the stored flags are untouched. */
 export function withoutOffers(products: readonly Product[]): Product[] {
-  return products.map((p) => (p.is_promo ? { ...p, is_promo: false } : p));
+  return products.map((p) => (p.is_promo || p.offer_units != null ? { ...p, is_promo: false, offer_units: null, offer_price: null } : p));
+}
+
+/**
+ * The catalogue a till works with. With "Envasados por unidades" off it holds no goods sold by unit, so no screen of it has a
+ * word about them.
+ */
+export function tillProducts(products: readonly Product[], packaged: boolean, offers: boolean): readonly Product[] {
+  const sold = packaged ? products : products.filter((p) => p.sold_by !== "unit" && p.category_bracket !== "Envasados");
+  return offers ? sold : withoutOffers(sold);
 }

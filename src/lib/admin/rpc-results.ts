@@ -72,9 +72,13 @@ export const TransferResolutionSchema = z.object({
   product_id: UuidSchema,
   product_name: z.string(),
   crates_requested: DbInt,
-  grams_amount: DbInt,
+  /** One of the two, by how the product is sold. */
+  grams_amount: DbInt.nullable(),
+  units_amount: DbInt.nullish(),
   already_resolved: z.boolean(),
   from_remaining_grams: DbInt.nullable().optional(),
   to_remaining_grams: DbInt.nullable().optional(),
+  from_remaining_units: DbInt.nullable().optional(),
+  to_remaining_units: DbInt.nullable().optional(),
 });
 export type TransferResolution = z.infer<typeof TransferResolutionSchema>;

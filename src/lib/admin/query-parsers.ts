@@ -19,6 +19,11 @@ const ProductEmbed = z.object({
   image_url: z.string().nullable(),
   current_retail_price_per_kg: DbNum,
   is_active: z.boolean(),
+  unit_price: DbNum.nullish(),
+  units_per_case: DbInt.nullish(),
+  offer_units: DbInt.nullish(),
+  offer_price: DbNum.nullish(),
+  min_units: DbInt.nullish(),
 });
 
 const SupplierEmbed = z.object({ name: z.string() });
@@ -40,7 +45,8 @@ const EventRow = z.object({
 
 export const DRAFT_LINES_SELECT =
   "id, invoice_id, product_id, raw_product_name, brand_name, crates_bought, crates_unloaded, total_weight_grams, weight_per_crate_grams, cost_per_kg, markup_percent, final_retail_price_per_kg, is_promo, proposed_image_url, needs_review, status, created_at, iva_percent, iva_printed, published_at, " +
-  "products(name, category_bracket, image_url, current_retail_price_per_kg, is_active), suppliers(name), invoices(invoice_number, invoice_date, source), " +
+  "sold_by, units_per_case, line_amount, cost_per_unit, final_unit_price, offer_said, offer_units, offer_price, " +
+  "products(name, category_bracket, image_url, current_retail_price_per_kg, is_active, unit_price, units_per_case, offer_units, offer_price, min_units), suppliers(name), invoices(invoice_number, invoice_date, source), " +
   "unloading_events(id, shop_id, confirmed_crates, ai_detected_crates, created_at, posted_to_ledger_at)";
 
 export const DraftRowSchema = z.object({
@@ -51,11 +57,20 @@ export const DraftRowSchema = z.object({
   brand_name: z.string().nullable(),
   crates_bought: DbInt,
   crates_unloaded: DbInt,
-  total_weight_grams: DbInt,
-  weight_per_crate_grams: DbInt,
-  cost_per_kg: DbNum,
+  /** null on a line sold by unit, which has the figures below instead. */
+  total_weight_grams: DbInt.nullable(),
+  weight_per_crate_grams: DbInt.nullable(),
+  cost_per_kg: DbNum.nullable(),
   markup_percent: DbNum,
-  final_retail_price_per_kg: DbNum,
+  final_retail_price_per_kg: DbNum.nullable(),
+  sold_by: z.enum(["weight", "unit"]).optional(),
+  units_per_case: DbInt.nullish(),
+  line_amount: DbNum.nullish(),
+  cost_per_unit: DbNum.nullish(),
+  final_unit_price: DbNum.nullish(),
+  offer_said: z.boolean().optional(),
+  offer_units: DbInt.nullish(),
+  offer_price: DbNum.nullish(),
   is_promo: z.boolean(),
   proposed_image_url: z.string().nullable(),
   needs_review: z.boolean(),
@@ -71,6 +86,8 @@ export const DraftRowSchema = z.object({
 });
 export type DraftRow = z.infer<typeof DraftRowSchema>;
 
+const offerOfRow = (units: number | null | undefined, price: number | null | undefined) => (units == null || price == null ? null : { units, price });
+
 /** `book`: the product's row of price_book(), for what the line itself does not know. */
 export function mapDraftRow(row: DraftRow, book?: PriceBookRow): DraftLineDto {
   const last = book?.last_purchase;
@@ -84,18 +101,33 @@ export function mapDraftRow(row: DraftRow, book?: PriceBookRow): DraftLineDto {
       created_at: e.created_at,
       posted: e.posted_to_ledger_at !== null,
     }));
+  const byUnit = row.sold_by === "unit";
+  const lastCost = byUnit ? last?.cost_per_unit : last?.cost_per_kg;
+  const unit: DraftLineDto["unit"] = byUnit
+    ? {
+        units_per_case: row.units_per_case ?? null,
+        line_amount: row.line_amount ?? null,
+        cost_per_unit: row.cost_per_unit ?? null,
+        product_units_per_case: row.products.units_per_case ?? null,
+        offer_said: row.offer_said ?? false,
+        offer: offerOfRow(row.offer_units, row.offer_price),
+        product_offer: offerOfRow(row.products.offer_units, row.products.offer_price),
+        min_units: row.products.min_units ?? null,
+      }
+    : undefined;
   return {
+    ...(unit ? { unit } : {}),
     invoice_line_id: row.id,
     invoice_id: row.invoice_id,
     product_id: row.product_id,
     product_name: row.products.name,
     category_bracket: row.products.category_bracket,
     product_image_url: row.products.image_url,
-    product_current_price_per_kg: row.products.current_retail_price_per_kg,
+    product_current_price_per_kg: byUnit ? (row.products.unit_price ?? 0) : row.products.current_retail_price_per_kg,
     product_is_active: row.products.is_active,
     product_is_promo: book?.is_promo ?? false,
     product_iva: book?.iva_percent ?? null,
-    last_purchase: last && last.cost_per_kg !== null ? { cost_per_kg: last.cost_per_kg, supplier_name: last.supplier_name, invoice_date: last.invoice_date } : null,
+    last_purchase: last && lastCost != null ? { cost_per_kg: lastCost, supplier_name: last.supplier_name, invoice_date: last.invoice_date } : null,
     iva_percent: row.iva_percent,
     iva_printed: row.iva_printed,
     published_at: row.published_at,
@@ -107,11 +139,11 @@ export function mapDraftRow(row: DraftRow, book?: PriceBookRow): DraftLineDto {
     brand_name: row.brand_name,
     crates_bought: row.crates_bought,
     crates_unloaded: row.crates_unloaded,
-    total_weight_grams: row.total_weight_grams,
-    weight_per_crate_grams: row.weight_per_crate_grams,
-    cost_per_kg: row.cost_per_kg,
+    total_weight_grams: row.total_weight_grams ?? 0,
+    weight_per_crate_grams: row.weight_per_crate_grams ?? 0,
+    cost_per_kg: (byUnit ? row.cost_per_unit : row.cost_per_kg) ?? 0,
     markup_percent: row.markup_percent,
-    final_retail_price_per_kg: row.final_retail_price_per_kg,
+    final_retail_price_per_kg: (byUnit ? row.final_unit_price : row.final_retail_price_per_kg) ?? 0,
     is_promo: row.is_promo,
     proposed_image_url: row.proposed_image_url,
     needs_review: row.needs_review,
