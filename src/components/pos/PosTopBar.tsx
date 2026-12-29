@@ -179,7 +179,7 @@ export function PosTopBar({
           onChange={choose}
           options={keys}
           // On a phone a key with a count has it under its words.
-          className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight max-sm:[&>:has(.rounded-full)]:flex-col max-sm:[&>:has(.rounded-full)]:gap-0 low:min-w-0 low:*:px-2.5 low:*:text-base low:*:leading-tight"
+          className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight max-sm:[&>:has(.rounded-full)]:flex-col max-sm:[&>:has(.rounded-full)]:gap-0 max-sm:[&>:has(.rounded-full)]:leading-4.5! max-sm:[&_.rounded-full]:py-0 low:min-w-0 low:*:px-2.5 low:*:text-base low:*:leading-tight"
         />
         {!phone && onMoney && cashDoor && (
           <Button size="lg" icon={<cashDoor.Icon className="size-6" aria-hidden />} onClick={onMoney} className={DOOR}>
