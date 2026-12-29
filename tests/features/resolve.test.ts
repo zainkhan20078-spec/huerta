@@ -29,7 +29,8 @@ const selling: FeatureOverride[] = [1, 2, 3].map((shop_id) => ({ key: "till", sh
 describe("what is on", () => {
   it("starts a new installation with the tills off, and a selling one with all but the simulator", () => {
     const offIn = (overrides: readonly FeatureOverride[]) => FEATURE_KEYS.filter((key) => !isOn(overrides, key, FEATURES[key].perShop ? 1 : null));
-    expect(offIn(NO_OVERRIDES)).toEqual(["till", "payment_cash", "payment_card", "payment_bizum", "scale_simulator", "cash_count"]);
+    // Packaged goods are for shops that charge on the tablet: where none does they start off (DECISIONS 49).
+    expect(offIn(NO_OVERRIDES)).toEqual(["till", "payment_cash", "payment_card", "payment_bizum", "scale_simulator", "cash_count", "packaged_goods"]);
     expect(offIn(selling)).toEqual(["scale_simulator", "cash_count"]);
   });
 

@@ -262,12 +262,12 @@ const definitions = {
   },
   packaged_goods: {
     name: "Envasados por unidades",
-    description: "Lleva en unidades y cajas lo que no se pesa.",
+    description: "Vende, cuenta y compra por unidades lo que no se pesa: bebidas, conservas, tarros.",
+    offWarning: "Con la caja encendida, los envasados no se podrán cobrar en la tablet.",
     group: "stock",
     defaultOn: true,
     perShop: false,
     affectsTills: true,
-    pending: true,
   },
   stock_ledger: {
     name: "Registro del stock",

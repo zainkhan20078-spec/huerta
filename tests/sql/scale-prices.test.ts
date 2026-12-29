@@ -114,7 +114,7 @@ describe("a price stays until it is confirmed (DB42)", () => {
   });
 
   it("offers off: an offer counts as none, and is one again when they are on; envasados not until their switch is on", async () => {
-    expect([FEATURES.offers.defaultOn, FEATURES.packaged_goods.pending]).toEqual([true, true]);
+    expect([FEATURES.offers.defaultOn, FEATURES.packaged_goods.pending]).toEqual([true, undefined]);
     const drink = await cola(undefined, [2, 4]);
     await clock(TUE, "09:00");
     await switchAll("packaged_goods", false);

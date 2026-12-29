@@ -5,10 +5,10 @@ import { reachSentence } from "@/lib/closing/price-words";
 import { FEATURE_GROUPS, FEATURE_KEYS, FEATURES, type FeatureKey } from "@/lib/features/registry";
 import { isOn } from "@/lib/features/resolve";
 
-/** "Cerrar tienda", the scale's total, the drawer, the count, the price list, his written order and its budget are live. What is agreed and not finished has no word in the menu, on a tablet or in a message. */
+/** "Cerrar tienda", the scale's total, the drawer, the count, the price list, his written order, its budget and packaged goods are live. What is agreed and not finished has no word in the menu, on a tablet or in a message. */
 
-const PENDING: readonly FeatureKey[] = ["packaged_goods"];
-const WORDS = /Añadir productos|Envasados por/;
+const PENDING: readonly FeatureKey[] = [];
+const WORDS = /Añadir productos/;
 
 /** Every text a file can show: its source without the comments. */
 const code = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
