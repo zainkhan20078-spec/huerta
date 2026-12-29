@@ -13,9 +13,9 @@ data, and a key on the PIN screen enters the PIN for you.
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE.md)
 
 <p align="center">
-  <img src="docs/demo/huerta-demo.gif" width="900" alt="Walkthrough of the demo with English captions. At the Tienda 1 till oranges and apples are weighed and charged; the network drops in the middle of the next sale, the till charges it anyway and shows one sale waiting, which is sent when the network returns. Then the day close, with the new sales already in the sums and what needs a look, and the crates to buy for tomorrow, with the sum behind the figure for white grapes.">
+  <img src="docs/demo/huerta-demo.gif" width="900" alt="Walkthrough of the demo with English captions. At the Tienda 1 till oranges and apples are weighed and charged; the network drops in the middle of the next sale, the till charges it anyway and sends it when the network returns. Then Tienda 3 closes: the scale's total, the drawer, which lacks 7,40 euros, and Tienda cerrada. Then the owner's day with the sums and each shop, and the crates to buy for tomorrow, with the sum behind the figure for white grapes.">
 </p>
-<p align="center"><sub>This is the demo: invented sales and a simulated scale. Huerta is not in use in the shops yet.<br>Also as a <a href="docs/demo/huerta-demo.mp4">video (52 s)</a>.</sub></p>
+<p align="center"><sub>This is the demo: invented sales and a simulated scale. Huerta is not in use in the shops yet.<br>Also as a <a href="docs/demo/huerta-demo.mp4">video (48 s)</a>.</sub></p>
 
 Huerta is built to run the counter, the stock and the buying for three fruit and vegetable shops
 (fruterías). A till on a tablet takes the weight from a scale and records each sale. Every delivery,
@@ -74,8 +74,8 @@ One tablet in each shop.
 ### Closing the day
 
 <p align="center">
-  <img src="docs/screenshots/05-day-close.jpg" width="520" align="top" alt="The day close of Saturday 26 December: Cuadra al gramo. 1.975,265 kg at opening plus 1.082,500 delivered, minus 1.178,890 sold and 4,930 thrown away, leaves 1.873,945 kg; takings of 2.942,86 euros in cash, card and Bizum; a table by shop and seven things to look at, such as stock below zero">
-  <img src="docs/demo/day-close.gif" width="260" align="top" alt="Steps on a phone through the day close of Saturday 26 December: the day adds up, 1.975,265 kg at opening plus 1.082,500 delivered, minus 1.178,890 sold and 4,930 thrown away, leaves 1.873,945 kg; then the list of things to look at; then the row of Pomelo in Tienda 1, which had 1,860 kg and sold 2,070, so it is below zero">
+  <img src="docs/screenshots/05-day-close.jpg" width="520" align="top" alt="Cierre of Monday 28 December: the kilos of Tienda 1 and 2 add up to the gram; kilos at opening, delivered, sold and thrown away, and what is left; takings of 2.180,33 euros in cash, card, Bizum and the scale of Tienda 3; a row per shop with when it closed and its drawer, Tienda 2 lacking 10,60 euros; and four things to look at">
+  <img src="docs/demo/day-close.gif" width="260" align="top" alt="Steps on a phone through the day close of Monday 28 December: the money in cash, card, Bizum and the scale of Tienda 3; the list of things to look at; the row of each shop with when it closed and its drawer; a tap on Tienda 2, where 10,60 euros are missing, opens its evening with the sum of the drawer">
 </p>
 
 *Cierre* answers one question: does the day add up? For each shop and product, what there was at
@@ -99,6 +99,8 @@ The [user guide](docs/GUIDE.md#cerrar-tienda-close-the-shop) goes through an eve
 <p align="center">
   <img src="docs/screenshots/11-closing-list.jpg" width="420" alt="Cerrar tienda on the tablet of Tienda 3: the waste of the day, then the scale's total and the drawer, still to do, and the green key that leads to the next step">
   <img src="docs/screenshots/12-scale-total.jpg" width="420" alt="After typing the scale's total the app asks whether it still holds yesterday's sales, and shows what today comes to with each answer">
+  <img src="docs/demo/cerrar-tienda.gif" width="260" align="top" alt="Cerrar tienda on a phone in Tienda 3: the list of the evening; the scale's total is typed and the app asks whether it still holds yesterday's sales; the drawer is counted and lacks 7,40 euros; the change is left for tomorrow and the screen says Tienda cerrada">
+  <img src="docs/screenshots/14-drawer.jpg" width="560" align="top" alt="Contar el dinero in Tienda 3: opening money, taken, card, Bizum and paid out give what there should be; against what was counted, 7,40 euros are missing">
 </p>
 
 **Not tried:** no paper of a real scale has been seen, so which number on it to type is not checked; no
@@ -109,7 +111,7 @@ before counting it with staff.
 
 <p align="center">
   <img src="docs/screenshots/06-buying.jpg" width="520" align="top" alt="Compra for Wednesday 30 December: 177 crates, the usual 158 and 19 more, with Nochevieja on Thursday and a closed New Year's Day; a note that Tienda 3 goes with its part of the usual order; the list by product and, beside it, the sum for white grapes, 13 crates">
-  <img src="docs/demo/buying.gif" width="260" align="top" alt="Steps on a phone through tomorrow's buying list of 74 crates: a tap on white grapes shows the sum behind their 12 crates, down to the rounding up to whole crates; then, at the market, products are ticked off and the count of crates bought goes up">
+  <img src="docs/demo/buying.gif" width="260" align="top" alt="Steps on a phone through tomorrow's buying list of 170 crates: a tap on white grapes shows the sum behind their 13 crates, down to the rounding up to whole crates; then, at the market, products are ticked off and the count of crates bought goes up">
 </p>
 
 *Compra para mañana* says how many crates of each product to order, and shows the sum behind each
@@ -139,8 +141,8 @@ a tablet is always accepted. The PIN, saving sales and the stock record cannot b
 
 <table>
   <tr>
-    <td width="70%" valign="top"><img src="docs/screenshots/10-dashboard.jpg" width="600" alt="The owner's summary: two transfer requests to reject or approve, today's takings by shop, 1.370,90 euros in all, with tickets, average ticket, margin and last Monday, five products waiting to be published and a sale charged at another price than the list"><br><sub><b>Summary.</b> Transfers to approve and today's sales and margin, shop by shop.</sub></td>
-    <td width="30%" valign="top"><img src="docs/screenshots/13-dashboard-phone.jpg" width="220" alt="The summary on a phone: two transfers to approve or reject and today's takings by shop"><br><sub>The same on a phone.</sub></td>
+    <td width="70%" valign="top"><img src="docs/screenshots/10-dashboard.jpg" width="600" alt="Resumen: two requests for crates with the keys Rechazar and Aprobar; last night's closing of the three shops, one line each, Tienda 2 lacking 10,60 euros in its drawer; and today's sales by shop"><br><sub><b>Summary.</b> Transfers to approve and today's sales and margin, shop by shop.</sub></td>
+    <td width="30%" valign="top"><img src="docs/screenshots/13-dashboard-phone.jpg" width="220" alt="Resumen on a phone: the menu at the top, two requests for crates with the keys Rechazar and Aprobar, and last night's closing of the three shops"><br><sub>The same on a phone.</sub></td>
   </tr>
   <tr>
     <td colspan="2" valign="top"><img src="docs/screenshots/09-unloading.jpg" width="600" alt="Descarga y precios: lines from a demo supplier invoice waiting to be published, with cost, crates, margin and price per kilo; the cost of kiwi is marked sube 18 % and its price stays 3,65 euros"><br><sub><b>Deliveries and prices.</b> Scanned lines are checked, priced and then published to the three shops.</sub></td>
@@ -418,11 +420,11 @@ Measured on 29 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Unit, route and SQL tests (Vitest) | **2,074 tests passed in 159 files; 14 lock tests in 1 more file skipped**, for want of a PostgreSQL server (CI has one) |
-| SQL test suites among them, running the real migrations on in-process Postgres | 34 |
-| End-to-end tests (Playwright, local demo) | **33 tests in 12 files, plus 2 sign-in setup steps; all 35 passed** in Microsoft Edge |
+| Unit, route and SQL tests (Vitest) | **2,546 tests passed in 207 files; 20 lock tests in 1 more file skipped**, for want of a PostgreSQL server (CI has one) |
+| SQL test suites among them, running the real migrations on in-process Postgres | 42 |
+| End-to-end tests (Playwright, local demo) | **63 tests in 20 files, plus the sign-in setup steps; all passed** in Microsoft Edge, and 6 more that only run on request were skipped |
 | Public demo tests (Playwright) | **14 tests in 3 files; all passed** |
-| Database | 29 tables; row-level security on all 29, with 5 read policies and everything else denied; 116 SQL functions (41 public, 75 private helpers) |
+| Database | 33 tables; row-level security on all 33, with 6 read policies and everything else denied; 159 SQL functions (51 public, 108 private helpers) |
 | `any`, `@ts-ignore`, `@ts-expect-error` in `src/` | 0 |
 
 <details>
@@ -430,11 +432,11 @@ Measured on 29 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Application code | 35,434 non-blank lines of TypeScript in 368 files (227 `.ts`, 141 `.tsx`) |
-| Test code | 28,610 non-blank lines in 203 files, and 2,604 in 18 for the simulations in `tests/load/`, which are started by hand |
-| SQL | 7,114 non-blank lines: migrations 6,454, local demo seed 286, public demo 296, local stubs 78 |
-| App routes | 9 pages and 14 API route handlers (one of them serves only the local demo) |
-| React component files | 116 |
+| Application code | 45,559 non-blank lines of TypeScript in 460 files (281 `.ts`, 179 `.tsx`) |
+| Test code | 37,662 non-blank lines in 272 files, and 2,610 in 18 for the simulations in `tests/load/`, which are started by hand |
+| SQL | 9,825 non-blank lines: migrations 9,107, local demo seed 344, public demo 296, local stubs 78 |
+| App routes | 10 pages and 16 API route handlers (one of them serves only the local demo) |
+| React component files | 152 |
 | `eslint-disable` in `src/` | 4 lines, each on a `require()` that keeps the public demo out of a shop's build |
 
 File and line counts are over git-tracked files, from the repository root. "Non-blank" means not
@@ -443,7 +445,7 @@ empty and not only whitespace; comment lines are included.
 ```bash
 npm test                                               # Vitest tests and files
 git ls-files 'tests/sql/*.test.ts' | wc -l             # SQL suites
-npm run test:e2e                                       # local demo, 35 with the setup steps (needs .env.local)
+npm run test:e2e                                       # local demo (needs .env.local)
 PUBLIC_DEMO=1 npm run build && npm run test:demo       # public demo (no .env.local)
 git ls-files 'src/*.ts' 'src/*.tsx' | xargs cat | grep -cv '^[[:space:]]*$'
 git ls-files 'tests/*' 'e2e/*' ':!tests/load' | xargs cat | grep -cv '^[[:space:]]*$'   # and tests/load
@@ -467,16 +469,17 @@ being prepared to run in the owner's three shops in Zaragoza.
 
 **Verified so far** (on 29 December 2026, on the development laptop where nothing else is said)
 
-- The Vitest suite passes: 2,074 tests in 159 files, including the SQL suites that run the real
-  migrations on in-process Postgres. The 14 lock tests in `tests/pg/` need a PostgreSQL server and
+- The Vitest suite passes: 2,546 tests in 207 files, including the SQL suites that run the real
+  migrations on in-process Postgres. The 20 lock tests in `tests/pg/` need a PostgreSQL server and
   were skipped here; CI runs them.
-- The Playwright suite passes against the local demo backend: 33 end-to-end tests plus 2 sign-in
-  setup steps, in Microsoft Edge. One of them changes a price in a second tab while a delivery
-  waits in the first: publishing leaves that line, and the new price stands.
+- The Playwright suite passes against the local demo backend: 63 end-to-end tests, in Microsoft
+  Edge; 6 more, which only run on request, were skipped. One of them changes a price in a second tab
+  while a delivery waits in the first: publishing leaves that line, and the new price stands.
 - The public demo's 14 Playwright tests pass on its production build.
 - `npm run check`, the CI quality gate, passes with no environment file.
-- The pictures on this page were made from the public demo built in production mode. Only the one of
-  *Descarga y precios* was taken again for this release.
+- The pictures and walkthroughs on this page were made from the public demo built in production
+  mode. Only the picture of *Descarga y precios* is from the previous release; that screen has not
+  changed.
 
 **Verified on the previous version only** (28 December 2026), not run again since
 
@@ -497,10 +500,13 @@ e2e badges at the top show the latest result.
 - **A real scale.** Only the simulator has been used. The frame parser and the scale driver are
   covered by unit tests, not yet by hardware. No paper of a scale's day total has been seen either.
 - **Closing a shop in a shop.** The evening and the drawer have only run with invented figures.
+- **The drawer can still give a wrong difference** until these reconnect: a tablet used without a network
+  after somebody answered that it was not used, a tablet that has delivered nothing for seven days, and a card
+  payment taken on a tablet that is offline, after the count. **Count after the last customer.**
 - **Real keys for Gemini, Telegram and Twilio.** Never used. In the demos the invoice and crate
   scans return invented results, and no bot message has been sent.
 - **The shops' own installation.** Only the demo is on a server. The shops' system, with its database,
-  is not set up on one, so the 21:30 and 04:30 jobs have never run on schedule.
+  is not set up on one, so the night's message and the 04:30 one have never run on schedule.
 - **Content-Security-Policy** is sent as Report-Only for now, not enforced.
 
 Next: the go-live checklist in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), from an empty Supabase
