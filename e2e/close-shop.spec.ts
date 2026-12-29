@@ -4,7 +4,7 @@ import { enableScaleSimulator, openTill, ticket, weighAndTap } from "./support/t
 
 /** "Cerrar tienda" itself: in and out without losing the ticket, "Terminar", and the switch. Its steps have specs of their own. */
 
-const PENDING = /Qué queda|Precios nuevos|Contar envasados/;
+const PENDING = /Precios nuevos|Contar envasados/;
 
 test("one tap in, one out: the ticket is as it was; Merma is a row that leads to the waste screen", async ({ till }) => {
   await openTill(till);

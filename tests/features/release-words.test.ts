@@ -5,10 +5,10 @@ import { reachSentence } from "@/lib/closing/price-words";
 import { FEATURE_GROUPS, FEATURE_KEYS, FEATURES, type FeatureKey } from "@/lib/features/registry";
 import { isOn } from "@/lib/features/resolve";
 
-/** "Cerrar tienda", the scale's total and the drawer are live. What is agreed and not finished has no word in the menu, on a tablet or in a message. */
+/** "Cerrar tienda", the scale's total, the drawer and the count are live. What is agreed and not finished has no word in the menu, on a tablet or in a message. */
 
-const PENDING: readonly FeatureKey[] = ["scale_price_list", "shelf_count", "packaged_goods", "buy_order", "buy_budget"];
-const WORDS = /Añadir productos|Precios nuevos para la balanza|Qué queda\b|Envasados por|Recuento|Tu pedido\b(?! habitual)|[Pp]resupuesto|sale la lista/;
+const PENDING: readonly FeatureKey[] = ["scale_price_list", "packaged_goods", "buy_order", "buy_budget"];
+const WORDS = /Añadir productos|Precios nuevos para la balanza|Envasados por|Tu pedido\b(?! habitual)|[Pp]resupuesto|sale la lista/;
 
 /** Every text a file can show: its source without the comments. */
 const code = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
@@ -18,10 +18,10 @@ const sources = (folder: string): string[] =>
     return entry.isDirectory() ? sources(full) : /\.tsx?$/.test(entry.name) ? [full] : [];
   });
 
-describe("release 2 says nothing of a later one", () => {
-  it("shows the switches of releases 1 and 2 in the menu, and none of a later one", () => {
+describe("nothing says a word of what is still to come", () => {
+  it("shows the switches that are live in the menu, and none of a later one", () => {
     expect(FEATURE_KEYS).toEqual(expect.arrayContaining(["product_tax", "purchase_check", "direct_price", "keep_price", "close_shop", "scale_sales", "cash_count", "waste"]));
-    // Exactly these are still to come: none goes live, and no sixth is left pending, without this test saying so.
+    // Exactly these are still to come: none goes live, and no fifth is left pending, without this test saying so.
     expect(Object.keys(FEATURES).filter((key) => FEATURES[key as FeatureKey].pending).sort()).toEqual([...PENDING].sort());
     // A new installation closes the shop and takes its scale's total; counting the drawer waits for the labour adviser.
     expect([isOn([], "close_shop"), isOn([], "scale_sales"), isOn([], "cash_count"), isOn([], "waste")]).toEqual([true, true, false, true]);

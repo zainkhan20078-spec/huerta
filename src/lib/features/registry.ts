@@ -260,7 +260,6 @@ const definitions = {
     defaultOn: true,
     perShop: true,
     affectsTills: true,
-    pending: true,
   },
   packaged_goods: {
     name: "Envasados por unidades",
