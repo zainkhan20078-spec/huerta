@@ -371,8 +371,8 @@ todas** takes them all off after asking once. None of this changes the stock, an
 - **Revisar** (check) beside a product: its figures looked wrong when they were read. Compare them with
   the invoice.
 - **A price changed meanwhile,** on another device or in another tab: publishing leaves that line waiting and
-  says **el precio cambió de … a … €/kg**. A scanned line then shows the new price. A line added by hand
-  still shows the price you typed for it: check it before you publish again.
+  says **el precio cambió de … a … €/kg**. The line, scanned or added by hand, then shows the price the
+  shops have now, and the one you had typed is dropped.
 - **A margin under 15 %** turns red: **Por debajo del 15 %**. The summary names it again. You can publish it
   all the same.
 - **Crates that stay in the van.** You can publish before every crate has a shop.
