@@ -40,6 +40,10 @@ describe("the shops' evenings in Resumen", () => {
 
   it("says what it cannot tell of the money, and what was left out", () => {
     expect(text([closed(1, counted("unknown", null, ["card"]))])).toEqual(["Tienda 1 cerró a las 21:40. El dinero está sin comprobar: falta la tarjeta."]);
+    // An everyday state, and never amber; the next morning it is still said.
+    const bizum = closed(1, counted("unknown", null, ["bizum"]));
+    expect(closingLines([bizum], options())?.lines[0]).toMatchObject({ text: "Tienda 1 cerró a las 21:40. Falta el Bizum.", warn: false });
+    expect(closingLines([bizum], { ...options(), before: true })?.lines).toHaveLength(1);
     // Where nobody counts the money there is nothing to say of it.
     expect(text([closed(1, { status: "none", cash_in: 0, cash_out: 0 })], { on: ((key: string) => key !== "cash_count") as ClosingLineOptions["on"] })).toEqual(["Tienda 1 cerró a las 21:40."]);
     // A till-off shop finished without its scale's total.

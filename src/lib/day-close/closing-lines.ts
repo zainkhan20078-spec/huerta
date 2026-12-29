@@ -44,9 +44,11 @@ export function eveningBefore(now: Date): string | null {
 }
 
 /** What the drawer says, and whether that is worth a look. Nothing where the shop does not count it. */
-function money(cash: Shop["cash"]): { text: string; warn: boolean } {
+function money(cash: Shop["cash"]): { text: string; warn: boolean; missing?: true } {
   if (cash.status === "none") return { text: "El dinero está sin contar.", warn: true };
   if (cash.status === "unknown" || cash.difference === null) {
+    // An everyday state: it is typed when the bank has it. Never amber (decisions 16 and 83).
+    if (notChecked(cash) === "falta el Bizum") return { text: "Falta el Bizum.", warn: false, missing: true };
     const why = notChecked(cash).replace(/^sin comprobar(: )?/, "");
     return { text: why ? `El dinero está sin comprobar: ${why}.` : "El dinero está sin comprobar.", warn: true };
   }
@@ -67,7 +69,7 @@ function line(shop: Shop, { day, nameOf, on, href }: ClosingLineOptions): { line
   if (left.length > 0) words.push(`Falta ${missingList(left)}.`);
   const drawer = on("cash_count", shop.shop_id) ? money(shop.cash) : null;
   if (drawer) words.push(drawer.text);
-  const missing = drawer?.warn === true || evening.missing.some((id) => AFTER_LAST_SALE.includes(id));
+  const missing = drawer?.warn === true || drawer?.missing === true || evening.missing.some((id) => AFTER_LAST_SALE.includes(id));
   return { line: { shopId: shop.shop_id, text: words.join(" "), warn: left.length > 0 || drawer?.warn === true, href: to }, missing };
 }
 
