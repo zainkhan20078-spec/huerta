@@ -1,6 +1,6 @@
 "use client";
 
-import { RotateCcw } from "lucide-react";
+import { ChevronDown, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
 import { changeFeatureSwitches, restoreFeatureDefaults } from "@/app/admin/ajustes/actions";
@@ -12,7 +12,7 @@ import { useMutation } from "@/hooks/useMutation";
 import { useTransient } from "@/hooks/useTransient";
 import { loginHref } from "@/lib/auth/login-href";
 import type { ShopId } from "@/lib/contracts";
-import { defaultDifferences, matchesSearch, planChange, restoreWarnings, type ChangePlan } from "@/lib/features/menu";
+import { cannotApply, defaultDifferences, matchesSearch, planChange, restoreWarnings, type ChangePlan } from "@/lib/features/menu";
 import { FEATURE_GROUPS, FEATURE_KEYS, FEATURES, type FeatureKey } from "@/lib/features/registry";
 import type { FeatureMenu } from "@/lib/features/server";
 import type { Shop } from "@/lib/shops";
@@ -89,24 +89,41 @@ export function FeatureSettings({ menu, shops, thisDevice, today }: { menu: Feat
       {FEATURE_GROUPS.map((group) => {
         const keys = matching.filter((key) => FEATURES[key].group === group.id);
         if (keys.length === 0) return null;
-        const parts = [
-          { heads: shops.map((s) => name(s.id)), keys: keys.filter((key) => FEATURES[key].perShop) },
-          { heads: [`Las ${shops.length} tiendas`], keys: keys.filter((key) => !FEATURES[key].perShop) },
-        ].filter((part) => part.keys.length > 0);
+        // What was searched for is shown as it is.
+        const folded = query.trim() === "" ? keys.filter((key) => cannotApply(menu.overrides, key)) : [];
+        const split = (list: readonly FeatureKey[]) =>
+          [
+            { heads: shops.map((s) => name(s.id)), keys: list.filter((key) => FEATURES[key].perShop) },
+            { heads: [`Las ${shops.length} tiendas`], keys: list.filter((key) => !FEATURES[key].perShop) },
+          ].filter((part) => part.keys.length > 0);
+        const rows = (list: readonly FeatureKey[]) =>
+          split(list).map((part) => (
+            <Fragment key={part.heads.length}>
+              <SwitchHeads names={part.heads} />
+              {part.keys.map((key) => (
+                <FeatureRow key={key} featureKey={key} overrides={menu.overrides} shopName={name} disabled={busy} onToggle={toggle} />
+              ))}
+            </Fragment>
+          ));
         return (
           <section key={group.id} aria-labelledby={`group-${group.id}`}>
             <h2 id={`group-${group.id}`} className="mb-3 text-xl font-bold">
               {group.label}
             </h2>
             <div className="rounded-card border border-line bg-surface">
-              {parts.map((part) => (
-                <Fragment key={part.heads.length}>
-                  <SwitchHeads names={part.heads} />
-                  {part.keys.map((key) => (
-                    <FeatureRow key={key} featureKey={key} overrides={menu.overrides} shopName={name} disabled={busy} onToggle={toggle} />
-                  ))}
-                </Fragment>
-              ))}
+              {rows(keys.filter((key) => !folded.includes(key)))}
+              {folded.length > 0 && (
+                <details className="group border-t border-line first:border-t-0">
+                  <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-3 md:px-4 [&::-webkit-details-marker]:hidden">
+                    <span className="min-w-0 flex-1">
+                      <span className="block leading-6 font-semibold">{folded.map((key) => FEATURES[key].name).join(", ")}</span>
+                      <span className="block text-sm text-ink-muted">Necesitan la caja, y ninguna tienda la tiene encendida.</span>
+                    </span>
+                    <ChevronDown className="size-6 shrink-0 text-ink-muted group-open:rotate-180" aria-hidden />
+                  </summary>
+                  <div className="border-t border-line">{rows(folded)}</div>
+                </details>
+              )}
             </div>
           </section>
         );
