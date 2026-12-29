@@ -7,7 +7,10 @@ import { loadDashboard, loadTransfers } from "@/lib/admin/dashboard-data";
 import { SHOP_IDS } from "@/lib/contracts";
 import type { DashboardDto } from "@/lib/admin/dashboard";
 import { requireOwnerPage } from "@/lib/auth/page-auth";
+import { loadClosingLines } from "@/lib/day-close/closing-lines-data";
+import type { ClosingLines } from "@/lib/day-close/closing-lines";
 import { DAY_CLOSE_PATH } from "@/lib/day-close/day";
+import { displayShopName } from "@/components/pos/shop-display-name";
 import { isOn } from "@/lib/features/resolve";
 import { pageFeatureOverrides } from "@/lib/features/server";
 import { purchaseHref } from "@/lib/purchase/day";
@@ -15,8 +18,9 @@ import { addDays, madridToday } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Resumen" };
 
-async function Day({ sales, ...screen }: { sales: Promise<DashboardDto> } & Omit<ComponentProps<typeof DashboardScreen>, "data">) {
-  return <DashboardScreen data={await sales} {...screen} />;
+async function Day({ sales, evenings, ...screen }: { sales: Promise<DashboardDto>; evenings: (data: DashboardDto) => Promise<ClosingLines | null> } & Omit<ComponentProps<typeof DashboardScreen>, "data" | "closings">) {
+  const data = await sales;
+  return <DashboardScreen data={data} closings={await evenings(data)} {...screen} />;
 }
 
 /**
@@ -43,6 +47,7 @@ export default async function AdminDashboardPage() {
       <Suspense fallback={<DashboardLoading />}>
         <Day
           sales={sales}
+          evenings={(data) => loadClosingLines(now, overrides, (id) => displayShopName(data.shops, id))}
           showMismatches={showMismatches}
           scanning={isOn(overrides, "invoice_scan")}
           nothingWaits={showTransfers && transfers.every((t) => t.status !== "pending")}

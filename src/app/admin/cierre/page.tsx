@@ -20,8 +20,8 @@ export const metadata: Metadata = { title: "Cierre del día" };
  * (default today, Europe/Madrid; before 06:00 yesterday). A failed read throws to
  * src/app/admin/error.tsx.
  */
-export default async function DayClosePage({ searchParams }: { searchParams: Promise<{ dia?: string | string[] }> }) {
-  const { dia } = await searchParams;
+export default async function DayClosePage({ searchParams }: { searchParams: Promise<{ dia?: string | string[]; tienda?: string | string[] }> }) {
+  const { dia, tienda } = await searchParams;
   await requireOwnerPage(typeof dia === "string" && dia !== "" ? `${DAY_CLOSE_PATH}?dia=${encodeURIComponent(dia)}` : DAY_CLOSE_PATH);
 
   const now = new Date();
@@ -56,6 +56,7 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
       now={now}
       problem={problem}
       shopEvenings={shopEvenings}
+      openShop={ShopIdSchema.safeParse(Number(tienda)).data ?? null}
       buying={buying}
       switchedOn={(["close_shop", "cash_count"] as const).filter((key) => isOn(overrides, key))}
       links={{ unloading: "/admin/unloading", closing_days: CLOSING_DAYS_HREF, ...(buying ? { buying: buying.href } : {}) }}
