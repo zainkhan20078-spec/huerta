@@ -63,13 +63,17 @@ deployment: open **Deployments**, press **⋯** on the latest one and choose **R
   evenings: totals, waste, the drawers since the first of last month, one night without a total (always the
   last opening day at least four days back, so that one day moves) and two uncounted days a month in
   Tienda 2. An evening of the demo's own is written at 06:00 of the next morning.
+- **Counts, new prices and an order.** Tienda 3 counted its six best sellers each evening of the last ten
+  days of trade, so **Compra** works out its use of them. One evening in five days somebody in Tienda 2 counted
+  "nada" of Tomate Daniela with some 40 kg on record, which **Compra** says cannot be right. Tienda 3 finds four
+  prices to key into its scales, and the next order has a budget.
   A manager can switch a till off. From then on no invented customers buy there,
   only for that visitor.
 - **If they change something in two tabs at the same instant,** one of the two changes can be lost.
   Both tabs then show the same.
 - **Trade that is always up to date:** about 120 products in season, in shop hours, busier on Fridays
   and Saturdays and before a fiesta, and nothing on the real holidays of Zaragoza. Before 09:00
-  "today" is still empty. The seven days before are there too, and a day that is over does not change.
+  "today" is still empty. The ten days of trade before are there too, and a day that is over does not change.
 - **An invented answer for any photo they scan.** No photo is kept, and nothing is sent to anybody.
 - **A wait of a few seconds** if they are the first after a quiet while.
 

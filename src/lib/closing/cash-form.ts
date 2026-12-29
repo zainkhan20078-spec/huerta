@@ -41,6 +41,7 @@ export const CashDraftSchema = z.object({
   /** Whether the tablet that does not answer was used after its last word. A new count asks anew. */
   others_used: z.boolean().optional(),
   others_at: z.string().optional(),
+  answered_in: z.string().optional(),
   /** "Dejar otra cantidad": what stays in the drawer. */
   leave: z.string().optional(),
   /** The result was on screen: then "Terminar" may store the count. */
@@ -123,19 +124,19 @@ export function sayFigure(form: CashDraft, field: CashField, text: string | unde
 /** A key of the count: a pile, or the total. The money is counted from the first one to the last. */
 export function sayCounted(form: CashDraft, to: Pick<CashDraft, "total"> | Pick<CashDraft, "pieces">, now: Date): CashDraft {
   const counted_at = now.toISOString();
-  return { ...form, ...to, seen: undefined, corrects: undefined, others_used: undefined, others_at: undefined, counted_at, counting_from: form.counting_from ?? counted_at };
+  return { ...form, ...to, seen: undefined, corrects: undefined, others_used: undefined, others_at: undefined, answered_in: undefined, counted_at, counting_from: form.counting_from ?? counted_at };
 }
 
 /** "Contar otra vez": a new count, which begins with its next key. What was in doubt is typed anew. */
 export function countAgain(form: CashDraft, inDoubt: boolean): CashDraft {
   const view = form.byTotal ? "form" : "pieces";
-  const again: CashDraft = { ...form, seen: undefined, view, active: "total", counting_from: undefined, corrects: undefined, others_used: undefined, others_at: undefined };
+  const again: CashDraft = { ...form, seen: undefined, view, active: "total", counting_from: undefined, corrects: undefined, others_used: undefined, others_at: undefined, answered_in: undefined };
   return inDoubt ? { ...again, view: "form", active: "card", card: undefined, card_at: undefined, pieces: {}, total: undefined, counted_at: undefined } : again;
 }
 
-/** "¿Se ha usado después?", answered. The count stays the same. */
-export function sayOthers(form: CashDraft, used: boolean, now: Date): CashDraft {
-  return { ...form, seen: undefined, others_used: used, others_at: now.toISOString() };
+/** "¿Se ha usado después?", answered. The count stays the same. `session`: the owner's, in his own. */
+export function sayOthers(form: CashDraft, used: boolean, now: Date, session?: string): CashDraft {
+  return { ...form, seen: undefined, others_used: used, others_at: now.toISOString(), answered_in: session };
 }
 
 export function emptyForm(byTotal: boolean): CashDraft {
@@ -167,8 +168,11 @@ export function formOf(count: Counted | CountPayload, wrongBy: number): CashDraf
     counting_from: here(count.counting_from),
     counted_at: here(count.counted_at),
     corrects: own ? own.corrects : (count as Counted).count_id,
-    others_used: count.others_used ?? undefined,
-    others_at: here(count.others_at),
+    // What was said of the other tablets stays with the count on the server, and may have been put right since: only what
+    // somebody says now is sent, or what an entry held that never got through.
+    others_used: own?.others_used,
+    others_at: here(own?.others_at),
+    answered_in: own?.answered_in,
     leave: text(count.float_left),
   };
 }
@@ -190,7 +194,7 @@ export function countPayload(form: CashDraft, reading: CashReading, countedAt: s
     ...(form.card_at && card !== undefined ? { card_at: form.card_at } : {}),
     ...(form.bizum_at && !bizumByTickets && bizum !== undefined ? { bizum_at: form.bizum_at } : {}),
     ...(form.corrects ? { corrects: form.corrects } : {}),
-    ...(form.others_used === undefined ? {} : { others_used: form.others_used, ...(form.others_at ? { others_at: form.others_at } : {}) }),
+    ...(form.others_used === undefined ? {} : { others_used: form.others_used, ...(form.others_at ? { others_at: form.others_at } : {}), ...(form.answered_in ? { answered_in: form.answered_in } : {}) }),
     ...(form.counting_from ? { counting_from: form.counting_from } : {}),
     ...(typeof typed === "number" ? { typed_takings: typed } : {}),
     ...(shown ? { shown: shownOf(shown) } : {}),

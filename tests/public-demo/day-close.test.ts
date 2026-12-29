@@ -3,6 +3,7 @@ import { closingDaysUnset } from "@/lib/closing-days";
 import { loadDayClose } from "@/lib/day-close/data";
 import type { DayCloseView } from "@/lib/day-close/types";
 import type { DemoShop } from "@/lib/public-demo/engine";
+import { TIENDA_3_COUNTS } from "@/lib/public-demo/trade";
 import { loadPurchase } from "@/lib/purchase/data";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { addDays } from "@/lib/time";
@@ -89,13 +90,19 @@ describe("the day close", () => {
 });
 
 describe("the buying screen", () => {
-  it("has a full week of the two tills behind tomorrow's advice, and Tienda 3 on its part of the usual order", async () => {
+  it("has a full week of the two tills behind tomorrow's advice, and Tienda 3 on its counts or its part of the usual order", async () => {
     const view = await loadPurchase(clientOf(new Browser()), addDays(TODAY, 1), new Date(NOW));
     expect(view.missingSales).toEqual([]);
     expect(view.rows.length).toBeGreaterThan(80);
-    // Tienda 3's stock is not known and is never shown as known; its sales count by the usual order.
+    // Tienda 3's stock is not known except where it was counted; the rest of it counts by the usual order.
     expect([view.counted, view.gaps.onUsual, view.stockUnknownIn]).toEqual([["Tienda 1", "Tienda 2"], ["Tienda 3"], ["Tienda 3"]]);
-    expect(view.rows.filter((r) => r.stockShown !== "partial")).toEqual([]);
+    const counted = view.rows.filter((r) => (r.estimate?.counts.length ?? 0) > 0);
+    expect(counted.map((r) => r.name).sort()).toEqual([...TIENDA_3_COUNTS].sort());
+    // Each rests on counts at least a week apart, and says so; none is called impossible.
+    for (const r of counted) expect([r.name, r.stockShown, r.estimate!.counts[0].days >= 7, r.estimate!.counts[0].grams > 0, r.doubtAmber ?? false]).toEqual([r.name, "full", true, true, false]);
+    expect(view.rows.filter((r) => !counted.includes(r) && r.stockShown !== "partial")).toEqual([]);
+    expect(view.oddCounts).toMatchObject([{ shop: "Tienda 2", product: "Tomate Daniela" }]);
+    expect(view.oddCounts).toHaveLength(1);
     expect(view.rows.filter((r) => r.crates > 0).length).toBeGreaterThan(0);
     // The usual order is a little off on purpose, so there is a difference to explain.
     expect(view.rows.filter((r) => r.deltaCrates !== null && r.deltaCrates !== 0).length).toBeGreaterThan(10);

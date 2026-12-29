@@ -8,7 +8,7 @@ import { closureReason, eventLabel } from "@/lib/calendar-names";
 import { buyingAfter, defaultPurchaseDay, parsePurchaseDay } from "@/lib/purchase/day";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { countOf, purchaseGroups } from "@/lib/purchase/view";
-import { basisSentence, countedCaption, countedSentence, coverSentences, orderSentence, orderSum, productTerms, purchaseTitle, purchaseWarnings, roughly, statusSentence, stockHead, stockText } from "@/lib/purchase/words";
+import { basisSentence, countedCaption, countedSentence, coverSentences, orderSentence, orderSum, productTerms, purchaseTitle, purchaseWarnings, statusSentence, stockHead, stockText } from "@/lib/purchase/words";
 import { APPLE, averagedDays, CHRISTMAS, DAY, forecastRow, GRAPE, inputs, plenty, POTATO, purchaseView, sale, SHOPS, tickets, type TestInputs, type TestProduct } from "../support/purchase-view";
 
 /** What /admin/compra says and shows: the order as a sum, the days that count, one reason per row. */
@@ -27,7 +27,7 @@ const spaces = (text: string) => text.replaceAll("\u00a0", " ");
 
 const amount = (text: string) => Number(text.replaceAll(".", ""));
 function addsUp(rows: readonly PurchaseRow[]): void {
-  const { terms, result } = orderSum(rows, DAY);
+  const { terms, result } = orderSum(rows);
   expect(terms.reduce((acc, t) => acc + (t.sign === "−" ? -1 : 1) * amount(t.value), 0)).toBe(amount(result.value));
   expect(amount(result.value)).toBe(rows.reduce((acc, r) => acc + r.crates, 0));
 }
@@ -121,19 +121,19 @@ describe("the order as a sum", () => {
       withRows([]),
     ];
     for (const view of cases) addsUp(view.rows);
-    const { terms, result } = orderSum(cases[1].rows, DAY);
-    expect(terms.map((t) => `${t.sign}${t.label}`)).toEqual(["Un martes normal", "+De más", "+Sin pedido habitual"]);
+    const { terms, result } = orderSum(cases[1].rows);
+    expect(terms.map((t) => `${t.sign}${t.label}`)).toEqual(["Pedido habitual", "+De más", "+Sin pedido habitual"]);
     expect(result.label).toBe("Comprar para un día");
     // Fewer crates than usual is a subtraction, not a negative figure.
-    expect(orderSum(cases[2].rows, DAY).terms[1]).toMatchObject({ sign: "−", label: "De menos" });
+    expect(orderSum(cases[2].rows).terms[1]).toMatchObject({ sign: "−", label: "De menos" });
   });
 
   it("reads the same on paper", () => {
     const view = withRows([forecastRow(), apple({ configured_baseline_crates: null })]);
-    const { total, parts } = orderSentence(view.rows, DAY);
-    const [usual, more, without] = orderSum(view.rows, DAY).terms.map((t) => t.value);
-    expect(total).toBe(`${orderSum(view.rows, DAY).result.value} cajas`);
-    expect(parts).toBe(`${usual} de un martes normal, ${more} de más y ${without} sin pedido habitual`);
+    const { total, parts } = orderSentence(view.rows);
+    const [usual, more, without] = orderSum(view.rows).terms.map((t) => t.value);
+    expect(total).toBe(`${orderSum(view.rows).result.value} cajas`);
+    expect(parts).toBe(`${usual} del pedido habitual, ${more} de más y ${without} sin pedido habitual`);
   });
 
   it("is the usual order, and nothing else, when no shop has written its sales down", () => {
@@ -144,12 +144,12 @@ describe("the order as a sum", () => {
     ]);
     addsUp(view.rows);
     // Two days before New Year's Eve, and it does not count it.
-    expect(statusSentence(view)).toBe("Faltan ventas por producto para calcular la compra: pide lo de siempre. Nochevieja en 2 días: tu pedido habitual no lo cuenta.");
+    expect(statusSentence(view)).toBe("Faltan ventas por producto para calcular la compra: pide tu pedido habitual. Nochevieja en 2 días: tu pedido habitual no lo cuenta.");
     expect(countedCaption(view)).toBe("Tu pedido habitual no cuenta ninguna fiesta.");
     expect([view.categoryFiestas, purchaseWarnings(view)]).toEqual([[], []]);
     // Nor does it matter to it on which days a shop rests.
     expect(purchaseWarnings(purchaseView({ ...NO_TILLS, closingDays: SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: null })) }))).toEqual([]);
-    expect(linesOf(view)).toEqual(["Un martes normal (tu pedido habitual, tal cual): 2 cajas"]);
+    expect(linesOf(view)).toEqual(["Pedido habitual del martes (tal cual): 2 cajas"]);
   });
 });
 
@@ -219,7 +219,7 @@ describe("what makes a figure doubtful", () => {
     });
     expect(view.stockUnknownIn).toEqual(["Tienda 3"]);
     // Its part of the usual order is not known to be received by anyone: one of three. A product without one is short.
-    expect(view.rows.map((r) => [r.name, r.usualPart, r.doubt])).toEqual([["Manzana Fuji", 5_000, null], ["Patata", 0, "Sin contar la Tienda 3"], ["Uva Blanca", 5_000, null]]);
+    expect(view.rows.map((r) => [r.name, r.usualPart, r.doubt])).toEqual([["Manzana Fuji", 5_000, null], ["Patata", 0, "Sin contar la Tienda 3"], ["Uva Blanca", 5_000, "Uvas de Nochevieja el jueves: el pedido habitual no la cuenta"]]);
     expect(stockHead(view)).toBe("En 2 de 3 tiendas, cajas");
     expect(view.rows.map(stockText)).toEqual(["1,0", "1,0", "1,0"]);
     expect(purchaseWarnings(view).map((w) => w.text)).toEqual([
@@ -227,11 +227,11 @@ describe("what makes a figure doubtful", () => {
     ]);
     // 29.75 kg of grapes expected in the other two, a tenth more, 5 of them there; and a third of the 3 crates of a normal Tuesday.
     expect(linesOf(view, view.rows[2]).slice(-6)).toEqual([
-      "× Un 10 % más (para que no falte): unos 33 kg",
+      "× Un 10 % más (para que no falte): 32,725 kg",
       "− Queda en las tiendas 1 y 2: 5,000 kg",
-      "= Falta en las tiendas 1 y 2: unos 28 kg",
-      "+ Lo de siempre en la Tienda 3 (su parte de un martes normal): unos 5 kg",
-      "= Falta: unos 33 kg",
+      "= Falta en las tiendas 1 y 2: 27,725 kg",
+      "+ Pedido habitual en la Tienda 3 (su parte del pedido habitual del martes): 5,000 kg",
+      "= Falta: 32,725 kg",
       "÷ 5 kg por caja (se redondea hacia arriba): 7 cajas",
     ]);
     expect(linesOf(view)[0]).toBe("Vendido en 7 días (en las tiendas 1 y 2, hasta el domingo, 6 días abiertos: el 25 fue Navidad): 60,000 kg");
@@ -269,10 +269,10 @@ describe("one product's sum", () => {
       "÷ 6 días: 10,000 kg",
       "× Martes: 0,85",
       "× Uvas de Nochevieja (el jueves): 3,50",
-      "= Se espera vender: unos 30 kg",
-      "× Un 10 % más (para que no falte): unos 33 kg",
+      "= Se espera vender: 29,750 kg",
+      "× Un 10 % más (para que no falte): 32,725 kg",
       "− Queda en las 3 tiendas: 2,610 kg",
-      "= Falta: unos 30 kg",
+      "= Falta: 30,115 kg",
       "÷ 5 kg por caja (se redondea hacia arriba): 7 cajas",
     ]);
   });
@@ -296,10 +296,10 @@ describe("one product's sum", () => {
       const view = read(9_750);
       expect(view.rows[0]).toMatchObject({ stock: 40_000, stillToSell: 20_000, needed: 12_725, crates: 3 });
       expect(linesOf(view).slice(-5)).toEqual([
-        "× Un 10 % más (para que no falte): unos 33 kg",
+        "× Un 10 % más (para que no falte): 32,725 kg",
         "− Queda en las 3 tiendas: 40,000 kg",
-        "+ Se venderá hoy todavía (lo que se espera menos lo ya vendido): unos 20 kg",
-        "= Falta: unos 13 kg",
+        "+ Se venderá hoy todavía (lo que se espera menos lo ya vendido): 20,000 kg",
+        "= Falta: 12,725 kg",
         "÷ 5 kg por caja (se redondea hacia arriba): 3 cajas",
       ]);
     });
@@ -320,7 +320,7 @@ describe("one product's sum", () => {
       expect(linesOf(view)[0]).toBe("Vendido en 7 días (en las tiendas 1 y 3, hasta el domingo, 6 días abiertos: el 25 fue Navidad): 60,000 kg");
       expect(linesOf(view).slice(-4, -2)).toEqual([
         "− Queda en las tiendas 1 y 3: 40,000 kg",
-        "+ Se venderá hoy todavía (lo que se espera menos lo ya vendido): unos 20 kg",
+        "+ Se venderá hoy todavía (lo que se espera menos lo ya vendido): 20,000 kg",
       ]);
     });
 
@@ -333,9 +333,6 @@ describe("one product's sum", () => {
     });
   });
 
-  it("says an estimate as one", () => {
-    expect([roughly(33_266), roughly(4_260), roughly(20)]).toEqual(["unos 33 kg", "unos 4,3 kg", "casi nada"]);
-  });
 });
 
 describe("the lists", () => {
@@ -369,7 +366,7 @@ describe("the screens", () => {
 
   it("asks for the usual order without sales, and says so when there is nothing to work from", () => {
     const usual = html(withRows([forecastRow()], NO_TILLS));
-    expect(usual).toContain("Faltan ventas por producto para calcular la compra: pide lo de siempre.");
+    expect(usual).toContain("Faltan ventas por producto para calcular la compra: pide tu pedido habitual.");
     expect(text(usual)).not.toMatch(/Ventas de los últimos|Se está vendiendo|no hace falta comprar/);
     expect(html(withRows([], NO_TILLS))).toContain("Faltan ventas por producto y no hay pedido habitual: no se puede calcular la compra.");
   });
@@ -408,7 +405,15 @@ describe("the screens", () => {
     const view = withRows([forecastRow(), apple({ current_stock_grams: 900_000 })]);
     const page = renderToStaticMarkup(createElement(PrintSheet, { view, rows: view.rows, demo: true }));
     expect(page).toContain("Compra, martes 29 de diciembre de 2026");
-    expect(page).toContain("Esta vez no, aunque sueles pedirlos:</strong> Manzana Fuji.");
+    expect(page).toContain("Del pedido habitual, esta vez no:</strong> Manzana Fuji.");
     expect(page).toContain("Demo: datos inventados.");
   });
+});
+
+it("the sum behind a figure can be worked out line by line from what is on the screen", () => {
+  const view = purchaseView();
+  const lines = linesOf(view);
+  const grams = (start: string) => Math.round(Number(lines.find((l) => l.startsWith(start))!.split(": ").at(-1)!.replace(" kg", "").replace(/\./g, "").replace(",", ".")) * 1000);
+  expect(lines.join("\n")).not.toContain("unos");
+  expect(grams("= Falta:")).toBe(grams("× Un 10 % más") - grams("− Queda"));
 });

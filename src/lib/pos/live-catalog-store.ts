@@ -247,6 +247,8 @@ export class LiveCatalogStore {
       log.warn("pos.live_catalog.malformed_change", { table: "products", issues: zodSummary(parsed.error) });
       return;
     }
+    // Goods sold by the unit come with a later version; here they would be a tile at 0,00 €/kg (DECISIONS 97).
+    if (parsed.data.sold_by === "unit") return;
     this.applyChange({ kind: "product", product: parsed.data });
   }
 

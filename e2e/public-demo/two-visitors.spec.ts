@@ -99,8 +99,8 @@ async function changeEverything(page: Page, c: Choices): Promise<void> {
   await form.getByRole("button", { name: "Añadir", exact: true }).click();
   await expect(form).toBeHidden();
   // The delivery that waits for everybody is published with it.
-  await page.getByRole("button", { name: /^Publicar en las 3 tiendas/ }).click();
-  const publish = page.getByRole("dialog", { name: "Publicar en las 3 tiendas" });
+  await page.getByRole("button", { name: /^Publicar (en las 3 tiendas|precios)/ }).click();
+  const publish = page.getByRole("dialog", { name: /^Publicar (en las 3 tiendas|precios)$/ });
   await publish.getByRole("button", { name: "Publicar", exact: true }).click();
   await expect(publish).toBeHidden();
 

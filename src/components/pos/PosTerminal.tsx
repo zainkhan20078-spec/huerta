@@ -20,6 +20,7 @@ import { withoutOffers } from "@/lib/features/till";
 import { getBrowserOutbox, type Entry } from "@/lib/offline/outbox";
 import { chargedText } from "@/lib/offline/sync-status";
 import { randomUuid } from "@/lib/pos/device";
+import { opensOnPrices } from "@/lib/closing/prices";
 import { CLOSING_STEPS, type ClosingStepId } from "@/lib/closing/types";
 import { mendOf } from "@/lib/pos/pending-words";
 import { EMPTY_TICKET, MAX_TICKET_LINES, ticketReducer, ticketTotal } from "@/lib/pos/ticket";
@@ -33,6 +34,7 @@ import { STEP_FEATURES, STEPS } from "./closing/steps";
 import { UnfinishedLine } from "./closing/UnfinishedLine";
 import { PosTopBar, type PosTab } from "./PosTopBar";
 import { pricesDoor } from "./prices/door";
+import { PricesWaiting } from "./prices/PricesWaiting";
 import { SaleView, type TapNotice } from "./SaleView";
 import type { SaleTab } from "./sale-tabs";
 import { ScaleSettingsModal } from "./ScaleSettingsModal";
@@ -57,6 +59,8 @@ export interface PosTerminalProps {
   /** Public demo: start on the simulated scale (there is no hardware) and say it is a demo. */
   demo?: boolean;
   role?: "staff" | "owner";
+  /** The id of the owner's session, in his own. */
+  ownerSession?: string;
   /** The page was opened on "Cerrar tienda" (?cerrar=…&paso=…). */
   closing?: ClosingStart;
   /** The owner came from Cierre to look at a day: only its closing is shown, and this is the way back. */
@@ -87,7 +91,7 @@ function weighingNotice(check: Extract<WeighingCheck, { ok: false }>): TapNotice
  * offline-safe checkout, merma and the multi-shop stock hub. This component only wires the
  * screens together; it never subscribes to scale readings (see useSerialScale).
  */
-export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed, demo = false, role = "staff", closing, backTo }: PosTerminalProps) {
+export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed, demo = false, role = "staff", ownerSession, closing, backTo }: PosTerminalProps) {
   const scale = useSerialScale(demo);
   const queue = useSaleQueue();
   const catalog = useLiveCatalog(initial, shopId, backTo === undefined ? undefined : (closing?.day ?? undefined));
@@ -104,6 +108,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   /** Merma was opened from "Cerrar tienda": there is more than one thing to throw away, and it stays on. */
   const [binning, setBinning] = useState(false);
   const [category, setCategory] = useState<SaleTab>("top");
+  // Decided once, as the page opens: nothing moves under somebody's hands when a price arrives or the evening begins.
+  const [pricesFirst] = useState(() => opensOnPrices(initial.closing?.prices?.length ?? 0, new Date(initial.server_time ?? Date.now())));
   const [ticket, dispatch] = useReducer(ticketReducer, EMPTY_TICKET);
   const [payment, setPayment] = useState<PaymentMethod>("cash");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -133,8 +139,9 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   /** What this tablet is for: the first of these that is on. */
   const home: PosTab | null = tillOn || wasteOn ? "venta" : stockOn ? "stock" : pricesOn ? "precios" : closeOn ? "cerrar" : null;
   const there: Record<PosTab, boolean> = { venta: tillOn || wasteOn, stock: stockOn, precios: pricesOn, cerrar: closeOn };
-  // The public demo shows off the evening where nothing is sold: its Tienda 3 opens on "Cerrar tienda" (decision 45).
-  const opening: PosTab = demo && !tillOn && closeOn ? "cerrar" : "venta";
+  // A shop on its own scale with prices to key in opens on them by day (pricesFirst). Else the public demo shows off
+  // the evening where nothing is sold: its Tienda 3 opens on "Cerrar tienda" (decision 45).
+  const opening: PosTab = pricesFirst && pricesOn && backTo === undefined ? "precios" : demo && !tillOn && closeOn ? "cerrar" : "venta";
   const shownTab: PosTab = there[tab ?? opening] ? (tab ?? opening) : (home ?? "venta");
   const moneyOn = cashDoor !== null && on(cashDoor.feature);
   const offersOn = on("offers");
@@ -244,7 +251,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   // Around every screen, also the one of a till that is off: what waits on the tablet is sent from there too.
   const inTill = (screen: ReactNode) => (
     <FeaturesProvider overrides={features} shopId={shopId}>
-      <TillProvider shopId={shopId} shopName={displayShopName(shops, shopId)} products={products} scale={scale} catalog={catalog} sales={queue} serverTime={initial.server_time}>
+      <TillProvider shopId={shopId} shopName={displayShopName(shops, shopId)} products={products} scale={scale} catalog={catalog} sales={queue} serverTime={initial.server_time} ownerSession={ownerSession}>
         {screen}
       </TillProvider>
     </FeaturesProvider>
@@ -266,6 +273,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         {!demo && <ClockNotice />}
         <ClosingShell
           key={closingStart.no}
+          say={showToast}
           start={closingStart}
           actor={role}
           tillOn={tillOn}
@@ -278,6 +286,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
           onMoney={moneyOn ? setMoneyOpen : null}
           onStay={sayStays}
           onBusy={setStepOpen}
+          prices={pricesOn && backTo === undefined ? <PricesWaiting onOpen={() => setTab("precios")} /> : null}
         />
         {moneyOpen && moneyOn && cashDoor && <cashDoor.Dialog day={typeof moneyOpen === "string" ? moneyOpen : undefined} onClose={() => setMoneyOpen(false)} say={showToast} />}
         <Toast text={toast} onDismiss={clearToast} placement="bottom" />
@@ -306,6 +315,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         onMoney={moneyOn ? () => setMoneyOpen(true) : null}
         onCloseShop={closeOn ? () => openClosing() : null}
       />
+      {pricesOn && shownTab !== "precios" && <PricesWaiting onOpen={() => setTab("precios")} />}
       {closeOn && <UnfinishedLine tillOn={tillOn} onFinish={(day) => openClosing({ day, part: null })} />}
       {/* A visitor's clock is his own affair. */}
       {!demo && <ClockNotice />}

@@ -64,6 +64,8 @@ export class DrawerWorld {
   private readonly emptied: boolean;
   /** The second tablet has no network from the first day to the last. */
   private readonly cutOff: boolean;
+  /** People answer often, and often without knowing. */
+  private readonly talkative: boolean;
   private owner!: Till;
   private devices = 0;
   now = START;
@@ -88,7 +90,8 @@ export class DrawerWorld {
     this.d = dice(seed);
     this.shop = this.d.chance(0.3) ? 3 : 1;
     this.emptied = this.d.chance(0.15);
-    this.cutOff = !this.emptied && this.d.chance(0.25);
+    this.talkative = this.d.chance(0.35);
+    this.cutOff = !this.emptied && this.d.chance(this.talkative ? 0.6 : 0.25);
   }
   private box = (till: Till) => till.tab.core.forShop(this.shop);
   private dev = (till: Till) => till.tablet.device!;
@@ -198,7 +201,13 @@ export class DrawerWorld {
         if (waiting) await this.rpc(`public.till_seen(${this.shop}::smallint, $1, $2::timestamptz, $3::date[])`, [event.device_id, waiting.as_of, waiting.days]);
         if (url === CASH_PREVIEW_ENDPOINT) answer = await this.rpc("public.preview_cash_count($1::jsonb)", [JSON.stringify({ ...event, actor: till.owner ? "owner" : "staff" })]);
         else if (url === EVENTS_ENDPOINT) answer = await this.rpc("public.submit_till_event($1::jsonb)", [JSON.stringify({ ...event, actor: till.owner ? "owner" : "staff" })]);
-        if (url === EVENTS_ENDPOINT) this.stored.set(event.event_id, this.now);
+        if (url === EVENTS_ENDPOINT) {
+          if (!this.stored.has(event.event_id) && this.given.has(event.event_id)) {
+            await this.look2();
+            await this.heard(event.event_id);
+          }
+          this.stored.set(event.event_id, this.now);
+        }
       }
     } catch (err) {
       this.tell(`refused on ${till.name}: ${(err as Error).message}`);
@@ -298,11 +307,12 @@ export class DrawerWorld {
     await this.sync(till);
     const begun = this.now;
     const before = this.contextOf(till, day);
+    this.saidNow = null;
     let form: CashDraft = emptyForm(true);
     // Before the first count somebody has to say it, and says what was there.
     const opening = before.day.float.counted_before ? null : (this.openedWith.get(day) ?? 0);
     if (opening !== null) form = sayFigure(form, "opening", euros(opening), here());
-    const card = this.d.chance(0.9);
+    const card = this.d.chance(this.talkative ? 0.6 : 0.9);
     form = sayFigure(form, "card", card ? euros(this.paidBy("card", day)) : UNKNOWN, here());
     if (this.shop === 3 || this.d.chance(0.2)) form = sayFigure(form, "bizum", euros(this.paidBy("bizum", day)), here());
     // Somebody comes in after the card's total was read; the count may begin before or after.
@@ -386,23 +396,98 @@ export class DrawerWorld {
     const own = ownSum(readForm(form, context), context.day, this.ownSales(till, context, form.counted_at!));
     const ask = async (form: CashDraft): Promise<CashResult | null> => (this.fault === "the tablet's own sum" ? null : ((await this.box(till).previewCount(day, this.payload(till, day, form, null)))?.result ?? null));
     let answer = await ask(form);
+    let supposed: (typeof this.words)[number] | null = null;
     // "¿Se ha usado después?", as it was.
-    if (answer && answer.status !== "none" && answer.silent && answer.missing.join() === "silent_tablet") {
+    if (answer && answer.status !== "none" && answer.asked && answer.missing.join() === "silent_tablet") {
       await this.hear();
       const worked = (dev: string) => this.done.some((x) => x.dev === dev && this.stored.has(x.id) && x.at <= c.at);
-      if (![...this.seen].some(([dev, at]) => at < c.at && dev !== this.dev(till) && worked(dev) && !this.settled(dev))) this.fail(`preview of ${day} asks about a tablet of which somebody has said "No"`);
-      const used = this.usedAfter(Date.parse(answer.silent.since), this.dev(till), c.at);
+      if (![...this.seen].some(([dev, at]) => at < c.at && dev !== this.dev(till) && worked(dev) && !this.settled(dev) && !this.ownersWord(dev, c.at))) this.fail(`preview of ${day} asks about a tablet of which somebody has said "No", or the owner anything`);
+      const used = this.sayOf(this.usedAfter(Date.parse(answer.asked.since), this.dev(till), c.at));
+      this.saidNow = { at: this.now, used };
       this.count1(`asked: ${used ? "used" : "not used"}`);
-      this.tell(`the other tablet since ${answer.silent.since}: ${used ? "used" : "not used"}`);
+      this.tell(`the other tablet since ${answer.asked.since}: ${used ? "used" : "not used"}`);
       form = sayOthers(form, used, new Date(till.tablet.now()));
+      // Not saved yet, and maybe never: it holds for this answer only.
+      supposed = { devs: this.unheard({ day, at: c.at }, this.dev(till)), at: this.now, used, owner: till.owner === true, countAt: c.at };
+      this.words.push(supposed);
       const then = await ask(form);
-      if (then && then.status !== "none" && !used && then.missing.includes("silent_tablet")) this.fail(`preview of ${day} still waits for a tablet after the answer`);
+      if (then && then.status !== "none" && !used && then.asked) this.fail(`preview of ${day} still waits for a tablet after the answer`);
       answer = then;
     }
     const result = answer && answer.status !== "none" ? answer : this.fault === "the tablet's own sum" ? own : careful(own, "no_connection");
     shownOf(result);
-    this.hold(answer ? "preview" : "own sum", { ...c, id: "", day, made: this.now, left: null, by: till, dev: this.dev(till) }, result, answer === null && this.fault === null);
+    this.hold(answer ? "preview" : "own sum", { ...c, id: "", day, made: this.now, left: null, by: till, dev: this.dev(till) }, result, answer === null && this.fault !== "the tablet's own sum");
+    if (supposed) this.words.splice(this.words.indexOf(supposed), 1);
     return form;
+  }
+
+  /** The answer in the form that is about to be saved. */
+  private saidNow: { at: number; used: boolean } | null = null;
+  /** Somebody who does not know says something. */
+  private sayOf = (used: boolean) => (!this.honest && this.d.chance(this.talkative ? 0.5 : 0.25) ? !used : used);
+
+  /**
+   * "¿Se ha usado después?" answered once more: by the owner on his screen, or by whoever stands at a till, from what it shows
+   * now, which may be old; at once, or when it has a network again.
+   */
+  private async answerAgain(ownerOn?: string): Promise<void> {
+    const day = ownerOn ?? this.d.pick([this.today(), addDays(this.today(), -1)]);
+    if (ownerOn || this.d.chance(0.4)) {
+      const cash = CashResultSchema.parse(await this.rpc(`private.cash_result(${this.shop}::smallint, $1::date)`, [day]));
+      if (cash.status === "none" || !(cash.silent || cash.answered)) return;
+      const c = this.counts.find((x) => x.id === cash.count_id)!;
+      await this.hear();
+      const used = this.sayOf(this.usedAfter(Date.parse((cash.silent ?? cash.answered)!.since), this.dev(c.by), c.at));
+      this.tell(`the owner says of ${day}: ${used ? "used" : "not used"}`);
+      this.count1(`the owner's word: ${used ? "used" : "not used"}`);
+      this.words.push({ devs: this.unheard(c, this.dev(c.by)), at: this.now, used, owner: true, countAt: c.at });
+      return void (await this.rpc("public.answer_silent_tablet($1::uuid, $2)", [c.id, used ? "used" : "unused"]));
+    }
+    const till = this.d.pick([...this.tills, this.owner]);
+    if (!till.info?.days.some((d) => d.day === day)) return;
+    const { cash } = this.contextOf(till, day).day;
+    if (cash.status === "none" || !(cash.silent || cash.answered)) return;
+    const old = this.counts.find((c) => c.id === cash.count_id);
+    if (!old || this.isVoid(old)) return;
+    await this.hear();
+    const used = this.sayOf(this.usedAfter(Date.parse((cash.silent ?? cash.answered)!.since), this.dev(till), old.at));
+    const form = sayOthers(formOf(cash, till.tab.clock.wrongBy()), used, new Date(till.tablet.now()));
+    if (readForm(form, this.contextOf(till, day)).missing.length > 0) return;
+    this.tell(`${till.name} says of ${day}: ${used ? "used" : "not used"}`);
+    this.count1(`the till's word: ${used ? "used" : "not used"}`);
+    this.saidNow = { at: this.now, used };
+    await this.save(till, day, form, old.left, { opening: old.opening, from: old.from, at: old.at, cents: old.cents, card: old.card, begun: old.begun, read: old.read });
+  }
+
+  /**
+   * Whoever stands at a till sends the request himself: the count as it is stored, with an answer nobody asked for and an hour
+   * of his choice; or an entry once more that is there already.
+   */
+  private async postAnswer(): Promise<void> {
+    const old = this.d.pick(this.counts.filter((c) => this.stored.has(c.id) && !this.isVoid(c) && c.day >= addDays(this.today(), -1)).slice(-3));
+    if (!old) return;
+    const [event] = (await this.db.query<{ payload: Record<string, unknown>; device_id: string; wrong: number }>("select payload, device_id, (extract(epoch from clock_offset) * 1000)::float8 as wrong from public.till_events where event_id = $1", [old.id])).rows;
+    if (this.d.chance(0.2)) {
+      this.tell(`the count ${old.id.slice(-4)} is sent once more`);
+      const { duplicate } = (await this.rpc("public.submit_till_event($1::jsonb)", [JSON.stringify({ event_id: old.id, kind: "cash_count", shop_id: this.shop, day: old.day, occurred_at: real(this.now), sent_at: real(this.now), actor: "staff", payload: event.payload })])) as { duplicate: boolean };
+      return duplicate ? undefined : this.fail("an entry is stored twice");
+    }
+    await this.hear();
+    const id = this.id();
+    // The hours in it are of that tablet's clock.
+    const there = (at: number) => real(at - event.wrong);
+    const used = this.d.chance(0.5);
+    const at = this.now - (this.d.chance(0.5) ? 0 : this.d.upTo(20 * 60)) * MINUTE;
+    // To the server that hour may be what was said then already.
+    if (this.words.some((w) => Math.abs(w.at - at) < 4 * MINUTE)) return;
+    this.tell(`somebody posts of ${old.day}: ${used ? "used" : "not used"}, said at ${real(at).slice(5, 16)}`);
+    // Too late for that day, or its count was taken back: refused, and nothing is said.
+    const taken = await this.rpc("public.submit_till_event($1::jsonb)", [JSON.stringify({ event_id: id, kind: "cash_count", shop_id: this.shop, day: old.day, occurred_at: there(this.now), sent_at: there(this.now), unsent_sales: 0, device_id: event.device_id, actor: "staff", payload: { ...event.payload, corrects: old.id, others_used: used, others_at: there(at) } })]).then(() => true, () => false);
+    if (!taken) return this.tell("and it is refused");
+    this.count1("posted by hand");
+    this.counts.push({ ...old, id, made: this.now, by: this.tills[0] });
+    this.words.push({ devs: this.unheard(old, old.dev), at, used, owner: false, countAt: old.at });
+    this.stored.set(id, this.now);
   }
 
   private ownSales(till: Till, { day }: CashFormContext, countedAt: string): OwnSales {
@@ -422,6 +507,8 @@ export class DrawerWorld {
   private async save(till: Till, day: string, form: CashDraft, left: number | null, c: Pick<Count, "opening" | "from" | "at" | "cents" | "card" | "begun" | "read">): Promise<void> {
     const id = this.id();
     const payload = this.payload(till, day, form, left);
+    if (this.saidNow) this.given.set(id, { ...this.saidNow, owner: till.owner === true, count: { day, at: c.at }, but: this.dev(till) });
+    this.saidNow = null;
     this.counts.push({ ...c, id, day, made: this.now, left, by: till, dev: this.dev(till) });
     this.tell(`${till.name} saves ${day}: ${c.cents} counted, says that ${left} stays (${JSON.stringify(payload)})`);
     await this.box(till).submit({ kind: "cash_count", id, day, payload, label: { title: "Contar el dinero", detail: "" } });
@@ -448,6 +535,11 @@ export class DrawerWorld {
         const now = CashResultSchema.parse(await this.rpc(`private.cash_result(${this.shop}::smallint, $1::date)`, [day]));
         return now.status !== "none" && now.missing.includes("silent_tablet");
       };
+      // The form is open, and meanwhile the owner answers on his phone.
+      if (this.d.chance(this.talkative ? 0.6 : 0.2)) {
+        await this.tick(MINUTE);
+        await this.answerAgain(day);
+      }
       const before = await silent();
       await this.save(till, day, form, left, { opening, from: old.from, at: old.at, cents: old.cents, card: true, begun: old.begun, read: this.now });
       await this.sync(till);
@@ -479,11 +571,49 @@ export class DrawerWorld {
     const silent = new Set([...this.seen].filter(([dev, at]) => at < countedAt && dev !== but).map(([dev]) => dev));
     return this.done.some((x) => x.at > since && silent.has(x.dev));
   }
-  /** Somebody has said "No" of it, and nothing of it has come since. */
-  private readonly answered = new Map<string, number>();
-  private settled(dev: string): boolean {
-    const at = this.answered.get(dev);
-    return at !== undefined && at >= (this.seen.get(dev) ?? 0) && !this.done.some((x) => x.dev === dev && (this.stored.get(x.id) ?? 0) > at);
+  /** What was said of the tablets that did not answer, once the server has it: of which, by whom, at which count. */
+  private readonly words: { devs: ReadonlySet<string>; at: number; used: boolean; owner: boolean; countAt: number }[] = [];
+  /** An answer given in a form, until its entry has arrived. */
+  private readonly given = new Map<string, { at: number; used: boolean; owner: boolean; count: Pick<Count, "day" | "at">; but: string }>();
+  /** The tablets a count has heard nothing of: they worked here in the seven days before it, as far as the server knows. */
+  private unheard(c: Pick<Count, "day" | "at">, but: string): Set<string> {
+    const from = Date.parse(`${addDays(c.day, -7)}T05:00:00Z`);
+    return new Set([...this.seen].filter(([dev, at]) => at < c.at && dev !== but && this.done.some((x) => x.dev === dev && this.stored.has(x.id) && x.at >= from && x.at <= c.at)).map(([dev]) => dev));
+  }
+  private async heard(id: string): Promise<void> {
+    const word = this.given.get(id);
+    if (!word) return;
+    this.given.delete(id);
+    const late = (dev: string) => word.owner && this.done.some((x) => x.dev === dev && (this.stored.get(x.id) ?? 0) > word.at);
+    this.words.push({ devs: new Set([...this.unheard(word.count, word.but)].filter((dev) => !late(dev))), at: word.at, used: word.used, owner: word.owner, countAt: word.count.at });
+  }
+  private holds = (dev: string, w: { at: number; used: boolean; owner: boolean } | undefined): boolean =>
+    w !== undefined && w.at >= (this.seen.get(dev) ?? 0) && ((w.owner && w.used) || !this.done.some((x) => x.dev === dev && (this.stored.get(x.id) ?? 0) > w.at));
+  /** Decision 93: what the owner said of the very count, else his last word about the tablet, until the tablet itself says something. */
+  private ownersWord(dev: string, countAt?: number): "used" | "not used" | null {
+    const about = this.words.filter((w) => w.owner && w.devs.has(dev)).sort((a, b) => a.at - b.at);
+    const word = [about.filter((w) => w.countAt === countAt).at(-1), about.at(-1)].find((w) => this.holds(dev, w));
+    return word ? (word.used ? "used" : "not used") : null;
+  }
+  /** Somebody has said "No" and it holds: the owner, or where he has said nothing the shop with its last word. */
+  private settled(dev: string, countAt?: number): boolean {
+    const his = this.ownersWord(dev, countAt);
+    if (his) return his === "not used";
+    const last = this.words.filter((w) => !w.owner && w.devs.has(dev)).sort((a, b) => a.at - b.at).at(-1);
+    return last !== undefined && !last.used && this.holds(dev, last);
+  }
+  /** No action of the shop removes or softens what rests on the owner's answer: neither the verdict after his "No", nor that there is none after his "Sí". */
+  private keepsHisWord(c: Count, missing: readonly string[]): void {
+    const his = [...this.unheard(c, c.dev)].map((dev) => this.ownersWord(dev, c.at));
+    if (his.length === 0 || his.every((word) => word === null)) return;
+    const waits = missing.includes("silent_tablet");
+    if (his.includes("used")) {
+      this.count1("rests on the owner's «Sí»");
+      if (!waits) this.fail(`${c.day} has a verdict, though the owner said that the other tablet was used`);
+    } else if (his.every((word) => word === "not used")) {
+      this.count1("rests on the owner's «No»");
+      if (waits) this.fail(`${c.day} has no verdict any more, though the owner said that the other tablet was not used`);
+    }
   }
   private count1 = (what: string) => void (this.said[what] = (this.said[what] ?? 0) + 1);
   private fail(what: string): never {
@@ -491,11 +621,12 @@ export class DrawerWorld {
   }
   private async hear(): Promise<void> {
     await this.last;
-    const rows = await this.db.query<{ device_id: string; seen_at: Date; answered_at: Date | null }>("select device_id, seen_at, answered_at from public.till_devices where shop_id = $1", [this.shop]);
-    for (const { device_id, seen_at, answered_at } of rows.rows) {
-      this.seen.set(device_id, seen_at.getTime());
-      if (answered_at) this.answered.set(device_id, answered_at.getTime());
-    }
+    await this.look2();
+  }
+  /** The last word of each tablet. */
+  private async look2(): Promise<void> {
+    const rows = await this.db.query<{ device_id: string; seen_at: Date }>("select device_id, seen_at from public.till_devices where shop_id = $1", [this.shop]);
+    for (const { device_id, seen_at } of rows.rows) this.seen.set(device_id, seen_at.getTime());
   }
 
   // -- the books, and what is said ------------------------------------------
@@ -511,7 +642,7 @@ export class DrawerWorld {
    */
   private unmissed(x: { id: string; at: number; dev: string }, c: Pick<Count, "day" | "at">): boolean {
     if (!this.unknowable(x)) return false;
-    if (this.settled(x.dev)) return true;
+    if (this.settled(x.dev, c.at)) return true;
     const from = Date.parse(`${addDays(c.day, -7)}T05:00:00Z`);
     return !this.done.some((y) => y.dev === x.dev && this.stored.has(y.id) && y.at >= from && y.at <= c.at);
   }
@@ -563,6 +694,7 @@ export class DrawerWorld {
       const count = of(result.count_id);
       if (this.isVoid(count)) throw new Error(`Seed ${this.seed}. server still has count ${count.id.slice(-4)} of ${day}, which the owner took back.\n${this.story.join("\n")}`);
       this.hold("server", count, result);
+      this.keepsHisWord(count, result.missing);
     }
     for (const till of this.tills) {
       // Polls come every few seconds: what the other tablet sent this minute is there with the next one.
@@ -610,6 +742,7 @@ export class DrawerWorld {
       const known = this.notes.filter((n) => n.by === till && !n.cancels && n.day === this.today() && !this.notes.some((x) => x.cancels === n.id));
       if (known.length > 0) await this.note(till, known[0].day, known[0].cents, known[0].id);
     }
+    else if (what >= 92 && this.d.chance(0.8)) await this.answerAgain();
     // A phone opens the till, looks, and is not seen again.
     if (d.chance(0.05)) await this.rpc(`public.till_seen(${this.shop}::smallint, $1, now(), '{}')`, [`phone-${++this.devices}`]);
     if (d.chance(0.6)) for (const t of this.tills) await this.sync(t);
@@ -629,6 +762,14 @@ export class DrawerWorld {
       for (let i = 0; i < evenings; i += 1) {
         await this.count(this.d.pick(this.tills), day);
         await this.look();
+        // Answers put right, and figures added in between, by whoever and from wherever.
+        for (let k = this.talkative ? 2 + this.d.upTo(6) : this.d.chance(0.5) ? this.d.upTo(3) : 0; k > 0; k -= 1) {
+          await this.tick((1 + this.d.upTo(10)) * MINUTE);
+          if (this.d.chance(0.25)) await this.postAnswer();
+          else if (this.d.chance(0.7)) await this.answerAgain();
+          else await this.correct(this.d.pick([...this.tills, this.owner]));
+          await this.look();
+        }
         // Saved on the wrong day, or by mistake; an older one may still be on the other tablet.
         if (this.d.chance(0.1)) await this.takeBack();
         for (let k = this.d.upTo(4); k > 0; k -= 1) {

@@ -68,7 +68,7 @@ try {
     const box = row.getByRole("textbox", { name: /Precio/ }).or(row.getByLabel(/Precio/)).first();
     await box.fill("4,10");
     await box.press("Tab");
-    await p.page.getByRole("button", { name: /^Publicar en las 3 tiendas/ }).click();
+    await p.page.getByRole("button", { name: /^Publicar (en las 3 tiendas|precios)/ }).click();
     await p.page.getByRole("dialog").getByRole("button", { name: "Publicar", exact: true }).click();
     await expect(p.page.getByRole("dialog")).toHaveCount(0);
     const evening = await closingTakings(p);

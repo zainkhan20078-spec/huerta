@@ -101,6 +101,7 @@ export default async function PosPage({ params, searchParams }: { params: Params
       initialLoadFailed={failed}
       demo={isPublicDemo()}
       role={session.role}
+      ownerSession={session.role === "owner" ? session.sid : undefined}
       closing={closing}
       backTo={day === undefined ? undefined : `${DAY_CLOSE_PATH}?dia=${day}`}
     />

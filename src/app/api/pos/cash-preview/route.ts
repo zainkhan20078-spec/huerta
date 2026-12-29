@@ -1,4 +1,5 @@
 import { assertShopAccess, requireSession } from "@/lib/auth/session";
+import { actorOf } from "@/lib/closing/actor";
 import { correctedTime } from "@/lib/closing/clock";
 import { CashPreviewRequestSchema } from "@/lib/closing/events";
 import { noteTillSeen } from "@/lib/closing/till-seen";
@@ -21,5 +22,5 @@ export const POST = route("pos/cash-preview", async (request) => {
   const db = getServiceClient();
   await requireFeatureAt("cash_count", event.shop_id, new Date(correctedTime(event.occurred_at, event.sent_at)), db);
   if (waiting && event.device_id) await noteTillSeen(db, event.shop_id, event.device_id, waiting, session.sid);
-  return jsonOk(await callRpc(db, "preview_cash_count", { p_event: { ...event, actor: session.role } as Json }, CashResultSchema));
+  return jsonOk(await callRpc(db, "preview_cash_count", { p_event: { ...event, actor: actorOf(session, event) } as Json }, CashResultSchema));
 });

@@ -38,6 +38,8 @@ export interface PartProps extends StepContext {
   openStep(id: ClosingPart): void;
   /** Back to the list, or to the step that opened this one. */
   onDone(): void;
+  /** A short line that goes by itself. */
+  say?(line: string): void;
 }
 
 export interface ClosingStepProps<D> extends PartProps {
@@ -98,4 +100,6 @@ export interface TillScreen {
   label: string;
   Icon: LucideIcon;
   Screen: ComponentType<{ say: (line: string) => void }>;
+  /** How much waits there, on the key. A hook: called at every render of the header; 0 = no badge. */
+  useCount?: () => number;
 }

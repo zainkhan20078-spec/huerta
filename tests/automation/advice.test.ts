@@ -3,6 +3,7 @@ import { adviceFor, gapsOf, type AdviceInputs } from "@/lib/forecast/advice";
 import { weeklyClosures } from "@/lib/closing-days";
 import type { CalendarEventRow, ForecastProductRow } from "@/lib/forecast/advisor";
 import { formatForecastMessage } from "@/lib/forecast/format";
+import { buildPurchase } from "@/lib/purchase/build";
 import { tillPartDays, type TillChange } from "@/lib/till-days";
 import { addDays } from "@/lib/time";
 import { GRAPE, sale, SHOPS } from "../support/purchase-view";
@@ -230,7 +231,7 @@ describe("shops whose sales nobody wrote down", () => {
       expect(advice.result.products[0]).toMatchObject({ delta_crates: 0, alert: false, reasons: [], fiesta: null });
     }
     expect(message([off, off, off], { time: "04:30", day: TODAY, events })).toBe(
-      ["Compras 16/12/2026 (miércoles)", "Faltan ventas por producto para calcular la compra: pide lo de siempre.", "Feria en 3 días: tu pedido habitual no lo cuenta.", "• 9 cajas de Uva Blanca"].join("\n\n"),
+      ["Compras 16/12/2026 (miércoles)", "Faltan ventas por producto para calcular la compra: pide tu pedido habitual.", "Feria en 3 días: tu pedido habitual no lo cuenta.", "• 9 cajas de Uva Blanca"].join("\n\n"),
     );
     expect(message([off, off, off], { time: "04:30", day: TODAY }, "en")).toBe(
       ["Buying advice 16/12/2026 (Wednesday)", "Not enough sales per product to work out the order: order as usual.", "• 9 crates of Uva Blanca"].join("\n\n"),
@@ -263,7 +264,7 @@ describe("shops whose sales nobody wrote down", () => {
   it("are named in the message, which no longer says that the usual order covers the demand", () => {
     const text = message([{ ...sells, stock: 4_000 }, { ...sells, stock: 4_000 }, off], { products: [grapes({ configured_baseline_crates: 8 })] });
     expect(text).toBe(
-      "Compras 17/12/2026 (jueves)\n\nFaltan ventas por producto de la Tienda 3: va con su parte de tu pedido habitual, y su stock no se resta.\n\nSin cambios: pide lo de siempre.",
+      "Compras 17/12/2026 (jueves)\n\nFaltan ventas por producto de la Tienda 3: va con su parte de tu pedido habitual, y su stock no se resta.\n\nSin cambios: pide tu pedido habitual.",
     );
     expect(message([sells, off, off], { products: [grapes({ configured_baseline_crates: 30 })] })).toContain("Faltan ventas por producto de las tiendas 2 y 3: van con su parte de tu pedido habitual, y su stock no se resta.");
   });
@@ -417,4 +418,49 @@ describe("the advice against the tickets themselves", () => {
 it("leaves a product alone that no shop sold or has", () => {
   const advice = adviceFor(reads([{ perDay: 10_000 }], { products: [grapes(), grapes({ product_id: LEEK, product_name: "Puerro", configured_baseline_crates: null })] }));
   expect(advice.result).toMatchObject({ skipped: 1 });
+});
+
+/** LMO.md: two things the average and the usual order cannot see are said on the row, or he buys too little. */
+describe("what a row says beside its figure", () => {
+  const sells: ShopStory = { perDay: 20_000, soldToday: 20_000, stock: 2_000 };
+  const off: ShopStory = { tillOff: true, soldToday: 0, switched: [{ at: "2026-11-02T09:00:00+01:00", on: false }] };
+  const NEW_YEAR = event({ event_date: addDays(TOMORROW, 2), event_name: "Nochevieja – uvas", demand_multiplier: 3.5, affected_product_ids: [GRAPE] });
+  const doubt = (stories: ShopStory[], moment: Moment = {}) => buildPurchase(reads(stories, moment)).rows.find((r) => r.id === GRAPE)!.doubt;
+
+  it("says that the usual order knows nothing of a fiesta ahead, where a part of the row rests on it", () => {
+    expect(doubt([sells, sells, off], { events: [NEW_YEAR] })).toBe("Uvas de Nochevieja el sábado: el pedido habitual no la cuenta");
+    // All of it worked out from sales: the fiesta is in the figure.
+    expect(doubt([sells, sells, sells], { events: [NEW_YEAR] })).toBeNull();
+    // A fiesta that lowers it can only make him buy too much, and one past the window is not counted anywhere.
+    expect(doubt([sells, sells, off], { events: [{ ...NEW_YEAR, demand_multiplier: 0.8 }] })).toBeNull();
+    expect(doubt([sells, sells, off], { events: [{ ...NEW_YEAR, event_date: addDays(TOMORROW, 6) }] })).toBeNull();
+    // Nobody has sales: that is said once, at the top.
+    expect(doubt([off, off, off], { events: [NEW_YEAR] })).toBeNull();
+  });
+
+  it("says it once on the category where the fiesta is a whole category's", () => {
+    const fruit = event({ event_date: addDays(TOMORROW, 2), event_name: "Nochevieja", demand_multiplier: 1.3, affected_categories: ["Fruta"] });
+    const view = buildPurchase(reads([sells, sells, off], { events: [fruit] }));
+    expect(view.categoryFiestas[0].effect).toMatch(/^\+30\s% \(el pedido habitual no la cuenta\)$/);
+    expect(view.rows.find((r) => r.id === GRAPE)!.doubt).toBeNull();
+    expect(buildPurchase(reads([sells, sells, sells], { events: [fruit] })).categoryFiestas[0].effect).toMatch(/^\+30\s%$/);
+  });
+
+  it("says that a product is new on sale, whose average is taken over days before it was there", () => {
+    const inputs = reads([sells, sells, sells]);
+    const first = addDays(TODAY, -4);
+    const days = inputs.history.days.filter((d) => d.day >= first);
+    const before = SHOPS.map((s) => sale(s.id, LEEK, addDays(TODAY, -6), 3_000));
+    const rows = (history: AdviceInputs["history"]["days"], opening: AdviceInputs["history"]["opening"] = []) =>
+      buildPurchase({ ...inputs, history: { ...inputs.history, days: history, opening } }).rows.find((r) => r.id === GRAPE)!.doubt;
+    expect(rows([...days, ...before])).toBe("En venta desde el sábado: la media aún es baja");
+    // It was on the shelf when the history begins: it is not new, however little it sold.
+    expect(rows([...days, ...before], [{ shop_id: 1, product_id: GRAPE, grams: 4_000 }])).not.toMatch(/En venta/);
+    // Counted on an earlier day: it was there.
+    expect(rows([...days, ...before, { shop_id: 1, product_id: GRAPE, day: addDays(TODAY, -8), net_grams: 4_000, sold_grams: 0, count_grams: 4_000 }]) ?? "").not.toMatch(/En venta/);
+    // A new installation: no shop sold anything before it, so no day dilutes the average.
+    expect(rows(days) ?? "").not.toMatch(/En venta/);
+    // Sold all week.
+    expect(rows([...inputs.history.days, ...before]) ?? "").not.toMatch(/En venta/);
+  });
 });

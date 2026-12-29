@@ -242,6 +242,15 @@ describe("LiveCatalogStore reconciliation vs Realtime", () => {
   });
 });
 
+/** DECISIONS 97: a till of this version may still be open when a later one publishes goods sold by the unit. */
+it("takes no tile from Realtime for a product sold by the unit, which this version cannot sell", () => {
+  const { rt, store } = setup();
+  const before = store.getSnapshot().products;
+  const C = "33333333-3333-4333-8333-333333333333";
+  rt.emit("products", { eventType: "INSERT", new: product(C, "Refresco de cola", { sold_by: "unit", current_retail_price_per_kg: 0 }), old: {} });
+  expect(store.getSnapshot().products).toEqual(before);
+});
+
 describe("LiveCatalogStore feature switches", () => {
   const off = (key: string, shop_id: number | null) => ({ key, shop_id, enabled: false });
   const full: PosInventoryResponse = { ...BASE, inventory: [...BASE.inventory, { shop_id: 2, product_id: A, remaining_grams: 5_000, remaining_crates: 0.5 }], features: [] };

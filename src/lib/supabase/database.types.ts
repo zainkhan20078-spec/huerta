@@ -1430,6 +1430,8 @@ export type Database = {
           counting_from: string | null;
           others_used: boolean | null;
           others_at: string | null;
+          owner_used: boolean | null;
+          owner_at: string | null;
         };
         Insert: {
           id: string;
@@ -1456,6 +1458,8 @@ export type Database = {
           counting_from?: string | null;
           others_used?: boolean | null;
           others_at?: string | null;
+          owner_used?: boolean | null;
+          owner_at?: string | null;
         };
         Update: {
           id?: string;
@@ -1482,6 +1486,8 @@ export type Database = {
           counting_from?: string | null;
           others_used?: boolean | null;
           others_at?: string | null;
+          owner_used?: boolean | null;
+          owner_at?: string | null;
         };
         Relationships: [
           {
@@ -1504,6 +1510,9 @@ export type Database = {
           worked: boolean;
           answered_at: string | null;
           retired_at: string | null;
+          used_at: string | null;
+          owner_used: boolean | null;
+          owner_at: string | null;
         };
         Insert: {
           shop_id: number;
@@ -1515,6 +1524,9 @@ export type Database = {
           worked?: boolean;
           answered_at?: string | null;
           retired_at?: string | null;
+          used_at?: string | null;
+          owner_used?: boolean | null;
+          owner_at?: string | null;
         };
         Update: {
           shop_id?: number;
@@ -1526,6 +1538,9 @@ export type Database = {
           worked?: boolean;
           answered_at?: string | null;
           retired_at?: string | null;
+          used_at?: string | null;
+          owner_used?: boolean | null;
+          owner_at?: string | null;
         };
         Relationships: [
           {
@@ -1533,6 +1548,135 @@ export type Database = {
             columns: ["shop_id"];
             isOneToOne: false;
             referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      scale_prices_set: {
+        Row: {
+          event_id: string;
+          shop_id: number;
+          product_id: string;
+          set_at: string;
+          seq: number;
+          price_per_kg: number | null;
+          unit_price: number | null;
+          offer_units: number | null;
+          offer_price: number | null;
+        };
+        Insert: {
+          event_id: string;
+          shop_id: number;
+          product_id: string;
+          set_at: string;
+          seq?: never;
+          price_per_kg?: number | null;
+          unit_price?: number | null;
+          offer_units?: number | null;
+          offer_price?: number | null;
+        };
+        Update: {
+          event_id?: string;
+          shop_id?: number;
+          product_id?: string;
+          set_at?: string;
+          seq?: never;
+          price_per_kg?: number | null;
+          unit_price?: number | null;
+          offer_units?: number | null;
+          offer_price?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "scale_prices_set_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "scale_prices_set_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      scale_list_start: {
+        Row: {
+          only_one: boolean;
+          installed_at: string;
+        };
+        Insert: {
+          only_one?: boolean;
+          installed_at?: string;
+        };
+        Update: {
+          only_one?: boolean;
+          installed_at?: string;
+        };
+        Relationships: [];
+      };
+      purchase_orders: {
+        Row: {
+          market_day: string;
+          budget: number | null;
+          budget_set: boolean;
+          budget_at: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          market_day: string;
+          budget?: number | null;
+          budget_set?: boolean;
+          budget_at?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          market_day?: string;
+          budget?: number | null;
+          budget_set?: boolean;
+          budget_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      purchase_order_lines: {
+        Row: {
+          market_day: string;
+          product_id: string;
+          crates: number | null;
+          calculated_crates: number | null;
+          written_at: string;
+        };
+        Insert: {
+          market_day: string;
+          product_id: string;
+          crates?: number | null;
+          calculated_crates?: number | null;
+          written_at: string;
+        };
+        Update: {
+          market_day?: string;
+          product_id?: string;
+          crates?: number | null;
+          calculated_crates?: number | null;
+          written_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "purchase_order_lines_market_day_fkey";
+            columns: ["market_day"];
+            isOneToOne: false;
+            referencedRelation: "purchase_orders";
+            referencedColumns: ["market_day"];
+          },
+          {
+            foreignKeyName: "purchase_order_lines_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "products";
             referencedColumns: ["id"];
           },
         ];
@@ -1855,6 +1999,22 @@ export type Database = {
         Returns: Json;
       };
       closing_overview: {
+        Args: { p_day: string };
+        Returns: Json;
+      };
+      scale_price_status: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      save_purchase_order: {
+        Args: { p_market_day: string; p_changes: Json };
+        Returns: Json;
+      };
+      set_usual_order: {
+        Args: { p_product_id: string; p_weekday: number; p_crates: number };
+        Returns: undefined;
+      };
+      buying_inputs: {
         Args: { p_day: string };
         Returns: Json;
       };

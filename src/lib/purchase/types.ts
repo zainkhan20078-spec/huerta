@@ -22,8 +22,8 @@ export const CALENDAR_DAYS_AFTER = 8;
  * What a row's figure rests on, shown with it. Today always the 7-day sales; a figure worked
  * out another way (from shelf counts, say) adds its own source and label here.
  */
-export type PurchaseSource = "sales";
-export const SOURCE_LABELS: Record<PurchaseSource, string> = { sales: "Ventas de los últimos 7 días" };
+export type PurchaseSource = "sales" | "mixed" | "counts";
+export const SOURCE_LABELS: Record<PurchaseSource, string> = { sales: "Ventas de los últimos 7 días", mixed: "Ventas de los últimos 7 días y recuentos", counts: "Recuentos" };
 
 export interface PurchaseRow {
   source: PurchaseSource;
@@ -81,6 +81,62 @@ export interface PurchaseRow {
   reason: string;
   /** Sort key of "biggest changes": |difference| to the usual order, or the crates without one. */
   magnitude: number;
+  /** What is not from sales and the record alone: set only where counts or a usual part enter, or something is to be said of it. */
+  estimate?: RowEstimate;
+  /** The doubt is one to act on: amber. */
+  doubtAmber?: boolean;
+  /** Set while he can write his order or see its money (./order.ts). `crates` is then what counts: his number, else the calculated one. */
+  own?: OwnLine;
+}
+
+export interface RowEstimate {
+  /** Not every shop in the figure has sales: it is "Estimado", never "Calculado" (decision 10). */
+  estimated: boolean;
+  /** The shops worked out by their counts, and those in it by their part of the usual order. */
+  counts: Array<{ shopId: number; shop: string; grams: number; days: number; first: CountPoint; last: CountPoint; received: number; transfers: number; waste: number }>;
+  usualShops: string[];
+  /** Stock taken off that comes from a count, by shop. */
+  stock: Array<{ shopId: number; shop: string; grams: number; countedAt: string; lessExpected: boolean }>;
+  /** The last count of a shop whose stock is not otherwise known. */
+  counted: Array<{ shopId: number; grams: number; countedAt: string }>;
+}
+
+export interface CountPoint {
+  id: string;
+  at: string;
+  grams: number;
+}
+
+/** A count of the last evening that cannot be right by the record. */
+export interface OddCountLine {
+  shop: string;
+  product: string;
+  words: string;
+  /** Every count of that evening that stands. */
+  ids: string[];
+}
+
+export interface OwnLine {
+  /** The advice's figure; null = it has none for this product. */
+  calculated: number | null;
+  /** What he wrote; null = nothing. */
+  mine: number | null;
+  /** The calculation he saw when he wrote; null = it had none. */
+  calculatedThen: number | null;
+  /** The calculation has moved away from that: "Ahora salen 5". */
+  marked: boolean;
+  /** Belongs to "Lista" even with 0 crates: rows do not leave while he edits. */
+  listed: boolean;
+  lastBought: { day: string | null; crates: number } | null;
+  /** The crates to buy, in euro cents; null = no price known: never 0. */
+  cents: number | null;
+  /** With its own tax, per kilo or unit; null = no price. */
+  costPerUnit: number | null;
+  /** The day of that price, when it is older than two weeks. */
+  oldCostDay: string | null;
+  /** The usual order of this weekday worked out from what was bought (crates null = only now and then), and the one set by hand. */
+  usual: { crates: number | null; average: number; bought: number; of: number } | null;
+  byHand: number | null;
 }
 
 export interface CalendarDay {
@@ -142,6 +198,40 @@ export interface PurchaseView {
   /** The shops counted have sales on a different number of days: their sum is brought to the same one. */
   adjusted: boolean;
   rows: PurchaseRow[];
+  /** Count id -> every count of its shop, product and evening that stands: "Anular" takes back all the answers. */
+  countIds?: Record<string, string[]>;
+  oddCounts?: OddCountLine[];
   /** Products without sales in 7 days or a usual order, left out by computeForecast. */
   skipped: number;
+  /** Set while "buy_order" or "buy_budget" is on; without it the screen is the released one. */
+  order?: OrderState;
+}
+
+export interface OrderState {
+  /** "buy_order": his numbers show and can be changed. */
+  writing: boolean;
+  /** "buy_budget": euros show. */
+  money: boolean;
+  /** When the order was last changed; null = nothing written. */
+  updatedAt: string | null;
+  /** Lines of his that say something: a number to buy, or a no to one calculated. */
+  mine: number;
+  /** Every calculated figure is his: nothing on the screen can still change. */
+  allMine: boolean;
+  /** Names of the marked rows. */
+  marked: string[];
+  /** The budget that applies and where it comes from; amount null = none. */
+  budget: { amount: number | null; from: "day" | "last" | "none" | "unsaid"; day?: string | null };
+  total: OrderTotal;
+}
+
+export interface OrderTotal {
+  crates: number;
+  /** Products with crates to buy. */
+  products: number;
+  /** Of the lines with a price; 0 when `priced` is 0. */
+  cents: number;
+  priced: number;
+  /** Products to buy whose price nobody knows. */
+  unpriced: number;
 }

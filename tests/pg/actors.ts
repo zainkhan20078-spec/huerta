@@ -99,6 +99,25 @@ export async function delivery(db: Connection, productId: string, shops: readonl
 export const publish = (db: Connection, lines: readonly string[]) =>
   call<{ published: unknown[] }>(db, "public.publish_invoice_lines($1::jsonb)", [JSON.stringify(lines.map((id) => ({ invoice_line_id: id, markup_percent: 35, final_retail_price_per_kg: 2, is_promo: false })))]);
 
+/** The owner writes one line of today's order, so many minutes ago. */
+export const writeLine = (db: Connection, productId: string, crates: number | null, minutes: number) =>
+  call<{ lines: { product_id: string; crates: number }[] }>(db, "public.save_purchase_order($1::date, $2::jsonb)", [madridToday(), JSON.stringify({ lines: [{ product_id: productId, crates, written_at: ago(minutes) }] })]);
+
+/** "Ya están puestos" in Shop 3. */
+export const pricesSet = (db: Connection, productId: string, price: number) => entry(db, "prices_set", 3, daysAgo(0), { prices: [{ product_id: productId, price_per_kg: price }] });
+export const changePrice = (db: Connection, productId: string, price: number) => call(db, "public.set_product_price($1::uuid, $2::jsonb)", [productId, JSON.stringify({ price_per_kg: price })]);
+export const priceList = async (db: Connection) => (await call<{ closing: { prices: { product_id: string }[] } }>(db, "public.till_snapshot(3::smallint)")).closing.prices.map((p) => p.product_id);
+
+/** A drawer counted now, with an answer about the tablets that do not answer. */
+export const drawer = (db: Connection, shop: number, others_used?: boolean, id: string = randomUUID()) =>
+  entry(db, "cash_count", shop, daysAgo(0), { opening_float: 100, card_total: 0, bizum_total: 0, float_left: 100, counted: 100, counted_at: ago(0), ...(others_used === undefined ? {} : { others_used }) }, "staff", id);
+export const answerSilent = (db: Connection, count: string, answer: "used" | "unused") => call<{ status: string; missing: string[] }>(db, "public.answer_silent_tablet($1::uuid, $2)", [count, answer]);
+/** A tablet that sold something here an hour ago and has said nothing since. */
+export async function silentTablet(db: Connection, shop: number, productId: string): Promise<void> {
+  await db.query("insert into public.till_devices (shop_id, device_id, seen_at) values ($1, 'B', now() - interval '50 minutes')", [shop]);
+  await call(db, "public.record_sale($1::smallint, 'cash', $2::jsonb, gen_random_uuid(), now() - interval '1 hour', 'B')", [shop, JSON.stringify([{ product_id: productId, grams_sold: 1000, price_per_kg: 2 }])]);
+}
+
 export async function requestTransfer(db: Connection, from: number, to: number, productId: string): Promise<string> {
   return (await call<{ transfer: { id: string } }>(db, "public.request_stock_transfer($1::smallint, $2::smallint, $3::uuid, 1)", [from, to, productId])).transfer.id;
 }
@@ -171,7 +190,7 @@ export async function story(db: Connection, shop: number, productId: string): Pr
  * come later, and so does an evening's total for the ones around it. Products are new in each case.
  */
 export async function cleanShops(db: Connection): Promise<void> {
-  for (const table of ["shop_stock_restarts", "shop_closed_days", "scale_reports", "scale_bookings", "shop_closings", "cash_counts", "cash_movements", "till_events"]) await db.query(`delete from public.${table}`);
+  for (const table of ["scale_prices_set", "purchase_order_lines", "purchase_orders", "till_devices", "shop_stock_restarts", "shop_closed_days", "scale_reports", "scale_bookings", "shop_closings", "cash_counts", "cash_movements", "till_events"]) await db.query(`delete from public.${table}`);
 }
 
 export async function stock(db: Connection, shop: number, productId: string): Promise<number> {

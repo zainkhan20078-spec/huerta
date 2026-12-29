@@ -221,7 +221,7 @@ try {
   await owner(office, "/admin/unloading");
   await office.shot("unloading-before-publish");
   await office.step("publish the morning's delivery", async () => {
-    await office.page.getByRole("button", { name: /^Publicar en las 3 tiendas/ }).click();
+    await office.page.getByRole("button", { name: /^Publicar (en las 3 tiendas|precios)/ }).click();
     await office.shot("publish-question");
     await office.page.getByRole("dialog").getByRole("button", { name: "Publicar", exact: true }).click();
     await expect(office.page.getByRole("dialog")).toHaveCount(0);

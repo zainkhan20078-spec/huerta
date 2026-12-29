@@ -10,8 +10,8 @@ import { handleRest, type RestRequest } from "../demo/postgrest";
 import { isOn, type FeatureOverride } from "../features/resolve";
 import { log } from "../log";
 import { addDays } from "../time";
-import { earlierDrawers, emptyEvenings, EVENING_COLUMNS, eveningDueAt, eveningRows, forgottenNight, type EveningRows, type EveningTable } from "./evenings";
-import { copyText, currentTradingDay, emptyRows, HISTORY_DAYS, invoiceNumberOn, TRADE_COLUMNS, tradeUpTo, type DemoShopData, type TradeSlot, type TradeTable } from "./trade";
+import { earlierDrawers, emptyEvenings, EVENING_COLUMNS, eveningDueAt, eveningRows, forgottenNight, standingWords, type EveningRows, type EveningTable } from "./evenings";
+import { copyText, currentTradingDay, emptyRows, invoiceNumberOn, isClosed, TRADE_COLUMNS, tradeUpTo, type DemoShopData, type TradeSlot, type TradeTable } from "./trade";
 import { costOf, VISITOR_RPCS, VisitorCodec, type Change, type VisitorRpc } from "./visitor";
 
 /**
@@ -93,6 +93,16 @@ const ProductsSchema = z.array(
   z.object({ id: z.string(), name: z.string(), category: z.string(), priceCents: z.number(), crateGrams: z.number(), cost: z.number(), dailyGrams: z.number(), basketGrams: z.number(), isPromo: z.boolean(), months: z.array(z.number()).nullable(), iva: IvaRateSchema }),
 );
 
+/** Opening days of trade before the current one: "Qué queda" has a count of each, and "Compra" needs two a week apart. */
+export const HISTORY_OPENING_DAYS = 10;
+
+/** `count` opening days before `day`. */
+function openingDayBefore(events: DemoShopData["events"], day: string, count: number): string {
+  let past = day;
+  for (let left = count; left > 0; past = addDays(past, -1)) if (!isClosed(events, addDays(past, -1))) left -= 1;
+  return past;
+}
+
 export class DemoShop {
   private mounted: string | null = null;
   /** Requests served in the transaction that is open. */
@@ -136,7 +146,7 @@ export class DemoShop {
     };
   }
 
-  static async open(folder: Uint8Array<ArrayBuffer>, secret: string, now: () => number = Date.now, history = HISTORY_DAYS): Promise<DemoShop> {
+  static async open(folder: Uint8Array<ArrayBuffer>, secret: string, now: () => number = Date.now, history?: number): Promise<DemoShop> {
     const { PGlite } = await import("@electric-sql/pglite");
     const pg = await PGlite.create({ loadDataDir: new Blob([folder]) });
     try {
@@ -148,7 +158,7 @@ export class DemoShop {
   }
 
   /** Brings the database the build made up to this minute. */
-  private static async stock(pg: PGlite, secret: string, now: () => number, history: number): Promise<DemoShop> {
+  private static async stock(pg: PGlite, secret: string, now: () => number, days?: number): Promise<DemoShop> {
     // Its log is cleared away (see unmount), not kept for reuse.
     await pg.exec("set time zone 'UTC'; set wal_recycle = off; set wal_init_zero = off");
     const from = new Date(now() - 40 * 86_400_000).toISOString().slice(0, 10);
@@ -191,9 +201,13 @@ export class DemoShop {
     );
     const catalogue = (await pg.query<{ id: string }>("select id from public.products order by name")).rows.map((p) => p.id);
     const sequences = (await pg.query<{ name: string }>("select schemaname || '.' || sequencename as name from pg_sequences where schemaname = 'public'")).rows.map((s) => s.name);
+    const history = days ?? Math.round((Date.parse(day) - Date.parse(openingDayBefore(events, day, HISTORY_OPENING_DAYS))) / 86_400_000);
     const trade = tradeUpTo({ shops, products, events, suppliers }, day, history);
+    let marketDay = addDays(day, 1);
+    while (isClosed(events, marketDay)) marketDay = addDays(marketDay, 1);
     const shop = new DemoShop(pg, day, events, trade, new VisitorCodec(secret, catalogue), sequences, now);
     await shop.load(earlierDrawers(events, shops, day, addDays(day, -history)));
+    await shop.load(standingWords(products, { first: addDays(day, -history), current: day, confirmed: openingDayBefore(events, day, 2), marketDay }));
     await shop.catchUp();
     await pg.exec("analyze public.sales, public.sale_items, public.inventory_ledger, public.invoice_lines");
     return shop;
@@ -403,8 +417,10 @@ export class DemoShop {
     }
     const evenings = emptyEvenings();
     while (eveningDue()) {
-      const { day, takings } = this.evenings.shift()!;
+      const { day, takings, counts } = this.evenings.shift()!;
       const made = eveningRows(day, takings, this.forgotten);
+      rows.stock_counts.push(...counts.stock_counts);
+      rows.inventory_ledger.push(...counts.inventory_ledger);
       for (const table of Object.keys(evenings) as EveningTable[]) evenings[table].push(...made[table]);
     }
     await this.pg.exec("begin; set local session_replication_role = replica");

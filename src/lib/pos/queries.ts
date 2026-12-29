@@ -11,6 +11,7 @@ import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { ClosingInfoSchema, type ClosingInfo } from "@/lib/closing/types";
 import { log } from "@/lib/log";
+import { byName } from "@/lib/names";
 import { InventorySnapshotSchema, type PosInventoryResponse } from "./schemas";
 import { TillSnapshotSchema, weighedOnly, type TillPollResponse, type TillSnapshot } from "./till-poll";
 
@@ -30,7 +31,8 @@ const MAX_TRANSFERS = 200;
 
 async function loadActiveProducts(db: ServiceClient): Promise<Product[]> {
   const query = db.from("products").select(PRODUCT_COLUMNS).eq("is_active", true).order("name");
-  return readRows("products.active", z.array(ProductSchema), await query);
+  // In Spanish order: the database may put "Ñame" and "Rábano" after "Zanahoria" (it does in the demos).
+  return readRows("products.active", z.array(ProductSchema), await query).sort((a, b) => byName(a.name, b.name));
 }
 
 /** The stock, the feature switches and one shop's closing in one call, so the till's poll makes no extra request. */

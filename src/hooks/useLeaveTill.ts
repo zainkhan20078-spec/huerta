@@ -8,7 +8,7 @@ export const STAYS_OFFLINE = "Sin conexión: la caja se queda abierta.";
 const PROBE_MS = 3_000;
 
 /** navigator.onLine stays true on a Wi-Fi with no way out, so the server is asked too, and whatever it answers will do. */
-async function canLoadPages(): Promise<boolean> {
+export async function canLoadPages(): Promise<boolean> {
   if (!navigator.onLine) return false;
   try {
     await fetch("/manifest.webmanifest", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(PROBE_MS) });

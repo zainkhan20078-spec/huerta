@@ -12,6 +12,7 @@ import { loadShops } from "@/lib/supabase/shops";
 import { DbId, DbInt } from "@/lib/supabase/values";
 import { addDays, formatTimeMadrid } from "@/lib/time";
 import { buildNight, type Night } from "./night";
+import { loadOddCounts } from "./night-counts";
 import { LOOK_BACK_DAYS, NIGHT_JOB, type RunRow } from "./told";
 
 /** The rows behind the evening the messages tell, and what they have told already. */
@@ -27,12 +28,14 @@ export async function loadNight(client: ServiceClient, date: string, overrides: 
     loadShops(client),
     client.from("till_events").select("shop_id, actor").eq("kind", "day_finish").eq("day", date),
   ]);
-  const odd = [...new Set(overview.shops.flatMap((s) => s.waste.filter((w) => w.doubtful && w.voided_at === null).map((w) => w.product_id)))];
+  const oddCounts = await loadOddCounts(client, date, overview.shops);
+  const odd = [...new Set([...overview.shops.flatMap((s) => s.waste.filter((w) => w.doubtful && w.voided_at === null).map((w) => w.product_id)), ...oddCounts.map((c) => c.productId)])];
   const names = odd.length === 0 ? [] : readRows("products.names", NamesSchema, await client.from("products").select("id, name").in("id", odd));
   return buildNight({
     date,
     shops: shops.map(({ id }) => ({ id, name: displayShopName(shops, id) })),
     overview: overview.shops,
+    oddCounts,
     days,
     finishes: readRows("till_events.finishes", FinishesSchema, await finishes),
     nameOf: (id) => names.find((n) => n.id === id)?.name ?? "",

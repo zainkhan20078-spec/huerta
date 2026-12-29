@@ -133,3 +133,15 @@ describe("a visitor's evening", () => {
     }
   });
 });
+
+it("Tienda 3 finds four new prices to key into its scales, and the next order has a budget", async () => {
+  const shop = await open(at("2027-01-23T11:00"));
+  const [state] = await sql<{ prices: number; unchecked: number; overdue: boolean; budget: string; set: boolean }>(
+    shop,
+    `select jsonb_array_length(s -> 0 -> 'prices') as prices, (s -> 0 ->> 'unchecked')::int as unchecked, (s -> 0 ->> 'overdue')::boolean as overdue, b #>> '{order,budget}' as budget, (b #>> '{order,budget_set}')::boolean as set
+       from public.scale_price_status() s, public.buying_inputs('2027-01-24') b`,
+  );
+  const { budget, ...list } = state;
+  expect(list).toEqual({ prices: 4, unchecked: 0, overdue: false, set: true });
+  expect([Number(budget) >= 850, Number(budget) <= 1000]).toEqual([true, true]);
+});

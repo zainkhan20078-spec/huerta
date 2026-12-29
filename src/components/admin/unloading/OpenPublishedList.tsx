@@ -10,7 +10,7 @@ import type { Shop } from "@/lib/shops";
  * listed so the owner knows "Escanear cajas" can still unload them (the crates go into the shop's
  * inventory as soon as they are confirmed).
  */
-export function OpenPublishedList({ lines, shops, onPick }: { lines: readonly DraftLineDto[]; shops: readonly Shop[]; onPick?: (invoiceLineId: string) => void }) {
+export function OpenPublishedList({ lines, shops, onPick, onScales = false }: { lines: readonly DraftLineDto[]; shops: readonly Shop[]; onPick?: (invoiceLineId: string) => void; onScales?: boolean }) {
   const pending = lines.reduce((acc, l) => acc + remainingCrates(l), 0);
   const deliveries = new Set(lines.map(deliveryLabel));
   const several = deliveries.size > 1;
@@ -20,7 +20,7 @@ export function OpenPublishedList({ lines, shops, onPick }: { lines: readonly Dr
         Cajas por descargar de productos ya publicados
       </h2>
       <p className="num mb-3 text-ink-muted">
-        Ya tienen precio en las tiendas. Descárgalas con «Escanear cajas»: entran al momento en el stock de la tienda.
+        {onScales ? "Ya tienen precio." : "Ya tienen precio en las tiendas."} Descárgalas con «Escanear cajas»: entran al momento en el stock de la tienda.
         {!several && ` ${[...deliveries][0]}.`}
       </p>
       <table className="num w-full border-separate border-spacing-0 rounded-card border border-line bg-surface">

@@ -1,3 +1,4 @@
+import type { BuyingInputs } from "@/lib/buying";
 import { eventParts } from "@/lib/calendar-names";
 import { isWeeklyClosure, noShopOpens, type ShopClosingDays } from "@/lib/closing-days";
 import type { StockCurrency } from "@/lib/day-close/build";
@@ -8,6 +9,8 @@ import { computeForecast, FIESTA_WINDOW_DAYS, type CalendarEventRow, type Foreca
 import { stillToSell } from "./closing-stock";
 import type { ForecastGaps } from "./messages";
 import { shopFacts, type ShopFacts } from "./shop-facts";
+import type { Usual } from "./usual";
+import { shopUses, type ProductUse } from "./use";
 import { AVERAGED_DAYS, daysUpTo, lastWholeDay } from "./whole-days";
 
 /**
@@ -36,6 +39,9 @@ export interface AdviceInputs {
   /** The shops whose till is off now, and the days one was switched halfway, however long ago. */
   tillsOff: readonly number[];
   partDays: ReadonlyArray<{ shop_id: number; day: string }>;
+  /** While "buy_order" is on: his order and what it rests on, read with the advice, and the usual orders worked out from it. */
+  buying?: BuyingInputs;
+  usual?: ReadonlyMap<string, Usual>;
 }
 
 export interface Advice {
@@ -52,16 +58,25 @@ export interface Advice {
   stillToSell: ReadonlyMap<string, number>;
   /** The fiestas ahead that would change the demand, each once. The usual order knows of none. */
   fiestas: Array<{ name: string; daysUntil: number }>;
+  /** Per product, what the shelf counts say; empty where nothing was read. */
+  uses: ReadonlyMap<string, ProductUse>;
 }
 
 /** What the message and the screen have to say of the shops whose sales or stock nobody knows. */
-export function gapsOf({ shops, counted, onUsual, nothingKnown, fiestas }: Advice): ForecastGaps {
+export function gapsOf({ shops, counted, onUsual, nothingKnown, fiestas, uses, result }: Advice): ForecastGaps {
   const stocked = counted.filter((s) => s.stockKnown);
+  const shown = new Set(result.products.map((p) => p.product_id));
+  // Of each shop without sales per product, how many products of the list rest on its counts.
+  const byCounts = onUsual.flatMap((s) => {
+    const products = [...uses].filter(([id, u]) => shown.has(id) && u.uses.some((x) => x.shopId === s.id)).length;
+    return products > 0 ? [{ shop: s.name, products }] : [];
+  });
   return {
+    ...(byCounts.length > 0 && { byCounts, noSales: counted.length === 0 }),
     onUsual: onUsual.map((s) => s.name),
     nothingKnown,
     stockUnknown: counted.filter((s) => !s.stockKnown).map((s) => s.name),
-    stockOf: stocked.length === shops.length ? null : stocked.map((s) => s.name),
+    stockOf: stocked.length + byCounts.length === shops.length ? null : [...stocked.map((s) => s.name), ...byCounts.map((c) => c.shop)],
     fiestas: nothingKnown ? fiestas : [],
   };
 }
@@ -100,20 +115,28 @@ export function adviceFor(inputs: AdviceInputs): Advice {
     }
   }
 
+  // A shop's usual day off closes the day itself, but asks nobody to buy ahead for it.
+  const events = calendar.filter((e) => e.event_date === day || !isWeeklyClosure(e.affected_product_ids));
+  const uses: ReadonlyMap<string, ProductUse> = inputs.buying ? shopUses(inputs.buying, { day, shops, products, events: calendar.filter((e) => !isWeeklyClosure(e.affected_product_ids)) }) : new Map();
+
   const rows = products.map((p): ForecastInputRow => {
+    const use = uses.get(p.product_id);
+    const fromCount = (s: ShopFacts) => use?.stock.find((x) => x.shopId === s.id)?.grams ?? null;
+    // Shop by shop: its sales, else its counts, else its part of the usual order (decision 10).
+    const byCounts = onUsual.filter((s) => use?.uses.some((u) => u.shopId === s.id));
+    const usual = onUsual.filter((s) => !byCounts.includes(s));
     // Below zero in one shop hides nothing another has, and what nobody can know is not taken off.
-    const stock = counted.reduce((acc, s) => acc + Math.max(0, s.stockOf(p.product_id) ?? 0), 0);
+    const stock = [...counted, ...byCounts].reduce((acc, s) => acc + Math.max(0, (s.salesKnown ? s.stockOf(p.product_id) : null) ?? fromCount(s) ?? 0), 0);
     return {
       ...p,
       grams_sold_7d: together(counted, p.product_id, days),
       open_days_7d: days,
       current_stock_grams: stock - (toSell.get(p.product_id) ?? 0),
-      ...(onUsual.length > 0 && { usual_part: usualPart(onUsual, open, p.product_id) }),
+      ...(byCounts.length > 0 && { used: use!.uses.filter((u) => byCounts.some((s) => s.id === u.shopId)) }),
+      ...(usual.length > 0 && { usual_part: usualPart(usual, open, p.product_id) }),
     };
   });
   const last = lastWholeDay(day, now);
-  // A shop's usual day off closes the day itself, but asks nobody to buy ahead for it.
-  const events = calendar.filter((e) => e.event_date === day || !isWeeklyClosure(e.affected_product_ids));
   if (open.length === 0 && !events.some((e) => e.event_date === day && e.shops_closed)) events.push(noShopOpens(day));
   const fiestas = new Map<string, number>();
   for (const e of events) {
@@ -128,7 +151,8 @@ export function adviceFor(inputs: AdviceInputs): Advice {
     shops,
     counted,
     onUsual,
-    nothingKnown: counted.length === 0 && onUsual.length > 0,
+    nothingKnown: counted.length === 0 && onUsual.length > 0 && ![...uses.values()].some((u) => u.uses.length > 0),
+    uses,
     stillToSell: toSell,
     fiestas: [...fiestas].map(([name, daysUntil]) => ({ name, daysUntil })),
   };

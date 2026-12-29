@@ -53,7 +53,7 @@ export async function picture(page: Page, name: string): Promise<void> {
   const folder = process.env.CLOSING_PICTURES;
   if (!folder) return;
   const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
-  await page.screenshot({ path: path.join(folder, `${name}-${width}x${height}.png`) });
+  await page.screenshot({ path: path.join(folder, `${name}-${width}x${height}.png`), caret: "initial" });
 }
 
 /** The same screen in every size; back to the tablet afterwards. */

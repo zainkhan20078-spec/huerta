@@ -4,9 +4,11 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import type { LiveCatalog } from "@/hooks/useLiveCatalog";
 import { useOutbox } from "@/hooks/useOutbox";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
+import { closingDayAt } from "@/lib/closing/closing-day";
 import type { ClosingInfo } from "@/lib/closing/types";
 import type { Product, ShopId } from "@/lib/contracts";
 import { chargedSince, type Charged } from "@/lib/offline/charged";
+import { getBrowserDrafts } from "@/lib/offline/drafts";
 import { getBrowserOutbox, type Entry, type Outbox } from "@/lib/offline/outbox";
 import { getBrowserSaleQueue } from "@/lib/offline/sale-queue";
 import { TillClock } from "@/lib/offline/till-clock";
@@ -16,6 +18,7 @@ import { spoilageLedgerEvent } from "@/lib/pos/spoilage-client";
 import { lessWaiting } from "@/lib/pos/waiting-stock";
 import type { ScaleController } from "@/lib/scale/controller";
 import type { StockRow } from "@/lib/stock";
+import { sendLeftCounts } from "./closing/counts/send";
 
 /** Everything a screen inside the till may use: const { outbox, clock, shop } = useTill(); */
 export interface Till {
@@ -25,6 +28,8 @@ export interface Till {
   /** What time and which business day it is, also on a tablet whose clock is wrong. */
   clock: TillClock;
   outbox: Outbox;
+  /** The owner's session, where this page was drawn in it: an answer that binds the shop says so. */
+  ownerSession: string | undefined;
   /** The shop's evening as the last poll had it: null until the server has said. */
   closing: ClosingInfo | null;
   /** When the poll that brought `closing` was sent (tablet's clock, as chargedSince); null while there is none. */
@@ -57,6 +62,7 @@ export interface TillProviderProps {
   sales: SaleQueueApi;
   /** The server's time when it drew the page. */
   serverTime: string | undefined;
+  ownerSession?: string;
   children: ReactNode;
 }
 
@@ -70,7 +76,7 @@ function ledgerRowOf({ event, result }: Entry): LedgerEvent | null {
   return spoilageLedgerEvent({ shop_id: event.shop_id, product_id: event.payload.product_id, grams: event.payload.grams }, answer.data);
 }
 
-export function TillProvider({ shopId, shopName, products, scale, catalog, sales, serverTime, children }: TillProviderProps) {
+export function TillProvider({ shopId, shopName, products, scale, catalog, sales, serverTime, ownerSession, children }: TillProviderProps) {
   const outbox = useOutbox(shopId);
   const [clock] = useState(() => {
     const clock = typeof window === "undefined" ? new TillClock() : getBrowserOutbox().clock;
@@ -91,6 +97,11 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
     [applyLedger, refresh],
   );
 
+  // A count tapped just before the tablet went dark for good: it goes at the next start.
+  useEffect(() => {
+    void sendLeftCounts(shopId, closingDayAt(clock.now()), getBrowserOutbox().forShop(shopId), getBrowserDrafts(), Date.now());
+  }, [shopId, clock]);
+
   // With the network gone the page cannot be loaded again: the browser asks before it is closed or reloaded.
   const mustStay = outbox.unsent > 0 && (!sales.online || sales.offline || outbox.status.offline);
   useEffect(() => {
@@ -107,6 +118,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
       scale,
       clock,
       outbox,
+      ownerSession,
       closing,
       polledAt,
       rowOf: (productId) => {
@@ -125,7 +137,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
         return entries.unsent() === 0;
       },
     }),
-    [shopId, shopName, products, scale, clock, outbox, closing, polledAt, inventory, notCurrent, sales, refresh],
+    [shopId, shopName, products, scale, clock, outbox, ownerSession, closing, polledAt, inventory, notCurrent, sales, refresh],
   );
   return <TillContext value={till}>{children}</TillContext>;
 }

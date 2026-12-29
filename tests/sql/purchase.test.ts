@@ -250,7 +250,7 @@ describe("the message and the screen say the same number at the same moment", ()
       async (tx, today) => {
         for (const shop of [1, 2, 3]) await till(tx, shop, false).then(() => silence(tx, shop, addDays(today, -21), addDays(today, 1)));
       },
-      /^Faltan ventas por producto para calcular la compra: pide lo de siempre\.$/m,
+      /^Faltan ventas por producto para calcular la compra: pide tu pedido habitual\.$/m,
     ],
     [
       "one till off for weeks",

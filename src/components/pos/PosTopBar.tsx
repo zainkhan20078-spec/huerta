@@ -37,6 +37,9 @@ const SCREENS: SegmentOption<ScreenKey>[] = [
 /** Below 1280 px the keys drop their icons, not their words, so that one row holds them all. */
 const DOOR = "shrink-0 max-xl:px-3 max-xl:[&>svg]:hidden";
 
+/** The door is a constant of the build: the same hook at every render. */
+const usePricesCount: () => number = pricesDoor?.useCount ?? (() => 0);
+
 /**
  * Row 1: "Caja Tienda 1" (with the demo tag in the public demo), the live weight and the
  * scale controls. Row 2: Venta, Otras tiendas and Merma, "Dinero" and "Cerrar tienda", and the one status that
@@ -90,8 +93,23 @@ export function PosTopBar({
   const phone = usePhone();
   const prices = useFeature("scale_price_list");
   const [venta, stock, merma, cerrar] = SCREENS;
+  const waitingPrices = usePricesCount();
   const precios: SegmentOption<ScreenKey>[] =
-    pricesDoor !== null && prices && !till ? [{ value: "precios", label: pricesDoor.label, icon: <pricesDoor.Icon className="size-6 max-xl:hidden low:hidden" aria-hidden /> }] : [];
+    pricesDoor !== null && prices && !till ? [
+          {
+            value: "precios",
+            // The comma is only heard, "Precios nuevos, 4". It stays in the line, unseen: taken out, a space would be read before it.
+            label: (
+              <>
+                {pricesDoor.label}
+                {waitingPrices > 0 && <span className="text-transparent select-none">,</span>}
+              </>
+            ),
+            icon: <pricesDoor.Icon className="size-6 max-xl:hidden low:hidden" aria-hidden />,
+            badge: waitingPrices > 0 ? waitingPrices : undefined,
+          },
+        ]
+      : [];
   // With the till off the product screen is the merma, so it comes first and stays selected.
   const keys = [
     ...(till ? [venta] : waste ? [merma] : []),
@@ -160,7 +178,8 @@ export function PosTopBar({
           value={screen}
           onChange={choose}
           options={keys}
-          className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight low:min-w-0 low:*:px-2.5 low:*:text-base low:*:leading-tight"
+          // On a phone a key with a count has it under its words.
+          className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight max-sm:[&>:has(.rounded-full)]:flex-col max-sm:[&>:has(.rounded-full)]:gap-0 max-sm:[&>:has(.rounded-full)]:leading-4.5! max-sm:[&_.rounded-full]:py-0 low:min-w-0 low:*:px-2.5 low:*:text-base low:*:leading-tight"
         />
         {!phone && onMoney && cashDoor && (
           <Button size="lg" icon={<cashDoor.Icon className="size-6" aria-hidden />} onClick={onMoney} className={DOOR}>

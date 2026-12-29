@@ -3,6 +3,7 @@ import { DayCloseScreen } from "@/components/admin/day-close/DayCloseScreen";
 import { requireOwnerPage } from "@/lib/auth/page-auth";
 import { CLOSING_DAYS_HREF } from "@/lib/closing-days";
 import { ShopIdSchema } from "@/lib/contracts";
+import { countList, oddCountItems, withOddCounts } from "@/lib/day-close/counts";
 import { loadDayClose } from "@/lib/day-close/data";
 import { loadEvenings } from "@/lib/day-close/evenings-data";
 import { shopEvening } from "@/lib/day-close/shop-evening";
@@ -34,12 +35,16 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
     loadDayClose(client, day, { openDay: day === today, priceMismatches: isOn(overrides, "price_mismatch"), now, overrides }),
     loadEvenings(client, day),
   ]);
-  const view = { ...dayView, closings: evenings?.closings };
+  const nameOf = (id: string) => evenings?.names.get(id) ?? "Producto";
+  // Counts made before the step was switched off are still there, to be seen and taken back.
+  const counts = evenings ? countList(dayView, evenings.counts, nameOf) : null;
+  const odd = evenings ? oddCountItems(dayView, evenings.counts, (shop) => evenings.closings.find((c) => c.shop_id === shop)?.till_on ?? true, nameOf) : [];
+  const view = { ...dayView, closings: evenings?.closings, review: withOddCounts(dayView.review, odd) };
   const shopEvenings = (evenings?.closings ?? []).map((closing) =>
     shopEvening(closing, {
       now,
       shopName: view.shops.find((s) => s.id === closing.shop_id)?.name ?? "",
-      nameOf: (id) => evenings?.names.get(id) ?? "Producto",
+      nameOf,
       counts: evenings?.counts,
       versions: view.drawer?.[view.shops.findIndex((s) => s.id === closing.shop_id)]?.counts,
       on: (key) => isOn(overrides, key, ShopIdSchema.parse(closing.shop_id)),
@@ -58,6 +63,7 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
       shopEvenings={shopEvenings}
       openShop={ShopIdSchema.safeParse(Number(tienda)).data ?? null}
       buying={buying}
+      counts={counts}
       switchedOn={(["close_shop", "cash_count"] as const).filter((key) => isOn(overrides, key))}
       links={{ unloading: "/admin/unloading", closing_days: CLOSING_DAYS_HREF, ...(buying ? { buying: buying.href } : {}) }}
     />

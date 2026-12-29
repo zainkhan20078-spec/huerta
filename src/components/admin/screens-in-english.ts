@@ -10,6 +10,8 @@ export const SCREENS_IN_ENGLISH = {
   purchase: "What to buy for tomorrow, and why.",
   /** Bought for today, or for a day further ahead. */
   purchaseOtherDay: "What to buy for that day, and why.",
+  /** While he writes his order. */
+  purchaseOrder: "What to buy and what it costs. Change a number: it is your order.",
   purchaseClosed: "The shops are closed that day: there is nothing to buy.",
   settings: "Switch features on or off, shop by shop.",
 } as const;

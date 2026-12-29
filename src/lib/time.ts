@@ -82,6 +82,17 @@ export function formatLongDayEs(isoDate: string): string {
   return `${WEEKDAY_NAMES_ES[weekdayOf(isoDate)]} ${day} de ${monthName}`;
 }
 
+/**
+ * "a las 21:40", "ayer a las 21:40", "el lunes a las 21:40", "el 28 de diciembre a las 21:40": a time that may be
+ * of another day than `today` (the shops' date), so that it is never read as today's.
+ */
+export function sayWhen(at: Date | string, today: string): string {
+  const day = madridToday(new Date(at));
+  const ago = daysBetween(day, today);
+  const when = ago === 0 ? "" : ago === 1 ? "ayer " : ago > 1 && ago <= 6 ? `el ${WEEKDAY_NAMES_ES[weekdayOf(day)]} ` : `el ${formatLongDayEs(day).replace(/^\S+ /, "")} `;
+  return `${when}a las ${formatTimeMadrid(at)}`;
+}
+
 /** "14:05" in Madrid time. */
 export function formatTimeMadrid(at: Date | string): string {
   return timeFmt.format(typeof at === "string" ? new Date(at) : at);

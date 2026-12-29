@@ -47,10 +47,10 @@ describe("turning a till off (test 20)", () => {
     expect(planChange([...tills, { key: "scale_sales", shop_id: 2, enabled: false }], "till", 2, false, shopName).notes).toEqual([FEATURES.till.offWarning]);
   });
 
-  it("says where to put the total where totals are typed, and promises no counting before there is one", () => {
+  it("says where to put the total where totals are typed, and that a count tells what is left", () => {
     const { notes } = planChange([...tills, on("close_shop", 2), on("scale_sales", 2)], "till", 2, false, shopName);
     expect(notes).toEqual([
-      "Quien esté cobrando termina su ticket antes. Al cerrar, apunta el total de cada balanza. Sin las ventas producto a producto, Huerta no sabe cuánto queda de cada cosa.",
+      "Quien esté cobrando termina su ticket antes. Al cerrar, apunta el total de cada balanza. Sin las ventas producto a producto, Huerta no sabe cuánto queda de cada cosa hasta que se cuente.",
       "Mejor con la tienda cerrada: si hoy ya se ha cobrado en la tablet, el total de hoy solo lo puedes apuntar tú.",
     ]);
   });

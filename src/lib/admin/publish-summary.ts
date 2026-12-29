@@ -161,9 +161,9 @@ export interface SkippedLine {
   message: string;
 }
 
-/** The toast after "Publicar": "5 productos publicados en las 3 tiendas", plus what was skipped and why. */
-export function publishedMessage(published: number, skipped: readonly SkippedLine[]): string {
-  const done = `${formatCount(published, { one: "producto publicado", other: "productos publicados" })} en las 3 tiendas`;
+/** The toast after "Publicar": "5 productos publicados en las 3 tiendas", plus what was skipped and why. `scaleList`: somebody still has to key them in. */
+export function publishedMessage(published: number, skipped: readonly SkippedLine[], scaleList = false): string {
+  const done = `${formatCount(published, { one: "producto publicado", other: "productos publicados" })}${scaleList ? "" : " en las 3 tiendas"}`;
   if (skipped.length === 0) return done;
   return `${done}. Omitidos: ${skipped.map((s) => `${s.product_name} (${s.message})`).join(", ")}`;
 }

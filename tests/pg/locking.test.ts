@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ago, approveTransfer, bookTotal, broken, call, cleanShops, count, daysAgo, delivery, entry, lockShops, move, notOpened, parts, poll, product, publish, requestTransfer, restart, sale, stock, story, till, voidCounts, voidTotal, voidWaste, waste } from "./actors";
+import { ago, answerSilent, approveTransfer, bookTotal, broken, call, changePrice, cleanShops, count, daysAgo, delivery, drawer, entry, lockShops, move, notOpened, parts, poll, priceList, pricesSet, product, publish, requestTransfer, restart, sale, silentTablet, stock, story, till, voidCounts, voidTotal, voidWaste, waste, writeLine } from "./actors";
 import { createServerDb, serverAvailable, type Session, type TestServer } from "./server";
 
 /**
@@ -102,6 +102,59 @@ describe.skipIf(!available)("several connections at once", () => {
     await second;
     await b.commit();
     expect([await stock(db, 1, tomato), await stock(db, 2, tomato)]).toEqual([50_000, 0]);
+  });
+
+  it("two devices that write the same line of the order at once: what was written last stands, whoever goes first", async () => {
+    for (const [first, second, stands] of [[{ crates: 7, minutes: 10 }, { crates: null, minutes: 5 }, []], [{ crates: null, minutes: 5 }, { crates: 7, minutes: 10 }, []], [{ crates: 4, minutes: 4 }, { crates: 9, minutes: 3 }, [9]]] as const) {
+      await a.begin();
+      await writeLine(a, tomato, first.crates, first.minutes);
+      const other = writeLine(b, tomato, second.crates, second.minutes);
+      await b.waits();
+      await a.commit();
+      expect((await other).lines.map((l) => l.crates)).toEqual([...stands]);
+    }
+  });
+
+  it("prices confirmed while a new one is being published: nobody waits, and the new one is on the list", async () => {
+    await pricesSet(db, tomato, 2);
+    await a.begin();
+    await changePrice(a, tomato, 3);
+    await pricesSet(b, tomato, 2);
+    expect(await priceList(b)).not.toContain(tomato);
+    await a.commit();
+    // Published before it was confirmed, and seen by nobody then.
+    expect(await priceList(b)).toContain(tomato);
+  });
+
+  it("the owner's «Sí» while the tablet's «No» is being stored: one after the other, and his word stands on his count", async () => {
+    await silentTablet(db, 1, tomato);
+    const first = (await drawer(db, 1)).event_id;
+    await a.begin();
+    await drawer(a, 1, false);
+    const answered = answerSilent(b, first, "used");
+    await b.waits();
+    await a.commit();
+    await answered;
+    expect(await call<string[]>(db, "(select coalesce(array_agg(x.device_id), '{}') from public.cash_counts k cross join lateral private.silent_tablets(k) x where k.id = $1::uuid)", [first])).toEqual(["B"]);
+  });
+
+  it("the tablet's «Sí» while the owner's «No» is being stored, and the other way round: they wait for each other, and his holds", async () => {
+    for (const [ownerFirst, his, theirs] of [[true, "unused", true], [false, "unused", true], [true, "used", false], [false, "used", false]] as const) {
+      await cleanShops(db);
+      await silentTablet(db, 1, tomato);
+      const first = (await drawer(db, 1)).event_id;
+      const owner = (s: Session) => answerSilent(s, first, his);
+      const shop = (s: Session) => drawer(s, 1, theirs);
+      await a.begin();
+      await (ownerFirst ? owner(a) : shop(a));
+      const other = ownerFirst ? shop(b) : owner(b);
+      await b.waits();
+      await a.commit();
+      await other;
+      // On his count, and on the shop's own that was stored beside it.
+      const waits = await call<boolean[]>(db, "(select array_agg(exists (select 1 from private.silent_tablets(k)) order by k.seq) from public.cash_counts k)");
+      expect(waits, `${his}, ${ownerFirst ? "he" : "the shop"} first`).toEqual([his === "used", his === "used"]);
+    }
   });
 
   describe("two transactions that write the same two shops in opposite order", () => {

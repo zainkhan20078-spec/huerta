@@ -1,5 +1,7 @@
 import { addDays } from "../time";
 import { CASH_COLUMNS, cashDay } from "./cash-day";
+import { orderDay } from "./order-day";
+import { PRICE_LIST_COLUMNS, priceListDay } from "./price-list-day";
 import { diceFor, type DemoEvent } from "./product-day";
 import { SCALE_COLUMNS, scaleDay } from "./scale-day";
 import { isClosed, madridTime, SCALE_SHOP, type DayTakings } from "./trade";
@@ -14,11 +16,24 @@ export const EVENING_COLUMNS = {
   ...SCALE_COLUMNS,
   ...CASH_COLUMNS,
   shop_closings: "shop_id, day, finished_at, finish_received_at",
+  ...PRICE_LIST_COLUMNS,
+  scale_prices_set: "event_id, shop_id, product_id, set_at, price_per_kg",
+  purchase_orders: "market_day, budget, budget_set, budget_at, updated_at",
 } as const;
 export type EveningTable = keyof typeof EVENING_COLUMNS;
 export type EveningRows = Record<EveningTable, (string | number | boolean | null)[][]>;
 
-export const emptyEvenings = (): EveningRows => ({ scale_bookings: [], scale_reports: [], cash_movements: [], cash_counts: [], shop_closings: [] });
+export const emptyEvenings = (): EveningRows => ({
+  scale_bookings: [],
+  scale_reports: [],
+  cash_movements: [],
+  cash_counts: [],
+  shop_closings: [],
+  scale_codes: [],
+  product_prices: [],
+  scale_prices_set: [],
+  purchase_orders: [],
+});
 
 /** When the evening of `day` is over for the app (lib/closing/closing-day.ts). */
 export const eveningDueAt = (day: string): number => madridTime(addDays(day, 1), 6 * 60);
@@ -60,6 +75,26 @@ export function eveningRows(day: string, takings: readonly DayTakings[], forgott
     const finished = iso(day, 21, 2 + diceFor(`${day} closed ${shop}`)(12));
     rows.shop_closings.push([shop, day, finished, finished]);
   }
+  return rows;
+}
+
+/**
+ * What was said before the history begins and this morning. Tienda 3 said on the first day that its scales had every
+ * price, and two opening days ago again for the four that were published anew this morning (priceListDay), so
+ * those are on "Precios nuevos". The order for the next opening day has a budget (orderDay).
+ */
+export function standingWords(
+  products: ReadonlyArray<{ id: string; name: string; priceCents: number }>,
+  { first, current, confirmed, marketDay }: { first: string; current: string; confirmed: string; marketDay: string },
+): EveningRows {
+  const rows = emptyEvenings();
+  for (const { id, priceCents } of products) rows.scale_prices_set.push(["f3000000-0000-4000-8000-000000000001", SCALE_SHOP, id, iso(first, 9, 5), (priceCents / 100).toFixed(2)]);
+  const list = priceListDay({ shop: SCALE_SHOP, confirmedAt: iso(confirmed, 9, 5), publishedAt: iso(current, 8, 30), products });
+  rows.scale_codes.push(...list.scale_codes);
+  rows.product_prices.push(...list.product_prices);
+  rows.scale_prices_set.push(...list.scale_prices_set);
+  const written = iso(addDays(current, -1), 21, 40);
+  rows.purchase_orders.push(...orderDay({ marketDay, at: written }).purchase_orders.map((row) => [...row, written]));
   return rows;
 }
 

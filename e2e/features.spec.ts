@@ -30,6 +30,9 @@ async function switchAll(owner: Page, feature: string, on: boolean): Promise<voi
   const toggle = owner.getByRole("article", { name: feature }).getByRole("switch");
   await expect(toggle).toHaveAttribute("aria-checked", String(!on));
   await toggle.click();
+  // One that others need asks first.
+  const dialog = owner.getByRole("dialog", { name: `¿${on ? "Encender" : "Apagar"} «${feature}»?` });
+  if (await dialog.waitFor({ timeout: 2_000 }).then(() => true, () => false)) await dialog.getByRole("button", { name: on ? "Encender" : "Apagar" }).click();
   await expect(toggle).toHaveAttribute("aria-checked", String(on));
 }
 
@@ -95,6 +98,8 @@ test("every till off: the open ticket is finished, waste and stock keep working,
     // A tablet opened now still does its work: a merma with a typed weight (no scale here).
     await till.reload();
     await expect(till.getByText("La caja está apagada en esta tablet: aquí no se vende.")).toBeVisible();
+    // Where prices wait for the shop's scale the tablet opens on them by day; the merma is one tap away.
+    await till.getByRole("radio", { name: "Merma" }).click();
     await expect(till.getByRole("radio", { name: "Merma" })).toBeChecked();
     await showAllProducts(till);
     const lechuga = await serverStock(till, 1, "Lechuga");

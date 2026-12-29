@@ -1,5 +1,5 @@
 import { closureReason } from "@/lib/calendar-names";
-import { purchaseDays, purchaseHref } from "@/lib/purchase/day";
+import { PURCHASE_PATH, purchaseDays, purchaseHref } from "@/lib/purchase/day";
 import type { PurchaseView } from "@/lib/purchase/types";
 import { dateLine } from "@/lib/purchase/words";
 import { daysBetween } from "@/lib/time";
@@ -12,7 +12,8 @@ export function PurchaseDayKey({ view }: { view: PurchaseView }) {
     const ahead = daysBetween(view.today, day);
     return {
       day,
-      href: purchaseHref(day, new Date(view.asOf)),
+      // While he writes, which day opens depends on more than the hour: every key names its day.
+      href: view.order?.writing ? `${PURCHASE_PATH}?dia=${day}` : purchaseHref(day, new Date(view.asOf)),
       label: `${ahead === 0 ? "Hoy, " : ahead === 1 ? "Mañana, " : ""}${ahead < 2 ? dateLine(day).toLowerCase() : dateLine(day)}`,
       note: event === undefined ? undefined : event.closed ? `Cerrado por ${closureReason(event.names[0])}` : event.names[0].split(" – ")[0],
     };

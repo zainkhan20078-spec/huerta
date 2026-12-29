@@ -12,6 +12,19 @@ import type { Told, ToldShop } from "./told";
  * rows come from loadNight (./night-data.ts), the words are in ./night-format.ts.
  */
 
+/** A count that could not be right by the record (night-counts.ts). Grams. */
+export interface NightCount {
+  shopId: number;
+  productId: string;
+  counted: number;
+  record: number;
+  /** Of `record`, what had no price then. */
+  unpriced?: { grams: number; crates: number };
+  tillOn: boolean;
+  /** "¿Seguro?" was answered "Sí, es así". */
+  asked: boolean;
+}
+
 export interface NightShop {
   id: number;
   name: string;
@@ -29,6 +42,8 @@ export interface NightShop {
   missing: ClosingStepId[];
   /** Waste somebody has to look at. */
   doubtful: Array<{ product: string; grams: number | null; units: number | null }>;
+  /** Counts somebody has to look at. */
+  oddCounts: Array<Omit<NightCount, "shopId" | "productId"> & { product: string }>;
 }
 
 export interface Night {
@@ -48,10 +63,12 @@ export interface NightRows {
   /** Who sent "Terminar", per shop. */
   finishes: ReadonlyArray<{ shop_id: number; actor: string }>;
   nameOf: (productId: string) => string;
+  /** Left out: none. */
+  oddCounts?: readonly NightCount[];
   on: (key: FeatureKey, shopId: number) => boolean;
 }
 
-export function buildNight({ date, shops, overview, days, finishes, nameOf, on }: NightRows): Night {
+export function buildNight({ date, shops, overview, days, finishes, nameOf, on, oddCounts = [] }: NightRows): Night {
   const made = shops.map(({ id, name }): NightShop => {
     const closing = overview.find((c) => c.shop_id === id);
     const day = days.find((d) => d.shop_id === id);
@@ -83,6 +100,7 @@ export function buildNight({ date, shops, overview, days, finishes, nameOf, on }
       },
       missing: expected ? (evening?.missing ?? []) : [],
       doubtful: waste.filter((w) => markOf(w)?.warn && !w.late).map((w) => ({ product: nameOf(w.product_id), grams: w.grams, units: w.units })),
+      oddCounts: on("shelf_count", id) ? oddCounts.filter((c) => c.shopId === id).map(({ productId, counted, record, unpriced, tillOn, asked }) => ({ product: nameOf(productId), counted, record, ...(unpriced && { unpriced }), tillOn, asked })) : [],
     };
   });
   const something = (s: NightShop) => s.shut || s.closedAt !== null || s.told.money !== null || s.told.waste > 0 || (s.told.cash !== null && s.told.cash.status !== "none") || (s.told.counts?.[0] ?? 0) > 0;

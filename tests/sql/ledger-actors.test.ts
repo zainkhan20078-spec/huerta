@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ago, approveTransfer, bookTotal, broken, cleanShops, count, daysAgo, delivery, entry, lockShops, move, notOpened, parts, poll, product, publish, requestTransfer, restart, sale, stock, story, till, voidCount, voidCounts, voidTotal, voidWaste, waste, type Connection } from "../pg/actors";
+import { ago, answerSilent, approveTransfer, bookTotal, broken, changePrice, cleanShops, count, daysAgo, delivery, drawer, entry, lockShops, move, notOpened, parts, poll, priceList, pricesSet, product, publish, requestTransfer, restart, sale, silentTablet, stock, story, till, voidCount, voidCounts, voidTotal, voidWaste, waste, writeLine, type Connection } from "../pg/actors";
 import { expectPgError, setupTestDb } from "./helpers";
 
 /**
@@ -72,6 +72,20 @@ describe("each writer of the ledger, in both orders", () => {
     await sale(connection(), 1, pear, 1_000, ago(0));
     expect(await parts(connection(), 1, pear), await story(connection(), 1, pear)).toEqual({ delivered: 50_000, counted: -30_000, takenBack: 30_000, sold: -1_000, stock: 49_000 });
     expect(await broken(connection())).toEqual([]);
+  });
+
+  it("the order, the prices for the scale and the silent tablet, one call after another", async () => {
+    await writeLine(connection(), tomato, null, 5);
+    expect((await writeLine(connection(), tomato, 7, 10)).lines).toEqual([]);
+    expect((await writeLine(connection(), tomato, 9, 3)).lines).toMatchObject([{ crates: 9 }]);
+    await pricesSet(connection(), tomato, 2);
+    expect(await priceList(connection())).not.toContain(tomato);
+    await changePrice(connection(), tomato, 3);
+    expect(await priceList(connection())).toContain(tomato);
+    await silentTablet(connection(), 1, tomato);
+    const { event_id } = await drawer(connection(), 1, false);
+    expect((await answerSilent(connection(), event_id, "used")).missing).toContain("silent_tablet");
+    expect((await answerSilent(connection(), event_id, "unused")).missing).not.toContain("silent_tablet");
   });
 
   it("the entries of the lock tests say here what their second one is told there", async () => {

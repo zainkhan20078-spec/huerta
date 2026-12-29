@@ -20,12 +20,12 @@ export function CountedDays({ days, bought, today, caption, className }: { days:
   const row = (
     <ol
       aria-label="Los próximos días"
-      style={{ "--days": `repeat(${days.length}, minmax(0, 1fr))` } as React.CSSProperties}
+      style={{ "--days": `repeat(${days.length}, minmax(min-content, 1fr))` } as React.CSSProperties}
       className={cn("grid overflow-hidden rounded-card border border-line bg-surface max-[68.74rem]:grid-flow-col min-[68.75rem]:grid-cols-(--days)", caption === undefined && className)}
     >
       {days.map((d) => (
         <li key={d.date} aria-label={formatLongDayEs(d.date)} // The height of a fiesta with two effects, so the strip is as tall for any day.
-          className={cn("flex min-h-26 flex-col gap-1 border-line px-1.5 pt-2 pb-2.5 not-first:border-l max-[24rem]:px-1 sm:px-2 min-[68.75rem]:min-w-0", d.closed !== null && "bg-canvas")}>
+          className={cn("flex min-h-26 flex-col gap-1 border-line px-1.5 pt-2 pb-2.5 not-first:border-l max-[24rem]:px-1 sm:px-2", d.closed !== null && "bg-canvas")}>
           <p className="flex items-baseline gap-1.5 max-[24rem]:gap-1">
             <span className="text-sm text-ink-muted">{WEEKDAY_NAMES_ES[weekdayOf(d.date)].slice(0, 3)}</span>
             <span className="num cartel text-2xl leading-7">{Number(d.date.slice(8, 10))}</span>

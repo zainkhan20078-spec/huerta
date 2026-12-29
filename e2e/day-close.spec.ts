@@ -135,10 +135,13 @@ test("after closing, the buying screen for tomorrow matches the 04:30 advice", a
 
   await owner.getByRole("radio", { name: /^Todos / }).click();
   const table = owner.getByRole("table", { name: "Cajas que comprar de cada producto" });
-  await expect(table.getByRole("rowheader").getByRole("button")).toHaveCount(forecast.products.length);
-  const shown = await table
+  await expect(table.getByRole("rowheader").getByRole("button").first()).toBeVisible();
+  const all = await table
     .locator("tbody tr:has(td)")
     .evaluateAll((trs) => trs.map((tr) => [tr.querySelector("th button")?.textContent ?? "", tr.querySelector("td")?.textContent ?? ""]));
+  // Every product can be ordered here: those without a figure show none.
+  const shown = all.filter(([, text]) => text !== "–");
+  expect(shown).toHaveLength(forecast.products.length);
   const crates = new Map(shown.map(([name, text]) => [name, Number(text)]));
   for (const p of forecast.products) {
     if (open) expect(crates.get(p.product_name), p.product_name).toBeGreaterThanOrEqual(p.recommended_crates);

@@ -5,10 +5,10 @@ import { reachSentence } from "@/lib/closing/price-words";
 import { FEATURE_GROUPS, FEATURE_KEYS, FEATURES, type FeatureKey } from "@/lib/features/registry";
 import { isOn } from "@/lib/features/resolve";
 
-/** "Cerrar tienda", the scale's total and the drawer are live. What is agreed and not finished has no word in the menu, on a tablet or in a message. */
+/** "Cerrar tienda", the scale's total, the drawer, the count, the price list, his written order and its budget are live. What is agreed and not finished has no word in the menu, on a tablet or in a message. */
 
-const PENDING: readonly FeatureKey[] = ["scale_price_list", "shelf_count", "packaged_goods", "buy_order", "buy_budget"];
-const WORDS = /Añadir productos|Precios nuevos para la balanza|Qué queda\b|Envasados por|Recuento|Tu pedido\b(?! habitual)|[Pp]resupuesto|sale la lista/;
+const PENDING: readonly FeatureKey[] = ["packaged_goods"];
+const WORDS = /Añadir productos|Envasados por/;
 
 /** Every text a file can show: its source without the comments. */
 const code = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
@@ -18,10 +18,10 @@ const sources = (folder: string): string[] =>
     return entry.isDirectory() ? sources(full) : /\.tsx?$/.test(entry.name) ? [full] : [];
   });
 
-describe("release 2 says nothing of a later one", () => {
-  it("shows the switches of releases 1 and 2 in the menu, and none of a later one", () => {
+describe("nothing says a word of what is still to come", () => {
+  it("shows the switches that are live in the menu, and none of a later one", () => {
     expect(FEATURE_KEYS).toEqual(expect.arrayContaining(["product_tax", "purchase_check", "direct_price", "keep_price", "close_shop", "scale_sales", "cash_count", "waste"]));
-    // Exactly these are still to come: none goes live, and no sixth is left pending, without this test saying so.
+    // Exactly these are still to come: none goes live, and no other is left pending, without this test saying so.
     expect(Object.keys(FEATURES).filter((key) => FEATURES[key as FeatureKey].pending).sort()).toEqual([...PENDING].sort());
     // A new installation closes the shop and takes its scale's total; counting the drawer waits for the labour adviser.
     expect([isOn([], "close_shop"), isOn([], "scale_sales"), isOn([], "cash_count"), isOn([], "waste")]).toEqual([true, true, false, true]);
@@ -42,8 +42,8 @@ describe("release 2 says nothing of a later one", () => {
     expect(files.filter((file) => WORDS.test(code(file)))).toEqual([]);
   });
 
-  it("promises no list for the scales when a price goes out, whatever is stored", () => {
-    const stored = [{ key: "scale_price_list", shop_id: 3, enabled: true }];
-    expect(reachSentence([{ id: 3, till: false }], "Sale", isOn(stored, "scale_price_list"))).not.toMatch(WORDS);
+  it("promises the list for the scales only where it is switched on", () => {
+    const sentence = (enabled: boolean) => reachSentence([{ id: 3, till: false }], "Sale", isOn([{ key: "scale_price_list", shop_id: 3, enabled }], "scale_price_list", 3));
+    expect([sentence(true), sentence(false)].map((s) => s.includes("sale la lista"))).toEqual([true, false]);
   });
 });

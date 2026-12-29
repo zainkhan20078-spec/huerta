@@ -363,6 +363,41 @@ select b.product_id::uuid, w.weekday, b.crates[w.weekday]
  cross join generate_series(1, 6) as w (weekday)
 on conflict do nothing;
 
+-- -----------------------------------------------------------------------------
+-- "Precios nuevos" and "Tu pedido", which nobody sees until their switches are finished. Tienda 3 said yesterday at 09:05
+-- that its scales had every price; four of them have changed since. And a budget for the next day the shops open, with
+-- two lines of the owner's. The tests of an update load this file into a schema that has neither.
+-- -----------------------------------------------------------------------------
+do $$
+declare
+  v_yesterday date := (now() at time zone 'Europe/Madrid')::date - 1;
+  v_market date := v_yesterday + 2;
+begin
+  if to_regclass('public.scale_prices_set') is null or to_regclass('public.purchase_orders') is null then
+    return;
+  end if;
+  insert into public.scale_prices_set (event_id, shop_id, product_id, set_at, price_per_kg)
+  select 'f2000000-0000-4000-8000-000000000001', 3, p.id, (v_yesterday + time '09:05') at time zone 'Europe/Madrid',
+         p.current_retail_price_per_kg + case p.name when 'Naranja' then 0.10 when 'Tomate Daniela' then -0.20 when 'Patata' then 0.05 when 'Uva Blanca' then -0.30 else 0 end
+    from public.products p
+   where p.is_active and p.sold_by = 'weight' and p.current_retail_price_per_kg > 0
+  on conflict do nothing;
+
+  -- Nobody has set the days off yet; there is no market on Sundays.
+  while private.shop_closed_on(1::smallint, v_market) or extract(dow from v_market) = 0 loop
+    v_market := v_market + 1;
+  end loop;
+  insert into public.purchase_orders (market_day, budget, budget_set, budget_at) values (v_market, 600, true, now()) on conflict do nothing;
+  insert into public.purchase_order_lines (market_day, product_id, crates, calculated_crates, written_at)
+  -- With its part for Tienda 3 the app proposes about a third of the usual order here: another figure would open the screen with
+  -- a false "Ahora salen ..." (tests/sql/migration.test.ts).
+  select v_market, p.id, case p.name when 'Uva Blanca' then 6 else 9 end, round(b.baseline_crates / 3.0), now()
+    from public.products p join public.purchase_baselines b on b.product_id = p.id and b.weekday = extract(dow from v_market)
+   where p.name in ('Uva Blanca', 'Naranja')
+  on conflict do nothing;
+end;
+$$;
+
 -- The holiday calendar is NOT demo data: it ships in the production migration
 -- supabase/migrations/20261216000100_calendar.sql (applied before this seed). Its
 -- 'Nochevieja – uvas' rows target 'uva%blanca%', i.e. the demo 'Uva Blanca' above.
