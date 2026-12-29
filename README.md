@@ -445,11 +445,11 @@ Measured on 29 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Unit, route and SQL tests (Vitest) | **2,737 tests passed in 222 files; 23 lock tests in 1 more file skipped**, for want of a PostgreSQL server (CI has one) |
+| Unit, route and SQL tests (Vitest) | **2,774 tests passed in 224 files; 24 lock tests in 1 more file skipped**, for want of a PostgreSQL server (CI has one) |
 | SQL test suites among them, running the real migrations on in-process Postgres | 47 |
-| End-to-end tests (Playwright, local demo) | **82 tests in 23 files, plus the sign-in setup steps; all passed** in Microsoft Edge, and 6 more that only run on request were skipped |
-| Public demo tests (Playwright) | **14 tests in 3 files; all passed** |
-| Database | 37 tables; row-level security on all 37, with 6 read policies and everything else denied; 177 SQL functions (55 public, 122 private helpers) |
+| End-to-end tests (Playwright, local demo) | **84 tests in 24 files, plus the sign-in setup steps**, in Microsoft Edge: 83 passed in one run of the whole suite; the one that failed was waiting too little, was fixed and passed with the rest of its file. 6 more, which only run on request, were skipped |
+| Public demo tests (Playwright) | **14 tests in 3 files**: 13 passed in the last run; one gave up waiting for a sign-in while the laptop was busy with other work |
+| Database | 37 tables; row-level security on all 37, with 6 read policies and everything else denied; 179 SQL functions (55 public, 124 private helpers) |
 | `any`, `@ts-ignore`, `@ts-expect-error` in `src/` | 0 |
 
 <details>
@@ -457,11 +457,11 @@ Measured on 29 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Application code | 50,445 non-blank lines of TypeScript in 502 files (310 `.ts`, 192 `.tsx`) |
-| Test code | 41,493 non-blank lines in 290 files, and 2,610 in 18 for the simulations in `tests/load/`, which are started by hand |
-| SQL | 11,182 non-blank lines: migrations 10,431, local demo seed 377, public demo 296, local stubs 78 |
+| Application code | 50,684 non-blank lines of TypeScript in 506 files (313 `.ts`, 193 `.tsx`) |
+| Test code | 42,138 non-blank lines in 293 files, and 2,610 in 18 for the simulations in `tests/load/`, which are started by hand |
+| SQL | 11,318 non-blank lines: migrations 10,567, local demo seed 377, public demo 296, local stubs 78 |
 | App routes | 10 pages and 17 API route handlers (one of them serves only the local demo) |
-| React component files | 165 |
+| React component files | 166 |
 | `eslint-disable` in `src/` | 4 lines, each on a `require()` that keeps the public demo out of a shop's build |
 
 File and line counts are over git-tracked files, from the repository root. "Non-blank" means not
@@ -494,13 +494,14 @@ being prepared to run in the owner's three shops in Zaragoza.
 
 **Verified so far** (on 29 December 2026, on the development laptop where nothing else is said)
 
-- The Vitest suite passes: 2,737 tests in 222 files, including the SQL suites that run the real
+- The Vitest suite passes: 2,774 tests in 224 files, including the SQL suites that run the real
   migrations on in-process Postgres. The 24 lock tests in `tests/pg/` need a PostgreSQL server and
   were skipped here; CI runs them.
-- The Playwright suite passes against the local demo backend: 82 end-to-end tests, in Microsoft
-  Edge; 6 more, which only run on request, were skipped. One of them changes a price in a second tab
+- The Playwright suite passes against the local demo backend: 84 end-to-end tests, in Microsoft
+  Edge (83 in one run, the other fixed and run with its file); 6 more, which only run on request, were skipped. One of them changes a price in a second tab
   while a delivery waits in the first: publishing leaves that line, and the new price stands.
-- The public demo's 14 Playwright tests pass on its production build.
+- 13 of the public demo's 14 Playwright tests passed on its production build in the last run; the other timed out
+  signing in while the laptop was busy, and had passed on an earlier build of this release.
 - `npm run check`, the CI quality gate, passes with no environment file.
 - The pictures and walkthroughs on this page were made from the public demo built in production
   mode. Those of the till, the start page, the other shops, the scale's total, the drawer and the day
