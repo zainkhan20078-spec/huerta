@@ -20,7 +20,7 @@ beforeAll(async () => {
   await db.exec("delete from public.calendar_events");
   await setNow(db, `${addDays(FIRST_DAY, -10)}T08:00:00Z`);
   await setTills(db, [1]);
-  await setOpeningDays(db, 1, EVERY_DAY, addDays(FIRST_DAY, -30));
+  for (const shop of [1, 3]) await setOpeningDays(db, shop, EVERY_DAY, addDays(FIRST_DAY, -30));
   apple = await createProduct(db, { name: "Manzana" });
 });
 afterAll(() => db.close());
@@ -77,12 +77,16 @@ const FAULTS: readonly [string, Fault | null, (() => Promise<string>)?][] = [
   ["5. the change of the evening before stored as a number", "opening as a number"],
   ["6. the drawer's day from midnight to midnight", null, async () => (await changed("private.cash_result_of", MIDNIGHT, midnight)) + (await changed("private.opening_float", MIDNIGHT, midnight))],
   ["8. what a tablet still has is not looked at", null, () => changed("private.cash_result_of", "w.day between", "false and w.day between")],
-  ["another tablet that says nothing is not looked at", null, () => changed("private.cash_result_of", "d.seen_at < v_heard_from", "false")],
+  ["another tablet that says nothing is not looked at", null, () => changed("private.cash_result_of", "v_silent.many > 0", "false")],
+  ["81. a tablet that worked here in the last seven days stands in the way, whatever is answered", null, async () =>
+    (await changed("private.silent_tablets", "private.drawer_day_before(c.shop_id, c.day)", "c.day - 7")).replace("case when c.others_used = false then c.others_at end", "null")],
+  ["82. a shop on its scale counts yesterday at noon", null, () => changed("private.count_in_doubt", "or ((not exists", "or (false and (not exists")],
+  ["82. the Bizum added at night waits for a tablet that is off by then", null, () => changed("private.silent_tablets", "d.seen_at < c.counted_at", "d.seen_at < greatest(c.counted_at, c.card_at, c.bizum_at)")],
   ["a sale between two figures of a count is not looked at", null, () => changed("private.count_in_doubt", "s.created_at > c.counting_from", "false")],
 ];
 
 /** The first history that meets these is far down: begun there, to save the time. */
-const RARE: Readonly<Record<string, number>> = { "4": 37 };
+const RARE: Readonly<Record<string, number>> = { "4": 43 };
 
 it.each(FAULTS)("catches %s", { timeout: 600_000 }, async (_name, fault, plant) => {
   const sql = await plant?.();
