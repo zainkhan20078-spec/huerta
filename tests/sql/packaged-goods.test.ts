@@ -161,6 +161,22 @@ describe("offer and minimum with the goods (DB48, DB49)", () => {
     expect(await code(byHand({ ...input, cost_per_unit: 1 }))).toBe("INVALID_PAYLOAD");
   });
 
+  it("a price changed on its own ends an offer that would save nothing or be dearer, unless he types the offer with it", async () => {
+    for (const price of [1.4, 1.35]) {
+      const id = await cola();
+      const said = await value<{ unit_price: number; offer_units: number | null; source: string }>(db, "public.set_product_price($1, $2::jsonb)", [id, JSON.stringify({ unit_price: price })]);
+      expect([said, await product(id)]).toMatchObject([{ unit_price: price, offer_units: null, source: "direct" }, { price, offer_units: null, offer_price: null }]);
+    }
+    const id = await cola();
+    await setPrice(id, { unit_price: 1.41 });
+    expect(await product(id)).toMatchObject({ price: 1.41, offer_units: 2, offer_price: 2.8 });
+    expect(await code(setPrice(id, { unit_price: 1.35, offer: { units: 2, price: 2.8 } }))).toBe("OFFER_DEARER");
+    expect(await product(id)).toMatchObject({ price: 1.41, offer_units: 2 });
+    await setPrice(id, { unit_price: 1.35, offer: { units: 2, price: 2.5 } });
+    await setPrice(id, { is_promo: true });
+    expect(await product(id)).toMatchObject({ price: 1.35, offer_units: 2, offer_price: 2.5 });
+  });
+
   it("the minimum alone: only for goods by unit, and nothing of the price or the stock changes", async () => {
     const id = await cola();
     const set = (which: string, n: number | null) => db.query("select public.set_min_units($1, $2)", [which, n]);
@@ -301,6 +317,7 @@ describe("whether they are used (DB56)", () => {
   };
 
   it("off where every till is off, on with one, and what he chooses holds", async () => {
+    await cola();
     await db.exec("delete from public.feature_settings; delete from public.feature_setting_changes");
     expect(await state()).toEqual([false, null]);
     await setNow(db, await madridInstant(db, DAY, "11:00"));
@@ -315,10 +332,31 @@ describe("whether they are used (DB56)", () => {
     expect(await state()).toEqual([false, null]);
     await setNow(db, await madridInstant(db, DAY, "14:00"));
     await choose("packaged_goods", null, true);
-    expect(await state()).toEqual([true, "29 14"]);
+    // Since the first time they were on.
+    expect(await state()).toEqual([true, "29 11"]);
     await choose("packaged_goods", null, false);
     await choose("till", 1, true);
     expect(await state()).toEqual([false, null]);
+  });
+
+  it("the list of prices for the scale began once: a minute with both tills off, or the switch, does not begin it again (decision 90)", async () => {
+    const id = await cola();
+    const list = async () => {
+      const [shop] = await value<{ shop_id: number; prices: { product_id: string; since: string }[]; overdue: boolean }[]>(db, "public.scale_price_status()");
+      return [shop.prices.filter((p) => p.product_id === id).map((p) => p.since), shop.overdue];
+    };
+    await setNow(db, await madridInstant(db, addDays(DAY, 3), "10:00"));
+    const before = await list();
+    expect([(before[0] as string[]).length, before[1]]).toEqual([1, true]);
+    for (const shop of [1, 2]) await choose("till", shop, false);
+    expect((await list())[0]).toEqual([]);
+    await setNow(db, await madridInstant(db, addDays(DAY, 3), "10:01"));
+    for (const shop of [1, 2]) await choose("till", shop, true);
+    expect(await list()).toEqual(before);
+    await choose("packaged_goods", null, false);
+    await setNow(db, await madridInstant(db, addDays(DAY, 3), "10:05"));
+    await choose("packaged_goods", null, true);
+    expect(await list()).toEqual(before);
   });
 
   it("while they are off no list of a tablet has one", async () => {
