@@ -13,6 +13,7 @@ import {
   OWNER_INTRO,
   OWNER_TITLE,
   ownerLine,
+  SCALE_LISTS_ID,
   speaksToday,
   tableFoot,
   UNREAD,
@@ -21,9 +22,6 @@ import type { ChangedPrice, ScalePriceStatus } from "@/lib/closing/types";
 import { cn } from "@/lib/cn";
 import { formatInt, formatPriceNumber } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
-
-/** The way from Resumen. */
-export const SCALE_LISTS_ID = "precios-balanzas";
 
 const figure = (value: number | null) => (value === null ? "–" : formatPriceNumber(value));
 

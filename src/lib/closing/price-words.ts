@@ -188,6 +188,8 @@ export function doubtWords(doubt: Doubt, all: number): { question: string; yes: 
 // ---- The owner's screens ------------------------------------------------------------------------
 
 export const OWNER_TITLE = "Precios nuevos para las balanzas";
+/** The section on "Descarga y precios": the way from Resumen. */
+export const SCALE_LISTS_ID = "precios-balanzas";
 export const OWNER_INTRO = "Las balanzas no cambian solas: cada tienda los pone a mano y lo dice en su tablet.";
 export const RESUMEN_TITLE = "Precios para las balanzas";
 export const UNREAD = "No se ha podido leer qué tiendas han confirmado.";

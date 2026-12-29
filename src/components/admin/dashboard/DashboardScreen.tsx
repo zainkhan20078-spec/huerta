@@ -1,6 +1,5 @@
 import { CalendarDays, Tag, Truck } from "lucide-react";
-import { SCALE_LISTS_ID } from "@/components/admin/unloading/ScalePriceLists";
-import { RESUMEN_TITLE } from "@/lib/closing/price-words";
+import { RESUMEN_TITLE, SCALE_LISTS_ID } from "@/lib/closing/price-words";
 import { firstRecord, sold, todayState, type DashboardDto } from "@/lib/admin/dashboard";
 import { CLOSING_DAYS_HREF } from "@/lib/closing-days";
 import type { ClosingLines } from "@/lib/day-close/closing-lines";
