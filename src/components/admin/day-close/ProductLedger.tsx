@@ -15,7 +15,9 @@ import { LedgerList } from "./LedgerList";
 import { LedgerTable, type LedgerSort } from "./LedgerTable";
 
 /** "Por producto": search, shop, the ledger (a table from lg, a list below) and its download. */
-export function ProductLedger({ view }: { view: DayCloseView }) {
+export function ProductLedger({ view, title = "Por producto" }: { view: DayCloseView; title?: string }) {
+  const byUnit = view.products.some((p) => p.unit === "unit");
+  const headingId = byUnit ? "unit-products-heading" : "products-heading";
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<Scope>("all");
   const [sort, setSort] = useState<LedgerSort | null>(null);
@@ -46,10 +48,10 @@ export function ProductLedger({ view }: { view: DayCloseView }) {
   const shared = { view, ledger, shown: rows.length, all: inScope, open, onToggle: toggle };
 
   return (
-    <section aria-labelledby="products-heading" className="mt-8 lg:mt-10 print:hidden">
+    <section aria-labelledby={headingId} className="mt-8 lg:mt-10 print:hidden">
       <div className="mb-3 grid grid-cols-[1fr_auto] items-center gap-3 lg:grid-cols-[1fr_minmax(12.5rem,18.75rem)_auto_auto] print:hidden">
-        <h2 id="products-heading" className="text-xl font-bold whitespace-nowrap">
-          Por producto
+        <h2 id={headingId} className="text-xl font-bold whitespace-nowrap max-sm:whitespace-normal">
+          {title}
         </h2>
         <Button
           size="lg"
@@ -58,7 +60,7 @@ export function ProductLedger({ view }: { view: DayCloseView }) {
           disabled={rows.length === 0}
           onClick={() =>
             downloadTextFile(
-              dayCloseFileName(view.day, isFiltered(filter)),
+              byUnit ? dayCloseFileName(view.day, isFiltered(filter)).replace(".csv", "-envasados.csv") : dayCloseFileName(view.day, isFiltered(filter)),
               dayCloseCsv(
                 view,
                 ledger.sections.flatMap((s) => s.rows.map((r) => r.product)),
@@ -101,7 +103,7 @@ export function ProductLedger({ view }: { view: DayCloseView }) {
           <div className="max-lg:hidden">
             <LedgerTable
               {...shared}
-              caption={`Cada producto, en kilos: ${scope === "all" ? label.long : view.shops[scope].name}`}
+              caption={`Cada producto, en ${ledger.per}: ${scope === "all" ? label.long : view.shops[scope].name}`}
               oneShop={scope !== "all"}
               sort={sort}
               onSort={sortBy}

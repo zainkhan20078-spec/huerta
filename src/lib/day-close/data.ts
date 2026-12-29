@@ -62,6 +62,9 @@ const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays" | "
   price_differences: z.array(
     z.object({ shop_id: DbInt, product_id: DbId, sold_price_per_kg: DbNum, list_price_per_kg: DbNum, difference: DbNum }),
   ),
+  other_price_differences: z
+    .array(z.object({ source: z.enum(["till", "scale"]), shop_id: DbInt, product_id: DbId, units: DbInt.nullable(), amount: DbNum, list_amount: DbNum }))
+    .optional(),
   payments: z.array(z.object({ shop_id: DbInt, payment_method: PaymentMethodSchema, tickets: DbInt, total: DbNum })),
   closures: z.array(z.string()),
   late_sales: z.array(z.object({ shop_id: DbInt, tickets: DbInt, total: DbNum, later_day_tickets: DbInt })),
@@ -76,11 +79,12 @@ const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays" | "
       sold_grams: DbInt,
       waste_grams: DbInt,
       closing_grams: DbInt,
+      units: z.object({ opening: DbInt, received: DbInt, transfer_in: DbInt, transfer_out: DbInt, sold: DbInt, waste: DbInt, count: DbInt, closing: DbInt }).nullish(),
     }),
   ),
   other_movements: z.array(z.object({ shop_id: DbInt, product_id: DbId, kind: z.string(), grams: DbInt })),
-  received_records: z.array(z.object({ shop_id: DbInt, product_id: DbId, grams: DbInt })),
-  transfer_records: z.array(z.object({ shop_id: DbInt, product_id: DbId, in_grams: DbInt, out_grams: DbInt })),
+  received_records: z.array(z.object({ shop_id: DbInt, product_id: DbId, grams: DbInt, units: DbInt.nullish() })),
+  transfer_records: z.array(z.object({ shop_id: DbInt, product_id: DbId, in_grams: DbInt, out_grams: DbInt, in_units: DbInt.nullish(), out_units: DbInt.nullish() })),
   unpublished: z.array(z.object({ shop_id: DbInt, product_id: DbId, crates: DbInt })),
   products: z.array(z.object({ id: DbId, name: z.string(), category_bracket: z.string(), default_crate_weight_grams: DbInt })),
 });

@@ -4,6 +4,7 @@ import { CATEGORY_BRACKETS } from "@/lib/contracts";
 import type { BotLocale } from "@/lib/env";
 import { categoryLabel } from "@/lib/day-close/ledger";
 import { formatEur } from "@/lib/money";
+import { casesPhrase } from "@/lib/purchase/words";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { WEEKDAY_NAMES_EN, WEEKDAY_NAMES_ES, weekdayOf } from "@/lib/time";
 import { alertThreshold, type ForecastResult } from "./advisor";
@@ -18,7 +19,8 @@ const CATEGORY_EN: Record<string, string> = { Fruta: "Fruit", Verdura: "Greens",
 
 function totalLine(es: boolean, view: PurchaseView): string {
   const { total, budget, money } = view.order!;
-  const crates = `${total.crates} ${crateWord(total.crates, es ? "es" : "en")}`;
+  const packaged = total.packaged ?? 0;
+  const crates = es ? casesPhrase(total.crates, packaged) : `${total.crates} ${crateWord(total.crates, "en")}${packaged > 0 ? ` and ${packaged} of packaged goods` : ""}`;
   if (!money || total.priced === 0) return `${crates}.`;
   const sum = formatEur(total.cents / 100);
   let line = es ? `${crates}, ${sum} a los precios de tu última compra.` : `${crates}, ${sum} at the prices of your last purchase.`;

@@ -14,11 +14,11 @@ import { Change } from "./Change";
 /** "47 cajas. Nochevieja el jueves: +30 %": what a category adds up to, and the reason all of it shares. */
 export function categoryNote(group: PurchaseGroup, view: PurchaseView): string {
   const fiesta = view.categoryFiestas.find((f) => f.category === group.category);
-  return `${formatCount(group.crates, CRATE_WORDS)}${fiesta ? `. ${fiesta.name} ${onDay(fiesta.date, view.today)}: ${fiesta.effect}` : ""}`;
+  return `${formatCount(group.crates, CRATE_WORDS)}${group.category === "Envasados" ? ", por el mínimo de cada tienda" : ""}${fiesta ? `. ${fiesta.name} ${onDay(fiesta.date, view.today)}: ${fiesta.effect}` : ""}`;
 }
 
 /** Nobody has a figure for it and he wrote none: "–", never "buy 0". */
-export const noFigure = (row: PurchaseRow) => row.own?.calculated === null && row.own.mine === null;
+export const noFigure = (row: PurchaseRow) => (row.own ? row.own.calculated === null && row.own.mine === null : row.unsure === true);
 
 /** In the column "Coste, €" the unit stands in the head. */
 const euros = (cents: number) => eurOf(cents).replace(/\s€$/, "");
@@ -32,7 +32,8 @@ const CELL = "h-16 border-t border-line px-1.5";
  */
 export function PurchaseTable({ view, groups, changeTotal, selected, onSelect }: { view: PurchaseView; groups: readonly PurchaseGroup[]; changeTotal: boolean; selected: string | null; onSelect: (row: PurchaseRow) => void }) {
   const rows = groups.flatMap((g) => g.rows);
-  const crates = rows.reduce((acc, r) => acc + r.crates, 0);
+  const crates = rows.filter((r) => r.unit === "g").reduce((acc, r) => acc + r.crates, 0);
+  const packaged = rows.filter((r) => r.unit === "unit").reduce((acc, r) => acc + r.crates, 0);
   const change = rows.reduce((acc, r) => acc + (r.deltaCrates ?? 0), 0);
   const usual = rows.reduce((acc, r) => acc + (r.usualCrates ?? 0), 0);
   const money = view.order?.money ?? false;
@@ -57,7 +58,11 @@ export function PurchaseTable({ view, groups, changeTotal, selected, onSelect }:
       <thead>
         <tr>
           <th scope="col" className={cn(HEAD, "rounded-tl-[7px] text-right")}>
-            Cajas <span className="block text-base font-bold text-white">{int(crates)}</span>
+            Cajas{" "}
+            <span className="block text-base font-bold whitespace-nowrap text-white">
+              {int(crates)}
+              {packaged > 0 && <span className="text-sm font-normal"> +{int(packaged)}<span className="sr-only"> de envasados</span></span>}
+            </span>
           </th>
           <th scope="col" className={cn(HEAD, "text-left")}>
             Producto

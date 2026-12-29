@@ -9,7 +9,7 @@ export type PurchaseList = "order" | "changes" | "all" | "review";
 
 const IN_LIST: Record<PurchaseList, (r: PurchaseRow) => boolean> = {
   // A line he set to 0 stays on the list, showing 0.
-  order: (r) => r.crates > 0 || (r.own?.listed ?? false),
+  order: (r) => r.crates > 0 || (r.listed ?? false) || (r.own?.listed ?? false),
   changes: (r) => r.deltaCrates !== null && r.deltaCrates !== 0,
   all: () => true,
   review: (r) => r.own?.marked ?? false,

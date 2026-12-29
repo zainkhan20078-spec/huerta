@@ -1,6 +1,7 @@
 "use client";
 
 import { Download, Printer } from "lucide-react";
+import Link from "next/link";
 import { useDeferredValue, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -51,7 +52,10 @@ export function PurchaseWorkspace({
   demo,
   dayClose = null,
   skipped = null,
+  priceChange = false,
 }: {
+  /** "Cambiar un precio" is on: a minimum can be set from there. */
+  priceChange?: boolean;
   view: PurchaseView;
   data?: OrderData | null;
   switches?: Switches;
@@ -200,6 +204,16 @@ export function PurchaseWorkspace({
               <ProductSum row={selected} view={view} title={{ id: "chosen-product" }} onWrite={ordered.write} />
             </aside>
           </div>
+        )}
+        {(view.noMinimum ?? 0) > 0 && (
+          <p className="num mt-3">
+            {view.noMinimum === 1 ? "1 envasado no tiene mínimo" : `${view.noMinimum} envasados no tienen mínimo`}: aquí no se avisa de {view.noMinimum === 1 ? "él" : "ellos"}.{" "}
+            {priceChange && (
+              <Link href="/admin/unloading" className="inline-flex min-h-16 items-center font-semibold underline underline-offset-4">
+                Ponerlo
+              </Link>
+            )}
+          </p>
         )}
         {order?.writing && <NowAndThen view={view} onOpen={select} />}
         {order && (

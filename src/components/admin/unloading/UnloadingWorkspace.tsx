@@ -9,6 +9,7 @@ import type { ScalePriceStatus } from "@/lib/closing/types";
 import type { DraftWorkspaceDto } from "@/lib/admin/types";
 import { cn } from "@/lib/cn";
 import { useFeature } from "@/lib/features/client";
+import { FEATURES } from "@/lib/features/registry";
 import { CorrectUnloadingModal } from "./CorrectUnloadingModal";
 import { CostModal } from "./CostModal";
 import { LeftoverList } from "./LeftoverList";
@@ -94,7 +95,7 @@ export function UnloadingWorkspace({ drafts: allDrafts, openPublished: allOpen, 
         <div className="max-w-[40rem]">
           <Notice tone="warn">
             <p className="num">
-              {formatInt(hidden)} {hidden === 1 ? "envasado espera" : "envasados esperan"}: enciende «Envasados por unidades» en Funciones.
+              {formatInt(hidden)} {hidden === 1 ? "envasado espera" : "envasados esperan"}: enciende «{FEATURES.packaged_goods.name}» en Funciones.
             </p>
           </Notice>
         </div>

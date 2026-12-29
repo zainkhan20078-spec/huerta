@@ -1,17 +1,22 @@
 import { ChevronDown } from "lucide-react";
 import { InEnglish } from "@/components/demo/InEnglish";
 import { Mark } from "@/components/ui/Mark";
-import { kg, signed, UNKNOWN } from "@/lib/admin/figures";
+import { int, kg, signed, UNKNOWN } from "@/lib/admin/figures";
 import { cn } from "@/lib/cn";
-import type { CountLine, CountListView } from "@/lib/day-close/counts";
+import { countFigure, type CountLine, type CountListView } from "@/lib/day-close/counts";
 import { MoreRows } from "../MoreRows";
 import { UndoCount } from "./UndoCount";
 
 /** The four columns from a tablet's width; a phone has the name, what was counted and recorded under it, and the difference. */
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 md:grid-cols-[minmax(0,1fr)_9rem_13rem_9rem]";
-const difference = (grams: number | null) => (grams === null ? UNKNOWN : grams === 0 ? "0,000" : signed(grams, kg));
-/** "9,000 ½ caja" */
-const counted = (l: CountLine) => `${kg(l.counted)}${l.words === null ? "" : ` ${l.words}`}`;
+const difference = (grams: number | null, byUnit = false) => {
+  if (grams === null) return UNKNOWN;
+  if (byUnit) return `${grams === 0 ? "0" : signed(grams, int)} uds`;
+  return grams === 0 ? "0,000" : signed(grams, kg);
+};
+/** "9,000 ½ caja", "29 uds" */
+const counted = (l: CountLine) => (l.byUnit ? countFigure(l.counted, true) : `${kg(l.counted)}${l.words === null ? "" : ` ${l.words}`}`);
+const record = (l: CountLine) => (l.record === null ? UNKNOWN : l.byUnit ? countFigure(l.record, true) : kg(l.record));
 
 function Line({ line, signInHref }: { line: CountLine; signInHref: string }) {
   const grey = line.undone !== null;
@@ -28,13 +33,13 @@ function Line({ line, signInHref }: { line: CountLine; signInHref: string }) {
             {line.undone !== null && <span className="text-sm">{line.undone}</span>}
           </span>
           <span className="block text-sm text-ink-muted md:hidden">
-            {line.words ?? `${kg(line.counted)} kg`}, registro {line.record === null ? UNKNOWN : `${kg(line.record)} kg`}
+            {line.words ?? countFigure(line.counted, line.byUnit === true)}, registro {line.record === null ? UNKNOWN : countFigure(line.record, line.byUnit === true)}
           </span>
         </span>
-        <span className="text-right max-md:hidden">{line.record === null ? UNKNOWN : kg(line.record)}</span>
+        <span className="text-right max-md:hidden">{record(line)}</span>
         <span className="text-right max-md:hidden">{counted(line)}</span>
         <span className="flex items-center justify-end gap-1">
-          <span className={cn("font-semibold", grey && "line-through")}>{difference(line.difference)}</span>
+          <span className={cn("font-semibold", grey && "line-through")}>{difference(line.difference, line.byUnit)}</span>
           <ChevronDown className="size-5 shrink-0 text-ink-muted group-open:rotate-180" aria-hidden />
         </span>
       </summary>
@@ -48,6 +53,7 @@ function Line({ line, signInHref }: { line: CountLine; signInHref: string }) {
 /** "Recuento": what the counts of the day changed, worst first. Each shop's lines add up to the term of its sum. */
 export function CountList({ view, signInHref }: { view: CountListView; signInHref: string }) {
   const rows = (lines: readonly CountLine[]) => lines.map((line) => <Line key={line.key} line={line} signInHref={signInHref} />);
+  const mixed = [...view.top, ...view.rest, ...view.corrections].some((l) => l.byUnit);
   return (
     <section aria-labelledby="counts-heading">
       <h2 id="counts-heading" className="mb-1 text-xl font-bold">
@@ -57,9 +63,10 @@ export function CountList({ view, signInHref }: { view: CountListView; signInHre
       <div className="overflow-hidden rounded-card border border-line bg-surface">
         <div aria-hidden className={cn(COLUMNS, "border-b border-line px-4 py-2 text-sm font-semibold text-ink-muted max-md:hidden")}>
           <span>Producto</span>
-          <span className="text-right">Registro, kg</span>
-          <span className="text-right">Contado, kg</span>
-          <span className="pr-6 text-right">Diferencia, kg</span>
+          {/* With goods by unit in the list the head names no unit: each of their figures says its own. */}
+          <span className="text-right">Registro{mixed ? "" : ", kg"}</span>
+          <span className="text-right">Contado{mixed ? "" : ", kg"}</span>
+          <span className="pr-6 text-right">Diferencia{mixed ? "" : ", kg"}</span>
         </div>
         {view.top.length === 0 && view.rest.length > 0 && <p className="px-4 py-3">Todo dentro de un cuarto de caja, o sin datos para comparar.</p>}
         {rows(view.top)}
@@ -70,7 +77,7 @@ export function CountList({ view, signInHref }: { view: CountListView; signInHre
               <span className="block font-semibold">{c.title}</span>
               <span className="block text-sm text-ink-muted">{c.reason}</span>
             </span>
-            <span className="pr-6 text-right font-semibold">{signed(c.grams, kg)}</span>
+            <span className="pr-6 text-right font-semibold">{c.byUnit ? `${signed(c.grams, int)} uds` : signed(c.grams, kg)}</span>
           </div>
         ))}
       </div>

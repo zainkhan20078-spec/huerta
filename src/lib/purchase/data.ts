@@ -8,13 +8,20 @@ import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { buildPurchase } from "./build";
 import { withCounts } from "./counts-data";
+import { withPackaged } from "./packaged";
 import type { OrderData, Switches } from "./order";
 import type { PurchaseView } from "./types";
 
 /** /admin/compra: the reads and the advice of the 04:30 message (readAdvice, adviceFor), explained. */
 export async function loadPurchase(client: ServiceClient, day: string, now: Date, switches: Promise<readonly FeatureOverride[]> = loadFeatureOverrides(client)): Promise<PurchaseView> {
   const read = await readAdvice(client, day, now, switches);
-  return withCounts(client, read, buildPurchase(read), await switches);
+  return withCounts(client, read, await withGoods(client, read, buildPurchase(read), await switches), await switches);
+}
+
+/** The packaged goods on the list, while they are used: by each shop's minimum (./reorder.ts). */
+export async function withGoods(client: ServiceClient, read: AdviceInputs, view: PurchaseView, overrides: readonly FeatureOverride[]): Promise<PurchaseView> {
+  if (!isOn(overrides, "packaged_goods") || view.closed !== null) return view;
+  return withPackaged(view, read.buying ?? (await loadBuyingInputs(client, read.day)));
 }
 
 export const orderSwitches = (overrides: readonly FeatureOverride[]): Switches => ({ writing: isOn(overrides, "buy_order"), money: isOn(overrides, "buy_budget") });
@@ -43,5 +50,5 @@ export async function loadOrdering(client: ServiceClient, day: string, now: Date
   const wanted = switches.writing || switches.money;
   const read = await readAdvice(client, day, now, overrides);
   const inputs = wanted ? (read.buying ?? (await loadBuyingInputs(client, day))) : null;
-  return { view: await withCounts(client, read, buildPurchase(read), await overrides), data: inputs === null ? null : orderDataOf(inputs, read), switches };
+  return { view: await withCounts(client, read, await withGoods(client, read, buildPurchase(read), await overrides), await overrides), data: inputs === null ? null : orderDataOf(inputs, read), switches };
 }

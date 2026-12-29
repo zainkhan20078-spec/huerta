@@ -4,7 +4,7 @@ import { signedTerm, type Sum, type SumTerm } from "@/lib/admin/sum";
 import { closureReason, eventLabel } from "@/lib/calendar-names";
 import { CLOSING_DAYS_HREF, closingDaysUnset, WEEKLY_CLOSURE_NAME } from "@/lib/closing-days";
 import { forecastGapNotes, NO_GAPS } from "@/lib/forecast/messages";
-import { CRATE_WORDS, formatCount, formatInt, pluralWord } from "@/lib/money";
+import { CRATE_WORDS, formatCount, formatInt, pluralWord, UNIT_WORDS } from "@/lib/money";
 import { formatTimeMadrid, formatLongDayEs, madridToday, daysBetween, addDays, weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
 import { onDay } from "./reasons";
 import { REPORT_TIME, type PurchaseRow, type PurchaseView } from "./types";
@@ -75,8 +75,16 @@ export function purchaseWarnings(view: PurchaseView, dayClose: string | null = n
   return out;
 }
 
+/** "24 cajas y 3 de envasados": cases of packaged goods are never added to crates. */
+export function casesPhrase(crates: number, packaged: number): string {
+  if (packaged === 0) return formatCount(crates, CRATE_WORDS);
+  return crates === 0 ? `${formatCount(packaged, CRATE_WORDS)} de envasados` : `${formatCount(crates, CRATE_WORDS)} y ${formatInt(packaged)} de envasados`;
+}
+
 /** The order as a sum: a normal day, what this one adds or takes away, and what has no usual order. Always true. */
-export function orderSum(rows: readonly PurchaseRow[], day: string): Sum {
+export function orderSum(all: readonly PurchaseRow[], day: string): Sum {
+  const rows = all.filter((r) => r.unit === "g");
+  const packaged = all.filter((r) => r.unit === "unit").reduce((acc, r) => acc + r.crates, 0);
   const add = (pick: (r: PurchaseRow) => number) => rows.reduce((acc, r) => acc + pick(r), 0);
   const usual = add((r) => r.usualCrates ?? 0);
   const change = add((r) => (r.usualCrates === null ? 0 : r.crates - r.usualCrates));
@@ -85,7 +93,8 @@ export function orderSum(rows: readonly PurchaseRow[], day: string): Sum {
   if (change !== 0) terms.push(signedTerm(change > 0 ? "De más" : "De menos", change, formatInt));
   if (without > 0) terms.push({ label: "Sin pedido habitual", sign: "+", value: formatInt(without) });
   const total = add((r) => r.crates);
-  return { terms, result: { label: "Comprar para un día", value: formatInt(total), unit: pluralWord(total, CRATE_WORDS) } };
+  const unit = packaged === 0 ? pluralWord(total, CRATE_WORDS) : `${pluralWord(total, CRATE_WORDS)} y ${formatInt(packaged)} de envasados`;
+  return { terms, result: { label: "Comprar para un día", value: formatInt(total), unit } };
 }
 
 /** The same sum as a sentence, for paper: "82 cajas: 64 de un martes normal, 16 de más y 2 sin pedido habitual." */
@@ -178,6 +187,8 @@ function stockTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[] {
 
 /** How one product's crates come out, step by step, as the advice works them out (adviceFor). */
 export function productTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[] {
+  // Packaged goods have no sum of sales: their lines say why, shop by shop.
+  if (row.unit === "unit") return [];
   const usualDay = `Un ${weekdayName(view.day)} normal`;
   if (view.gaps.nothingKnown) return [{ sign: "", label: usualDay, note: "tu pedido habitual, tal cual", value: formatCount(row.crates, CRATE_WORDS), result: true }];
   const days = formatCount(row.openDays, { one: "día", other: "días" });
@@ -241,4 +252,4 @@ export function stockText(row: PurchaseRow): string {
   return stock < 0.05 ? NOTHING : crates(stock);
 }
 
-export const stockOfShop = (grams: number | null) => (grams === null ? UNKNOWN : `${kg(grams)} kg`);
+export const stockOfShop = (amount: number | null, unit: PurchaseRow["unit"] = "g") => (amount === null ? UNKNOWN : unit === "unit" ? formatCount(amount, UNIT_WORDS) : `${kg(amount)} kg`);

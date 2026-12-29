@@ -95,7 +95,7 @@ export function applyOrder(view: PurchaseView, data: OrderData, { writing, money
   const products = new Map(data.products.map((p) => [p.id, p]));
   const received = new Set(data.received);
   const calculated = new Set(view.rows.map((r) => r.id));
-  // Packaged goods have no figure and no stepper of their own here.
+  // Packaged goods are on the list only where a minimum asks for them (./packaged.ts).
   const added =
     writing && view.closed === null
       ? data.products.filter((p) => !calculated.has(p.id) && p.sold_by === "weight" && (p.is_active || lines.has(p.id))).map((p) => withoutFigure(p, view))
@@ -103,7 +103,7 @@ export function applyOrder(view: PurchaseView, data: OrderData, { writing, money
 
   const rows = [...view.rows, ...added].map((row): PurchaseRow => {
     const line = lines.get(row.id);
-    const figure = calculated.has(row.id) ? row.crates : null;
+    const figure = calculated.has(row.id) && !row.unsure ? row.crates : null;
     const mine = line?.crates ?? null;
     const crates = mine ?? figure ?? 0;
     const then = line?.calculated ?? null;
@@ -142,8 +142,10 @@ export function applyOrder(view: PurchaseView, data: OrderData, { writing, money
 function totalOf(rows: readonly PurchaseRow[]): OrderTotal {
   const buy = rows.filter((r) => r.crates > 0);
   const priced = buy.filter((r) => r.own?.cents != null);
+  const packaged = buy.filter((r) => r.unit === "unit").reduce((acc, r) => acc + r.crates, 0);
   return {
-    crates: buy.reduce((acc, r) => acc + r.crates, 0),
+    crates: buy.reduce((acc, r) => acc + r.crates, 0) - packaged,
+    ...(packaged > 0 && { packaged }),
     products: buy.length,
     cents: priced.reduce((acc, r) => acc + (r.own?.cents ?? 0), 0),
     priced: priced.length,

@@ -28,7 +28,7 @@ export function ProductSum({ row, view, title, onWrite }: { row: PurchaseRow; vi
               {row.usualCrates === null ? "Sin pedido habitual" : `Un ${WEEKDAY_NAMES_ES[weekdayOf(view.day)]} normal: ${formatCount(row.usualCrates, CRATE_WORDS)}`}
             </p>
           )}
-          <p className="text-sm text-ink-muted">Caja de {(row.crateSize / 1000).toLocaleString("es-ES", { maximumFractionDigits: 3 })} kg</p>
+          <p className="text-sm text-ink-muted">Caja de {row.unit === "unit" ? `${formatInt(row.crateSize)} uds` : `${(row.crateSize / 1000).toLocaleString("es-ES", { maximumFractionDigits: 3 })} kg`}</p>
         </div>
         {!order?.writing && (
           <p className="shrink-0 text-right">
@@ -60,12 +60,19 @@ export function ProductSum({ row, view, title, onWrite }: { row: PurchaseRow; vi
           ))}
         </tbody>
       </table>
+      {row.unit === "unit" && (
+        <ul className="flex flex-col gap-1.5 px-5 py-2">
+          {[...row.reasons, ...(row.doubt === null ? [] : [row.doubt])].map((line) => (
+            <li key={line}>{keepTogether(line)}.</li>
+          ))}
+        </ul>
+      )}
       <CountSums row={row} view={view} />
       <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-2 border-t border-line px-5 py-3">
         {view.shops.map((shop, i) => (
           <div key={shop.id}>
             <dt className="text-sm text-ink-muted">{shop.name}</dt>
-            <dd className={cn("font-bold", row.stockByShop[i] === null && "font-normal text-ink-muted")}>{stockOfShop(row.stockByShop[i])}</dd>
+            <dd className={cn("font-bold", row.stockByShop[i] === null && "font-normal text-ink-muted")}>{stockOfShop(row.stockByShop[i], row.unit)}</dd>
             {row.estimate?.counted.filter((c) => c.shopId === shop.id).map((c) => (
               <dd key={c.shopId} className="text-sm text-ink-muted">
                 contado el {shortDate(madridToday(new Date(c.countedAt)))}: {stockOfShop(c.grams)}
