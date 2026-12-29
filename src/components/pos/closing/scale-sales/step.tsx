@@ -38,7 +38,7 @@ import { ActColumn, AmountRow, RowGroup, StepFrame } from "../frame";
 
 const TITLE = "Ventas de la balanza";
 const HELP =
-  "Saca el papel «Gran total» y baja hasta el final, a «Totales modo de pago». Suma todas sus líneas con +. El número de arriba, debajo de «Gran total», no: todavía no lleva todos los descuentos. Si ya has borrado y tienes el papel, también vale. Según el manual de Dibal; compruébalo en tu balanza.";
+  "Saca el papel «Gran total» y baja hasta el final, a «Totales modo de pago». Suma todas sus líneas con +. El número de arriba, debajo de «Gran total», no: todavía no lleva todos los descuentos. Si ya has borrado y tienes el papel, también vale. La primera noche, comprueba con el papel que es este número.";
 const ON_PAPER = "Apúntalo en papel antes de borrar la balanza.";
 
 const entryOf = (payload: ScaleSales, takings: number | null): StepEntry => ({
