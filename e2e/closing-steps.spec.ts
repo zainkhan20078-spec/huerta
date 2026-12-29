@@ -206,3 +206,30 @@ test("the owner opens any shop's evening from Cierre, puts it right and goes bac
   await owner.getByRole("link", { name: "Volver al cierre" }).click();
   await expect(owner).toHaveURL(new RegExp(`/admin/cierre\\?dia=${day}$`), { timeout: 15_000 });
 });
+
+test("next morning the till offers the evening nobody finished, once, and «Ahora no» hides it", async ({ till }) => {
+  test.setTimeout(90_000);
+  // The poll says it is 09:00 and that this shop has counted its drawer before.
+  await till.route("**/api/pos/inventory?v=2*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.server_time = `${body.closing.today}T09:00:00+01:00`;
+    Object.assign(body.closing.days[0], { finished_at: null, state: "detail", cash: { status: "none", cash_in: 0, cash_out: 0 } });
+    body.closing.days[0].float.counted_before = true;
+    await route.fulfill({ response, json: body });
+  });
+  await openTill(till);
+  const line = till.getByText(/^El \S+ \d+ quedó sin terminar: falta contar el dinero\.$/);
+  await expect(line).toBeVisible({ timeout: 20_000 });
+  await pictures(till, "18-unfinished-line");
+  await till.getByRole("button", { name: /^Terminar el / }).click();
+  await expect(till.getByRole("heading", { level: 1, name: /^Terminar el / })).toBeVisible();
+  await expect(till.getByRole("radiogroup", { name: "Día" })).toBeVisible();
+  await expect(listRow(till, "Qué queda")).toHaveCount(0);
+  await pictures(till, "19-unfinished-list");
+  await till.getByRole("radio", { name: /^Hoy, / }).click();
+  await expect(till.getByRole("heading", { level: 1, name: "Cerrar tienda" })).toBeVisible();
+  await till.getByRole("button", { name: "Volver a la venta" }).click();
+  await till.getByRole("button", { name: "Ahora no" }).click();
+  await expect(line).toBeHidden();
+});
