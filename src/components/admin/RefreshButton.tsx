@@ -25,7 +25,7 @@ export function RefreshButton({ offlineText = "Sin conexión. Esta pantalla sigu
       <Button size="lg" loading={pending} icon={<RefreshCw className="size-5" aria-hidden />} onClick={() => void refresh()}>
         Actualizar
       </Button>
-      {stayed && <Toast text={{ offline: offlineText }} onDismiss={() => setStayed(false)} placement="owner" />}
+      {stayed && <Toast text={{ offline: offlineText }} onDismiss={() => setStayed(false)} placement="owner" className="print:hidden" />}
     </>
   );
 }

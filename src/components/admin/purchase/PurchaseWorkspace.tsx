@@ -98,7 +98,7 @@ export function PurchaseWorkspace({
     setOpened(null);
     ordered.send();
   };
-  const english = view.day === addDays(view.today, 1) ? SCREENS_IN_ENGLISH.purchase : SCREENS_IN_ENGLISH.purchaseOtherDay;
+  const english = order?.writing ? SCREENS_IN_ENGLISH.purchaseOrder : view.day === addDays(view.today, 1) ? SCREENS_IN_ENGLISH.purchase : SCREENS_IN_ENGLISH.purchaseOtherDay;
 
   const select = (row: PurchaseRow) => {
     setChosen(row.id);
@@ -273,7 +273,7 @@ export function PurchaseWorkspace({
           </div>
         </Modal>
       )}
-      {toast !== null && <Toast text={toast} onDismiss={() => setToast(null)} placement="owner" />}
+      {toast !== null && <Toast text={toast} onDismiss={() => setToast(null)} placement="owner" className="print:hidden" />}
     </>
   );
 }
