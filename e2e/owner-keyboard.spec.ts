@@ -71,9 +71,9 @@ for (const [size, viewport] of [
 test("a dialog of text that does not fit the phone is read to its end with the keyboard", async ({ owner }) => {
   await owner.setViewportSize({ width: 390, height: 480 });
   await openUnloading(owner);
-  await owner.getByRole("button", { name: /^Publicar en las 3 tiendas/ }).click();
-  const dialog = owner.getByRole("dialog", { name: "Publicar en las 3 tiendas" });
-  const text = dialog.getByRole("group", { name: "Publicar en las 3 tiendas" });
+  await owner.getByRole("button", { name: /^Publicar (en las 3 tiendas|precios)/ }).click();
+  const dialog = owner.getByRole("dialog", { name: /^Publicar (en las 3 tiendas|precios)$/ });
+  const text = dialog.getByRole("group", { name: /^Publicar (en las 3 tiendas|precios)$/ });
   await expect(text).toBeVisible();
   const hidden = () => text.evaluate((box) => Math.round(box.scrollHeight - box.clientHeight - box.scrollTop));
   expect(await hidden()).toBeGreaterThan(0);

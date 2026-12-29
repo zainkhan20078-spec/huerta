@@ -157,7 +157,7 @@ test("Cierre: «Recuento» in the sum, the list, and one count taken back", asyn
   const list = owner.getByRole("region", { name: "Recuento" });
   await expect(list).toBeVisible();
   await pictures(owner, "H-07-cierre");
-  await list.screenshot({ path: `${process.env.CLOSING_PICTURES ?? "test-results"}/H-08-lista.png` });
+  await list.screenshot({ path: `${process.env.CLOSING_PICTURES ?? "test-results"}/H-08-lista.png`, caret: "initial" });
   const first = list.getByRole("group").first();
   const title = (await first.locator("summary .font-semibold").first().innerText()).trim();
   await first.locator("summary").click();

@@ -56,8 +56,8 @@ test("a manual item priced with the markup presets reaches the open till without
   await expect(owner.getByRole("button", { name: `${PRODUCT} añadido` })).toBeVisible();
   await expect(drafts).toHaveCount(draftsBefore + 1);
 
-  await owner.getByRole("button", { name: /^Publicar en las 3 tiendas/ }).click();
-  const publish = owner.getByRole("dialog", { name: "Publicar en las 3 tiendas" });
+  await owner.getByRole("button", { name: /^Publicar (en las 3 tiendas|precios)/ }).click();
+  const publish = owner.getByRole("dialog", { name: /^Publicar (en las 3 tiendas|precios)$/ });
   await expect(publish).not.toHaveCSS("max-width", "none");
   await publish.getByRole("button", { name: "Publicar", exact: true }).click();
   await expect(publish).toBeHidden();
@@ -77,8 +77,8 @@ test("a manual item priced with the markup presets reaches the open till without
 const spanish = (price: number) => price.toFixed(2).replace(".", ",");
 
 async function publishAll(owner: Page): Promise<void> {
-  await owner.getByRole("button", { name: /^Publicar en las 3 tiendas/ }).click();
-  const dialog = owner.getByRole("dialog", { name: "Publicar en las 3 tiendas" });
+  await owner.getByRole("button", { name: /^Publicar (en las 3 tiendas|precios)/ }).click();
+  const dialog = owner.getByRole("dialog", { name: /^Publicar (en las 3 tiendas|precios)$/ });
   await dialog.getByRole("button", { name: "Publicar", exact: true }).click();
   await expect(dialog).toBeHidden();
 }

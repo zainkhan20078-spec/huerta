@@ -8,7 +8,7 @@ import { expect, test } from "./support/fixtures";
 
 const PICTURES = process.env.PICTURES;
 const picture = async (page: Page, name: string, full = false) => {
-  if (PICTURES) await page.screenshot({ path: `${PICTURES}/${name}.png`, fullPage: full });
+  if (PICTURES) await page.screenshot({ path: `${PICTURES}/${name}.png`, fullPage: full, caret: "initial" });
 };
 
 const sum = (page: Page) => page.getByRole("complementary");
