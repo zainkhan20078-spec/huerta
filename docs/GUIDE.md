@@ -336,10 +336,19 @@ papel que es este número** (the first night, check on the paper that this is th
 4. Say what stays in the drawer for tomorrow, and save.
 
 A figure nobody knows gives **no verdict**, never a zero; the screen says which one is missing. The same holds
-while something the sum rests on is waiting, late or from another day: sales or payments not yet sent,
-another tablet of the shop that has said nothing (**switch it on for a moment with a connection**), money taken
+while something the sum rests on is waiting, late or from another day: sales or payments not yet sent, money taken
 while you were counting (**Contar otra vez**), or a count made the next day. The drawer's day runs from 06:00
 to 06:00. If it is counted more than once, the money counted last stands.
+
+**Another tablet does not answer.** If a second tablet worked in the shop in the last seven days and has said
+nothing since the money was counted, it may still hold a sale or a payment. Huerta asks once: **La otra tablet no
+contesta desde las 14:10. ¿Se ha usado después?** (has it been used since?)
+
+- **No, después no**: the result is there at once, and that tablet is not asked about again until something of it
+  arrives.
+- **Sí, se ha usado**: switch it on with a connection for a moment; the result comes by itself.
+- The manager has the same question in the shop's evening in **Cierre**, for past days too, and there also **Esa
+  tablet ya no se usa** (it is not used any more).
 
 > Counting the drawer is **off** in a new installation. **Ask your labour adviser** what staff have to be told
 > before you switch it on where they count.
@@ -350,7 +359,7 @@ Tap **Dinero**, choose what it was, type the amount and save.
 
 | Taken out | Put in |
 | --- | --- |
-| **Proveedor** (a supplier is paid), **Gasto o devolución** (an expense or a refund), **Para el encargado** (for the manager), **Otro** | **Cambio** (change), **Otro** |
+| **Proveedor** (a supplier is paid), **Gasto o devolución** (an expense or a refund), **Para el encargado** (for the manager), **Otra salida** (other money out) | **Cambio** (change), **Otra entrada** (other money in) |
 
 A mistake is taken back from the same list. Both lines stay.
 
