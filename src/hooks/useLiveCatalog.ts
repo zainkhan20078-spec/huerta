@@ -3,8 +3,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
-import { LiveCatalogStore, type LiveCatalogSnapshot } from "@/lib/pos/live-catalog-store";
-import type { LedgerEvent, PosInventoryResponse } from "@/lib/pos/schemas";
+import { getBrowserOutbox } from "@/lib/offline/outbox";
+import { LiveCatalogStore, type LiveCatalogSnapshot, type PollListener } from "@/lib/pos/live-catalog-store";
+import type { LedgerEvent } from "@/lib/pos/schemas";
+import type { TillPoll } from "@/lib/pos/till-poll";
 import { isPublicDemo } from "@/lib/public-demo/config";
 import { getBrowserClient, realtimeAvailable } from "@/lib/supabase/browser";
 
@@ -23,19 +25,31 @@ function browserClientOrNull() {
 export interface LiveCatalog extends LiveCatalogSnapshot {
   /** Applies a ledger row this till just wrote (deduplicated by ledger id against Realtime and snapshots). */
   applyLedger: (event: LedgerEvent) => void;
+  /** A poll that starts now, or right after the one on its way. */
+  refresh: () => Promise<void>;
 }
+
+/** Every poll sets the till's clock right, and tells the outbox which of its entries the day now has. */
+const OUTBOX_POLLS: PollListener = {
+  started: () => getBrowserOutbox().pollStarted(),
+  arrived: (started, poll) => {
+    getBrowserOutbox().clock.observe(poll.server_time);
+    getBrowserOutbox().pollArrived(started, poll.closing != null);
+  },
+};
 
 /**
  * Products, per-shop stock and transfer requests, seeded from the server render
  * and kept live with Supabase Realtime plus periodic reconciliation.
  */
-export function useLiveCatalog(initial: PosInventoryResponse, shopId: ShopId): LiveCatalog {
+export function useLiveCatalog(initial: TillPoll, shopId: ShopId): LiveCatalog {
   const [store] = useState(
     () =>
       new LiveCatalogStore(initial, {
         getClient: browserClientOrNull,
         realtimeAvailable,
         shopId,
+        polls: OUTBOX_POLLS,
       }),
   );
   // The store is seeded from server props, so the server snapshot is the same object.
@@ -46,5 +60,5 @@ export function useLiveCatalog(initial: PosInventoryResponse, shopId: ShopId): L
     return store.stop;
   }, [store]);
 
-  return { ...snapshot, applyLedger: store.applyLedger };
+  return { ...snapshot, applyLedger: store.applyLedger, refresh: store.refresh };
 }

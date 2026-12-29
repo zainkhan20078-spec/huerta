@@ -175,8 +175,9 @@ class History {
       if (made) {
         made.asked = "undone";
         void tab.outbox.undo(made.id).then((undone) => {
-          [made.gone, made.asked] = [undone ? "undone" : null, null];
-          if (undone) seen.undone += 1;
+          made.asked = null;
+          // Tapped in two tabs at once, the later one hears that it was too late.
+          if (undone) [made.gone, seen.undone] = ["undone", seen.undone + 1];
         });
       }
     } else if (dice < 0.64) {

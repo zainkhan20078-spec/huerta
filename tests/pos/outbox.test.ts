@@ -147,6 +147,12 @@ describe("the ten seconds of «Deshacer»", () => {
     expect(server.applied).toEqual([A]);
   });
 
+  it("two taps on «Deshacer»: both say that it is undone", async () => {
+    await tab.outbox.submit(waste(350, { id: A, hold: true }));
+    expect(await Promise.all([tab.outbox.undo(A), tab.outbox.undo(A)])).toEqual([true, true]);
+    expect(await tab.outbox.undo(A)).toBe(true);
+  });
+
   it("too late is too late, also while the entry still waits for the network", async () => {
     server.online = false;
     await tab.outbox.submit(waste(350, { id: A, hold: true }));

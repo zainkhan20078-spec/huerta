@@ -232,6 +232,8 @@ export class EntryOutbox {
   /** The browser cleared its storage under us: these are put back. */
   private lost: readonly StoredEntry[] = [];
   private puttingBack = false;
+  /** Taken back in this tab: a second tap on "Deshacer" must not hear that it was too late. */
+  private readonly undone = new Set<string>();
   /** On the server, not yet in a poll. `no` counts the deliveries this tab has heard of. */
   private readonly delivered = new Map<string, { entry: Entry; no: number }>();
   private deliveries = 0;
@@ -265,7 +267,7 @@ export class EntryOutbox {
     this.offSales = this.sales.subscribe(() => {
       const { offline } = this.sales.getSnapshot();
       // A sale got through: what waited for the network can go too.
-      if (salesOffline && !offline) void this.run("due");
+      if (salesOffline && !offline && this.somethingPending()) void this.run("due");
       salesOffline = offline;
     });
   }
@@ -453,8 +455,11 @@ export class EntryOutbox {
         const held = entries.some((e) => e.id === id && isHeld(e));
         return { remove: held ? [id] : [], result: held };
       });
-      if (undone) this.tell("changed");
-      return undone;
+      if (undone) {
+        this.undone.add(id);
+        this.tell("changed");
+      }
+      return this.undone.has(id);
     } catch (err) {
       // Still there, so it will be sent: too late is the truth.
       log.warn("pos.outbox.undo_failed", {}, err);
@@ -514,7 +519,11 @@ export class EntryOutbox {
   /** After a change by a person: the other tabs hear of it, and what can go goes. */
   private changed(): void {
     this.tell("changed");
-    if (this.stored.entries.some((e) => e.state === "pending")) void this.run("new");
+    if (this.somethingPending()) void this.run("new");
+  }
+
+  private somethingPending(): boolean {
+    return this.stored.entries.some((e) => e.state === "pending");
   }
 
   // -- the ten seconds ------------------------------------------------------
@@ -589,7 +598,7 @@ export class EntryOutbox {
     }
     if (this.lost.length > 0) void this.putBack();
     if (this.stored.entries.some((e) => isHeld(e) && this.holdIsOver(e))) void this.release((e) => this.holdIsOver(e));
-    void this.run("tick");
+    if (this.somethingPending()) void this.run("tick");
   }
 
   run(reason: Reason): Promise<void> {

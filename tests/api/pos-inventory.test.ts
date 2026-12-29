@@ -97,6 +97,61 @@ describe("GET /api/pos/inventory", () => {
     expect(orFilter(fake.queries)).toContain("and(to_shop_id.eq.2,status.eq.pending)");
   });
 
+  describe("for a till that says its shop (?v=2&shop=N)", () => {
+    const COLA = "44444444-4444-4444-8444-444444444444";
+    const poll = (shop: number) => GET(new Request(`http://localhost/api/pos/inventory?v=2&shop=${shop}`));
+    const row = (shop_id: number) => ({ shop_id, product_id: PRODUCT, remaining_grams: 12_340, remaining_crates: 1.2 });
+    const cola = { shop_id: 1, product_id: COLA, remaining_units: 36 };
+
+    it("brings the server's time, the closing and the goods by unit, in one call", async () => {
+      await asStaff(1);
+      tables.products = { data: [productRow, { ...productRow, id: COLA, category_bracket: "Envasados", sold_by: "unit" }], error: null };
+      snapshot = { data: { max_ledger_id: 7, rows: [row(1), cola], closing: null, server_time: "2026-12-28T20:40:00+00:00" }, error: null };
+      const body = await (await poll(1)).json();
+      expect(body).toMatchObject({ server_time: "2026-12-28T20:40:00+00:00", closing: null, inventory: [row(1), cola] });
+      expect(body.products).toHaveLength(2);
+      expect(fake.rpcCalls).toEqual([{ fn: "till_snapshot", args: { p_shop_id: 1 } }]);
+    });
+
+    it("the stock comes though the closing cannot be read", async () => {
+      await asStaff(1);
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      snapshot = { data: { max_ledger_id: 7, rows: [row(1)], closing: { today: 5 }, server_time: 12 }, error: null };
+      const body = await (await poll(1)).json();
+      expect(body).toMatchObject({ closing: null, inventory: [row(1)] });
+      expect(body).not.toHaveProperty("server_time");
+    });
+
+    it("403 for the closing of another shop; the owner may see any", async () => {
+      await asStaff(2);
+      expect((await poll(1)).status).toBe(403);
+      expect(fake.rpcCalls).toEqual([]);
+      await asOwner();
+      expect((await poll(1)).status).toBe(200);
+    });
+
+    it("a tablet that may not see other shops' stock does not get it, by unit neither", async () => {
+      await asStaff(2);
+      snapshot = { data: { max_ledger_id: 7, rows: [row(1), cola, row(2)], features: { overrides: [{ key: "other_shop_stock", shop_id: 2, enabled: false }] } }, error: null };
+      expect((await (await poll(2)).json()).inventory).toEqual([row(2)]);
+    });
+
+    it("a database from before the closing still gives the stock", async () => {
+      await asStaff(1);
+      const calls: unknown[] = [];
+      fake = createFakeSupabase({
+        query: (call) => tables[call.table] ?? { data: [], error: null },
+        rpc: (call) => {
+          calls.push(call.args);
+          return calls.length === 1 ? { data: null, error: { code: "PGRST202", message: "no function" } } : snapshot;
+        },
+      });
+      vi.mocked(getServiceClient).mockReturnValue(fake.client);
+      const res = await poll(1);
+      expect([res.status, calls]).toEqual([200, [{ p_shop_id: 1 }, {}]]);
+    });
+  });
+
   it("503 NOT_CONFIGURED (logged) when the database is not configured", async () => {
     await asOwner();
     vi.mocked(getServiceClient).mockImplementation(() => {

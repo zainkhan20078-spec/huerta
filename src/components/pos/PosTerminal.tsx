@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 import { Notice } from "@/components/ui/Notice";
 import { Toast, TOAST_MS, type ToastLine } from "@/components/ui/Toast";
 import { useCheckout } from "@/hooks/useCheckout";
@@ -19,9 +19,10 @@ import { isOn, paymentMethodsOn } from "@/lib/features/resolve";
 import { withoutOffers } from "@/lib/features/till";
 import { chargedText } from "@/lib/offline/sync-status";
 import { randomUuid } from "@/lib/pos/device";
-import type { PosInventoryResponse, SpoilageResponse } from "@/lib/pos/schemas";
+import type { SpoilageResponse } from "@/lib/pos/schemas";
 import { spoilageLedgerEvent, spoilageRecordedMessage, type SpoilageTarget } from "@/lib/pos/spoilage-client";
 import { EMPTY_TICKET, MAX_TICKET_LINES, ticketReducer, ticketTotal } from "@/lib/pos/ticket";
+import type { TillPoll } from "@/lib/pos/till-poll";
 import { checkScaleWeight, checkWeighing, isScaleUnavailable, type WeighingCheck } from "@/lib/pos/weighing";
 import { Weighing } from "@/lib/pos/weighing-guard";
 import type { Shop } from "@/lib/shops";
@@ -34,13 +35,14 @@ import { displayShopName } from "./shop-display-name";
 import { SpoilageConfirmModal } from "./SpoilageConfirmModal";
 import { StockHub } from "./StockHub";
 import { TicketPanel } from "./TicketPanel";
+import { TillProvider } from "./till-context";
 import { TillOff } from "./TillOff";
 import { TypedWeightModal } from "./TypedWeightModal";
 
 export interface PosTerminalProps {
   shopId: ShopId;
   shops: readonly Shop[];
-  initial: PosInventoryResponse;
+  initial: TillPoll;
   /** Ids for "Más vendidos", most sold first (kept for the whole visit). */
   popular: readonly string[];
   /** The server could not load the catalog; the client reconciliation will retry. */
@@ -188,17 +190,26 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
     spoilage.finish();
   };
 
+  // Around every screen, also the one of a till that is off: what waits on the tablet is sent from there too.
+  const inTill = (screen: ReactNode) => (
+    <FeaturesProvider overrides={features} shopId={shopId}>
+      <TillProvider shopId={shopId} shopName={displayShopName(shops, shopId)} products={products} scale={scale} catalog={catalog} sales={queue} serverTime={initial.server_time}>
+        {screen}
+      </TillProvider>
+    </FeaturesProvider>
+  );
+
   // Nothing left for this tablet: it says so, and keeps sending the sales charged before.
   if (!tillOn && !wasteOn && !stockOn) {
-    return (
+    return inTill(
       <>
         <TillOff shopId={shopId} shopName={displayShopName(shops, shopId)} queue={queue} onStay={sayStays} />
         <Toast text={toast} onDismiss={clearToast} placement="bottom" />
-      </>
+      </>,
     );
   }
 
-  const screen = (
+  return inTill(
     // Under 600 px high the page scrolls: a fixed frame would leave no room for the products.
     <div className={cn("flex min-h-dvh flex-col bg-canvas text-ink tall:h-dvh tall:overflow-hidden", TICKET_SIZE)}>
       <PosTopBar
@@ -314,11 +325,6 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
 
       {/* The sale draws its toast inside the ticket panel; the merma of a till that is off and "Otras tiendas" have no ticket. */}
       {!(tillOn && shownTab === "venta") && <Toast text={toast} onDismiss={clearToast} placement="bottom" />}
-    </div>
-  );
-  return (
-    <FeaturesProvider overrides={features} shopId={shopId}>
-      {screen}
-    </FeaturesProvider>
+    </div>,
   );
 }
