@@ -54,6 +54,8 @@ others as an icon with the number of sales):
 - **Why no reload**: the products and prices live in the open page. Queued sales are saved on the
   tablet and survive a reload, but a reload while the server is unreachable shows no products
   until it is back.
+- **After an update, reload each tablet once**, online and with nothing waiting to be sent: until then it sells as before and
+  does not show what the update brought (packaged goods, for one).
 - **Sales older than 30 days are refused** (`SALE_TOO_OLD`): a tablet that stays offline for a
   month must reconnect before then. Refused sales stay in the "Ventas sin enviar" list on that
   tablet until someone retries or discards them.

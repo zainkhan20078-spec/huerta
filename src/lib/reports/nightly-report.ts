@@ -64,7 +64,7 @@ export interface SpoilageShopLine {
   shop_id: number;
   shop_name: string;
   /** By product name. */
-  items: Array<{ product_id: string; product_name: string; grams: number }>;
+  items: Array<{ product_id: string; product_name: string; grams: number; units?: number }>;
   total_grams: number;
 }
 
@@ -218,11 +218,13 @@ type SpoilageItem = SpoilageShopLine["items"][number];
 function buildSpoilage(rows: readonly NightlySpoilageRow[], shopNames: ReadonlyMap<number, string>): SpoilageShopLine[] {
   const byShop = new Map<number, Map<string, SpoilageItem>>();
   for (const r of rows) {
-    if (r.grams <= 0) continue;
+    if (r.grams <= 0 && (r.units ?? 0) <= 0) continue;
     const items = byShop.get(r.shop_id) ?? new Map<string, SpoilageItem>();
     const cur = items.get(r.product_id);
-    if (cur) cur.grams += r.grams;
-    else items.set(r.product_id, { product_id: r.product_id, product_name: r.product_name, grams: r.grams });
+    if (cur) {
+      cur.grams += r.grams;
+      if (r.units !== undefined) cur.units = (cur.units ?? 0) + r.units;
+    } else items.set(r.product_id, { product_id: r.product_id, product_name: r.product_name, grams: r.grams, ...(r.units !== undefined && { units: r.units }) });
     byShop.set(r.shop_id, items);
   }
   return [...byShop.entries()]

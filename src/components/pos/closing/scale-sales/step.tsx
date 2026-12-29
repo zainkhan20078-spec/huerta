@@ -184,7 +184,7 @@ function ScaleSalesStep({ day, info, actor, draft, saveDraft, correcting, submit
                     ? `${amount}, ${ofDay(booking.day_from)} y ${dayOf(booking.day_to)} juntos.`
                     : `${amount}, guardado a las ${formatTimeMadrid(booking.made_at)}.`}
               </p>
-              {booking.earlier.map((e) => (
+              {booking.earlier.filter((e) => e.takings !== booking.takings).map((e) => (
                 <p key={e.made_at} className="num text-ink-muted">
                   Antes: {e.takings === null ? "apuntado" : formatEur(e.takings)}, a las {formatTimeMadrid(e.made_at)}.
                 </p>

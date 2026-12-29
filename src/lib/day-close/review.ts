@@ -244,7 +244,7 @@ export function reviewItems(view: Input): ReviewItem[] {
     kind: "off_list",
     tone: "warn",
     title: `${d.name}, ${shop(d.shopIndex)}`,
-    reason: `${formatCount(d.units, UNIT_WORDS)} por ${eur(d.amountCents)} €. Con el precio de entonces, ${eur(d.listCents)}.`,
+    reason: `${formatCount(d.units, UNIT_WORDS)} por ${eur(d.amountCents)} €. Con el precio de entonces, ${eur(d.listCents)} €.`,
     amount: { cents: d.amountCents - d.listCents },
     productId: d.productId,
     shopIndex: d.shopIndex,

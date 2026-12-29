@@ -103,6 +103,7 @@ export function buildNight({ date, shops, overview, days, finishes, nameOf, on, 
         cash: !on("cash_count", id) || cash === undefined ? null : cash.status === "none" ? { status: "none", difference: null } : { status: cash.missing.includes("bizum") && cash.status === "unknown" ? "no_bizum" : cash.status, difference: cash.difference === null ? null : toCents(cash.difference) },
         ...(hidden === null ? {} : { hid: hidden.cents }),
         waste: waste.reduce((sum, w) => sum + (w.grams ?? 0), 0),
+        ...(waste.some((w) => w.units !== null) && { wasteUnits: waste.reduce((sum, w) => sum + (w.units ?? 0), 0) }),
         counts: on("shelf_count", id) && closing?.to_count ? [Math.min(closing.count_list === null ? closing.counted.length : closing.counted.filter((c) => closing.count_list?.includes(c.product_id)).length, closing.to_count), closing.to_count] : null,
       },
       missing: expected ? (evening?.missing ?? []) : [],
@@ -111,7 +112,7 @@ export function buildNight({ date, shops, overview, days, finishes, nameOf, on, 
       oddCounts: on("shelf_count", id) ? oddCounts.filter((c) => c.shopId === id).map(({ productId, counted, record, unpriced, tillOn, asked }) => ({ product: nameOf(productId), counted, record, ...(unpriced && { unpriced }), tillOn, asked })) : [],
     };
   });
-  const something = (s: NightShop) => s.shut || s.closedAt !== null || s.told.money !== null || s.told.waste > 0 || (s.told.cash !== null && s.told.cash.status !== "none") || (s.told.counts?.[0] ?? 0) > 0;
+  const something = (s: NightShop) => s.shut || s.closedAt !== null || s.told.money !== null || s.told.waste > 0 || (s.told.wasteUnits ?? 0) > 0 || (s.told.cash !== null && s.told.cash.status !== "none") || (s.told.counts?.[0] ?? 0) > 0;
   return {
     date,
     closes: shops.some((s) => on("close_shop", s.id)),

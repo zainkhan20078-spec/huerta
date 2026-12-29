@@ -136,6 +136,12 @@ function stateText(s: NightShop, locale: BotLocale): string {
   return cash === null || s.told.cash?.status === "none" ? L.open : `${cash}, ${L.open}`;
 }
 
+/** "1,200 kg y 2 uds": what a shop threw away, kilos and units apart. null = nothing. */
+function wasteText({ waste, wasteUnits = 0 }: ToldShop, locale: BotLocale): string | null {
+  const parts = [...(waste > 0 ? [fmtKg(waste, locale)] : []), ...(wasteUnits > 0 ? [`${fmtInt(wasteUnits, locale)} ${locale === "es" ? (wasteUnits === 1 ? "ud" : "uds") : wasteUnits === 1 ? "unit" : "units"}`] : [])];
+  return parts.length === 0 ? null : new Intl.ListFormat(locale, { type: "conjunction" }).format(parts);
+}
+
 /** "1 y 2" of three shops; null when it is all of them. */
 function namesOf(shops: readonly NightShop[], all: number, locale: BotLocale): string | null {
   if (shops.length === all) return null;
@@ -170,7 +176,10 @@ export function nightHead(night: Night, { locale, style }: FormatOptions): strin
   });
   if (notes.length > 0) parts.push(notes.join("\n"));
 
-  const waste = trading.filter((s) => s.told.waste > 0).map((s) => `${s.name}, ${fmtKg(s.told.waste, locale)}.`);
+  const waste = trading.flatMap((s) => {
+    const amount = wasteText(s.told, locale);
+    return amount === null ? [] : [`${s.name}, ${amount}.`];
+  });
   const look = [
     ...trading.flatMap((s) => (s.hidden === null ? [] : [`${s.name}: ${hiddenText(s, locale)}`])),
     ...trading.flatMap((s) => oddLines(s, locale)),
@@ -192,7 +201,7 @@ export function lateClosingText(night: Night, shopId: number, { locale, style }:
   const cash = cashText(s.told.cash, locale);
   const lines = [
     `${[s.told.money === null ? capital(L.noSales) : L.sales(moneyText(s.told.money, locale)), ...(cash === null ? [] : [cash])].join(", ")}.`,
-    [...(s.told.waste > 0 ? [`${L.waste} ${fmtKg(s.told.waste, locale)}.`] : []), ...(s.told.counts ? [L.counted(fmtInt(s.told.counts[0], locale), fmtInt(s.told.counts[1], locale))] : [])].join(" "),
+    [...(wasteText(s.told, locale) === null ? [] : [`${L.waste} ${wasteText(s.told, locale)}.`]), ...(s.told.counts ? [L.counted(fmtInt(s.told.counts[0], locale), fmtInt(s.told.counts[1], locale))] : [])].join(" "),
     ...(s.hidden === null ? [] : [capital(hiddenText(s, locale) ?? "")]),
     ...oddLines(s, locale),
   ].filter((line) => line !== "");
@@ -213,7 +222,7 @@ function changedLine(s: NightShop, before: ToldShop | undefined, dayName: string
     ...(s.open && (c.open || before === undefined) ? [L.open] : []),
     ...(c.money || c.cash ? [s.told.money === null ? L.noSales : moneyText(s.told.money, locale)] : []),
     ...((c.money || c.cash) && cash !== null && !(s.open && s.told.cash?.status === "none") ? [cash] : []),
-    ...(c.waste ? [`${L.waste.toLowerCase()} ${fmtKg(s.told.waste, locale)}`] : []),
+    ...(c.waste ? [`${L.waste.toLowerCase()} ${wasteText(s.told, locale) ?? fmtKg(0, locale)}`] : []),
   ];
   if (said.length === 0 && !c.hid) said.push(L.hasClosed);
   const hidden = c.hid ? hiddenText(s, locale) : null;

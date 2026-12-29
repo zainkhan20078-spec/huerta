@@ -18,6 +18,8 @@ const ToldShopSchema = z.object({
   hid: z.number().int().optional(),
   /** Grams. */
   waste: z.number().int(),
+  /** Goods by unit thrown away; left out: none. */
+  wasteUnits: z.number().int().optional(),
   /** Counted, of how many. */
   counts: z.tuple([z.number().int(), z.number().int()]).nullable(),
 });
@@ -54,7 +56,7 @@ export function changes(before: ToldShop | undefined, now: ToldShop): { open: bo
     open: before?.open !== now.open,
     money: before?.money !== now.money,
     cash: before === undefined ? now.cash !== null : now.cash !== null && (before.cash?.status !== now.cash.status || before.cash.difference !== now.cash.difference),
-    waste: (before?.waste ?? 0) !== now.waste,
+    waste: (before?.waste ?? 0) !== now.waste || (before?.wasteUnits ?? 0) !== (now.wasteUnits ?? 0),
     hid: now.hid !== undefined && before?.hid !== now.hid,
   };
 }

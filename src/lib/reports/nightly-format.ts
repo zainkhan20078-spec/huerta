@@ -122,7 +122,7 @@ function spoilageParts(report: NightlyReport, locale: BotLocale, k: StyleKit): s
   if (report.spoilage.length === 0) return [];
   const parts = [k.bold(NIGHTLY_LABELS[locale].spoilage)];
   for (const s of report.spoilage) {
-    const rows = s.items.map((i) => [i.product_name, fmtKg(i.grams, locale)]);
+    const rows = s.items.map((i) => [i.product_name, i.units === undefined ? fmtKg(i.grams, locale) : `${fmtInt(i.units, locale)} ${locale === "es" ? (i.units === 1 ? "ud" : "uds") : i.units === 1 ? "unit" : "units"}`]);
     parts.push(`${k.bold(s.shop_name)}\n${k.mono(alignColumns(rows, ["left", "right"]))}`);
   }
   return parts;

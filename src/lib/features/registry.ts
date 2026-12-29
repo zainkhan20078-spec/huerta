@@ -163,7 +163,7 @@ const definitions = {
   },
   offers: {
     name: "Ofertas",
-    description: "Marca productos en oferta y los reúne en la pestaña «Ofertas».",
+    description: "Marca ofertas y las reúne en «Ofertas»; en los envasados, también «2 por 2,80 €».",
     group: "caja",
     defaultOn: true,
     perShop: false,

@@ -1,4 +1,6 @@
 import "server-only";
+import { ClosingOverviewSchema } from "@/lib/closing/types";
+import { isOn } from "@/lib/features/resolve";
 import { z } from "zod";
 import { closesWeekly } from "@/lib/closing-days";
 import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
@@ -78,6 +80,7 @@ const DailyRowsSchema = z.array(
   }),
 );
 
+const NamesSchema = z.array(z.object({ id: DbId, name: z.string() }));
 const HolidayRowsSchema = z.array(z.object({ event_name: z.string() }));
 
 /** daily_costed_sales(): the takings and unrounded margin of the lines with a known cost. */
@@ -90,7 +93,8 @@ const SpoilageRowsSchema = z.array(z.object({ shop_id: DbInt, product_id: DbId, 
 export type NightlySalesRow = z.output<typeof SalesRowsSchema>[number] & { units_sold?: number };
 export type NightlyDailyRow = z.output<typeof DailyRowsSchema>[number];
 export type CostedRow = z.output<typeof CostedRowsSchema>[number];
-export type NightlySpoilageRow = z.output<typeof SpoilageRowsSchema>[number];
+/** `units`: a product thrown away by unit, whose grams are 0. */
+export type NightlySpoilageRow = z.output<typeof SpoilageRowsSchema>[number] & { units?: number };
 
 export interface NightlyInventoryRow {
   shop_id: number;
@@ -225,7 +229,18 @@ export async function loadNightlyInputs(
     loadUnknowns(client, date, shops, daily, soldIds, switches),
   ]);
 
-  return { date, shops, sales: [...sales, ...byUnit], inventory, daily, costed, spoilage: spoilage.filter((r) => r.grams > 0), priceMismatches, ...unknowns };
+  // daily_spoilage is of weighed goods; what was thrown away by unit stands in the shops' entries.
+  const thrownByUnit = isOn(switches, "packaged_goods") ? await loadUnitWaste(client, date) : [];
+
+  return { date, shops, sales: [...sales, ...byUnit], inventory, daily, costed, spoilage: [...spoilage.filter((r) => r.grams > 0), ...thrownByUnit], priceMismatches, ...unknowns };
+}
+
+async function loadUnitWaste(client: ServiceClient, date: string): Promise<NightlySpoilageRow[]> {
+  const { shops } = await callRpc(client, "closing_overview", { p_day: date }, ClosingOverviewSchema);
+  const entries = shops.flatMap((s) => s.waste.flatMap((w) => (w.units !== null && w.voided_at === null ? [{ shop_id: s.shop_id, product_id: w.product_id, units: w.units }] : [])));
+  if (entries.length === 0) return [];
+  const names = readRows("products.names", NamesSchema, await client.from("products").select("id, name").in("id", [...new Set(entries.map((e) => e.product_id))]));
+  return entries.map((e) => ({ ...e, product_name: names.find((n) => n.id === e.product_id)?.name ?? "", grams: 0 }));
 }
 
 /** What each shop sold by unit: its units, no grams. */
