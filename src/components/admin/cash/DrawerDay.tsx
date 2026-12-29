@@ -1,9 +1,11 @@
 import { ButtonLink } from "@/components/ui/ButtonLink";
-import { drawerSum, eurSigned, notChecked, reasonLabel, verdict, whyNot, withoutBizum } from "@/lib/closing/cash-words";
+import { asksOfOthers, drawerSum, eurSigned, notChecked, reasonLabel, verdict, whyNot, withoutBizum } from "@/lib/closing/cash-words";
 import type { CashDay, CashResult } from "@/lib/closing/types";
 import { cn } from "@/lib/cn";
 import { formatEur, toCents } from "@/lib/money";
 import { formatTimeMadrid } from "@/lib/time";
+
+import { OtherTablet } from "./OtherTablet";
 
 /** A drawer's evening, for the owner: the sum, every time it was counted and what was taken out or put in. */
 
@@ -32,6 +34,7 @@ export function DrawerDay({ shopId, cash, monthLink = true, correct = true }: { 
   const line = "flex justify-between gap-4";
   return (
     <div className="flex flex-col gap-4">
+      {cash.status !== "none" && asksOfOthers(cash) && <OtherTablet countId={cash.count_id} day={cash.day} cash={cash} />}
       <div className="grid gap-x-10 gap-y-4 md:grid-cols-[minmax(0,18rem)_1fr]">
         <div className="num">
           {cash.status === "none" && <p className="font-semibold">Sin contar.</p>}
@@ -57,7 +60,7 @@ export function DrawerDay({ shopId, cash, monthLink = true, correct = true }: { 
               ) : (
                 <>
                   <p>Contado: {formatEur(cash.counted)}</p>
-                  <p className="mt-1 font-semibold">{notChecked(cash) === "falta el Bizum" ? "Falta el Bizum." : whyNot(cash, cash.takings_from !== "till").join(" ")}</p>
+                  {asksOfOthers(cash) ? null : <p className="mt-1 font-semibold">{notChecked(cash) === "falta el Bizum" ? "Falta el Bizum." : whyNot(cash, cash.takings_from !== "till").join(" ")}</p>}
                   {cash.without_bizum !== null && <p>{withoutBizum(cash.without_bizum, cash.counted)}</p>}
                 </>
               )}

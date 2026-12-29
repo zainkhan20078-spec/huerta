@@ -10,14 +10,15 @@ import { useTransient } from "@/hooks/useTransient";
 import type { Sum } from "@/lib/admin/sum";
 import { beyondPoll, careful, commaGuess, countPieces, openingOf, PIECES, standingMovements, type CashSum } from "@/lib/closing/cash";
 import {
-  CashDraftSchema, countAgain, countPayload, emptyForm, formOf, nextField, NOTHING, ownSum, readForm, said, sayCounted, sayFigure, UNKNOWN,
+  CashDraftSchema, countAgain, countPayload, emptyForm, formOf, nextField, NOTHING, ownSum, readForm, said, sayCounted, sayFigure, sayOthers, UNKNOWN,
   type CashDraft, type CashField, type OwnSales,
 } from "@/lib/closing/cash-form";
-import { causes, drawerSum, eurSigned, howMany, pieceName, reasonLabel, verdict, whyNot, withoutBizum } from "@/lib/closing/cash-words";
+import { asksOfOthers, causes, drawerSum, eurSigned, howMany, pieceName, reasonLabel, verdict, whyNot, withoutBizum } from "@/lib/closing/cash-words";
 import { closingDayAt, shortDay } from "@/lib/closing/closing-day";
 import { padText } from "@/lib/closing/scale-words";
 import { readTotal } from "@/lib/closing/scale-sales";
 import type { CashResult } from "@/lib/closing/types";
+import type { CountPreview } from "@/lib/offline/outbox";
 import { cn } from "@/lib/cn";
 import { useFeatures } from "@/lib/features/client";
 import { formatEur, formatInt, sumEur, toCents } from "@/lib/money";
@@ -28,6 +29,7 @@ import { useTill, type Till } from "../../till-context";
 import { closingStep, type ClosingStepProps, type StepContext, type StepEntry } from "../closing-step";
 import { ActColumn, AmountRow, RowGroup, StepFrame } from "../frame";
 import { MoneyDialog } from "./MoneyDialog";
+import { SilentQuestion } from "./SilentQuestion";
 
 const TITLE = "Contar el dinero";
 /** How long "Ver resultado" waits for the sales on their way. */
@@ -88,7 +90,8 @@ function SumOf({ result, scale, till }: { result: Result; scale: boolean; till: 
   );
 }
 
-function VerdictOf({ result, scale }: { result: Result | null; scale: boolean }) {
+/** `asks`: the question under it says what is missing. */
+function VerdictOf({ result, scale, asks = false }: { result: Result | null; scale: boolean; asks?: boolean }) {
   if (result === null) {
     return (
       <p role="status" className="text-2xl font-bold">
@@ -109,37 +112,47 @@ function VerdictOf({ result, scale }: { result: Result | null; scale: boolean })
   return (
     <div role="status" className="flex flex-col gap-1 text-lg">
       {!bizum && <p className="text-2xl font-bold">No se puede comprobar</p>}
-      {whyNot(result, scale).map((why) => (
+      {(asks ? [] : whyNot(result, scale)).map((why) => (
         <p key={why} className={cn(bizum && "text-2xl font-bold")}>
           {why}
         </p>
       ))}
       {bizum && result.without_bizum !== null && <p className="num">{withoutBizum(result.without_bizum, result.counted)}</p>}
-      <p className="text-ink-muted">{bizum ? "Lo contado se guarda; el resultado sale cuando se apunte." : "Lo contado se guarda."}</p>
+      {!asks && <p className="text-ink-muted">{bizum ? "Lo contado se guarda; el resultado sale cuando se apunte." : "Lo contado se guarda."}</p>}
     </div>
   );
 }
 
 function CashStep(props: ClosingStepProps<CashDraft>) {
-  const { day, draft, saveDraft, correcting } = props;
+  const { day, draft, saveDraft, correcting, submit } = props;
   const till = useTill();
   const on = useFeatures();
   const cash = day.cash.status === "none" ? null : day.cash;
   if (draft !== null || cash === null || correcting !== null) return <CountForm {...props} />;
   const scale = on("scale_sales");
+  const sellsHere = on("till") || day.tickets.count > 0;
+  /** Another version of the same count, with the answer. */
+  const answer = async (used: boolean) => {
+    const form = sayOthers(formOf(cash, till.clock.wrongBy()), used, new Date());
+    const reading = readForm(form, { day, sellsHere, scale });
+    if (reading.missing.length > 0) return saveDraft(form);
+    await submit(entryOf(countPayload(form, reading, form.counted_at ?? new Date().toISOString(), cash.float_left), `contado ${formatEur(cash.counted)}`));
+  };
+  const asks = asksOfOthers(cash);
   return (
     <StepFrame
       act={
         <ActColumn screen="saved" keys={[{ label: "Corregir", onPress: () => saveDraft(formOf(cash, till.clock.wrongBy())) }]}>
           <div className="flex flex-col gap-3">
-            <VerdictOf result={cash} scale={scale} />
+            <VerdictOf result={cash} scale={scale} asks={asks} />
+            {asksOfOthers(cash) && <SilentQuestion cash={cash} day={day.day} now={till.clock.now()} onAnswer={(used) => void answer(used)} />}
             {cash.float_left !== null && <p className="num text-lg">Se dejaron {formatEur(cash.float_left)} de cambio.</p>}
             {cash.after_count && <p className="num">Después de contar se cobraron {formatEur(cash.after_count.total)}. No entran en esta cuenta.</p>}
           </div>
         </ActColumn>
       }
     >
-      <SumOf result={cash} scale={scale} till={on("till") || day.tickets.count > 0} />
+      <SumOf result={cash} scale={scale} till={sellsHere} />
     </StepFrame>
   );
 }
@@ -150,7 +163,7 @@ function CountForm({ day, current, draft, saveDraft, correcting, submit, openSte
   const [piece, setPiece] = useState<number>(5000);
   const [money, setMoney] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [asked, setAsked] = useState<{ about: string; result: CashResult | null } | null>(null);
+  const [asked, setAsked] = useState<{ about: string; said: CountPreview | null } | null>(null);
   const [reason, say] = useTransient<string>(3_000);
 
   const scale = on("scale_sales");
@@ -160,7 +173,8 @@ function CountForm({ day, current, draft, saveDraft, correcting, submit, openSte
   const context = { day, sellsHere, scale };
 
   // An entry of this tablet that was refused opens the form with what it held.
-  const old = correcting?.event.kind === "cash_count" ? formOf(correcting.event.payload, 0) : null;
+  // One that the owner has taken back is counted anew.
+  const old = correcting?.event.kind === "cash_count" && correcting.refusal?.code !== "CASH_COUNT_TAKEN_BACK" ? formOf(correcting.event.payload, 0) : null;
   const start = old ?? empty();
   const form: CashDraft = draft ?? { ...start, active: nextField(readForm(start, context), "none") };
   const set = (to: Partial<CashDraft>) => saveDraft({ ...form, seen: undefined, ...to });
@@ -190,9 +204,9 @@ function CountForm({ day, current, draft, saveDraft, correcting, submit, openSte
   const showsResult = form.view === "result" && missing.length === 0;
   const about = JSON.stringify([payloadOf(null), day.tickets, day.movements.map((m) => m.id), day.booking?.id, day.booking?.takings, float, till.outbox.unsent]);
   const ask = async (): Promise<CashResult | null> => {
-    const result = await till.outbox.previewCount(day.day, payloadOf(null));
-    setAsked({ about, result });
-    return result;
+    const said = await till.outbox.previewCount(day.day, payloadOf(null));
+    setAsked({ about, said });
+    return said?.result ?? null;
   };
   const askNow = useEffectEvent(ask);
   useEffect(() => {
@@ -210,7 +224,11 @@ function CountForm({ day, current, draft, saveDraft, correcting, submit, openSte
     };
   }, [showsResult, about]);
   const answer = asked?.about === about ? asked : null;
-  const result: Result | null = answer === null ? null : answer.result !== null && answer.result.status !== "none" ? answer.result : careful(own, "no_connection");
+  const theirs = answer?.said?.result;
+  const counted_ = theirs !== undefined && theirs.status !== "none" ? theirs : null;
+  const refused = answer?.said?.refused ?? null;
+  const result: Result | null = answer === null ? null : (counted_ ?? careful(own, "no_connection"));
+  const asks = asksOfOthers(counted_);
 
   const save = async () => {
     await submit(entryOf(payloadOf(stays, result === null ? careful(own, "no_connection") : (result as CashSum)), detail));
@@ -235,10 +253,12 @@ function CountForm({ day, current, draft, saveDraft, correcting, submit, openSte
   if (showsResult) {
     const green = stays === null ? "Guardar" : toCents(stays) === counted && toCents(leave ?? 0) > counted ? "Guardar y dejar todo" : `Guardar y dejar ${formatEur(stays)}`;
     return (
-      <StepFrame act={<ActColumn screen="result" action={{ label: green, waitsFor: tooMuch ? `Se han contado ${formatEur(countedEur)}: no se puede dejar más.` : null, onPress: () => void save() }}>
+      <StepFrame act={<ActColumn screen="result" action={{ label: green, waitsFor: refused ?? (tooMuch ? `Se han contado ${formatEur(countedEur)}: no se puede dejar más.` : null), onPress: () => void save() }}>
             <div className="flex flex-col gap-3">
-              <VerdictOf result={result} scale={scale} />
-              <div className="grid grid-cols-2 gap-2">
+              {refused === null && <VerdictOf result={result} scale={scale} asks={asks} />}
+              {asksOfOthers(counted_) && <SilentQuestion cash={counted_} day={day.day} now={till.clock.now()} onAnswer={(used) => saveDraft(sayOthers(form, used, new Date()))} />}
+              {/* One thing at a time: while something is asked, this row waits. */}
+              <div className={cn("grid grid-cols-2 gap-2", asks && "hidden")}>
                 <Button size="lg" onClick={() => saveDraft(countAgain(form, result?.missing.includes("sold_meanwhile") ?? false))}>Contar otra vez</Button>
                 <Button size="lg" onClick={() => setMoney(true)}>{result?.status === "over" ? "Apuntar dinero metido" : "Apuntar un pago"}</Button>
               </div>

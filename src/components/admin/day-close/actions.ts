@@ -58,6 +58,18 @@ export async function voidCashCount(input: z.input<typeof IdSchema>): Promise<Ac
   return takeBack("admin/voidCashCount", "void_cash_count", () => ({ p_count_id: parseInput(IdSchema, input).id }));
 }
 
+const TabletAnswerSchema = z.object({ count_id: UuidSchema, answer: z.enum(["unused", "used", "retired"]) });
+
+/** Owner: whether the tablet that did not answer was used after its last word, or is not used any more. Needs no switch, as above. */
+export async function answerSilentTablet(input: z.input<typeof TabletAnswerSchema>): Promise<ActionResult<null>> {
+  return action("admin/answerSilentTablet", "owner", async () => {
+    const v = parseInput(TabletAnswerSchema, input);
+    await callRpc(getServiceClient(), "answer_silent_tablet", { p_count_id: v.count_id, p_answer: v.answer }, z.unknown());
+    refresh();
+    return null;
+  });
+}
+
 export async function voidCounts(input: z.input<typeof CountsSchema>): Promise<ActionResult<null>> {
   return takeBack("admin/voidCounts", "void_stock_counts", () => ({ p_count_ids: parseInput(CountsSchema, input).ids }));
 }
