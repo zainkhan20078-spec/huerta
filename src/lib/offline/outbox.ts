@@ -752,7 +752,8 @@ export class EntryOutbox {
     // A 2xx proves nothing without this entry's id (a login page, a proxy): sending again is safe.
     if (answer.ok) return answer.data.event_id === entry.id ? { kind: "done", result: answer.data.result } : { kind: "server" };
     if (answer.status === null) return { kind: "offline" };
-    if (answer.code === "INVALID_RESPONSE") return { kind: "server" };
+    // Nor is an error without our envelope an answer to this entry: the platform, a proxy, or a version without this route.
+    if (answer.code === "INVALID_RESPONSE" || answer.code.startsWith("HTTP_")) return { kind: "server" };
     const refusal = { status: answer.status, code: answer.code, message: answer.message };
     switch (classifyEventAnswer(answer.status, answer.code)) {
       case "auth":

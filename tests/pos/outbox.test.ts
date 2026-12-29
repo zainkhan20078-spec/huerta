@@ -347,6 +347,17 @@ describe("an entry that cannot go", () => {
     expect(tab.outbox.entries()).toMatchObject([{ state: "refused", refusal: { status: 409, code: "ANSWER_NEEDED", message: "No: ANSWER_NEEDED" } }]);
   });
 
+  it("an answer that is not from our server (a page of the platform, an older version without this route) refuses nothing", async () => {
+    let old = true;
+    server.judge = () => (old ? new Response("<h1>404</h1>", { status: 404 }) : null);
+    await tab.outbox.submit(waste(1, { id: A }));
+    await pass(10_000);
+    expect(states()).toEqual({ [A]: "pending" });
+    old = false;
+    await pass(60_000);
+    expect(server.applied).toEqual([A]);
+  });
+
   it("refused: it says why and stays; after a 403 it can go again as it was", async () => {
     let off = true;
     server.judge = () => (off ? refusal(403, "FEATURE_OFF") : null);
