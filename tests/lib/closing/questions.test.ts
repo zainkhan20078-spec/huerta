@@ -52,6 +52,8 @@ describe("¿Seguro?", () => {
 
   it("never tells what the record holds, and asks nothing about a product the poll does not know", () => {
     for (const c of COUNT_CASES.filter((x) => x.asks)) expect(countQuestion(c.amount, { ...c, row: rowOf(c), caseSize: CASE_SIZE })?.data).toEqual({ nothing: c.amount === 0 });
+    // The row holds this evening's first answer: it says nothing about the second, and the server judges that.
+    for (const tillOn of [true, false]) expect(countQuestion(60_000, { row: rowOf(COUNT_CASES[3]), caseSize: CASE_SIZE, countedBefore: true, tillOn, countedTonight: true })).toBeNull();
     for (const tillOn of [true, false]) expect(countQuestion(45_000, { row: undefined, caseSize: CASE_SIZE, countedBefore: false, tillOn })).toBeNull();
   });
 });

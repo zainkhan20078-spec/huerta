@@ -47,7 +47,7 @@ beforeAll(async () => {
     select md5('c' || d.n || '-' || p.n)::uuid, md5('ce' || d.n)::uuid, 3, p.id, d.t0 + interval '20 hours', d.day, 5000 from d join p on (p.n + d.n * 8) % 120 < 8 where d.day < date '${today}';
     -- A price a day of 26 products; Shop 3 and Shop 2 confirm them every morning.
     delete from public.product_prices;
-    insert into public.product_prices (product_id, valid_from, price_per_kg, source) select p.id, d.t0 + interval '7 hours', case when d.n % 3 = 0 then 2 else 2 + (d.n % 5) / 10.0 end, 'publish' from d join p on (p.n + d.n * 26) % 120 < 26 where d.t0 + interval '7 hours' < now();
+    insert into public.product_prices (product_id, valid_from, price_per_kg, source) select p.id, d.t0 + interval '7 hours', case when d.n % 3 = 0 then 2 else 2 + (d.n % 5) / 10.0 end, 'publish' from d join p on (p.n + d.n * 26) % 120 < 26 where d.t0 + interval '7 hours' < now() order by d.n;
     update public.products q set current_retail_price_per_kg = (select h.price_per_kg from public.product_prices h where h.product_id = q.id order by h.valid_from desc, h.id desc limit 1);
     insert into public.scale_prices_set (event_id, shop_id, product_id, set_at, price_per_kg)
     select md5('e' || h.valid_from || s)::uuid, s, h.product_id, h.valid_from + interval '1 hour', h.price_per_kg from public.product_prices h cross join generate_series(2, 3) s;

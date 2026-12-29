@@ -55,6 +55,34 @@ async function send(shop: number, items: Item[], o: { day?: string; time?: [stri
 const counts = async (from = DAY, to = from) => DayCountsSchema.parse(await value(db, "public.day_counts($1::date, $2::date)", [from, to]));
 const countOf = async (id: string, from?: string, to?: string) => (await counts(from, to)).find((c) => c.count_id === id)!;
 
+describe("a correction of the same evening is judged as if the first answer had not been given", () => {
+  it.each([3, 1])("shop %i (3 on its scale, 1 on its tablet): «Nada», then one crate of the two there are", async (shop) => {
+    const id = await product();
+    await post(shop, id, 20_000, day(-1), "09:00");
+    // Two evenings ago it was counted, so this is no first count.
+    await send(shop, [{ product_id: id, grams: 20_000 }], { day: day(-1), time: [day(-1), "20:45"] });
+    await send(shop, [{ product_id: id, grams: 0 }]);
+    const { ids } = await send(shop, [{ product_id: id, grams: 10_000 }], { time: [DAY, "20:46"] });
+    expect(await countOf(ids[0])).toMatchObject({ doubtful: false, most: 20_000 });
+    // More than there can be is still more than there can be.
+    const { ids: over } = await send(shop, [{ product_id: id, grams: shop === 3 ? 22_501 : 45_000 }], { time: [DAY, "20:47"] });
+    expect(await countOf(over[0])).toMatchObject({ doubtful: true, most: 20_000 });
+  });
+
+  it("the correction of a first count is still an opening balance; an earlier evening's count is in the record", async () => {
+    const id = await product();
+    await post(3, id, 10_000, day(-1), "09:00");
+    await send(3, [{ product_id: id, grams: 0 }]);
+    const { ids } = await send(3, [{ product_id: id, grams: 60_000 }], { time: [DAY, "20:46"] });
+    expect(await countOf(ids[0])).toMatchObject({ doubtful: false });
+    const other = await product();
+    await post(3, other, 40_000, day(-2), "09:00");
+    await send(3, [{ product_id: other, grams: 10_000 }], { day: day(-1), time: [day(-1), "20:45"] });
+    const { ids: next } = await send(3, [{ product_id: other, grams: 20_000 }]);
+    expect(await countOf(next[0])).toMatchObject({ doubtful: true, most: 10_000 });
+  });
+});
+
 describe("a count is stored whatever it says", () => {
   it("eight in one entry, one of them odd and nobody asked: all stored, that one marked, the tablet not told", async () => {
     const ids = await Promise.all(Array.from({ length: 8 }, () => product()));

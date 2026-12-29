@@ -280,8 +280,8 @@ export const ClosingInfoSchema = z.object({
   scale_totals: z.array(ScaleTotalSchema),
   /**
    * What this shop's scale may not have yet, as one looks for it there: by code, those without one last. Never null; absent
-   * only if it could not be read, and then the tablet keeps the last list it had. Of a shop that never confirmed: what was
-   * published since its last opening day.
+   * only if it could not be read, and then the tablet keeps the last list it had. Of a price never confirmed there: what was
+   * published since a fixed day (DECISIONS 90), not a moving one.
    */
   prices: z.array(ChangedPriceSchema).nullable().optional(),
   /** The last time somebody said here that prices were in the scale; null = never. */
