@@ -116,6 +116,11 @@ export interface OddCountLine {
   shop: string;
   product: string;
   words: string;
+  /** The evening it was counted. */
+  day: string;
+  productId: string;
+  /** What that shop's record says now; left out where nobody knows. */
+  now?: number;
   /** Every count of that evening that stands. */
   ids: string[];
 }

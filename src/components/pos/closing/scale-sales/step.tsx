@@ -62,15 +62,15 @@ function finished(draft: ScaleDraft, { info, day }: StepContext): StepEntry[] {
 }
 
 /**
- * Public demo: an invented slip in two lines, cash and card, that still holds the last day. So the visitor is
- * asked whether it does, and sees the sum. Without an earlier total, an ordinary figure.
+ * Public demo: an invented slip in two lines, cash and card, a little under what this shop's last day took: an ordinary day
+ * of its own. Without an earlier total, an ordinary figure.
  */
 function example({ info, day }: StepContext): ScaleDraft {
   const facts = scaleFacts(withDay(info, day), day.day);
   const scales = (facts.scales.length > 0 ? facts.scales : [1]).map((no) => {
-    const last = facts.previous[no];
-    if (!last || last.printed_total === null || last.takings === null) return { no, text: "282,25+310,15" };
-    const paper = Math.round(last.printed_total * 100) + Math.round(last.takings * 93);
+    const takings = facts.previous[no]?.takings;
+    if (takings === undefined || takings === null) return { no, text: "282,25+310,15" };
+    const paper = Math.round(takings * 93);
     const cash = Math.round(paper * 0.48);
     return { no, text: `${padText(cash)}+${padText(paper - cash)}` };
   });

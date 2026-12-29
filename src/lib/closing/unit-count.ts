@@ -15,12 +15,17 @@ const RowSchema = z.object({
   at: z.string(),
   /** "Sí, es así" was said of this figure. */
   confirmed: z.boolean().optional(),
+  /** Figures taken over from the count before, not typed again yet: the pad starts them afresh. */
+  kept: z.array(z.enum(["cases", "loose"])).optional(),
 });
 export type UnitCountRow = z.infer<typeof RowSchema>;
 
 /** By product. */
 export const UnitCountDraftSchema = z.record(z.string(), RowSchema);
 export type UnitCountDraft = z.infer<typeof UnitCountDraftSchema>;
+
+/** Where the tablet keeps what it has sent today (lib/offline/drafts.ts, with the day): for the closing's row and to show it again. */
+export const COUNTED_STEP = "packaged-counted";
 
 /** null: nobody has counted it, and it keeps its stock. */
 export function unitTotal({ cases, loose }: Pick<UnitCountRow, "cases" | "loose">, perCase: number): number | null {

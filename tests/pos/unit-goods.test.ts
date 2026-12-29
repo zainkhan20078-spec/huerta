@@ -42,8 +42,8 @@ describe("the sentences of an offer", () => {
       "a 1,50 €/ud",
       "2 por 2,80 €",
       "2 por 2,80 € + 1 a 1,50 €",
-      "4 a 2 por 2,80 €",
-      "4 a 2 por 2,80 € + 1 a 1,50 €",
+      "2 × (2 por 2,80 €)",
+      "2 × (2 por 2,80 €) + 1 a 1,50 €",
     ]);
     expect(lineOfferText(3, 1.5, null)).toBe("a 1,50 €/ud");
   });

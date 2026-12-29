@@ -32,7 +32,7 @@ describe("one shop's evening", () => {
     expect(e.closed).toBe("Cerró a las 21:40.");
     expect(e.steps.map((s) => [s.title, nbsp(s.figure), s.word, s.key && [s.key.label, s.key.href]])).toEqual([
       ["Merma", "1 apunte, 3,000 kg", "", null],
-      ["Recuento", "6 de 8", "A medias", ["Cambiar", "/pos/3?cerrar=2026-12-28&paso=queda"]],
+      ["Qué queda", "6 de 8", "A medias", ["Cambiar", "/pos/3?cerrar=2026-12-28&paso=queda"]],
       ["Ventas de la balanza", "592,40 €", "Hecho", ["Cambiar", "/pos/3?cerrar=2026-12-28&paso=ventas"]],
       ["Contar el dinero", "contado", "Hecho", ["Cambiar", "/pos/3?cerrar=2026-12-28&paso=dinero"]],
     ]);

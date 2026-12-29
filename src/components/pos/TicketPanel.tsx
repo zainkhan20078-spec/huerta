@@ -24,6 +24,7 @@ const PAYMENT_OPTIONS = PAYMENT_METHODS.map((m) => {
   return { value: m, label: PAYMENT_METHOD_LABELS[m], icon: <Icon className="hidden size-6 xl:block" aria-hidden /> };
 });
 
+const PAID_WORDS: Record<PaymentMethod, string> = { cash: "en efectivo", card: "con tarjeta", bizum: "por Bizum" };
 const LINE_WORDS = { one: "línea", other: "líneas" } as const;
 
 /** The line just added (on phones, the summary key) stays green for about a second. */
@@ -67,7 +68,7 @@ const UNIT_KEY =
 function UnitRow({ line, disabled, onLess, onMore }: { line: UnitLine; disabled: boolean; onLess: () => void; onMore: () => void }) {
   const last = line.units === 1;
   return (
-    <li data-line={line.line_id} className="flex flex-col gap-1 py-1 pr-4">
+    <li data-line={line.line_id} className="flex flex-col gap-1 py-1 pr-4 snug:gap-0 snug:py-0.5">
       <div className="flex items-baseline gap-1 pl-17">
         <p className="min-w-0 flex-1 text-lg font-semibold hyphens-auto wrap-break-word">{line.name}</p>
         <p className="num cartel shrink-0 pl-2 text-2xl">{formatEur(line.line_total)}</p>
@@ -91,6 +92,8 @@ export interface TicketPanelProps {
   /** "+" and "−" on a line of packaged goods. */
   onMore: (line: UnitLine) => void;
   onLess: (lineId: string) => void;
+  /** Merma: with nothing on the ticket there is nothing to charge, and the panel says what is done there instead. */
+  waste?: boolean;
   /** The "Envasados" tab is open: an empty ticket says that nothing is weighed there. */
   unitsTab?: boolean;
   total: number;
@@ -102,6 +105,8 @@ export interface TicketPanelProps {
   checkingOut: boolean;
   /** Amount of the sale just charged (transient confirmation in the total row). */
   paidAmount: number | null;
+  /** And how it was paid. */
+  paidMethod?: PaymentMethod | null;
   /** What became of that sale (chargedText). */
   savedText: string;
   /** Error that kept the ticket (e.g. the sale could not be stored on the device). */
@@ -117,7 +122,7 @@ export interface TicketPanelProps {
  * (a phone, or under 600 px high) shows only payment, the total ("4 líneas", which opens the lines)
  * and "Cobrar", so the products get the screen.
  */
-export function TicketPanel({ lines, onMore, onLess, unitsTab = false, total, payment, onPaymentChange, onRemove, onClear, onCheckout, checkingOut, paidAmount, savedText, error, storageWarning, className, toast }: TicketPanelProps) {
+export function TicketPanel({ lines, onMore, onLess, waste = false, paidMethod = null, unitsTab = false, total, payment, onPaymentChange, onRemove, onClear, onCheckout, checkingOut, paidAmount, savedText, error, storageWarning, className, toast }: TicketPanelProps) {
   const [confirmClear, setConfirmClear] = useState(false);
   const [linesOpen, setLinesOpen] = useState(false);
   const on = useFeatures();
@@ -136,7 +141,8 @@ export function TicketPanel({ lines, onMore, onLess, unitsTab = false, total, pa
   const lineCount = formatCount(lines.length, LINE_WORDS);
   // The demo's how-to on an empty ticket. Compact, it stands where the total would (0,00 € says
   // nothing yet), so no product loses room.
-  const howTo = process.env.PUBLIC_DEMO === "1" && empty && paid === null;
+  const wasting = waste && empty && paid === null;
+  const howTo = process.env.PUBLIC_DEMO === "1" && empty && paid === null && !waste;
 
   // The line that changed is always in view and green for a moment. The scroll is instant, so no time is lost.
   useEffect(() => {
@@ -180,7 +186,13 @@ export function TicketPanel({ lines, onMore, onLess, unitsTab = false, total, pa
       </div>
 
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain compact:hidden">
-        {empty && paid === null && (
+        {wasting && (
+          <div className="px-4 py-3">
+            <p className="text-lg text-ink-muted">Merma: aquí no se cobra nada. Toca lo que vas a tirar.</p>
+            <InEnglish>Waste: nothing is charged here.</InEnglish>
+          </div>
+        )}
+        {empty && paid === null && !wasting && (
           <div className="px-4 py-3">
             <p className="text-lg text-ink-muted">{unitsTab ? "Toca el producto: cada toque es una unidad. Aquí no se pesa nada." : "Pon el producto en la balanza y toca su tarjeta."}</p>
             <InEnglish>{unitsTab ? "One tap, one unit. Then Cobrar (charge)." : "Tap a weight, then a product, then Cobrar (charge)."}</InEnglish>
@@ -197,7 +209,7 @@ export function TicketPanel({ lines, onMore, onLess, unitsTab = false, total, pa
         </ol>
       </div>
 
-      <footer className="flex flex-col gap-2 border-t border-line px-4 py-3 compact:grid compact:gap-1 compact:p-1 max-sm:grid-cols-2 short:sm:grid-cols-[2fr_1fr_1fr] low:grid-cols-[2fr_1fr_1fr]">
+      <footer hidden={wasting} className={cn(wasting && "!hidden", "flex flex-col gap-2 border-t border-line px-4 py-3 compact:grid compact:gap-1 compact:p-1 max-sm:grid-cols-2 short:sm:grid-cols-[2fr_1fr_1fr] low:grid-cols-[2fr_1fr_1fr] snug:grid snug:grid-cols-2 snug:gap-1 snug:px-4 snug:pt-2 snug:pb-3")}>
         {storageWarning && (
           <div className="compact:col-span-full roomy:order-first">
             <Notice tone="warn">Este navegador no permite guardar ventas sin conexión: no recargues la página hasta que se sincronicen.</Notice>
@@ -208,23 +220,25 @@ export function TicketPanel({ lines, onMore, onLess, unitsTab = false, total, pa
             <Notice tone="error">{error}</Notice>
           </div>
         )}
-        <SegmentedControl<PaymentMethod> label="Forma de pago" fullWidth size="lg" value={payment} onChange={onPaymentChange} options={paymentOptions} className="max-sm:col-span-2 low:col-span-1" />
+        <SegmentedControl<PaymentMethod> label="Forma de pago" fullWidth size="lg" value={payment} onChange={onPaymentChange} options={paymentOptions} className="max-sm:col-span-2 low:col-span-1 snug:col-span-2" />
         {/* The total: a row above the payment keys, or when compact a key beside "Cobrar" that opens the lines. */}
         <div
           ref={summaryRef}
-          className="relative compact:flex compact:flex-col compact:justify-center compact:rounded-key compact:border compact:border-line compact:px-3 compact:shadow-key roomy:order-first"
+          className="relative compact:flex compact:flex-col compact:justify-center compact:rounded-key compact:border compact:border-line compact:px-3 compact:shadow-key roomy:order-first snug:order-none snug:flex snug:flex-col snug:justify-center snug:px-1"
         >
           {howTo && <InEnglish className="leading-5 roomy:hidden">Tap a weight, then a product, then Cobrar (charge).</InEnglish>}
-          <p className={cn("flex items-baseline justify-between gap-3 compact:flex-col compact:items-start compact:gap-0", howTo && "compact:hidden")}>
+          <p className={cn("flex items-baseline justify-between gap-3 compact:flex-col compact:items-start compact:gap-0", howTo && "compact:hidden", "snug:flex-col snug:items-start snug:gap-0", paid !== null && "flex-wrap justify-start gap-x-1 compact:flex-row compact:gap-x-1 snug:flex-row snug:gap-x-1")}>
             {paid !== null ? (
-              <span className="text-lg font-semibold text-ink-muted compact:text-sm">Cobrado</span>
+              <span className="text-lg font-semibold text-ink-muted compact:text-sm snug:text-sm">Cobrado</span>
             ) : (
               <span className="text-lg font-semibold text-ink-muted compact:hidden">Total</span>
             )}
             {paid === null && <span className="text-sm font-semibold text-ink-muted roomy:hidden">{lineCount}</span>}{" "}
-            <span className={cn("num cartel text-readout compact:text-3xl compact:leading-none", paid !== null && "text-primary")}>{formatEur(paid ?? total)}</span>
+            <span className={cn("num cartel text-readout compact:text-3xl compact:leading-none snug:text-3xl snug:leading-none", paid !== null && "order-2 ml-auto text-primary compact:ml-0 compact:basis-full snug:ml-0 snug:basis-full")}>{formatEur(paid ?? total)}</span>
+            {/* Written after the amount, shown before it: what was charged still reads "Cobrado 5,03 €". */}
+            {paid !== null && paidMethod !== null && <span className="order-1 text-lg font-semibold text-ink-muted compact:text-sm snug:text-sm">{PAID_WORDS[paidMethod]}</span>}
           </p>
-          {paid !== null && <p className="text-right text-sm text-ink-muted compact:hidden">{savedText}</p>}
+          {paid !== null && <p className="text-right text-sm text-ink-muted compact:hidden snug:text-left snug:leading-4">{savedText}</p>}
           <button
             ref={openLinesRef}
             type="button"
@@ -234,12 +248,12 @@ export function TicketPanel({ lines, onMore, onLess, unitsTab = false, total, pa
             className="absolute -inset-px rounded-key active:bg-ink/5 roomy:hidden"
           />
         </div>
-        <Button variant="primary" size="xl" fullWidth icon={<ReceiptEuro className="size-7" aria-hidden />} disabled={empty} loading={checkingOut} onClick={onCheckout} className="compact:min-h-16">
+        <Button variant="primary" size="xl" fullWidth icon={<ReceiptEuro className="size-7" aria-hidden />} disabled={empty} loading={checkingOut} onClick={onCheckout} className="compact:min-h-16 snug:min-h-16 snug:px-3">
           Cobrar
         </Button>
       </footer>
       <p role="status" className="sr-only">
-        {paid !== null ? `Venta cobrada: ${formatEur(paid)}. ${savedText}` : ""}
+        {paid !== null ? `Venta cobrada${paidMethod === null ? "" : ` ${PAID_WORDS[paidMethod]}`}: ${formatEur(paid)}. ${savedText}` : ""}
       </p>
       <p role="status" className="sr-only">
         {empty ? "" : said}

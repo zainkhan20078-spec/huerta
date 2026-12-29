@@ -10,10 +10,12 @@ import { Notice } from "@/components/ui/Notice";
 import { useDraft } from "@/hooks/useDraft";
 import { useTransient } from "@/hooks/useTransient";
 import { productsWord } from "@/lib/closing/count-draft";
+import { closingDayAt } from "@/lib/closing/closing-day";
 import { countQuestion } from "@/lib/closing/questions";
-import { UnitCountDraftSchema, unitCountItems, unitQuestionText, unitTotal, type UnitCountDraft, type UnitCountRow as Typed } from "@/lib/closing/unit-count";
+import { COUNTED_STEP, UnitCountDraftSchema, unitCountItems, unitQuestionText, unitTotal, type UnitCountDraft, type UnitCountRow as Typed } from "@/lib/closing/unit-count";
 import { useFeature } from "@/lib/features/client";
 import { formatInt } from "@/lib/money";
+import { formatTimeMadrid } from "@/lib/time";
 import { draftKey, getBrowserDrafts } from "@/lib/offline/drafts";
 import { OutboxError } from "@/lib/offline/outbox";
 import { randomUuid } from "@/lib/pos/device";
@@ -39,11 +41,15 @@ interface Active {
  * `onBack`: the screen has its own header (from "Otras tiendas"); inside "Cerrar tienda" the header above it is the shell's.
  */
 export function PackagedCount({ onDone, say, onBack }: { onDone: () => void; say?: (line: string) => void; onBack?: () => void }) {
-  const { shop, products, outbox, closing, rowOf, sales } = useTill();
+  const { shop, products, outbox, closing, rowOf, sales, clock } = useTill();
   const tillOn = useFeature("till", shop.id);
   const items = useMemo(() => products.filter(soldByUnit), [products]);
   const [draft, saveDraft] = useDraft(shop.id, null, STEP, UnitCountDraftSchema);
-  const rows: UnitCountDraft = draft ?? {};
+  const today = closingDayAt(clock.now());
+  const [sentToday] = useDraft(shop.id, today, COUNTED_STEP, UnitCountDraftSchema);
+  const typed: UnitCountDraft = draft ?? {};
+  /** What is shown: what is being typed, over what was counted today. */
+  const rows: UnitCountDraft = { ...(sentToday ?? {}), ...typed };
   const perCaseOf = (id: string) => items.find((p) => p.id === id)?.units_per_case ?? 1;
   const firstField = (id: string): UnitField => (perCaseOf(id) > 1 ? "cases" : "loose");
   const [active, setActive] = useState<Active | null>(() => (items[0] ? { id: items[0].id, field: (items[0].units_per_case ?? 1) > 1 ? "cases" : "loose" } : null));
@@ -61,8 +67,11 @@ export function PackagedCount({ onDone, say, onBack }: { onDone: () => void; say
   const write = (next: UnitCountDraft) => saveDraft(next);
   const set = (id: string, change: Partial<Typed>) => {
     const now = latest();
-    const before = now[id] ?? { id: randomUuid(), cases: "", loose: "", at: "" };
-    write({ ...now, [id]: { ...before, ...change, at: new Date().toISOString(), confirmed: false } });
+    // A row counted before is counted again: the figure not typed stays as it was.
+    const counted = sentToday?.[id];
+    const before = now[id] ?? { id: randomUuid(), cases: counted?.cases ?? "", loose: counted?.loose ?? "", at: "", kept: ["cases" as const, "loose" as const] };
+    const kept = before.kept?.filter((field) => change[field] === undefined);
+    write({ ...now, [id]: { ...before, ...change, kept, at: new Date().toISOString(), confirmed: false } });
   };
 
   // Figures of another day are dropped when the screen opens: they say nothing about the shelf now.
@@ -80,6 +89,9 @@ export function PackagedCount({ onDone, say, onBack }: { onDone: () => void; say
     if (counted.length === 0) return 0;
     await outbox.submit({ kind: "counts", payload: { context: "anytime", items: counted }, label: { title: "Contar envasados", detail: productsWord(counted.length) } });
     const sent = new Set(counted.map((c) => c.id));
+    const doneKey = draftKey(shop.id, closingDayAt(clock.now()), COUNTED_STEP);
+    const done = UnitCountDraftSchema.safeParse(getBrowserDrafts().get(doneKey));
+    getBrowserDrafts().set(doneKey, { ...(done.success ? done.data : {}), ...Object.fromEntries(Object.entries(going).filter(([, row]) => sent.has(row.id))) });
     const rest = Object.fromEntries(Object.entries(latest()).filter(([, row]) => !sent.has(row.id)));
     if (Object.keys(rest).length === 0) getBrowserDrafts().clear(key);
     else getBrowserDrafts().set(key, rest);
@@ -153,7 +165,9 @@ export function PackagedCount({ onDone, say, onBack }: { onDone: () => void; say
 
   const counted = items.filter((p) => rows[p.id] && unitTotal(rows[p.id], p.units_per_case ?? 1) !== null).length;
   const product = active ? items.find((p) => p.id === active.id) : undefined;
-  const value = active ? (rows[active.id]?.[active.field] ?? "") : "";
+  const shown = active ? (rows[active.id]?.[active.field] ?? "") : "";
+  // The pad types afresh over a figure that only stands there from before.
+  const value = active && typed[active.id] && !typed[active.id].kept?.includes(active.field) ? (typed[active.id][active.field] ?? "") : "";
   const asking = question === null ? undefined : items.find((p) => p.id === question);
 
   return (
@@ -173,7 +187,7 @@ export function PackagedCount({ onDone, say, onBack }: { onDone: () => void; say
         act={
           <ActColumn
             screen={asking ? "question" : "pad"}
-            figure={product && !asking ? { label: UNIT_FIELD_WORDS[active!.field], hint: product.name, value: value === "" ? "–" : padShown(value) } : undefined}
+            figure={product && !asking ? { label: UNIT_FIELD_WORDS[active!.field], hint: product.name, value: shown === "" ? "–" : padShown(shown) } : undefined}
             action={asking ? undefined : { label: "Listo", onPress: () => void listo() }}
           >
             {asking ? (
@@ -233,6 +247,7 @@ export function PackagedCount({ onDone, say, onBack }: { onDone: () => void; say
               <UnitCountRow
                 key={p.id}
                 product={p}
+                note={!typed[p.id] && sentToday?.[p.id] ? `Contado a las ${formatTimeMadrid(sentToday[p.id].at)}. Caja de ${formatInt(p.units_per_case ?? 1)}` : undefined}
                 cases={rows[p.id]?.cases ?? ""}
                 loose={rows[p.id]?.loose ?? ""}
                 total={rows[p.id] ? unitTotal(rows[p.id], p.units_per_case ?? 1) : null}

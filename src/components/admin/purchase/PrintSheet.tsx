@@ -42,6 +42,7 @@ export function PrintSheet({ view, rows, demo }: { view: PurchaseView; rows: rea
         <p>
           <strong className="font-bold">{total}</strong> para un día: {parts}. {counted}
         </p>
+        {buy.some((r) => r.deltaCrates !== null && r.deltaCrates !== 0) && <p>A la derecha, + y −: cajas de más o de menos que en tu pedido habitual.</p>}
         {head !== null && <p className="font-bold">{head}</p>}
         <p>
           {basisSentence(view, { withDate: true })}

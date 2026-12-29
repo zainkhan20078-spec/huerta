@@ -55,6 +55,6 @@ export function lineOfferText(units: number, unitPrice: number, offer: Offer | n
   if (offer === null || units < offer.units) return `a ${single}/ud`;
   const rest = units % offer.units;
   const grouped = units - rest;
-  const group = grouped === offer.units ? offerSign(offer) : `${formatInt(grouped)} a ${offerSign(offer)}`;
+  const group = grouped === offer.units ? offerSign(offer) : `${formatInt(grouped / offer.units)} × (${offerSign(offer)})`;
   return rest === 0 ? group : `${group} + ${formatInt(rest)} a ${single}`;
 }

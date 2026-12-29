@@ -17,11 +17,13 @@ const info = scaleInfo([{ day: back(2), scales: [{ total: 612.4 }] }]) as Closin
 const context = { info, day: info.days[1], actor: "staff" as const, current: true };
 
 describe("«Poner un ejemplo»", () => {
-  it("gives a total that holds the last day, so that the visitor is asked", () => {
+  it("gives an ordinary day of that shop, never two days in one", () => {
     const draft = scaleSalesStep!.demoDraft!(context) as ScaleDraft;
+    const cents = draft.scales[0].text.split("+").reduce((sum, part) => sum + Math.round(Number(part.replace(",", ".")) * 100), 0);
+    // 612,40 the last time it was typed.
+    expect(cents).toBe(56_953);
     const next = nextStep({ ...draft, confirmed: true }, info, MONDAY);
-    expect(next.kind === "ask" && next.ask.id).toBe("not_reset");
-    expect(next.kind === "ask" && next.ask.keys[0].label.replace(/\s/g, " ")).toBe("Sí: hoy son 569,53 €");
+    expect(next.kind === "ask" && next.ask.id).toBe("cleared");
   });
 
   it("counts a drawer that lacks 7,40", () => {

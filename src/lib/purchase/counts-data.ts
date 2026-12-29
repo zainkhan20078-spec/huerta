@@ -61,8 +61,8 @@ export async function loadOddLines(client: ServiceClient, read: AdviceInputs, ov
   const found = await Promise.all(
     evenings.map(async (evening) => {
       const theirs = (await loadOddCounts(client, evening, shops)).filter((c) => closings.some((x) => x.shop === c.shopId && x.evening === evening));
-      if (theirs.length === 0) return { odd: theirs, rows: [] };
-      return { odd: theirs, rows: readRows("stock_counts.odd", Rows, await client.from("stock_counts").select(COLUMNS).is("voided_at", null).eq("closing_day", evening)) };
+      if (theirs.length === 0) return { odd: [], rows: [] };
+      return { odd: theirs.map((c) => ({ ...c, day: evening })), rows: readRows("stock_counts.odd", Rows, await client.from("stock_counts").select(COLUMNS).is("voided_at", null).eq("closing_day", evening)) };
     }),
   );
   const odd = found.flatMap((f) => f.odd);
@@ -74,6 +74,8 @@ export async function loadOddLines(client: ServiceClient, read: AdviceInputs, ov
       shop: read.shops.find((s) => s.id === c.shopId)?.name ?? "",
       product: names.get(c.productId) ?? "",
       words: oddCountWords(c),
+      day: c.day,
+      productId: c.productId,
       ids: rows.filter((r) => r.shop_id === c.shopId && r.product_id === c.productId).map((r) => r.id),
     }))
     .sort((a, b) => a.shop.localeCompare(b.shop, "es") || a.product.localeCompare(b.product, "es"));
@@ -83,7 +85,10 @@ export async function loadOddLines(client: ServiceClient, read: AdviceInputs, ov
 export const oddSentence = (line: OddCountLine) => `${line.shop}, ${line.product}: ${line.words}`;
 
 export async function withCounts(client: ServiceClient, read: AdviceInputs, view: PurchaseView, overrides: readonly FeatureOverride[]): Promise<PurchaseView> {
-  const oddCounts = await loadOddLines(client, read, overrides);
+  const oddCounts = (await loadOddLines(client, read, overrides)).map((line) => {
+    const stock = view.rows.find((r) => r.id === line.productId)?.stockByShop[view.shops.findIndex((s) => s.name === line.shop)];
+    return stock === undefined || stock === null ? line : { ...line, now: stock };
+  });
   const estimates = view.rows.flatMap((r) => r.estimate?.counts.flatMap((c) => [c.first.id, c.last.id]) ?? []);
   return { ...view, ...(oddCounts.length > 0 && { oddCounts }), ...(estimates.length > 0 && { countIds: await idsWith(client, estimates) }) };
 }

@@ -413,6 +413,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
               onCheckout={() => void handleCheckout()}
               checkingOut={checkout.checkingOut}
               paidAmount={checkout.paidAmount}
+              paidMethod={checkout.paidMethod}
+              waste={spoilageActive}
               savedText={chargedText(queue, queue.online)}
               error={checkout.error}
               storageWarning={queue.storage === "memory"}

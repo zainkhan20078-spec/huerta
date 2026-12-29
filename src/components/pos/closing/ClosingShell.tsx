@@ -19,6 +19,7 @@ import { wasteLines } from "@/lib/closing/waste";
 import { closedAtText, longDay, missingHead, missingList, STEP_WORDS } from "@/lib/closing/words";
 import { useFeatures } from "@/lib/features/client";
 import { formatEur, formatInt } from "@/lib/money";
+import { COUNTED_STEP, UnitCountDraftSchema } from "@/lib/closing/unit-count";
 import { draftKey, getBrowserDrafts } from "@/lib/offline/drafts";
 import { soldByUnit } from "@/lib/pos/unit-stock";
 import { OutboxError, type Entry } from "@/lib/offline/outbox";
@@ -124,6 +125,9 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
   const open: Place = left ?? { on: today, day: today, part: null };
   // A list left open overnight goes on to the new day; an open step never changes its day.
   const place: Place = open.part === null && open.on !== today && backTo === undefined ? { on: today, day: today, part: null } : open;
+
+  const [countedToday] = useDraft(shop.id, today, COUNTED_STEP, UnitCountDraftSchema);
+  const unitGoods = products.filter(soldByUnit);
 
   const switchedOn = STEPS.map((s) => s.id).filter((id) => on(STEP_FEATURES[id]) || id === place.part);
   const step = STEPS.find((s) => s.id === place.part && switchedOn.includes(s.id)) ?? null;
@@ -329,7 +333,8 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
     };
     const draft = step ? drafts[STEPS.indexOf(step)] : null;
     // The public demo's way to fill the step: at the head of what is read, so that it takes no height from the pad.
-    const example = process.env.PUBLIC_DEMO === "1" && step?.demoDraft && draft === null && (
+    // Never over what is saved: the example would replace a total or a count somebody entered.
+    const example = process.env.PUBLIC_DEMO === "1" && step?.demoDraft && draft === null && evening.steps.find((s) => s.id === step.id)?.status === "todo" && (
       <div className="flex shrink-0 items-center gap-3">
         <Button onClick={() => saveDraft(step.demoDraft?.(context))}>Poner un ejemplo</Button>
         <InEnglish>Fill in an example.</InEnglish>
@@ -441,7 +446,7 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
       {prices}
       <StepFrame act={act}>
         {failure}
-        <ClosingList packagedGoods={products.some(soldByUnit)} thrown={{ lines: wasteLines(day.waste, entries), nameOf: (id) => products.find((p) => p.id === id)?.name ?? "Producto", actor }} day={day} evening={evening} current={current} lit={lit} onOpen={closed && !changing ? null : (id) => go(id)} onWaste={backTo === undefined ? onWaste : null} onMoney={backTo === undefined && onMoney ? () => onMoney(place.day) : null}>
+        <ClosingList packaged={unitGoods.length === 0 ? null : { total: unitGoods.length, counted: unitGoods.filter((p) => countedToday?.[p.id]).length }} thrown={{ lines: wasteLines(day.waste, entries), nameOf: (id) => products.find((p) => p.id === id)?.name ?? "Producto", actor }} day={day} evening={evening} current={current} lit={lit} onOpen={closed && !changing ? null : (id) => go(id)} onWaste={backTo === undefined ? onWaste : null} onMoney={backTo === undefined && onMoney ? () => onMoney(place.day) : null}>
           {backTo === undefined && (unfinished || !current) && (
             <SegmentedControl
               label="Día"
