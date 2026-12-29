@@ -28,6 +28,8 @@ export interface OutOfStockWindow {
   closed: ReadonlySet<string>;
   /** A shop's own closing days: not counted for that shop. */
   closedShop?: (shopId: number, day: string) => boolean;
+  /** The last day a shop's stock was restarted from zero ("Empezar de cero"); null = never. */
+  restartedOn?: (shopId: number) => string | null;
 }
 
 /** Product id -> number of days of the window on which some shop that sells it had none left. */
@@ -50,8 +52,14 @@ export function outOfStockDays(history: StockHistory, window: OutOfStockWindow, 
   for (const s of series.values()) {
     if (!s.sold) continue;
     let balance = s.opening;
+    const restart = window.restartedOn?.(s.shopId) ?? null;
+    /** Restarted, and nothing has arrived since: what is on the shelf is not known. */
+    let blind = false;
     for (let day = window.from; day <= window.countTo; day = addDays(day, 1)) {
       balance += s.net.get(day) ?? 0;
+      if (day === restart) blind = true;
+      if (balance > SOLD_OUT_MAX[unit]) blind = false;
+      if (blind) continue;
       if (day < window.countFrom || window.closed.has(day) || window.closedShop?.(s.shopId, day) || balance > SOLD_OUT_MAX[unit] || balance < -RECORD_SHORT[unit]) continue;
       const days = outDays.get(s.productId) ?? new Set<string>();
       days.add(day);

@@ -103,6 +103,14 @@ describe("days without stock", () => {
     expect(outOfStockDays(history({ days: [day(1, "2027-02-09", -1_000, 1_000)] }), window).get(P)).toBe(6);
   });
 
+  it("does not call the shelf empty from a restart until something arrives: the zero is the restart's", () => {
+    // Restarted on the 9th from below zero; 10 kg arrive on the 12th and are sold on the 13th.
+    const h = history({ opening: [{ shop_id: 1, product_id: P, grams: -3_000 }], days: [day(1, "2027-02-09", 3_000, 2_000), day(1, "2027-02-12", 10_000), day(1, "2027-02-13", -10_000, 10_000)] });
+    const restartedOn = (shop: number) => (shop === 1 ? "2027-02-09" : null);
+    // Only the 13th and 14th: it ran out after the delivery.
+    expect(outOfStockDays(h, { ...window, restartedOn }).get(P)).toBe(2);
+  });
+
   it("does not count a shop that never sold it, nor one that kept stock", () => {
     const h = history({
       opening: [{ shop_id: 2, product_id: P, grams: 0 }],
