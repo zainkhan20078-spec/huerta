@@ -111,7 +111,8 @@ never places an order.
 
 *Funciones* switches features on and off, several of them shop by shop: the till itself, each way of
 paying, the scale, offers, waste, the other shops' stock, transfers, the buying screen and advice,
-the day close, the nightly report, the messages and the invoice and crate scans. Switching off what
+the day close, the nightly report, the messages, the invoice and crate scans, the last cost and
+left-over crates, changing one price, and keeping the price on sale. Switching off what
 a till uses asks first and says what will stop. Nothing is deleted, and switching it back on brings
 everything back. The server refuses what is off, not only the screen, though a sale already made on
 a tablet is always accepted. The PIN, saving sales and the stock record cannot be switched off.
@@ -124,7 +125,7 @@ a tablet is always accepted. The PIN, saving sales and the stock record cannot b
     <td width="30%" valign="top"><img src="docs/screenshots/13-dashboard-phone.jpg" width="220" alt="The summary on a phone: two transfers to approve or reject and today's takings by shop"><br><sub>The same on a phone.</sub></td>
   </tr>
   <tr>
-    <td colspan="2" valign="top"><img src="docs/screenshots/09-unloading.jpg" width="600" alt="Descarga y precios: lines from a demo supplier invoice waiting to be published, with cost, crates, margin and price per kilo; Kumquat is marked Revisar"><br><sub><b>Deliveries and prices.</b> Scanned lines are checked, priced and then published to the three shops.</sub></td>
+    <td colspan="2" valign="top"><img src="docs/screenshots/09-unloading.jpg" width="600" alt="Descarga y precios: lines from a demo supplier invoice waiting to be published, with cost, crates, margin and price per kilo; the cost of kiwi is marked sube 18 % and its price stays 3,65 euros"><br><sub><b>Deliveries and prices.</b> Scanned lines are checked, priced and then published to the three shops.</sub></td>
   </tr>
 </table>
 
@@ -134,6 +135,17 @@ a tablet is always accepted. The PIN, saving sales and the stock record cannot b
   per shop, a *Revisar* flag when the AI's figures look wrong, a markup % (20 / 35 / 50 presets)
   linked both ways to the price per kilo, and an *OFERTA* switch. *Publicar en las 3 tiendas* sends
   prices and stock to every till; *Añadir a mano* covers produce without an invoice.
+- **IVA per product.** 4, 10 or 21 % with its recargo de equivalencia, in the cost, the margin and
+  every report. A new product that is not fruit or vegetables has no price until the owner says its
+  rate.
+- **Last cost.** A product on sale keeps its price, with the margin beside it. Where the cost has
+  moved, the line says by how much (*sube 18 %*) and what it was; the sum behind a price is one tap
+  away, and a price below cost says how much is lost a kilo.
+- **One price without a delivery.** *Cambiar un precio* sends a new price to the tills and touches
+  no stock. A delivery still waiting on another screen cannot overwrite it unseen: that line is not
+  published, and both prices are named.
+- **Crates left over.** Crates of earlier days that were never unloaded are listed until they are
+  unloaded or taken off the list, one by one or all together, without touching the stock.
 - **Messages.** With a Telegram or WhatsApp bot set up, transfer requests reach the owner there, to
   approve or reject, and so do the closing report at 21:30 and the buying advice at 04:30.
 - **PIN sign-in.** A 4-digit owner PIN opens the owner's screens; the shop PIN pairs a tablet to one
@@ -179,8 +191,8 @@ Shop-floor requirements in his brief, and where the code meets them:
 - Crates are matched to invoice lines by the brand printed on them as well as the produce (§S1, §S2;
   [matching.ts](src/lib/ai/matching.ts)).
 - Markup starts at 35 %, with 20 / 35 / 50 % presets, and turns red below 15 % (§S3;
-  [money.ts](src/lib/money.ts)). Markup and margin are computed on the supplier cost plus 4 % IVA and
-  0,5 % recargo de equivalencia; 10 % IVA products are not handled.
+  [money.ts](src/lib/money.ts)). Markup and margin are computed on the supplier cost plus each product's
+  IVA and recargo de equivalencia (4 + 0,5, 10 + 1,4 or 21 + 5,2 %).
 - Fridays and Saturdays count +30 %, Mondays and Tuesdays −15 %, and white grapes 3.5× for
   Nochevieja (§S5.3; [advisor.ts](src/lib/forecast/advisor.ts),
   [calendar migration](supabase/migrations/20261216000100_calendar.sql)).
@@ -270,7 +282,7 @@ The rules every change follows, the HTTP API and the auth model are in
    idempotent on that UUID, so a retry after a timeout cannot record the sale twice. It also never
    refuses a sale for lack of recorded stock, because an offline ticket must always be recorded.
    ([useCheckout.ts](src/hooks/useCheckout.ts), [sale-store.ts](src/lib/offline/sale-store.ts),
-   [record_sale](supabase/migrations/20261216000000_init.sql#L1227))
+   [record_sale](supabase/migrations/20261229000200_units_tax_prices.sql#L375))
 
 2. **Stock is an append-only ledger, and the database enforces it.** Stock is the sum of the ledger
    rows. Row triggers reject UPDATE and DELETE, a statement trigger rejects TRUNCATE, and those
@@ -288,13 +300,13 @@ The rules every change follows, the HTTP API and the auth model are in
    ledger insert only if its id is above that mark and has not been seen, and reloads the full
    snapshot every 30 s (every 8 s when Realtime is off).
    ([catalog.ts](src/lib/pos/catalog.ts), [live-catalog-store.ts](src/lib/pos/live-catalog-store.ts),
-   [inventory_snapshot](supabase/migrations/20261216000000_init.sql#L2077-L2093))
+   [inventory_snapshot](supabase/migrations/20261229000300_shop_days.sql#L628-L667))
 
 4. **Unloading never loses or invents a gram.** When a supplier line is unloaded across several
    shops, each unloading posts the difference of
    `floor(cumulative crates × total grams / crates bought)` before and after it. A fully unloaded
    line therefore posts exactly the invoiced weight.
-   ([apportioning in init.sql](supabase/migrations/20261216000000_init.sql#L973-L1023),
+   ([apportioning](supabase/migrations/20261229000200_units_tax_prices.sql#L301-L369),
    [DATABASE.md](docs/DATABASE.md))
 
 5. **AI output is checked, not trusted.** Gemini's structured JSON is parsed with Zod, then sanity
@@ -348,7 +360,7 @@ The end-to-end tests read as a day in the shops, for example:
    till's money helpers round half-up on integer sub-units, the same way as PostgreSQL's `round()`,
    and `record_sale` recomputes every line total on the server as `round(grams × €/kg / 1000, 2)`.
    ([parse.ts](src/lib/scale/parse.ts), [money.ts](src/lib/money.ts),
-   [record_sale](supabase/migrations/20261216000000_init.sql#L1227))
+   [record_sale](supabase/migrations/20261229000200_units_tax_prices.sql#L375))
 
 10. **A scale driver with no React in it, tested without a device.** It reads the Web Serial byte
     stream, splits it into frames and parses two text formats that weighing scales send; neither has
@@ -384,15 +396,15 @@ The end-to-end tests read as a day in the shops, for example:
 
 ## By the numbers
 
-Measured on 28 December 2026 on the development laptop (Windows).
+Measured on 29 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Unit, route and SQL tests (Vitest) | **1,805 tests in 138 files, all passed** |
-| SQL test suites among them, running the real migrations on in-process Postgres | 24 |
-| End-to-end tests (Playwright, local demo) | **29 tests in 12 files, plus 2 sign-in setup steps; all 31 passed** in Microsoft Edge |
+| Unit, route and SQL tests (Vitest) | **2,071 tests passed in 159 files; 13 lock tests in 1 more file skipped**, for want of a PostgreSQL server (CI has one) |
+| SQL test suites among them, running the real migrations on in-process Postgres | 34 |
+| End-to-end tests (Playwright, local demo) | **32 tests in 12 files, plus 2 sign-in setup steps; all 34 passed** in Microsoft Edge |
 | Public demo tests (Playwright) | **14 tests in 3 files; all passed** |
-| Database | 20 tables; row-level security on all 20, with 5 read policies and everything else denied; 73 SQL functions (32 public, 41 private helpers) |
+| Database | 29 tables; row-level security on all 29, with 5 read policies and everything else denied; 116 SQL functions (41 public, 75 private helpers) |
 | `any`, `@ts-ignore`, `@ts-expect-error` in `src/` | 0 |
 
 <details>
@@ -400,11 +412,11 @@ Measured on 28 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Application code | 32,242 non-blank lines of TypeScript in 350 files (215 `.ts`, 135 `.tsx`) |
-| Test code | 25,002 non-blank lines in 177 files, and 2,604 in 18 for the simulations in `tests/load/`, which are started by hand |
-| SQL | 4,299 non-blank lines: migrations 3,672, local demo seed 281, public demo 268, local stubs 78 |
+| Application code | 35,416 non-blank lines of TypeScript in 368 files (227 `.ts`, 141 `.tsx`) |
+| Test code | 28,487 non-blank lines in 203 files, and 2,604 in 18 for the simulations in `tests/load/`, which are started by hand |
+| SQL | 7,114 non-blank lines: migrations 6,454, local demo seed 286, public demo 296, local stubs 78 |
 | App routes | 9 pages and 14 API route handlers (one of them serves only the local demo) |
-| React component files | 110 |
+| React component files | 116 |
 | `eslint-disable` in `src/` | 4 lines, each on a `require()` that keeps the public demo out of a shop's build |
 
 File and line counts are over git-tracked files, from the repository root. "Non-blank" means not
@@ -413,7 +425,7 @@ empty and not only whitespace; comment lines are included.
 ```bash
 npm test                                               # Vitest tests and files
 git ls-files 'tests/sql/*.test.ts' | wc -l             # SQL suites
-npm run test:e2e                                       # local demo, 31 with the setup steps (needs .env.local)
+npm run test:e2e                                       # local demo, 34 with the setup steps (needs .env.local)
 PUBLIC_DEMO=1 npm run build && npm run test:demo       # public demo (no .env.local)
 git ls-files 'src/*.ts' 'src/*.tsx' | xargs cat | grep -cv '^[[:space:]]*$'
 git ls-files 'tests/*' 'e2e/*' ':!tests/load' | xargs cat | grep -cv '^[[:space:]]*$'   # and tests/load
@@ -435,21 +447,25 @@ git grep -n 'eslint-disable' -- src
 The [public demo](https://huerta-demo.vercel.app) is online. Huerta itself is **not in use in the shops yet**: it is
 being prepared to run in the owner's three shops in Zaragoza.
 
-**Verified so far** (on 28 December 2026, on the development laptop where nothing else is said)
+**Verified so far** (on 29 December 2026, on the development laptop where nothing else is said)
 
-- The Vitest suite passes: 1,805 tests in 138 files, including the 24 SQL
-  suites that run the real migrations on in-process Postgres.
-- The Playwright suite passes against the local demo backend: 29 end-to-end tests plus 2 sign-in
-  setup steps, in Microsoft Edge.
+- The Vitest suite passes: 2,071 tests in 159 files, including the SQL suites that run the real
+  migrations on in-process Postgres. The 13 lock tests in `tests/pg/` need a PostgreSQL server and
+  were skipped here; CI runs them.
+- The Playwright suite passes against the local demo backend: 32 end-to-end tests plus 2 sign-in
+  setup steps, in Microsoft Edge. One of them changes a price in a second tab while a delivery
+  waits in the first: publishing leaves that line, and the new price stands.
 - The public demo's 14 Playwright tests pass on its production build.
-- The simulations in `tests/load/`: a day of the three shops agrees with an independent record in all 35
-  comparisons, and every screen of the public demo can be drawn on 22 kinds of day, such as the day
-  before a closed one.
-- The public demo runs on Vercel. A sale, the day close and the buying list were tried there, with no
-  error in the browser's console.
 - `npm run check`, the CI quality gate, passes with no environment file.
-- The pictures and the walkthrough on this page were made from the public demo built in production
-  mode.
+- The pictures on this page were made from the public demo built in production mode. Only the one of
+  *Descarga y precios* was taken again for this release.
+
+**Verified on the previous version only** (28 December 2026), not run again since
+
+- The simulations in `tests/load/`: a day of the three shops agreed with an independent record in
+  all 35 comparisons, and every screen of the public demo could be drawn on 22 kinds of day.
+- The public demo on Vercel: a sale, the day close and the buying list, with no error in the
+  browser's console.
 
 **On GitHub:** GitHub Actions runs both workflows ([ci.yml](.github/workflows/ci.yml),
 [e2e.yml](.github/workflows/e2e.yml)) on every push to `main` and on every pull request; the CI and
