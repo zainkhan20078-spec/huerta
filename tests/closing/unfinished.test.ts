@@ -12,9 +12,9 @@ const before = (more: Partial<ClosingInfo> = {}, saturday: object = {}): Closing
   const i = info({ ...known, ...more });
   return { ...i, days: [{ ...i.days[0], state: "missing", float: { amount: 100, day: "2026-12-24", after_cash: 0, counted_before: true }, ...saturday }, i.days[1]] };
 };
-const left = (i: ClosingInfo, own: Entry[] = [], today = DAY) => {
+const left = (i: ClosingInfo, own: Entry[] = [], today = DAY, charged = 0) => {
   const day = mergedDay(i, SATURDAY, own);
-  return unfinishedSteps(i, day, eveningOf(day, { steps: CLOSING_STEPS, actor: "staff", current: false, tillOn: false, entries: own }), today);
+  return unfinishedSteps(i, day, eveningOf(day, { steps: CLOSING_STEPS, actor: "staff", current: false, tillOn: false, entries: own }), today, { day: mergedDay(i, DAY, own), charged });
 };
 const on = { day: SATURDAY };
 
@@ -40,6 +40,17 @@ describe("an evening nobody finished", () => {
   it("with opening days not set, only if something was recorded that day", () => {
     expect(left(before({ opening_days_set: false }))).toEqual([]);
     expect(left(before({ opening_days_set: false }, { tickets: { count: 0, total: 0, bizum: 0 }, movements: [{ id: LIST[0], direction: "out", reason: "supplier", amount: 5, occurred_at: "2026-12-26T12:00:00Z", cancels: null }] }))).toEqual(["scale_sales", "cash_count"]);
+  });
+
+  it("reminds only of what can still be done: yesterday's money cannot be counted once today's has moved", () => {
+    const monday = (more: object) => ({ ...before(), days: [before().days[0], { ...before().days[1], ...more }] }) as ClosingInfo;
+    expect(left(before(), [], DAY, 1)).toEqual(["scale_sales"]);
+    expect(left(monday({ tickets: { count: 2, total: 9, bizum: 0 } }))).toEqual(["scale_sales"]);
+    expect(left(monday({ movements: [{ id: LIST[0], direction: "out", reason: "supplier", amount: 5, occurred_at: "2026-12-28T09:00:00Z", cancels: null }] }))).toEqual(["scale_sales"]);
+    // Counted this morning, on the tablet and not yet sent.
+    expect(left(before(), [drawer(9, 200)])).toEqual(["scale_sales"]);
+    // A total already typed today: what Saturday's paper said is in it.
+    expect(left(before(), [total(9, 100)])).toEqual(["cash_count"]);
   });
 
   it("names no step the shop had never done: the switch may be a day old", () => {

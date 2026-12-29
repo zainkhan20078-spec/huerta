@@ -30,7 +30,7 @@ import type { AnyClosingStep, ClosingPart, PartProps, StepContext, StepEntry } f
 import { ClosingList } from "./ClosingList";
 import { ActColumn, AmountRow, RowGroup, StepFrame, FrameContext, type FrameAction, type FrameKey } from "./frame";
 import { PACKAGED_ROW, STEP_FEATURES, STEPS, WASTE_ROW } from "./steps";
-import { leftOver } from "./UnfinishedLine";
+import { chargedToday, leftOver } from "./UnfinishedLine";
 
 /** Where the closing opens. */
 export interface ClosingStart {
@@ -94,7 +94,7 @@ const rowOf = (part: ClosingPart | null) => (part === "waste" ? WASTE_ROW : part
  * reload, a restart and midnight.
  */
 export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, onLeave, backTo, onWaste, onMoney, onStay, onBusy }: ClosingShellProps) {
-  const { shop, clock, closing: info, outbox, sales, settle, products } = useTill();
+  const { shop, clock, closing: info, outbox, sales, settle, products, chargedSince } = useTill();
   const on = useFeatures();
   const leaveTo = useLeaveTill(onStay);
   useClockTick();
@@ -421,7 +421,7 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
     );
   }
 
-  const unfinished = backTo === undefined && leftOver(info, entries, today, clock.wrongBy(), switchedOn, tillOn).length > 0;
+  const unfinished = backTo === undefined && leftOver(info, entries, today, clock.wrongBy(), switchedOn, tillOn, chargedToday(chargedSince, today)).length > 0;
   return (
     <>
       {header(current || closed ? "Cerrar tienda" : `Terminar el ${shortDay(place.day)}`, where, status)}
