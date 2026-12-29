@@ -38,7 +38,25 @@ describe("old prices in Cierre", () => {
 
   it("goods by unit, with the offer of that price", () => {
     const d = scale({ grams: null, units: 3, amount: 4.3, list_amount: 4, difference: 0.3, old_prices: [{ price: 1.5, offer_units: 2, offer_price: 2.8, amount: 4.3 }] });
-    expect(items([d])[0].reason).toBe("Se vendió al precio de antes, 1,50 € la unidad (2 por 2,80): 3 unidades por 4,30 €. Al publicado serían 4,00 €.");
+    expect(items([d])[0].reason).toBe("Se vendió al precio de antes, 1,50 € la unidad con la oferta 2 por 2,80: 3 unidades por 4,30 €. Al publicado serían 4,00 €.");
+  });
+
+  it("the same price with and without its offer: the sentence says which", () => {
+    const old = [
+      { price: 1.5, offer_units: 2, offer_price: 2.8, amount: 4.3 },
+      { price: 1.5, offer_units: null, offer_price: null, amount: 4.5 },
+    ];
+    const units = { grams: null, units: 3, list_amount: 4, old_prices: old };
+    expect(items([scale({ ...units, amount: 4.3, difference: 0.3 })])[0].reason).toContain("1,50 € la unidad con la oferta 2 por 2,80:");
+    expect(items([scale({ ...units, amount: 4.5, difference: 0.5 })])[0].reason).toContain("1,50 € la unidad sin oferta:");
+  });
+
+  it("where the offer changes nothing in the money, it is not named", () => {
+    const old = [
+      { price: 1.5, offer_units: 2, offer_price: 2.8, amount: 1.5 },
+      { price: 1.5, offer_units: null, offer_price: null, amount: 1.5 },
+    ];
+    expect(items([scale({ grams: null, units: 1, amount: 1.5, list_amount: 1.35, difference: 0.15, old_prices: old })])[0].reason).toContain("1,50 € la unidad: 1 unidad por 1,50 €.");
   });
 
   it("of several before, the one that fits best; lines of the till and the switch off say nothing here", () => {

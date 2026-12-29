@@ -60,7 +60,10 @@ export function scaleLineReason({ grams, units, amount, list_amount, old_prices 
   const part = before.find((o) => (toCents(o.amount) - cents) * (list - cents) < 0);
   const old = whole ?? part;
   if (!old) return `${what}. Al precio publicado serían ${money(list)}.`;
-  const offer = old.offer_units !== null && old.offer_price !== null ? ` (${old.offer_units} por ${eur(toCents(old.offer_price))})` : "";
+  // The same price is listed with and without its offer, where the offers switch changed. Goods by unit say which,
+  // unless both come to the same money.
+  const twin = before.some((o) => o !== old && o.price === old.price && toCents(o.amount) === toCents(old.amount));
+  const offer = units === null || twin ? "" : old.offer_units !== null && old.offer_price !== null ? ` con la oferta ${old.offer_units} por ${eur(toCents(old.offer_price))}` : " sin oferta";
   const price = `${eur(toCents(old.price))}\u00a0€${units === null ? "/kg" : " la unidad"}${offer}`;
   return `${whole ? "Se vendió" : "Una parte pudo venderse"} al precio de antes, ${price}: ${what}. Al publicado serían ${money(list)}.`;
 }

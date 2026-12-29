@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ScaleSalesPayloadSchema } from "@/lib/closing/events";
+import { knowsProducts } from "@/lib/closing/questions";
 import {
   checkScale,
   draftOf,
@@ -126,6 +127,13 @@ describe("what is sent", () => {
     expect(payload).toMatchObject({ day_from: "2026-12-28", replaces: booked.id, answers: { much_higher: "yes" } });
     expect(payload.scales).toEqual([{ scale_no: 1, printed_total: 32, was_reset: true, deducts: false, products: check.products }]);
     expect(payload.answers).not.toHaveProperty("nonsense");
+  });
+
+  it("more than a tenth on codes nobody knows: the day stays a total", () => {
+    const unknown = checkScale(sheet([row("12", TOMATO.id, "10,000", "20,00"), row("57", "-", "4", "12")]), 32, byId);
+    expect([unknown.outsideCents, knowsProducts(payloadOf(booked, new Map([[1, unknown.products!]]), {}))]).toEqual([1200, false]);
+    const known = checkScale(sheet(TWO()), 32, byId);
+    expect(knowsProducts(payloadOf(booked, new Map([[1, known.products!]]), {}))).toBe(true);
   });
 
   it("keeps an unused scale, and leaves a scale without lines without products", () => {
