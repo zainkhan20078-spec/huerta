@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ago, approveTransfer, broken, call, count, delivery, forgetRestarts, lockShops, move, parts, poll, product, publish, requestTransfer, restart, sale, stock, story, voidCount, voidWaste, waste } from "./actors";
+import { ago, approveTransfer, bookTotal, broken, call, cleanShops, count, daysAgo, delivery, entry, lockShops, move, notOpened, parts, poll, product, publish, requestTransfer, restart, sale, stock, story, till, voidCounts, voidTotal, voidWaste, waste } from "./actors";
 import { createServerDb, serverAvailable, type Session, type TestServer } from "./server";
 
 /**
@@ -29,7 +29,7 @@ describe.skipIf(!available)("several connections at once", () => {
   afterAll(() => server?.drop());
 
   beforeEach(async () => {
-    await forgetRestarts(db);
+    await cleanShops(db);
     tomato = await product(db, `Tomate ${randomUUID()}`);
     await publish(db, [await delivery(db, tomato, [1, 1, 1, 1, 1])]);
     expect(await stock(db, 1, tomato)).toBe(50_000);
@@ -203,6 +203,71 @@ describe.skipIf(!available)("several connections at once", () => {
     });
   });
 
+  describe("two entries about the same thing at the same moment", () => {
+    const [EVENING, BEFORE] = [daysAgo(1), daysAgo(2)];
+    /** The code an entry was refused with. */
+    const refused = (sent: Promise<unknown>) => sent.then(() => "stored", (err: { message: string }) => err.message);
+    const takings = async (day: string) => (await db.query<{ r: number | null }>("select scale_amount::float8 as r from private.shop_days($1::date, $1::date) where shop_id = 3", [day])).rows[0].r;
+    /** The second is sent while the first is stored and not committed yet. */
+    async function overlap<A, B>(first: (s: Session) => Promise<A>, second: (s: Session) => Promise<B>): Promise<[A, B]> {
+      await a.begin();
+      const one = await first(a);
+      const two = second(b);
+      await b.waits();
+      await a.commit();
+      return [one, await two];
+    }
+
+    it("two totals of one evening: the second is asked whether it replaces the first", async () => {
+      expect((await overlap((s) => bookTotal(s, 3, EVENING, 600), (s) => refused(bookTotal(s, 3, EVENING, 700))))[1]).toBe("ANSWER_NEEDED");
+      expect(await takings(EVENING)).toBe(600);
+    });
+
+    it("a total put right while the next evening takes it off: that one takes the new one, or the correction is refused", async () => {
+      const { event_id: first } = await bookTotal(db, 3, BEFORE, 100, { cleared: false });
+      const [corrected] = await overlap((s) => bookTotal(s, 3, BEFORE, 150, { cleared: false, replaces: first }), (s) => bookTotal(s, 3, EVENING, 400, { deducts: true }));
+      expect([await takings(BEFORE), await takings(EVENING)]).toEqual([150, 250]);
+      await voidTotal(db, (await db.query<{ id: string }>("select id from public.scale_bookings where replaced_at is null and day_to = $1", [EVENING])).rows[0].id);
+      const both = await overlap((s) => bookTotal(s, 3, EVENING, 400, { deducts: true }), (s) => refused(bookTotal(s, 3, BEFORE, 450, { cleared: false, replaces: corrected.event_id })));
+      expect([both[1], await takings(BEFORE), await takings(EVENING)]).toEqual(["SCALE_TOTAL_IN_USE", 150, 250]);
+    });
+
+    it("a total and «no abrió» for the same day shut each other out, whichever comes first", async () => {
+      expect((await overlap((s) => bookTotal(s, 3, EVENING, 600), (s) => refused(notOpened(s, 3, EVENING))))[1]).toBe("DAY_HAS_TICKETS");
+      await overlap((s) => notOpened(s, 3, BEFORE), (s) => bookTotal(s, 3, BEFORE, 500));
+      expect((await db.query("select day from public.shop_closed_days where shop_id = 3")).rows).toEqual([]);
+    });
+
+    it("one movement of the drawer taken back twice is taken back once", async () => {
+      const { event_id: cancels } = await entry(db, "cash_movement", 3, EVENING, { direction: "out", reason: "supplier", amount: 60 });
+      const back = (s: Session) => entry(s, "cash_movement", 3, EVENING, { cancels });
+      expect((await overlap(back, back)).map((r) => r.result.cash_out)).toEqual([0, 0]);
+      expect((await db.query<{ n: number }>("select count(*)::int as n from public.cash_movements where cancels is not null")).rows[0].n).toBe(1);
+    });
+
+    it("«Terminar» on two tablets: only one of them closed the shop", async () => {
+      const finish = (s: Session) => entry(s, "day_finish", 3, EVENING, {});
+      expect((await overlap(finish, finish)).map((r) => r.result.first)).toEqual([true, false]);
+    });
+  });
+
+  it("counts of two shops taken back while goods move between them do not deadlock", async () => {
+    await publish(db, [await delivery(db, tomato, [2])]);
+    const counts = [randomUUID(), randomUUID()];
+    await count(db, 1, tomato, 20_000, ago(5), counts[0]);
+    await count(db, 2, tomato, 4_000, ago(5), counts[1]);
+    const back = await requestTransfer(db, 2, 1, tomato);
+    await c.begin();
+    await lockShops(c, [1]);
+    const first = voidCounts(a, [counts[1], counts[0]]);
+    await a.waits();
+    const second = approveTransfer(b, back);
+    await b.waits();
+    await c.commit();
+    await Promise.all([first, second]);
+    expect([await stock(db, 1, tomato), await stock(db, 2, tomato)]).toEqual([60_000, 0]);
+  });
+
   it("the ledger refuses any other isolation level: after waiting it would read an old picture", async () => {
     expect((await db.query<{ level: string }>("select current_setting('default_transaction_isolation') as level")).rows[0].level).toBe("read committed");
     await a.query("begin isolation level repeatable read");
@@ -214,7 +279,13 @@ describe.skipIf(!available)("several connections at once", () => {
     for (const p of products) await publish(db, [await delivery(db, p, [1, 2, 3, 1, 2, 3])]);
     const wasted: string[] = [];
     const counted: string[] = [];
+    const booked: string[] = [];
     const failures: string[] = [];
+    /** What a total or a mark may be answered with when others write the same evenings. Anything else is a failure. */
+    const settled = (sent: Promise<unknown>) =>
+      sent.catch((err: { message: string }) => {
+        if (!["ANSWER_NEEDED", "SCALE_TOTAL_IN_USE", "SCALE_TOTAL_NOT_FOUND", "DAY_HAS_TICKETS", "INVALID_PAYLOAD"].includes(err.message)) throw err;
+      });
     const saleTimes: number[] = [];
     const any = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
 
@@ -224,21 +295,35 @@ describe.skipIf(!available)("several connections at once", () => {
         const id = randomUUID();
         try {
           const op = Math.random();
-          if (op < 0.4) {
+          if (op < 0.36) {
             const start = performance.now();
             await sale(session, shop, p, grams, at);
             saleTimes.push(performance.now() - start);
-          } else if (op < 0.5) {
+          } else if (op < 0.4) {
             await waste(session, shop, p, grams, at, id);
             wasted.push(id);
-          } else if (op < 0.55 && wasted.length > 0) await voidWaste(session, any(wasted));
-          else if (op < 0.7) {
+          } else if (op < 0.45) {
+            await entry(session, "waste", shop, daysAgo(0), { product_id: p, grams, entry: "typed" }, "staff", id);
+            wasted.push(id);
+          } else if (op < 0.49 && wasted.length > 0) await voidWaste(session, any(wasted));
+          else if (op < 0.55) {
             await count(session, shop, p, grams * 4, at, id);
             counted.push(id);
-          } else if (op < 0.75 && counted.length > 0) await voidCount(session, any(counted));
-          else if (op < 0.82) await publish(session, [await delivery(session, p, any([[1, 2], [2, 1], [3, 1], [2, 3, 1]]))]);
-          else if (op < 0.89) await approveTransfer(session, await requestTransfer(session, shop, (shop % 3) + 1, p));
-          else if (op < 0.91) await restart(session, shop);
+          } else if (op < 0.61) {
+            await entry(session, "counts", shop, daysAgo(0), { context: "closing", list: products, items: [{ id, product_id: p, counted_at: ago(0), grams: grams * 4 }] }, "staff");
+            counted.push(id);
+          } else if (op < 0.65 && counted.length > 0) await voidCounts(session, [any(counted), any(counted)]);
+          else if (op < 0.71) await publish(session, [await delivery(session, p, any([[1, 2], [2, 1], [3, 1], [2, 3, 1]]))]);
+          else if (op < 0.77) await approveTransfer(session, await requestTransfer(session, shop, (shop % 3) + 1, p));
+          else if (op < 0.79) await restart(session, shop);
+          else if (op < 0.85) {
+            const day = daysAgo(2 + Math.floor(Math.random() * 4));
+            await settled(bookTotal(session, shop, day, grams, { cleared: any([true, false]), deducts: any([true, false]) }).then((r) => booked.push(r.event_id)));
+          } else if (op < 0.87 && booked.length > 0) await settled(voidTotal(session, any(booked)));
+          else if (op < 0.88) await settled(notOpened(session, shop, daysAgo(2 + Math.floor(Math.random() * 4))));
+          else if (op < 0.9) await entry(session, "cash_movement", shop, daysAgo(0), { direction: "out", reason: "supplier", amount: 5 }, "staff");
+          else if (op < 0.92) await entry(session, "day_finish", shop, daysAgo(0), {}, "staff");
+          else if (op < 0.97) await till(session, shop);
           else await poll(session);
         } catch (err) {
           failures.push(err instanceof Error ? err.message : String(err));

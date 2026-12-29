@@ -39,6 +39,7 @@ create table if not exists public.cash_counts (
   float_left numeric(10, 2),
   unsent_sales integer not null default 0,
   shown jsonb,
+  voided_at timestamptz,
   constraint cash_counts_amounts check (
     counted >= 0 and coalesce(opening_float >= 0, true) and coalesce(card_total >= 0, true) and coalesce(bizum_total >= 0, true)
     and coalesce(typed_takings >= 0, true) and coalesce(float_left >= 0, true))
@@ -46,7 +47,7 @@ create table if not exists public.cash_counts (
 comment on table public.cash_counts is
   'Every version of a drawer''s count; the one made last stands, all are kept. counted_at: when the money was counted, which '
   'decides what sales are in it; made_at: when this version was made (Bizum added the next morning is a new version of the same '
-  'count). A null amount means "No lo sé" and gives no verdict. shown = the sum the person saw then.';
+  'count). A null amount means "No lo sé" and gives no verdict. shown = the sum the person saw then. voided_at: the owner took it back.';
 create index if not exists cash_counts_shop_day_idx on public.cash_counts (shop_id, day, made_at desc, seq desc);
 
 create or replace function private.standing_cash_count(p_shop_id smallint, p_day date)
@@ -56,20 +57,40 @@ stable
 security definer
 set search_path = ''
 as $$
-  select k from public.cash_counts k where k.shop_id = p_shop_id and k.day = p_day order by k.made_at desc, k.seq desc limit 1
+  select k from public.cash_counts k where k.shop_id = p_shop_id and k.day = p_day and k.voided_at is null order by k.made_at desc, k.seq desc limit 1
 $$;
 
--- The day whose count left the change that is in the drawer: the last opening day, or a later day off on which somebody
--- counted it all the same.
-create or replace function private.drawer_day_before(p_shop_id smallint, p_day date)
-returns date
+-- What was put in or taken out on some days and not taken back.
+create or replace function private.standing_cash_movements(p_shop_id smallint, p_from date, p_to date)
+returns setof public.cash_movements
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select greatest(private.previous_business_day(p_shop_id, p_day),
-                  (select max(k.day) from public.cash_counts k where k.shop_id = p_shop_id and k.day < p_day))
+  select m.* from public.cash_movements m
+   where m.shop_id = p_shop_id and m.day between p_from and p_to and m.cancels is null
+     and not exists (select 1 from public.cash_movements x where x.cancels = m.id)
+$$;
+
+-- The day whose count left the change that is in the drawer: the last one on which the shop opened, however long it has been
+-- closed since, or a later day off on which somebody counted it all the same.
+create or replace function private.drawer_day_before(p_shop_id smallint, p_day date)
+returns date
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_counted date := (select max(k.day) from public.cash_counts k where k.shop_id = p_shop_id and k.day < p_day and k.voided_at is null);
+  v_day date := p_day - 1;
+begin
+  while v_day > coalesce(v_counted, p_day - 14) and not private.opened_on(p_shop_id, v_day) loop
+    v_day := v_day - 1;
+  end loop;
+  return v_day;
+end;
 $$;
 
 -- The one place the cash is worked out: the tablet, the evening screen, the message and the month list read this.
@@ -99,22 +120,20 @@ declare
   v_unsent integer;
 begin
   c := private.standing_cash_count(p_shop_id, p_day);
-  select count(*) into v_versions from public.cash_counts k where k.shop_id = p_shop_id and k.day = p_day;
+  select count(*) into v_versions from public.cash_counts k where k.shop_id = p_shop_id and k.day = p_day and k.voided_at is null;
   select coalesce(sum(m.amount) filter (where m.direction = 'in'), 0), coalesce(sum(m.amount) filter (where m.direction = 'out'), 0)
     into v_in, v_out
-    from public.cash_movements m
-   where m.shop_id = p_shop_id and m.day = p_day and m.cancels is null
-     and not exists (select 1 from public.cash_movements x where x.cancels = m.id);
+    from private.standing_cash_movements(p_shop_id, p_day, p_day) m;
   if c.id is null then
     return jsonb_build_object('status', 'none', 'cash_in', v_in, 'cash_out', v_out);
   end if;
 
-  select d.ticket_amount, d.scale_amount, d.booking_id, d.covers_from, d.covers_to into v_day from private.shop_days(p_day, p_day) d where d.shop_id = p_shop_id;
+  select d.ticket_amount, d.scale_amount, d.booking_id, d.covers_from, d.covers_to, d.part_day into v_day from private.shop_days(p_day, p_day) d where d.shop_id = p_shop_id;
   select count(*) filter (where s.created_at > c.counted_at)::integer as count,
          coalesce(sum(s.total_amount) filter (where s.created_at > c.counted_at), 0) as total,
          coalesce(sum(s.total_amount) filter (where s.created_at > c.counted_at and s.payment_method = 'cash'), 0) as cash,
-         -- What the tablet still had to send then, and has sent since.
-         count(*) filter (where s.created_at <= c.counted_at and s.received_at > c.received_at)::integer as arrived
+         -- What the tablet still had to send when it sent the count, and has sent since: also sales made after counting.
+         count(*) filter (where s.created_at <= c.received_at and s.received_at > c.received_at)::integer as arrived
     into v_after
     from public.sales s
    where s.shop_id = p_shop_id
@@ -122,6 +141,8 @@ begin
   v_unsent := greatest(c.unsent_sales - v_after.arrived, 0);
   if v_day.booking_id is not null and v_day.covers_from <> v_day.covers_to then
     v_missing := v_missing || 'takings_of_one_day'::text; -- two days in one total
+  elsif v_day.part_day and v_day.booking_id is null then
+    v_missing := v_missing || 'takings'::text; -- the till was off for hours, and nobody has typed what the scale took
   elsif v_day.ticket_amount is not null or v_day.booking_id is not null then
     v_takings := coalesce(v_day.ticket_amount, 0) - v_after.total + coalesce(v_day.scale_amount, 0);
     if v_day.booking_id is not null and v_day.scale_amount is null then
@@ -140,7 +161,7 @@ begin
   if c.bizum_total is null then v_missing := v_missing || 'bizum'::text; end if;
   if v_unsent > 0 then v_missing := v_missing || 'unsent_sales'::text; end if;
   -- A night nobody counted: its cash may still be in the drawer. The very first count is exempt.
-  if exists (select 1 from public.cash_counts k where k.shop_id = p_shop_id and k.day < p_day) then
+  if exists (select 1 from public.cash_counts k where k.shop_id = p_shop_id and k.day < p_day and k.voided_at is null) then
     v_previous := private.drawer_day_before(p_shop_id, p_day);
     if (private.standing_cash_count(p_shop_id, v_previous)).float_left is null then
       v_missing := v_missing || 'previous_count'::text;
@@ -192,12 +213,10 @@ begin
              'day', g.day::date,
              'opening', private.opening_on(p_shop_id, g.day::date),
              'closed', private.shop_closed_on(p_shop_id, g.day::date),
-             'withdrawn', (select coalesce(sum(m.amount), 0) from public.cash_movements m
-                            where m.shop_id = p_shop_id and m.day = g.day::date and m.reason = 'withdrawal' and m.cancels is null
-                              and not exists (select 1 from public.cash_movements x where x.cancels = m.id)),
+             'withdrawn', (select coalesce(sum(m.amount), 0) from private.standing_cash_movements(p_shop_id, g.day::date, g.day::date) m where m.reason = 'withdrawal'),
              'counts', (select coalesce(jsonb_agg(jsonb_build_object(
                                  'count_id', k.id, 'counted_at', k.counted_at, 'made_at', k.made_at, 'opening_float', k.opening_float, 'card_total', k.card_total,
-                                 'bizum_total', k.bizum_total, 'typed_takings', k.typed_takings, 'counted', k.counted, 'float_left', k.float_left, 'shown', k.shown)
+                                 'bizum_total', k.bizum_total, 'typed_takings', k.typed_takings, 'counted', k.counted, 'float_left', k.float_left, 'shown', k.shown, 'voided_at', k.voided_at)
                                  order by k.made_at, k.seq), '[]'::jsonb)
                           from public.cash_counts k where k.shop_id = p_shop_id and k.day = g.day::date),
              'movements', private.cash_movements_of(p_shop_id, g.day::date)) order by g.day), '[]'::jsonb)
@@ -228,12 +247,15 @@ volatile
 security definer
 set search_path = ''
 as $$
+declare
+  -- Not later than the entry itself: a version made the next day still counts what was in the drawer that evening.
+  v_counted_at timestamptz := least(private.jsonb_text(p_event.payload -> 'counted_at', 'counted_at', 40, true)::timestamptz + p_event.clock_offset, p_event.occurred_at);
 begin
+  if v_counted_at < p_event.day::timestamp at time zone 'Europe/Madrid' then
+    raise exception 'ENTRY_DAY_NOT_ALLOWED' using detail = format('Caja del %s, contada el %s', p_event.day, private.madrid_day(v_counted_at)), errcode = 'P0001';
+  end if;
   insert into public.cash_counts (id, shop_id, day, counted_at, made_at, received_at, opening_float, card_total, bizum_total, typed_takings, counted, float_left, unsent_sales, shown)
-  values (p_event.event_id, p_event.shop_id, p_event.day,
-          -- Not later than the entry itself: a version made the next day still counts what was in the drawer that evening.
-          least(private.jsonb_text(p_event.payload -> 'counted_at', 'counted_at', 40, true)::timestamptz + p_event.clock_offset, p_event.occurred_at),
-          p_event.occurred_at, p_event.received_at,
+  values (p_event.event_id, p_event.shop_id, p_event.day, v_counted_at, p_event.occurred_at, p_event.received_at,
           private.jsonb_answered_amount(p_event.payload, 'opening_float'),
           private.jsonb_answered_amount(p_event.payload, 'card_total'),
           private.jsonb_answered_amount(p_event.payload, 'bizum_total'),
@@ -260,6 +282,10 @@ begin
     if not found or v_old.cancels is not null then
       raise exception 'CASH_MOVEMENT_NOT_FOUND' using detail = p_event.payload ->> 'cancels', errcode = 'P0001';
     end if;
+    -- The day that changes is the movement's, whatever day the entry names.
+    if v_old.day < private.first_day_of(p_event) then
+      raise exception 'ENTRY_DAY_NOT_ALLOWED' using detail = format('El apunte es del %s', v_old.day), errcode = 'P0001';
+    end if;
     insert into public.cash_movements (id, shop_id, day, direction, reason, amount, occurred_at, cancels)
     values (p_event.event_id, v_old.shop_id, v_old.day, v_old.direction, v_old.reason, v_old.amount, p_event.occurred_at, v_old.id)
     on conflict (cancels) where cancels is not null do nothing;
@@ -272,6 +298,32 @@ begin
   return private.cash_result(p_event.shop_id, p_event.day);
 end;
 $$;
+
+-- The owner takes a drawer's count back, as when it was saved on the wrong day: that version and those made before it, or an
+-- older one would stand again. Nothing is deleted, and the change of the next day no longer comes from it.
+create or replace function public.void_cash_count(p_count_id uuid)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_count public.cash_counts;
+begin
+  select k.* into v_count from public.cash_counts k where k.id = p_count_id for update;
+  if not found then
+    raise exception 'CASH_COUNT_NOT_FOUND' using detail = format('No existe el recuento %s', p_count_id), errcode = 'P0001';
+  end if;
+  update public.cash_counts k set voided_at = now()
+   where k.shop_id = v_count.shop_id and k.day = v_count.day and k.voided_at is null and (k.made_at, k.seq) <= (v_count.made_at, v_count.seq);
+  return jsonb_build_object('count_id', p_count_id, 'already_voided', v_count.voided_at is not null);
+end;
+$$;
+
+comment on function public.void_cash_count(uuid) is
+  'Takes the count of a drawer back, with the versions made before it. Returns {count_id, already_voided}. For the owner. '
+  'Errors: CASH_COUNT_NOT_FOUND.';
 
 do $$
 declare
@@ -286,4 +338,6 @@ end;
 $$;
 revoke all on all functions in schema private from public;
 revoke all on function public.cash_days(smallint, date, date) from public, anon, authenticated;
+revoke all on function public.void_cash_count(uuid) from public, anon, authenticated;
 grant execute on function public.cash_days(smallint, date, date) to service_role;
+grant execute on function public.void_cash_count(uuid) to service_role;

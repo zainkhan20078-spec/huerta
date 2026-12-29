@@ -44,6 +44,8 @@ export const VISITOR_RPCS = [
   "close_leftover_line",
   "close_leftover_lines",
   "void_stock_counts",
+  "void_scale_booking",
+  "void_cash_count",
 ] as const;
 export type VisitorRpc = (typeof VISITOR_RPCS)[number];
 

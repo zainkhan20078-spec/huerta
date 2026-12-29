@@ -91,6 +91,11 @@ export const ScaleSchema = z.union([
     was_reset: z.boolean(),
     /** Answers `not_reset`: the total of the last closing is still inside and is taken off. */
     deducts: z.boolean().optional(),
+    /**
+     * With `deducts`: the day of the total the person was shown (Question `not_reset`, data.day). A total of a later day may have
+     * arrived meanwhile: without this the server cannot tell that the answer was about another one.
+     */
+    deducts_day: DaySchema.optional(),
     products: ScaleProductsSchema.optional(),
   }),
 ]);
@@ -113,6 +118,8 @@ export const ScaleSalesPayloadSchema = z.object({
       scale_missing: z.literal("gone").optional(),
       unexplained: z.literal("accept").optional(),
       mixed: z.literal("different_sales").optional(),
+      /** For an evening typed after a later one: whether that later paper holds this total too, or was cleared before it. */
+      later_total: z.enum(["includes_this", "only_its_own"]).optional(),
     })
     .optional(),
 });
@@ -254,6 +261,7 @@ export const QUESTION_IDS = [
   "includes_previous",
   "much_higher",
   "much_lower",
+  "later_total",
 ] as const;
 export type QuestionId = (typeof QUESTION_IDS)[number];
 

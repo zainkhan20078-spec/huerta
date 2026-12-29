@@ -19,7 +19,7 @@ const PUBLIC_RPCS = [
   "delete_unloading_event", "feature_settings_snapshot", "finish_cron_run", "forecast_inputs", "ingest_parsed_invoice", "inventory_snapshot",
   "mark_pin_attempt_succeeded", "mark_shop_not_opened", "price_book", "product_day_sales", "product_stock", "publish_invoice_lines", "record_sale", "record_spoilage", "record_unloading_event",
   "reject_stock_transfer", "report_sales_by_product_shop", "request_stock_transfer", "restart_shop_stock", "set_feature_settings", "set_product_price", "set_shop_closed_weekdays",
-  "shop_day_sales", "stock_currency", "stock_history", "submit_till_event", "till_snapshot", "try_start_cron_run", "void_spoilage", "void_stock_counts",
+  "shop_day_sales", "stock_currency", "stock_history", "submit_till_event", "till_snapshot", "try_start_cron_run", "void_cash_count", "void_scale_booking", "void_spoilage", "void_stock_counts",
 ];
 const APP_READABLE =["shops", "products", "inventory_ledger", "stock_transfers", "calendar_events"];
 const RECORD_SALE = "public.record_sale(smallint, public.payment_method, jsonb, uuid, timestamptz, text)";

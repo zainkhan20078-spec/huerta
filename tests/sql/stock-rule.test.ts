@@ -5,6 +5,7 @@ import { loadClosingDays } from "@/lib/closing-days-data";
 import { InventorySnapshotSchema } from "@/lib/pos/schemas";
 import { ProductStockSchema, shownProductStock, shownStock, stockLabel } from "@/lib/stock";
 import { stockKnownAtEnd, stockKnownNow } from "@/lib/stock-currency";
+import { ShopDaysSchema } from "@/lib/shop-day";
 import { addDays } from "@/lib/time";
 import { supabaseOver } from "../support/pglite-supabase";
 import { createProduct, createTestDb, EVERY_DAY, expectRpcError, madridInstant, migrationFiles, recordSale, rows, setNow, setOpeningDays, stockGrams, value } from "./helpers";
@@ -60,16 +61,30 @@ describe("the weekly day off", () => {
     expect(await change()).toEqual([null, null]);
     // The screens read the same history.
     const settings = await loadClosingDays(supabaseOver(db));
-    expect(["2026-11-29", "2026-12-21", "2026-12-27", DAY, "2027-01-03", "2027-01-04"].map((day) => closesWeekly(settings, 1, day))).toEqual([true, false, true, true, false, true]);
+    // DAY is a Monday: the change holds from the day after it was made.
+    expect(["2026-11-29", "2026-12-21", "2026-12-27", DAY, "2027-01-03", "2027-01-04"].map((day) => closesWeekly(settings, 1, day))).toEqual([true, false, true, false, false, true]);
     // Said wrong and put right the same day: only the last word counts, also for the days before.
     await db.query("select public.set_shop_closed_weekdays(2::smallint, array[3]::smallint[])");
     await db.query("select public.set_shop_closed_weekdays(2::smallint, array[0]::smallint[])");
     expect(await value(db, "private.shop_closed_on(2::smallint, '2026-12-27')")).toBe(true);
     expect(await rows(db, "select from_day::text as day, weekdays from public.shop_weekly_closings order by shop_id, from_day")).toEqual([
       { day: "2026-11-30", weekdays: [0] },
-      { day: DAY, weekdays: [1] },
+      { day: addDays(DAY, 1), weekdays: [1] },
       { day: DAY, weekdays: [0] },
     ]);
+  });
+
+  it("changed on the day off itself leaves that day a day off", async () => {
+    await open();
+    await clock("2026-12-01", "08:00");
+    await db.query("select public.set_shop_closed_weekdays(1::smallint, array[0]::smallint[])");
+    await clock("2026-12-27", "10:00"); // a Sunday, shut
+    await db.query("select public.set_shop_closed_weekdays(1::smallint, array[1]::smallint[])");
+    await clock("2026-12-27", "22:00");
+    const states = ShopDaysSchema.parse(await value(db, "public.shop_day_sales('2026-12-27', '2026-12-27')"));
+    expect(states.find((s) => s.shop_id === 1)).toMatchObject({ state: "closed", opening: "closed" });
+    await clock("2026-12-28", "10:00");
+    expect(await value(db, "private.opening_on(1::smallint, '2026-12-28')")).toBe("closed");
   });
 });
 

@@ -3,12 +3,19 @@
 -- submit_till_event. One booking holds every scale of the closing, so a blank second scale can never pass as zero.
 -- Payload (ScaleSalesPayloadSchema, src/lib/closing/events.ts):
 --   { day_from, replaces?: uuid,
---     scales: [ { scale_no, unused: true } | { scale_no, printed_total, was_reset, deducts?: bool } ],
---     answers?: { skipped_day?, includes_previous?, much_higher?, much_lower?, repeat?, scale_missing?, mixed? } }
+--     scales: [ { scale_no, unused: true } | { scale_no, printed_total, was_reset, deducts?: bool, deducts_day?: date } ],
+--     answers?: { skipped_day?, includes_previous?, much_higher?, much_lower?, repeat?, scale_missing?, mixed?, later_total? } }
 -- What only a person can say is asked (private.ask), and then nothing is written; scaleQuestion() in
 -- src/lib/closing/questions.ts asks the same before the tablet sends it. Totals only: the products of a scale are
 -- refused until their own check exists. Re-runnable.
 -- =============================================================================
+
+-- The owner may take a total back (void_scale_booking). replaced_at is then the same moment, for whoever reads only the
+-- totals that stand.
+alter table public.scale_bookings add column if not exists voided_at timestamptz;
+alter table public.scale_bookings drop constraint if exists scale_bookings_replaced;
+alter table public.scale_bookings add constraint scale_bookings_replaced check ((replaced_at is null) = (replaced_by is null and voided_at is null));
+comment on column public.scale_bookings.voided_at is 'The owner took it back and nothing stands in its place. Null for one that was replaced.';
 
 -- The evening an instant belongs to: until 06:00 it is still the day before.
 create or replace function private.business_day(p_at timestamptz)
@@ -89,7 +96,9 @@ declare
   v_takings numeric := 0;
   v_deducts boolean;
   v_deducting boolean := false;
+  v_deducts_day date;
   v_prev record;
+  v_next record;
   v_day date;
   v_without date[];
   v_other record;
@@ -155,6 +164,8 @@ begin
   end if;
   insert into public.scale_bookings (id, shop_id, day_from, day_to, has_products, answers, made_at)
   values (p_event.event_id, v_shop, v_from, v_to, false, coalesce(p -> 'answers', '{}'), p_event.occurred_at);
+  -- "No abrió" was wrong.
+  delete from public.shop_closed_days d where d.shop_id = v_shop and d.day in (v_from, v_to);
 
   -- 4. Each scale.
   for v_scale, v_label in
@@ -181,7 +192,13 @@ begin
      where b.shop_id = v_shop and b.replaced_at is null and b.day_to < v_from
      order by b.day_to desc limit 1;
     v_deducts := private.jsonb_bool(v_scale -> 'deducts', v_label || '.deducts', false);
-    if v_prev.was_reset is false and not (v_scale ? 'deducts') then
+    v_deducts_day := private.jsonb_date(v_scale -> 'deducts_day', v_label || '.deducts_day', false);
+    if v_deducts and v_deducts_day is not null and coalesce(v_prev.day_to < v_deducts_day, true) then
+      raise exception 'SCALE_TOTAL_NOT_FOUND' using detail = format('Balanza %s, total del %s', v_no, v_deducts_day), errcode = 'P0001';
+    end if;
+    -- Nobody has said whether this paper holds the last total, or they spoke of an older one and the last was cleared since.
+    -- (One that came in since and was not cleared is in this paper too: it is simply taken off.)
+    if (v_prev.was_reset is false and not (v_scale ? 'deducts')) or (v_deducts and v_deducts_day < v_prev.day_to and v_prev.was_reset) then
       perform private.ask('not_reset', jsonb_build_object('scale_no', v_no, 'day', v_prev.day_to, 'previous_total', v_prev.printed_total,
         'printed_total', v_total, 'today', case when v_total >= v_prev.printed_total then v_total - v_prev.printed_total end));
     end if;
@@ -211,9 +228,10 @@ begin
     values (p_event.event_id, v_no, v_total, private.jsonb_bool(v_scale -> 'was_reset', v_label || '.was_reset'), case when v_deducts then v_prev.day_to end);
   end loop;
 
-  -- 5. A scale used last time and not mentioned now is a blank, and a blank is not zero.
+  -- 5. A scale used last time, or in the closing this one takes the place of, and not mentioned now is a blank, and a blank
+  -- is not zero.
   select r.scale_no into v_no from public.scale_reports r
-   where r.booking_id = v_last.id and not (r.scale_no = any (v_seen)) order by r.scale_no limit 1;
+   where r.booking_id in (v_last.id, v_old.id) and not (r.scale_no = any (v_seen)) order by r.scale_no limit 1;
   if found and coalesce(p #>> '{answers,scale_missing}', '') <> 'gone' then
     perform private.ask('scale_missing', jsonb_build_object('scale_no', v_no));
   end if;
@@ -238,16 +256,76 @@ begin
     perform private.ask('much_lower', jsonb_build_object('takings', v_takings, 'lowest', v_lowest));
   end if;
 
-  -- 8. A later closing subtracts this day: it needs this scale's total.
-  if exists (select 1 from public.scale_bookings b join public.scale_reports r on r.booking_id = b.id
-              where b.shop_id = v_shop and b.replaced_at is null and r.deducts_day = v_to
-                and coalesce(private.report_takings(v_shop, r.scale_no, r.printed_total, r.deducts_day), -1) < 0) then
-    raise exception 'SCALE_TOTAL_IN_USE' using detail = 'El cierre siguiente resta este total', errcode = 'P0001';
-  end if;
+  -- 8. The next closing in which each scale was used. If the scale was not cleared, its paper holds this total too and takes
+  -- this one off, not an older one: else the money in between counts twice. If it was cleared, that paper can hold nothing
+  -- older, and one of the two is wrong.
+  for v_next in
+    select distinct on (r.scale_no) r.id, r.scale_no, r.printed_total, r.deducts_day, b.day_to as day, mine.printed_total as mine, mine.was_reset,
+           (select o.was_reset from public.scale_reports o where o.booking_id = v_old.id and o.scale_no = r.scale_no) as said_before
+      from public.scale_bookings b
+      join public.scale_reports r on r.booking_id = b.id and not r.unused
+      left join public.scale_reports mine on mine.booking_id = p_event.event_id and mine.scale_no = r.scale_no and not mine.unused
+     where b.shop_id = v_shop and b.replaced_at is null and b.day_from > v_to
+     order by r.scale_no, b.day_to
+  loop
+    if v_next.mine is null then
+      -- No total of this scale here: nothing to do, unless the next one takes exactly this day's off.
+      continue when v_next.deducts_day is distinct from v_to;
+    elsif v_next.deducts_day is null then
+      continue when v_next.was_reset or v_next.printed_total < v_next.mine or p #>> '{answers,later_total}' = 'only_its_own';
+      if coalesce(p #>> '{answers,later_total}', '') <> 'includes_this' then
+        perform private.ask('later_total', jsonb_build_object('scale_no', v_next.scale_no, 'day', v_to, 'total', v_next.mine,
+                                                              'later_day', v_next.day, 'later_total', v_next.printed_total));
+      end if;
+    elsif v_next.was_reset and not (v_next.deducts_day = v_to and coalesce(v_next.said_before, false)) then
+      -- (Said to be cleared from the start, and the next evening found it in its paper: that was settled then.)
+      raise exception 'SCALE_TOTAL_IN_USE' using detail = format('El cierre del %s resta un total anterior y esta balanza se borró', v_next.day), errcode = 'P0001';
+    end if;
+    if v_next.mine is null or v_next.printed_total < v_next.mine then
+      raise exception 'SCALE_TOTAL_IN_USE' using detail = format('El cierre del %s resta este total', v_next.day), errcode = 'P0001';
+    end if;
+    update public.scale_reports r set deducts_day = v_to where r.id = v_next.id and r.deducts_day is distinct from v_to;
+  end loop;
 
   return jsonb_build_object('booking_id', p_event.event_id, 'takings', v_takings, 'has_products', false, 'replaced', v_old.id);
 end;
 $$;
+
+-- The owner takes a total back, as when it was saved on the wrong day. Nothing is deleted, and that evening has none until
+-- somebody types one. A later paper that took it off takes off what this one took, or nothing: the money stays the paper's.
+create or replace function public.void_scale_booking(p_booking_id uuid)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_booking public.scale_bookings;
+begin
+  perform private.lock_shop_stock(array(select b.shop_id from public.scale_bookings b where b.id = p_booking_id));
+  -- As it is now that nobody else writes totals of this shop.
+  select b.* into v_booking from public.scale_bookings b where b.id = p_booking_id;
+  if v_booking.voided_at is not null then
+    return jsonb_build_object('booking_id', p_booking_id, 'already_voided', true);
+  end if;
+  if v_booking.id is null or v_booking.replaced_at is not null then
+    raise exception 'SCALE_TOTAL_NOT_FOUND' using detail = format('No está en vigor: %s', p_booking_id), errcode = 'P0001';
+  end if;
+  update public.scale_reports n
+     set deducts_day = mine.deducts_day
+    from public.scale_reports mine, public.scale_bookings b
+   where mine.booking_id = v_booking.id and not mine.unused and n.scale_no = mine.scale_no and n.deducts_day = v_booking.day_to
+     and b.id = n.booking_id and b.shop_id = v_booking.shop_id and b.replaced_at is null;
+  update public.scale_bookings b set replaced_at = now(), voided_at = now() where b.id = v_booking.id;
+  return jsonb_build_object('booking_id', p_booking_id, 'already_voided', false);
+end;
+$$;
+
+comment on function public.void_scale_booking(uuid) is
+  'Takes the total of a shop''s scales back. Returns {booking_id, already_voided}. For the owner. Errors: SCALE_TOTAL_NOT_FOUND '
+  '(not there, or another one already stands in its place).';
+
 -- A day with a scale total is a day the shop opened, like one with tickets.
 create or replace function private.shop_closed_days_guard()
 returns trigger
@@ -257,6 +335,8 @@ security definer
 set search_path = ''
 as $$
 begin
+  -- The lock of apply_scale_sales: a total and "no abrió" for the same day wait for each other.
+  perform private.lock_shop_stock(array[new.shop_id]);
   if exists (select 1 from public.scale_bookings b where b.shop_id = new.shop_id and b.replaced_at is null and new.day in (b.day_from, b.day_to)) then
     raise exception 'DAY_HAS_TICKETS' using detail = format('La tienda %s tiene un total de balanza del %s', new.shop_id, new.day), errcode = 'P0001';
   end if;
@@ -268,3 +348,5 @@ create or replace trigger shop_closed_days_guard
   for each row execute function private.shop_closed_days_guard();
 
 revoke all on all functions in schema private from public;
+revoke all on function public.void_scale_booking(uuid) from public, anon, authenticated;
+grant execute on function public.void_scale_booking(uuid) to service_role;

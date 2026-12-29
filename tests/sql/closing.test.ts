@@ -100,6 +100,12 @@ describe("when a shop has closed", () => {
     await finish(3, "09:00", { on: "2026-12-29" });
     const finished = async (d = DAY) => new Date((await overview(d)).shops[2].finished_at!).toISOString();
     expect(await finished()).toBe(new Date(await at(DAY, "21:55")).toISOString());
+    // One made that evening replaces one of a later day, however late it arrives; of two later ones the first stands.
+    for (const [on, time, stands] of [["2026-12-29", "10:00", ["2026-12-29", "10:00"]], ["2026-12-29", "09:00", ["2026-12-29", "09:00"]], [DAY, "21:40", [DAY, "21:40"]], ["2026-12-29", "09:30", [DAY, "21:40"]]] as const) {
+      await clock("12:00", "2026-12-29");
+      await submitEntry(db, "day_finish", 2, DAY, {}, { at: await at(on, time) });
+      expect([time, new Date((await overview()).shops[1].finished_at!).toISOString()]).toEqual([time, new Date(await at(...(stands as [string, string]))).toISOString()]);
+    }
     // A Saturday finished on Monday for the first time has Monday's hour.
     await clock("08:30");
     await db.query("select public.submit_till_event($1::jsonb)", [JSON.stringify({ event_id: crypto.randomUUID(), kind: "day_finish", shop_id: 3, day: day(-1), occurred_at: await at(DAY, "08:30"), actor: "staff", payload: {} })]);

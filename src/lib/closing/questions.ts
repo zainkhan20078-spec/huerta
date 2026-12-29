@@ -122,7 +122,9 @@ export function scaleQuestion(payload: ScaleSales, day: string, info: Pick<Closi
   const used = payload.scales.filter(inUse);
   for (const [i, scale] of used.entries()) {
     const previous = previousOf(scale.scale_no, payload.day_from, info);
-    if (previous?.was_reset === false && scale.deducts === undefined) {
+    // Answered about an older total, and the last one, which came in since, was cleared.
+    const stale = scale.deducts === true && scale.deducts_day !== undefined && previous !== undefined && scale.deducts_day < previous.day && previous.was_reset !== false;
+    if (previous && ((previous.was_reset === false && scale.deducts === undefined) || stale)) {
       const left = toCents(scale.printed_total) - toCents(previous.printed_total ?? 0);
       return {
         question: "not_reset",
@@ -143,7 +145,9 @@ export function scaleQuestion(payload: ScaleSales, day: string, info: Pick<Closi
   }
 
   const named = new Set(payload.scales.map((s) => s.scale_no));
-  const gone = last?.scales.map((s) => s.scale_no).sort((a, b) => a - b).find((n) => !named.has(n));
+  // Used last time, or in the closing this one takes the place of.
+  const known = [...(last?.scales ?? []), ...(booked?.scales ?? [])].map((s) => s.scale_no);
+  const gone = known.sort((a, b) => a - b).find((n) => !named.has(n));
   if (gone !== undefined && answers.scale_missing === undefined) return { question: "scale_missing", data: { scale_no: gone } };
 
   const takings = toCents(takingsOf(payload, info));
@@ -161,6 +165,16 @@ export function scaleQuestion(payload: ScaleSales, day: string, info: Pick<Closi
   }
   if (singleDays.length >= 3 && takings > 0 && 2 * takings < lowest && answers.much_lower === undefined) {
     return { question: "much_lower", data: { takings: takings / 100, lowest: lowest / 100 } };
+  }
+
+  // An evening typed after a later one. A scale that was not cleared still holds it in the later paper; if that one took
+  // nothing off, only a person knows.
+  for (const scale of used.filter((s) => !s.was_reset).sort((a, b) => a.scale_no - b.scale_no)) {
+    const later = info.scale_totals.filter((t) => t.scale_no === scale.scale_no && !t.unused && t.day_from > day).sort((a, b) => a.day.localeCompare(b.day))[0];
+    if (!later || later.takings === null || later.printed_total === null || answers.later_total !== undefined) continue;
+    if (toCents(later.takings) === toCents(later.printed_total) && later.printed_total >= scale.printed_total) {
+      return { question: "later_total", data: { scale_no: scale.scale_no, day, total: scale.printed_total, later_day: later.day, later_total: later.printed_total } };
+    }
   }
   return null;
 }

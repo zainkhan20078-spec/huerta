@@ -53,6 +53,19 @@ as $$
      and (e.posted_to_ledger_at is null or e.posted_to_ledger_at > p_at)
 $$;
 
+-- The first day an entry's writer may still write for: what submit_till_event asks of the entry's own day, for the days
+-- and times inside it.
+create or replace function private.first_day_of(p_event public.till_events)
+returns date
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case when p_event.actor = 'owner' then private.madrid_day(p_event.occurred_at) - 30
+              else private.previous_business_day(p_event.shop_id, private.madrid_day(p_event.occurred_at)) end
+$$;
+
 -- Payload (CountsPayloadSchema, src/lib/closing/events.ts): {context: closing | anytime, list?: [product ids shown], items: [{id,
 -- product_id, counted_at, grams | units, quarters?, answers?: {far_off: 'yes'}}]}. Every count is stored: one that looks odd is
 -- marked (stock_counts.doubtful) and must not keep the others waiting. The tablet is never told of the mark.
@@ -72,6 +85,7 @@ declare
   v_basis jsonb;
   v_till_on boolean;
   v_closing boolean := p_event.payload ->> 'context' = 'closing';
+  v_first_day date := private.first_day_of(p_event);
   v_list uuid[];
   v_out jsonb := '[]';
 begin
@@ -94,11 +108,14 @@ begin
       raise exception 'UNKNOWN_PRODUCT' using detail = v_label, errcode = 'P0001';
     end if;
     v_at := least(private.jsonb_text(v_item -> 'counted_at', v_label || '.counted_at', 40, true)::timestamptz + p_event.clock_offset, now());
+    if private.madrid_day(v_at) < v_first_day then
+      raise exception 'ENTRY_DAY_NOT_ALLOWED' using detail = format('%s: contado el %s', v_label, private.madrid_day(v_at)), errcode = 'P0001';
+    end if;
     v_till_on := private.till_on(p_event.shop_id, v_at);
     v_quantity := case v_product.sold_by when 'unit' then private.jsonb_int(v_item -> 'units', v_label || '.units', 0, 100000)
                                          else private.jsonb_int(v_item -> 'grams', v_label || '.grams', 0, 5000000) end;
 
-    perform private.post_count(
+    if not private.post_count(
       private.jsonb_uuid(v_item -> 'id', v_label || '.id'), p_event.event_id, p_event.shop_id, v_product.id, v_at,
       case when v_closing then p_event.day end,
       case when v_product.sold_by = 'weight' then v_quantity end,
@@ -111,7 +128,10 @@ begin
         coalesce(v_basis ->> v_product.id::text, case when v_till_on then 'current' else 'none' end) = 'current',
         exists (select 1 from public.stock_counts c where c.shop_id = p_event.shop_id and c.product_id = v_product.id and c.voided_at is null and c.counted_at <= v_at),
         v_till_on,
-        private.case_size(v_product)));
+        private.case_size(v_product))) then
+      -- Another count has this id: not stored, so never answered as if it were.
+      raise exception 'EVENT_ID_CONFLICT' using detail = format('%s.id ya es de otro recuento', v_label), errcode = 'P0001';
+    end if;
     v_out := v_out || jsonb_build_object('product_id', v_product.id);
   end loop;
 

@@ -81,7 +81,7 @@ describe("sales and the count", () => {
     expect(r).toMatchObject({ after_count: { count: 1, total: 5.2, cash: 5.2 }, versions: 2 });
     // The change of the next morning: what was left, and the late customer's coins.
     const info = ClosingInfoSchema.parse((await value<{ closing: unknown }>(db, "public.till_snapshot(1::smallint)")).closing);
-    expect(info.days[1].float).toEqual({ amount: 100, day: DAY, after_cash: 5.2, counted_before: true });
+    expect(info.days[1].float).toEqual({ amount: 100, day: DAY, after_cash: 5.2, moved: 0, counted_before: true });
   });
 
   it("waits for the sales the tablet still had to send, and clears when they arrive, without a new count", async () => {
@@ -95,17 +95,94 @@ describe("sales and the count", () => {
   });
 });
 
+describe("what the tickets cannot say", () => {
+  it("a till that was off for hours: the scale sold meanwhile, so the takings are missing and there is no verdict", async () => {
+    await clock("12:00");
+    await sell(1, 200, "11:00");
+    await clock("13:00");
+    await db.query("insert into public.feature_setting_changes (key, shop_id, old_enabled, new_enabled, changed_at, changed_by) values ('till', 1, true, false, now(), 'owner')");
+    await setTills(db, [1], false);
+    await clock("21:00");
+    const r = await count(1, { counted: 600 });
+    expect([verdict(r), r.status !== "none" && r.takings]).toEqual([["unknown", ["takings"], null, null], null]);
+    // The owner adds what the scale took: then it can be said.
+    await submitEntry(db, "scale_sales", 1, DAY, { day_from: DAY, scales: [{ scale_no: 1, printed_total: 300, was_reset: true }], answers: { mixed: "different_sales" } }, { actor: "owner" });
+    expect(verdict(await result(1))).toEqual(["ok", [], 600, 0]);
+  });
+
+  it("sales made after the money was counted but before the count was sent were among those still to send", async () => {
+    await clock("20:40");
+    await sell(1, 50, "18:00");
+    await clock("20:55");
+    const counted = await at(DAY, "20:45");
+    expect(verdict(await count(1, { counted: 150 }, { counted, unsent: 1 }))).toEqual(["unknown", ["unsent_sales"], null, null]);
+    // A new sale is not the one that was waiting; the one of 20:50 is.
+    await clock("20:57");
+    await sell(1, 7, "20:57");
+    expect(verdict(await result(1))).toEqual(["unknown", ["unsent_sales"], null, null]);
+    await sell(1, 5, "20:50");
+    expect(verdict(await result(1))).toEqual(["ok", [], 150, 0]);
+  });
+});
+
+describe("old days", () => {
+  it("staff take back a movement only on the days they may write for; the owner up to 30 days", async () => {
+    await clock("12:00", day(-20));
+    const { event_id } = await submitEntry(db, "cash_movement", 1, day(-20), { direction: "out", reason: "withdrawal", amount: 60 });
+    await clock("12:00");
+    expect(await refusal(move(1, { cancels: event_id }))).toBe("ENTRY_DAY_NOT_ALLOWED");
+    await db.exec("rollback; begin");
+    await clock("21:00", day(-1));
+    const yesterday = await submitEntry(db, "cash_movement", 1, day(-1), { direction: "out", reason: "withdrawal", amount: 60 });
+    await clock("12:00");
+    await move(1, { cancels: yesterday.event_id });
+    expect(await result(1, day(-1))).toMatchObject({ cash_out: 0 });
+  });
+
+  it("the owner takes back one of three weeks ago", async () => {
+    await clock("12:00", day(-20));
+    const { event_id } = await submitEntry(db, "cash_movement", 1, day(-20), { direction: "out", reason: "withdrawal", amount: 60 });
+    await clock("12:00");
+    await submitEntry(db, "cash_movement", 1, DAY, { cancels: event_id }, { actor: "owner" });
+    expect(await result(1, day(-20))).toMatchObject({ cash_out: 0 });
+  });
+
+  it("a drawer is not counted before its day began", async () => {
+    await clock("21:00");
+    expect(await refusal(count(1, { counted: 150 }, { counted: await at(day(-1), "23:59") }))).toBe("ENTRY_DAY_NOT_ALLOWED");
+  });
+});
+
+it("a count saved on the wrong day is taken back with its versions; both stay in the owner's month", async () => {
+  await clock("21:00", day(-1));
+  await count(1, { counted: 200, float_left: 100 }, { day: day(-1) });
+  await clock("21:30", day(-1));
+  await count(1, { counted: 210, float_left: 110 }, { day: day(-1) });
+  const standing = await result(1, day(-1));
+  if (standing.status === "none") throw new Error("not counted");
+  const undo = () => value(db, "public.void_cash_count($1::uuid)", [standing.count_id]);
+  expect([await undo(), await undo()]).toEqual([false, true].map((already_voided) => ({ count_id: standing.count_id, already_voided })));
+  expect(await result(1, day(-1))).toMatchObject({ status: "none" });
+  const [yesterday] = CashDaysSchema.parse(await value(db, "public.cash_days(1::smallint, $1::date, $1::date)", [day(-1)]));
+  expect(yesterday.counts.map((c) => [c.counted, c.voided_at !== null])).toEqual([[200, true], [210, true]]);
+  // The next morning knows of no count, as if there had been none.
+  await clock("21:00");
+  const info = ClosingInfoSchema.parse(await value(db, "public.closing_info(1::smallint, $1::date)", [DAY]));
+  expect(info.days[1].float).toEqual({ amount: null, day: null, after_cash: null, moved: null, counted_before: false });
+  expect(await refusal(value(db, "public.void_cash_count($1::uuid)", [crypto.randomUUID()]))).toBe("CASH_COUNT_NOT_FOUND");
+});
+
 describe("the change of the day before", () => {
   const float = async (d: string) => ClosingInfoSchema.parse(await value(db, "public.closing_info(1::smallint, $1::date)", [d])).days[1].float;
 
   it("is what the last version of that day's count left; not known if nobody counted", async () => {
     await clock("21:30", day(-2));
-    expect(await float(day(-2))).toEqual({ amount: null, day: null, after_cash: null, counted_before: false });
+    expect(await float(day(-2))).toEqual({ amount: null, day: null, after_cash: null, moved: null, counted_before: false });
     await count(1, { counted: 180, float_left: 80 }, { day: day(-2) });
     await count(1, { counted: 200, float_left: 100 }, { day: day(-2) });
     await clock("21:30");
-    expect(await float(day(-1))).toEqual({ amount: 100, day: day(-2), after_cash: 0, counted_before: true });
-    expect(await float(DAY)).toEqual({ amount: null, day: day(-1), after_cash: null, counted_before: true });
+    expect(await float(day(-1))).toEqual({ amount: 100, day: day(-2), after_cash: 0, moved: 0, counted_before: true });
+    expect(await float(DAY)).toEqual({ amount: null, day: day(-1), after_cash: null, moved: null, counted_before: true });
     // And then there is no verdict: yesterday's cash may still be in it.
     await sell(1, 50, "18:00");
     const r = await count(1, { counted: 150 });
@@ -119,9 +196,26 @@ describe("the change of the day before", () => {
     await clock("14:30", day(-1));
     await count(1, { counted: 250, float_left: 60 }, { day: day(-1) });
     await clock("21:30");
-    expect(await float(DAY)).toEqual({ amount: 60, day: day(-1), after_cash: 0, counted_before: true });
+    expect(await float(DAY)).toEqual({ amount: 60, day: day(-1), after_cash: 0, moved: 0, counted_before: true });
     await sell(1, 50, "18:00");
     expect(await count(1, { opening_float: 60, counted: 110 })).toMatchObject({ status: "ok", previous_day: day(-1) });
+  });
+
+  it("is still there after three weeks closed, less what was taken out meanwhile", async () => {
+    await clock("21:00", day(-22));
+    await count(1, { counted: 200, float_left: 100 }, { day: day(-22) });
+    for (let n = -21; n < 0; n += 1) await db.query("insert into public.shop_closed_days (shop_id, day) values (1, $1)", [day(n)]);
+    await clock("12:00", day(-5));
+    await submitEntry(db, "cash_movement", 1, day(-5), { direction: "out", reason: "withdrawal", amount: 50 });
+    const wrong = await submitEntry(db, "cash_movement", 1, day(-5), { direction: "out", reason: "withdrawal", amount: 20 });
+    await submitEntry(db, "cash_movement", 1, day(-5), { cancels: wrong.event_id });
+    await clock("21:00");
+    expect(await float(DAY)).toEqual({ amount: 50, day: day(-22), after_cash: 0, moved: -50, counted_before: true });
+    await sell(1, 50, "18:00");
+    expect(await count(1, { opening_float: 50, counted: 100 })).toMatchObject({ status: "ok", previous_day: day(-22) });
+    // Had it opened once in between and nobody counted, nobody could say.
+    await db.query("delete from public.shop_closed_days where shop_id = 1 and day = $1", [day(-10)]);
+    expect(await float(DAY)).toMatchObject({ amount: null, day: day(-10) });
   });
 });
 

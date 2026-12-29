@@ -1114,6 +1114,7 @@ export type Database = {
           made_at: string;
           replaced_at: string | null;
           replaced_by: string | null;
+          voided_at: string | null;
         };
         Insert: {
           id: string;
@@ -1125,6 +1126,7 @@ export type Database = {
           made_at: string;
           replaced_at?: string | null;
           replaced_by?: string | null;
+          voided_at?: string | null;
         };
         Update: {
           id?: string;
@@ -1136,6 +1138,7 @@ export type Database = {
           made_at?: string;
           replaced_at?: string | null;
           replaced_by?: string | null;
+          voided_at?: string | null;
         };
         Relationships: [
           {
@@ -1418,6 +1421,7 @@ export type Database = {
           float_left: number | null;
           unsent_sales: number;
           shown: Json | null;
+          voided_at: string | null;
         };
         Insert: {
           id: string;
@@ -1435,6 +1439,7 @@ export type Database = {
           float_left?: number | null;
           unsent_sales?: number;
           shown?: Json | null;
+          voided_at?: string | null;
         };
         Update: {
           id?: string;
@@ -1452,6 +1457,7 @@ export type Database = {
           float_left?: number | null;
           unsent_sales?: number;
           shown?: Json | null;
+          voided_at?: string | null;
         };
         Relationships: [
           {
@@ -1748,8 +1754,16 @@ export type Database = {
         Args: { p_count_ids: string[] };
         Returns: Json;
       };
+      void_scale_booking: {
+        Args: { p_booking_id: string };
+        Returns: Json;
+      };
       cash_days: {
         Args: { p_shop_id: number; p_from: string; p_to: string };
+        Returns: Json;
+      };
+      void_cash_count: {
+        Args: { p_count_id: string };
         Returns: Json;
       };
       till_snapshot: {

@@ -84,6 +84,8 @@ export const CashDaysSchema = z.array(
           float_left: DbNum.nullable(),
           /** The sum as the person saw it. */
           shown: z.record(z.string(), z.unknown()).nullable(),
+          /** The owner took it back: it is in no sum. */
+          voided_at: z.string().nullable(),
         }),
       ),
       /** Entries taken back stay, with the one that takes them back. */
@@ -148,11 +150,22 @@ export const ClosingDaySchema = z.object({
    * The change that should be in the drawer when the day begins: what the last count of the day before left. All
    * null before the first count ever; `amount` null and `day` set: that day was not counted.
    */
-  float: z.object({ amount: DbNum.nullable(), day: z.string().nullable(), after_cash: DbNum.nullable(), counted_before: z.boolean() }),
+  float: z.object({
+    amount: DbNum.nullable(),
+    day: z.string().nullable(),
+    after_cash: DbNum.nullable(),
+    /** Put in, or below zero taken out, on the days off since `day`. `amount` has it already; this is to say why. */
+    moved: DbNum.nullable(),
+    counted_before: z.boolean(),
+  }),
   movements: z.array(CashMovementSchema),
   tickets: z.object({ count: DbInt, total: DbNum, bizum: DbNum }),
 });
 export type ClosingDay = z.infer<typeof ClosingDaySchema>;
+
+/** rpc void_scale_booking(p_booking_id) and void_cash_count(p_count_id): the owner's. Nothing is deleted. */
+export const VoidedBookingSchema = z.object({ booking_id: DbId, already_voided: z.boolean() });
+export const VoidedCashCountSchema = z.object({ count_id: DbId, already_voided: z.boolean() });
 
 export const ScaleTotalSchema = z.object({
   day: z.string(),

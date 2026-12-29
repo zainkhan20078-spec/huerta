@@ -34,13 +34,17 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_from date := (now() at time zone 'Europe/Madrid')::date;
+  v_today date := (now() at time zone 'Europe/Madrid')::date;
+  v_from date;
 begin
   if new.closed_weekdays is null or new.closed_weekdays_since is distinct from old.closed_weekdays_since then
     -- Set for the first time (or, in a test or a demo, from another day): it holds since then.
     delete from public.shop_weekly_closings h where h.shop_id = new.id;
-    v_from := coalesce(new.closed_weekdays_since, v_from);
   end if;
+  -- A change holds from tomorrow: made on the day off itself, today would become a day without sales. What was said for the
+  -- first time today is put right from today.
+  v_from := case when new.closed_weekdays_since < v_today and old.closed_weekdays_since is not distinct from new.closed_weekdays_since
+                 then v_today + 1 else coalesce(new.closed_weekdays_since, v_today) end;
   if new.closed_weekdays is not null then
     insert into public.shop_weekly_closings as h (shop_id, from_day, weekdays) values (new.id, v_from, new.closed_weekdays)
     on conflict (shop_id, from_day) do update set weekdays = excluded.weekdays;
@@ -57,6 +61,133 @@ select s.id, coalesce(s.closed_weekdays_since, (now() at time zone 'Europe/Madri
   from public.shops s
  where s.closed_weekdays is not null
    and not exists (select 1 from public.shop_weekly_closings h where h.shop_id = s.id);
+
+-- Did the shop open that day? An opening day, a day off on which it sold all the same, or, where nobody has said when it
+-- opens, a day on which something was recorded there and then (by 06:00: a closing after midnight is of its evening).
+create or replace function private.opened_on(p_shop_id smallint, p_day date)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select (not private.shop_closed_on(p_shop_id, p_day)
+          and (private.opening_on(p_shop_id, p_day) = 'open'
+               or exists (select 1 from public.till_events e
+                           where e.shop_id = p_shop_id and e.day = p_day and e.occurred_at < private.start_of_business(p_day + 1))))
+      or exists (select 1 from public.sales s where s.shop_id = p_shop_id
+                    and s.created_at >= (p_day::timestamp at time zone 'Europe/Madrid') and s.created_at < ((p_day + 1)::timestamp at time zone 'Europe/Madrid'))
+$$;
+
+-- As in 20261229000500, by the rule above.
+create or replace function private.previous_business_day(p_shop_id smallint, p_day date)
+returns date
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  for v_back in 1 .. 14 loop
+    if private.opened_on(p_shop_id, p_day - v_back) then
+      return p_day - v_back;
+    end if;
+  end loop;
+  return p_day - 1;
+end;
+$$;
+
+-- As in 20261229000300, but a shop without a ticket finds that out in its own part of the index: "between" keeps the
+-- planner from reading every other shop's in the order of time. It is in each poll of a tablet.
+create or replace function private.shop_days(p_from date, p_to date)
+returns table (
+  shop_id smallint,
+  day date,
+  opening text,
+  first_record date,
+  part_day boolean,
+  tickets integer,
+  ticket_amount numeric,
+  booking_id uuid,
+  covers_from date,
+  covers_to date,
+  scale_amount numeric,
+  scale_unused boolean,
+  state text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with shop as (
+    select s.id,
+           -- The first day anything was recorded here. Before it nothing is missing: Huerta was not there yet.
+           least((select min(l.first_at) from public.stock_levels l where l.shop_id = s.id),
+                 (select x.created_at from public.sales x where x.shop_id between s.id and s.id order by x.shop_id, x.created_at limit 1)) as first_at,
+           least((select min(k.day_from) from public.scale_bookings k where k.shop_id = s.id),
+                 (select min(e.day) from public.till_events e where e.shop_id = s.id)) as first_day
+      from public.shops s
+     where s.is_active
+  ),
+  d as (
+    select s.id as shop_id, g.day::date as day,
+           least((s.first_at at time zone 'Europe/Madrid')::date, s.first_day) as first_record
+      from shop s
+     cross join generate_series(p_from::timestamp, p_to::timestamp, interval '1 day') as g (day)
+  ),
+  part as (
+    select s.id as shop_id, x.day from shop s cross join lateral private.till_part_days(s.id, p_from, p_to, now()) as x (day)
+  ),
+  t as (
+    select s.shop_id, (s.created_at at time zone 'Europe/Madrid')::date as day, count(*)::integer as tickets, sum(s.total_amount) as amount
+      from public.sales s
+     where s.created_at >= (p_from::timestamp at time zone 'Europe/Madrid')
+       and s.created_at < ((p_to + 1)::timestamp at time zone 'Europe/Madrid')
+     group by 1, 2
+  ),
+  b as (
+    select k.id, k.shop_id, k.day_from, k.day_to, k.has_products, r.amount, r.unused
+      from public.scale_bookings k
+     cross join lateral (
+       -- "Hoy no se usó" on every scale is an answer: they took nothing, 0. A deduction that cannot be worked
+       -- out leaves the whole unknown, never the rest of it.
+       select case when count(*) = 0 or bool_or(not x.unused and x.takings is null) then null
+                   else coalesce(sum(x.takings) filter (where not x.unused), 0) end as amount,
+              bool_and(x.unused) as unused
+         from (select q.unused, case when not q.unused then private.report_takings(k.shop_id, q.scale_no, q.printed_total, q.deducts_day) end as takings
+                 from public.scale_reports q where q.booking_id = k.id) x) r
+     where k.replaced_at is null and k.day_from <= p_to and k.day_to >= p_from
+  )
+  select d.shop_id,
+         d.day,
+         private.opening_on(d.shop_id, d.day),
+         d.first_record,
+         part.day is not null,
+         coalesce(t.tickets, 0),
+         t.amount,
+         b.id,
+         b.day_from,
+         b.day_to,
+         -- Two days booked together: the money stands on the last one, once.
+         case when b.day_to = d.day then b.amount end,
+         b.unused,
+         case
+           when b.id is not null and not b.has_products then 'total'
+           when b.id is not null or t.tickets > 0 then 'detail'
+           when private.shop_closed_on(d.shop_id, d.day) then 'closed'
+           -- No ticket is nothing sold so far only while the day runs, where the till has been on all day.
+           when d.day = (now() at time zone 'Europe/Madrid')::date and now() < private.day_over_at(d.day)
+                and private.till_on(d.shop_id, now()) and part.day is null then 'not_yet'
+           else 'missing'
+         end
+    from d
+    left join t on t.shop_id = d.shop_id and t.day = d.day
+    left join part on part.shop_id = d.shop_id and part.day = d.day
+    -- A total typed for several days says nothing of a Sunday among them: that day stays closed.
+    left join b on b.shop_id = d.shop_id and d.day between b.day_from and b.day_to
+                   and (d.day = b.day_to or t.tickets > 0 or not private.shop_closed_on(d.shop_id, d.day))
+$$;
 
 create or replace function private.weekly_closing_on(p_shop_id smallint, p_day date)
 returns boolean

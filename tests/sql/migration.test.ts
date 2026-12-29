@@ -7,7 +7,7 @@ import { z } from "zod";
 import { InventoryRowSchema } from "@/lib/contracts";
 import { ShopDaysSchema } from "@/lib/shop-day";
 import { addDays, madridToday } from "@/lib/time";
-import { applyMigrations, createTestDb, migrationFiles, one, readSql, ROOT, rows, setupTestDb, SQL_FILES, value } from "./helpers";
+import { applyMigrations, createTestDb, migrationFiles, one, readSql, ROOT, rows, setNow, setupTestDb, SQL_FILES, value } from "./helpers";
 
 const db = setupTestDb({ seed: true });
 
@@ -153,6 +153,19 @@ describe("demo seed", () => {
       expect(await one(own, "select count(*)::int as n, bool_or(late) as late, bool_or(doubtful) as doubtful from public.till_events")).toEqual({ n: 7, late: false, doubtful: false });
       // The drawer is counted in the demo, in all three; a new installation starts without it.
       expect(await rows(own, "select shop_id, enabled from public.feature_settings where key = 'cash_count' order by 1")).toEqual([1, 2, 3].map((shop_id) => ({ shop_id, enabled: true })));
+    } finally {
+      await own.close();
+    }
+  });
+
+  it("the evening nobody typed in Tienda 3 is an opening day, and a holiday has no total: that is no gap", async () => {
+    const own = await createTestDb({ clock: true });
+    try {
+      // Four days before 29 December is Christmas.
+      await setNow(own, "2026-12-29T09:00:00Z");
+      await own.exec(readSql(SQL_FILES.seed));
+      const days = ShopDaysSchema.parse(await value(own, "public.shop_day_sales('2026-12-21', '2026-12-28')")).filter((d) => d.shop_id === 3);
+      expect(days.map((d) => [d.day.slice(8), d.state])).toEqual([["21", "total"], ["22", "total"], ["23", "total"], ["24", "missing"], ["25", "closed"], ["26", "total"], ["27", "total"], ["28", "total"]]);
     } finally {
       await own.close();
     }

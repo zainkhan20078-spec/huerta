@@ -100,6 +100,180 @@ describe("putting a total right", () => {
   });
 });
 
+describe("an evening typed when a later one is already there", () => {
+  /** The money of the evenings, oldest first. null = nobody has typed it. */
+  const money = async (...days: string[]) => (await Promise.all(days.map(shopDay))).map((d) => d.revenue);
+  const THREE = [day(-2), day(-1), DAY];
+  /** The 26th prints 100, the 28th 400. The 27th, when it comes, prints 250. */
+  const around = async (cleared: boolean) => {
+    await type(day(-2), [scale(100, { was_reset: cleared })], { at: await at(day(-2), "21:30") });
+    await type(DAY, [scale(400, cleared ? {} : { deducts: true })], { answers: { skipped_day: "only_today", includes_previous: "only_today" } });
+  };
+
+  it("not cleared: the later one takes this total off and no longer the older one, so the evenings add up to the paper", async () => {
+    await around(false);
+    expect(await money(...THREE)).toEqual([100, null, 300]);
+    const added = await type(day(-1), [scale(250, { deducts: true, was_reset: false })], { actor: "owner" });
+    expect(await money(...THREE)).toEqual([100, 150, 150]);
+    // Its amount can be put right, and the later one follows; that it was cleared cannot be true.
+    const right = await type(day(-1), [scale(260, { deducts: true, was_reset: false })], { actor: "owner", replaces: added.event_id });
+    expect(await money(...THREE)).toEqual([100, 160, 140]);
+    expect(await refusal(type(day(-1), [scale(260, { deducts: true })], { actor: "owner", replaces: right.event_id }))).toBe("SCALE_TOTAL_IN_USE");
+  });
+
+  it("the same when it was typed that evening on another tablet and arrives late", async () => {
+    await around(false);
+    await type(day(-1), [scale(250, { deducts: true, was_reset: false })], { at: await at(day(-1), "21:30") });
+    expect(await money(...THREE)).toEqual([100, 150, 150]);
+  });
+
+  it("cleared: then the later paper can hold nothing older, and one of the two is wrong", async () => {
+    await around(false);
+    expect(await refusal(type(day(-1), [scale(250, { deducts: true })], { actor: "owner" }))).toBe("SCALE_TOTAL_IN_USE");
+    // A scale that was not used that evening changes nothing.
+    await type(day(-1), [{ scale_no: 1, unused: true }], { actor: "owner" });
+    expect(await money(...THREE)).toEqual([100, 0, 300]);
+  });
+
+  it("not cleared, and the later one took nothing off: only a person knows whether that paper holds it, and the tablet asks the same", async () => {
+    await around(true);
+    const scales = [scale(250, { was_reset: false })];
+    const question = { question: "later_total", data: { scale_no: 1, day: day(-1), total: 250, later_day: DAY, later_total: 400 } };
+    const answers = { includes_previous: "only_today" } as const;
+    expect(await refusal(type(day(-1), scales, { answers }))).toEqual(question);
+    expect(scaleQuestion({ day_from: day(-1), scales, answers }, day(-1), await info())).toEqual(question);
+    const added = await type(day(-1), scales, { answers: { ...answers, later_total: "includes_this" } });
+    expect(await money(...THREE)).toEqual([100, 250, 150]);
+    // Taken back: the later paper's money is all there again.
+    await value(db, "public.void_scale_booking($1::uuid)", [added.event_id]);
+    expect(await money(...THREE)).toEqual([100, null, 400]);
+    await type(day(-1), scales, { answers: { ...answers, later_total: "only_its_own" } });
+    expect(await money(...THREE)).toEqual([100, 250, 400]);
+  });
+
+  it("asks nothing where the later paper has less: it was cleared in between", async () => {
+    await around(true);
+    await type(day(-1), [scale(450, { was_reset: false })], { answers: { includes_previous: "only_today" } });
+    expect(await money(...THREE)).toEqual([100, 450, 400]);
+  });
+
+  it("a total said to be cleared that the next evening found in its paper can still be put right", async () => {
+    const first = await type(day(-1), [scale(100)], { at: await at(day(-1), "21:30") });
+    await type(DAY, [scale(250, { deducts: true })]); // "Sí, hoy y ayer"
+    await type(day(-1), [scale(110)], { actor: "owner", replaces: first.event_id });
+    expect(await money(day(-1), DAY)).toEqual([110, 140]);
+  });
+});
+
+it("adds up to the paper in whatever order the evenings are typed, corrected and taken back", async () => {
+  // Deterministic: a failure names its history.
+  let state = 0;
+  const roll = (n: number) => (state = (state * 48_271) % 2_147_483_647) % n;
+  for (let history = 1; history <= 30; history += 1) {
+    state = history * 7_919;
+    await db.exec("delete from public.scale_reports; delete from public.scale_bookings; delete from public.till_events");
+    // A scale adds up until somebody clears it after closing. Evening 0 is the oldest.
+    const evenings: { day: string; cleared: boolean; paper: number }[] = [];
+    for (let i = 0; i < 7; i += 1) {
+      const last = evenings.at(-1);
+      evenings.push({ day: day(i - 6), cleared: roll(2) === 0, paper: 1 + roll(50_000) + (last && !last.cleared ? last.paper : 0) });
+    }
+    /** Is the money of evening `i` still in the paper of evening `j`? */
+    const holds = (i: number, j: number) => evenings.slice(i, j).every((e) => !e.cleared);
+    const typed = new Map<number, string>();
+    const told: string[] = [];
+    for (let step = 0; step < 14; step += 1) {
+      const i = roll(7);
+      const id = typed.get(i);
+      const [before, after] = [[...typed.keys()].filter((k) => k < i).sort((a, b) => b - a)[0], [...typed.keys()].filter((k) => k > i).sort((a, b) => a - b)[0]];
+      if (id !== undefined && roll(2) === 0) {
+        await value(db, "public.void_scale_booking($1::uuid)", [id]);
+        typed.delete(i);
+        told.push(`${i} taken back`);
+      } else {
+        const { day: d, cleared, paper } = evenings[i];
+        const { event_id } = await type(d, [scale(paper / 100, { was_reset: cleared, ...(before === undefined ? {} : { deducts: holds(before, i) }) })], {
+          actor: "owner",
+          ...(id === undefined ? {} : { replaces: id }),
+          answers: {
+            skipped_day: "only_today", includes_previous: "only_today", much_higher: "yes", much_lower: "yes", repeat: "yes_today",
+            later_total: after !== undefined && holds(i, after) ? "includes_this" : "only_its_own",
+          },
+        });
+        typed.set(i, event_id);
+        told.push(`${i} typed`);
+      }
+      const order = [...typed.keys()].sort((a, b) => a - b);
+      const expected = order.map((k, n) => [evenings[k].day, evenings[k].paper - (n > 0 && holds(order[n - 1], k) ? evenings[order[n - 1]].paper : 0)]);
+      const actual = await rows<{ day: string; cents: number }>(db, "select b.day_to::text as day, (private.booking_takings(b.id) * 100)::int as cents from public.scale_bookings b where b.replaced_at is null order by 1");
+      expect(actual.map((r) => [r.day, r.cents]), `history ${history}: ${told.join(", ")}; cleared after ${evenings.flatMap((e, k) => (e.cleared ? [k] : [])).join(" ")}`).toEqual(expected);
+    }
+  }
+});
+
+describe("the day a deduction was meant for (deducts_day)", () => {
+  const money = async () => (await shopDay(DAY)).revenue;
+  const tonight = (deducts_day: string) => type(DAY, [scale(400, { deducts: true, deducts_day })], { answers: { skipped_day: "only_today" } });
+
+  it("a total that has come in since then and was not cleared is taken off: the paper holds it too", async () => {
+    await type(day(-2), [scale(100, { was_reset: false })], { at: await at(day(-2), "21:30") });
+    await type(day(-1), [scale(250, { was_reset: false, deducts: true })], { at: await at(day(-1), "21:30") });
+    await tonight(day(-2));
+    expect(await money()).toBe(150);
+  });
+
+  it("one that was cleared is asked about again, by the tablet too; one that is not there is refused", async () => {
+    await type(day(-2), [scale(100, { was_reset: false })], { at: await at(day(-2), "21:30") });
+    await type(day(-1), [scale(250, { deducts: true })], { at: await at(day(-1), "21:30") });
+    const question = { question: "not_reset", data: { scale_no: 1, day: day(-1), previous_total: 250, printed_total: 400, today: 150 } };
+    expect(await refusal(tonight(day(-2)))).toEqual(question);
+    expect(scaleQuestion({ day_from: DAY, scales: [scale(400, { deducts: true, deducts_day: day(-2) })] }, DAY, await info())).toEqual(question);
+    expect(await refusal(tonight(DAY))).toBe("SCALE_TOTAL_NOT_FOUND");
+    await tonight(day(-1));
+    expect(await money()).toBe(150);
+  });
+});
+
+describe("taking a total back", () => {
+  const voided = (id: string) => value(db, "public.void_scale_booking($1::uuid)", [id]);
+
+  it("leaves that evening without one, keeps the row, and works the later evenings out again", async () => {
+    await type(day(-2), [scale(100, { was_reset: false })], { at: await at(day(-2), "21:30") });
+    const wrong = await type(day(-1), [scale(250, { deducts: true, was_reset: false })], { at: await at(day(-1), "21:30") });
+    await type(DAY, [scale(400, { deducts: true })]);
+    expect(await voided(wrong.event_id)).toEqual({ booking_id: wrong.event_id, already_voided: false });
+    expect(await voided(wrong.event_id)).toEqual({ booking_id: wrong.event_id, already_voided: true });
+    expect(await shopDay(day(-1))).toMatchObject({ state: "missing", revenue: null });
+    expect(await shopDay(DAY)).toMatchObject({ revenue: 300 });
+    expect(await rows(db, "select voided_at is not null as voided, replaced_by from public.scale_bookings where id = $1", [wrong.event_id])).toEqual([{ voided: true, replaced_by: null }]);
+    // Typed again, everything follows.
+    await type(day(-1), [scale(240, { deducts: true, was_reset: false })], { actor: "owner" });
+    expect((await Promise.all([day(-2), day(-1), DAY].map(shopDay))).map((d) => d.revenue)).toEqual([100, 140, 160]);
+  });
+
+  it("knows only totals that stand", async () => {
+    const first = await type(DAY, [scale(592.4)]);
+    await type(DAY, [scale(595.6)], { replaces: first.event_id });
+    for (const id of [first.event_id, crypto.randomUUID()]) expect(await refusal(voided(id))).toBe("SCALE_TOTAL_NOT_FOUND");
+  });
+});
+
+it("a scale left out of a correction is a question too, also when there is no earlier closing", async () => {
+  const both = await type(DAY, [scale(400), scale(192.4, { scale_no: 2 })]);
+  const question = { question: "scale_missing", data: { scale_no: 2 } };
+  expect(await refusal(type(DAY, [scale(410)], { replaces: both.event_id }))).toEqual(question);
+  expect(scaleQuestion({ day_from: DAY, scales: [scale(410)], replaces: both.event_id }, DAY, await info())).toEqual(question);
+  await type(DAY, [scale(410)], { replaces: both.event_id, answers: { scale_missing: "gone" } });
+  expect((await shopDay(DAY)).revenue).toBe(410);
+});
+
+it("a total on a day marked «no abrió» takes the mark away: the shop opened", async () => {
+  await value(db, "public.mark_shop_not_opened(3::smallint, $1::date, true)", [DAY]);
+  await type(DAY, [scale(300)]);
+  expect(await rows(db, "select day from public.shop_closed_days where shop_id = 3")).toEqual([]);
+  expect(await value(db, "private.previous_business_day(3::smallint, $1::date)::text", [day(1)])).toBe(DAY);
+});
+
 it("a day the tablet sold is the owner's to complete, and says so in its own words", async () => {
   const apple = await createProduct(db, { name: "Manzana" });
   await db.exec("begin");

@@ -25,7 +25,8 @@ const REPLACED_LATER: Readonly<Record<string, readonly string[]>> = {
   "20261228220000_till_fixes.sql": ["private.stock_transfers_stock_check"],
   "20261229000100_ledger_counts.sql": ["private.inventory_ledger_posted"],
   "20261229000200_units_tax_prices.sql": ["private.stock_transfers_stock_check"],
-  "20261229000300_shop_days.sql": ["private.opening_on", "private.sells_unrecorded", "private.stock_basis", "public.inventory_snapshot", "public.product_stock", "public.stock_currency"],
+  "20261229000500_till_events.sql": ["private.previous_business_day"],
+  "20261229000300_shop_days.sql": ["private.opening_on", "private.sells_unrecorded", "private.shop_days", "private.stock_basis", "public.inventory_snapshot", "public.product_stock", "public.stock_currency"],
 };
 
 const DEFINITIONS = `

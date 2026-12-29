@@ -22,6 +22,7 @@ import type { ServiceClient } from "./server";
 /** Exactly the codes the migrations raise (tests/lib/supabase/rpc-errors.test.ts checks it). */
 export const RPC_ERROR_CODES = [
   "ANSWER_NEEDED",
+  "CASH_COUNT_NOT_FOUND",
   "CASH_MOVEMENT_NOT_FOUND",
   "COUNT_NOT_FOUND",
   "CRATES_EXCEED_REMAINING",
@@ -45,6 +46,7 @@ export const RPC_ERROR_CODES = [
   "SALE_TOO_OLD",
   "SCALE_DAY_HAS_TICKETS",
   "SCALE_TOTAL_IN_USE",
+  "SCALE_TOTAL_NOT_FOUND",
   "SETTINGS_CONFLICT",
   "SHOP_NOT_FOUND",
   "SPOILAGE_ID_CONFLICT",
@@ -74,6 +76,7 @@ export interface RpcErrorEntry {
 export const RPC_ERRORS = {
   /** details: QuestionSchema (src/lib/closing/events.ts). Nothing was written. */
   ANSWER_NEEDED: { status: 409, message: "Falta una respuesta antes de guardarlo.", detailForClient: true },
+  CASH_COUNT_NOT_FOUND: { status: 404, message: "Ese recuento de la caja ya no existe. Actualiza la pantalla." },
   CASH_MOVEMENT_NOT_FOUND: { status: 404, message: "Ese apunte ya no existe. Actualiza la pantalla." },
   COUNT_NOT_FOUND: { status: 404, message: "Ese recuento ya no existe. Actualiza la pantalla." },
   CRATE_WEIGHT_INVALID: { status: 422, message: `El peso por caja tiene que estar ${CRATE_WEIGHT_RANGE}.` },
@@ -96,7 +99,8 @@ export const RPC_ERRORS = {
   SALE_ID_CONFLICT: { status: 409, message: "Este identificador de venta ya existe en otra tienda." },
   SALE_TOO_OLD: { status: 422, message: "La venta tiene más de 30 días y no se puede registrar." },
   SCALE_DAY_HAS_TICKETS: { status: 409, message: "Ese día también vendió la tablet: el total de la balanza lo apunta el encargado." },
-  SCALE_TOTAL_IN_USE: { status: 409, message: "El cierre siguiente resta este total y saldría en negativo. Corrige primero el siguiente." },
+  SCALE_TOTAL_IN_USE: { status: 409, message: "El cierre siguiente de esa balanza resta un total anterior y no cuadra con este. Corrige primero el siguiente." },
+  SCALE_TOTAL_NOT_FOUND: { status: 404, message: "Ese total de la balanza ya no está. Actualiza la pantalla." },
   SETTINGS_CONFLICT: { status: 409, message: "Las funciones han cambiado en otro dispositivo. Revísalas y vuelve a intentarlo." },
   SHOP_NOT_FOUND: { status: 404, message: "La tienda no existe o está desactivada." },
   SPOILAGE_ID_CONFLICT: { status: 409, message: "Esta merma ya se registró con otros datos. Vuelve a pesar y regístrala de nuevo." },
