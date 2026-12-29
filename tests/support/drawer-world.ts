@@ -157,6 +157,7 @@ export class DrawerWorld {
         if (waiting) await this.rpc("public.till_seen(1::smallint, $1, $2::timestamptz, $3::date[])", [event.device_id, waiting.as_of, waiting.days]);
         if (url === CASH_PREVIEW_ENDPOINT) answer = await this.rpc("public.preview_cash_count($1::jsonb)", [JSON.stringify(event)]);
         else if (url === EVENTS_ENDPOINT) answer = await this.rpc("public.submit_till_event($1::jsonb)", [JSON.stringify({ ...event, actor: "staff" })]);
+        if (url === EVENTS_ENDPOINT) this.stored.add(event.event_id);
       }
     } catch (err) {
       this.tell(`refused on ${till.name}: ${(err as Error).message}`);
@@ -384,9 +385,11 @@ export class DrawerWorld {
 
   // -- the books, and what is said ------------------------------------------
 
+  /** What the server has, also where the tablet has not heard so. */
+  private readonly stored = new Set<string>();
   /** What a note, or a count, that is still on a tablet cannot tell anybody: made after the tablet's last word. */
   private seen = new Map<string, number>();
-  private unknowable = (n: { at: number; by: Till; id: string }) => n.at > (this.seen.get(n.by.name) ?? 0) && n.by.tab.outbox.entries().some((e) => e.id === n.id && e.state !== "delivered");
+  private unknowable = (n: { at: number; by: Till; id: string }) => n.at > (this.seen.get(n.by.name) ?? 0) && !this.stored.has(n.id);
 
   private standing(day: string): Count | null {
     return this.counts.filter((c) => c.day === day && !this.isVoid(c) && !this.unknowable({ at: c.made, by: c.by, id: c.id })).sort((a, b) => a.at - b.at || a.made - b.made).at(-1) ?? null;
@@ -427,7 +430,10 @@ export class DrawerWorld {
     for (let n = 0; n < days; n += 1) {
       const day = addDays(this.today(), -n);
       const result: CashResult = CashResultSchema.parse(await this.rpc("private.cash_result(1::smallint, $1::date)", [day]));
-      if (result.status !== "none") this.hold("server", of(result.count_id), result);
+      if (result.status === "none") continue;
+      const count = of(result.count_id);
+      if (this.isVoid(count)) throw new Error(`Seed ${this.seed}. server still has count ${count.id.slice(-4)} of ${day}, which the owner took back.\n${this.story.join("\n")}`);
+      this.hold("server", count, result);
     }
     for (const till of this.tills) {
       // Polls come every few seconds: what the other tablet sent this minute is there with the next one.
@@ -462,7 +468,7 @@ export class DrawerWorld {
       await till.tab.core.resume();
       await this.poll(till);
     } else if (what < 78) await this.correct(till);
-    else if (what < 80) await this.takeBack();
+    else if (what < 81) await this.takeBack();
     else if (what < 84 && !this.honest) {
       const gone = Math.min(this.drawer, 150 + d.upTo(2_000));
       this.drawer -= gone;
@@ -491,6 +497,8 @@ export class DrawerWorld {
       for (let i = 0; i < evenings; i += 1) {
         await this.count(this.d.pick(this.tills), day);
         await this.look();
+        // Saved on the wrong day, or by mistake; an older one may still be on the other tablet.
+        if (this.d.chance(0.1)) await this.takeBack();
         for (let k = this.d.upTo(4); k > 0; k -= 1) {
           await this.tick((1 + this.d.upTo(20)) * MINUTE);
           await this.step();

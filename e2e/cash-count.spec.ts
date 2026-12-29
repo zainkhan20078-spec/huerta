@@ -144,6 +144,13 @@ test("offline: the result at once, saved, and sent later; refused is said", asyn
   await pressGreen(tablet, "Revisar");
   await look("G-15-refused");
   await tablet.unroute("**/api/pos/events");
+  // Given up, and the shop is closed with what is there: while the day runs Cierre has its table once a shop has closed.
+  await key("Quitar");
+  await key("Sí, quitar");
+  await key("Terminar");
+  await key("Terminar así");
+  await expect(tablet.getByRole("heading", { name: "Tienda cerrada" })).toBeVisible();
+  await expect(tablet.getByText("Todo enviado.")).toBeVisible({ timeout: 30_000 });
 });
 
 test("a payment noted while an earlier evening is counted is of that evening", async ({ owner }) => {
