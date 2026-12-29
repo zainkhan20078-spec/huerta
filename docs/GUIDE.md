@@ -404,6 +404,9 @@ contesta desde las 14:10. ¿Se ha usado después?** (has it been used since?)
 - **Sí, se ha usado**: switch it on with a connection for a moment; the result comes by itself.
 - The manager has the same question in the shop's evening in **Cierre**, for past days too, and there also **Esa
   tablet ya no se usa** (it is not used any more).
+- Once the manager has answered, the shop is not asked any more and cannot change it: only the manager can (**Cambiar
+  la respuesta**), or the tablet itself by sending something. **Cierre** says whose answer it is, and what the shop said
+  after it, with the time.
 
 > Counting the drawer is **off** in a new installation. **Ask your labour adviser** what staff have to be told
 > before you switch it on where they count.

@@ -1,5 +1,6 @@
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { asksOfOthers, drawerSum, eurSigned, notChecked, reasonLabel, verdict, whyNot, withoutBizum } from "@/lib/closing/cash-words";
+import { whoSaid } from "@/lib/closing/tablet-words";
 import type { CashDay, CashResult } from "@/lib/closing/types";
 import { cn } from "@/lib/cn";
 import { formatEur, toCents } from "@/lib/money";
@@ -36,6 +37,13 @@ export function DrawerDay({ shopId, cash, monthLink = true, correct = true }: { 
     <div className="flex flex-col gap-4">
       {cash.status !== "none" && asksOfOthers(cash) && <OtherTablet countId={cash.count_id} day={cash.day} cash={cash} />}
       {cash.status !== "none" && !asksOfOthers(cash) && cash.answered != null && <ChangeAnswer countId={cash.count_id} day={cash.day} answered={cash.answered} />}
+      {cash.status !== "none" &&
+        (cash.silent != null || cash.answered != null) &&
+        whoSaid(cash, cash.day).map((said) => (
+          <p key={said} className="num">
+            {said}
+          </p>
+        ))}
       <div className="grid gap-x-10 gap-y-4 md:grid-cols-[minmax(0,18rem)_1fr]">
         <div className="num">
           {cash.status === "none" && <p className="font-semibold">Sin contar.</p>}

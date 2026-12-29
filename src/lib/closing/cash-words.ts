@@ -75,7 +75,7 @@ export function whyNot({ missing, previous_day }: Why, scales: boolean): string[
 }
 
 type Counted = Exclude<CashResult, { status: "none" }>;
-type Asked = Pick<Counted, "missing" | "silent" | "others_used">;
+type Asked = Pick<Counted, "missing" | "silent" | "others_used" | "asked" | "owner_said">;
 export type SilentCash = Asked & { silent: NonNullable<Counted["silent"]> };
 
 /** Another tablet that worked here does not answer, and nothing else is in the way of a result: then somebody is asked. */

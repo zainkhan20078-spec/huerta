@@ -3,6 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { SilentQuestion } from "@/components/pos/closing/cash/SilentQuestion";
 import { DrawerDay } from "@/components/admin/cash/DrawerDay";
 import { CountList } from "@/components/admin/day-close/CountList";
 import { ClosingInfoSchema, DayCountsSchema } from "@/lib/closing/types";
@@ -347,13 +348,13 @@ describe("the owner's screen (2.4)", () => {
 });
 
 describe("a wrong «No» about a silent tablet (decisions 85 and 88)", () => {
-  const drawer = (answered: { since: string; count: number } | null) =>
+  const drawer = (answered: { since: string; count: number } | null, more: object = {}) =>
     renderToStaticMarkup(
       createElement(DrawerDay, {
         shopId: 1,
         cash: {
           status: "ok", day: "2026-12-28", missing: [], previous_day: null, opening_float: 100, takings: 50, takings_from: "till", card_total: 0, bizum_total: 0, cash_out: 0, cash_in: 0,
-          expected: 150, counted: 150, difference: 0, float_left: 100, after_count: null, without_bizum: null, unsent_sales: 0, counted_at: "2026-12-28T20:00:00Z", count_id: randomUUID(), versions: 1, answered, movements: [], counts: [],
+          expected: 150, counted: 150, difference: 0, float_left: 100, after_count: null, without_bizum: null, unsent_sales: 0, counted_at: "2026-12-28T20:00:00Z", count_id: randomUUID(), versions: 1, answered, movements: [], counts: [], ...more,
         },
       }),
     );
@@ -361,6 +362,28 @@ describe("a wrong «No» about a silent tablet (decisions 85 and 88)", () => {
   it("offers «Cambiar la respuesta» only where something was answered", () => {
     expect(drawer({ since: "2026-12-28T13:10:00Z", count: 1 })).toContain("Cambiar la respuesta");
     expect(drawer(null)).not.toContain("Cambiar la respuesta");
+  });
+
+  it("says whose answer it is, and what the shop said after it, with its time (decision 93)", () => {
+    const answered = { since: "2026-12-28T13:10:00Z", count: 1 };
+    const his = drawer(answered, { others_used: false, others_at: "2026-12-28T21:00:00Z", owner_said: { used: false, at: "2026-12-28T21:00:00Z" }, shop_said: { used: true, at: "2026-12-28T21:10:00Z" } });
+    expect(his).toContain("Tu respuesta: no se ha usado después, 22:00.");
+    expect(his).toContain("La tienda dijo después que sí, 22:10.");
+    const theirs = drawer(answered, { others_used: false, others_at: "2026-12-29T20:05:00Z", owner_said: null });
+    expect(theirs).toContain("La tienda dijo que no, el martes 29, 21:05.");
+    expect(theirs).not.toContain("Tu respuesta");
+  });
+
+  it("the shop's «Sí» he can still make his own; after his the shop has no key any more", () => {
+    const silent = { since: "2026-12-28T13:10:00Z", count: 1 };
+    const cash = { missing: ["silent_tablet" as const], silent, others_used: true };
+    const keys = (props: object) => [...renderToStaticMarkup(createElement(SilentQuestion, { cash, day: "2026-12-28", onAnswer: () => undefined, ...props })).matchAll(/<button[^>]*>([^<]*)</g)].map((m) => m[1]);
+    const owner = { onRetire: () => undefined };
+    expect(keys({ ...owner, cash: { ...cash, asked: silent } })).toEqual(["No, después no", "Sí, se ha usado", "Esa tablet ya no se usa"]);
+    expect(keys({ ...owner, cash: { ...cash, asked: null, owner_said: { used: true, at: "2026-12-28T21:00:00Z" } } })).toEqual(["No se ha usado", "Esa tablet ya no se usa"]);
+    expect(keys({ cash: { ...cash, asked: silent } })).toEqual(["No se ha usado"]);
+    expect(keys({ cash: { ...cash, asked: null } })).toEqual([]);
+    expect(renderToStaticMarkup(createElement(SilentQuestion, { cash: { ...cash, asked: null }, day: "2026-12-28", onAnswer: () => undefined }))).toContain("Enciende la otra tablet para saber si cuadra.");
   });
 });
 

@@ -1,14 +1,24 @@
 -- =============================================================================
--- A wrong "No, después no" about a tablet that does not answer can be put right (DECISIONS 85). Re-runnable.
---   answer_silent_tablet(count, 'used')  takes the "No" back, also one said at another count: they are asked about again
---   cash_result_of().answered            the tablets a "No" is about: with them his screen can show the question again
--- Of what was said about a tablet the last word stands, whoever said it and in whatever order it arrives. What the owner said
--- of a count holds for that count also against what is said at another one.
+-- What is said about a tablet that does not answer (DECISIONS 85 and 93). Re-runnable.
+--   answer_silent_tablet(count, 'used')  takes a wrong "No, después no" back, also one said at another count
+--   cash_result_of()   answered: the tablets a "No" is about · asked: those the shop may be asked about · owner_said, shop_said
+-- Two words are kept, each with its hour: the shop's and the owner's. Once the owner has answered about a tablet, only he
+-- changes that, or the tablet itself by sending something: what the shop says later is stored, and shown to him, and moves no
+-- verdict on any evening. Of the shop's words the last one said stands, in whatever order they arrive.
+-- Who the owner is comes from his session (POST /api/pos/events, answer_silent_tablet), never from what a request claims.
 -- =============================================================================
-alter table public.cash_counts add column if not exists others_by_owner boolean not null default false;
+alter table public.cash_counts add column if not exists owner_used boolean;
+alter table public.cash_counts add column if not exists owner_at timestamptz;
 alter table public.till_devices add column if not exists used_at timestamptz;
-comment on column public.cash_counts.others_by_owner is 'others_used is the owner''s word: what is said at another count does not change it for this one.';
-comment on column public.till_devices.used_at is 'When somebody said last that it had been used after its last word: an older "No" counts for nothing, also one that arrives later.';
+alter table public.till_devices add column if not exists owner_used boolean;
+alter table public.till_devices add column if not exists owner_at timestamptz;
+comment on column public.cash_counts.others_used is 'The shop''s word: whether a tablet that did not answer had been used after its last word. others_at: when that was said.';
+comment on column public.cash_counts.owner_used is 'The owner''s word about the same, said of this very count: it goes before others_used and before what is said at another count.';
+comment on column public.cash_counts.owner_at is 'When the owner said so.';
+comment on column public.till_devices.answered_at is 'When the shop said last that it had not been used after its last word.';
+comment on column public.till_devices.used_at is 'When the shop said last that it had been used after its last word: an older "No" counts for nothing, also one that arrives later.';
+comment on column public.till_devices.owner_used is 'The owner''s last word about it, at whatever count: nothing the shop says goes against it (private.tablet_answers).';
+comment on column public.till_devices.owner_at is 'When the owner said so. A word of the tablet itself after that ends it.';
 
 -- The other tablets that worked here in the seven days before a count and have said nothing since the money was counted,
 -- whatever was answered about them; not those that are out of use. arrived: when the last thing they made came in.
@@ -41,10 +51,15 @@ begin
 end;
 $$;
 
--- As in 20261230400000, but a "No" said before a "Sí" holds no longer, unless the owner said it of this very count; and a "Sí"
--- of this count holds against an older "No" from another one, the owner's against any.
-create or replace function private.silent_tablets(c public.cash_counts)
-returns setof public.till_devices
+-- What holds of each of them. The owner's word goes first: that of this very count, then his last one about the tablet. It
+-- ends when the tablet says a word (seen_at); his "No" also when something of the tablet comes in, which proves it wrong. Where
+-- he has said nothing, the shop's: a "No" said before a "Sí" holds no longer, and a "Sí" of this count holds against an older
+-- "No" from another one.
+--   silent      the drawer has to wait for it
+--   owner_used  the owner's word, where it holds; null = the shop may be asked
+--   shop_used   the shop's last word, whether it counts or not
+create or replace function private.tablet_answers(c public.cash_counts)
+returns table (device_id text, seen_at timestamptz, silent boolean, owner_used boolean, owner_at timestamptz, shop_used boolean, shop_at timestamptz)
 language plpgsql
 stable
 security definer
@@ -52,15 +67,35 @@ set search_path = ''
 as $$
 begin
   return query
-    select d.*
+    select u.device_id, u.seen_at,
+           coalesce(w.used,
+                    u.arrived > coalesce(greatest(case when c.others_used = false and c.others_at >= coalesce(d.used_at, '-infinity') then c.others_at end,
+                                                  case when u.answered_at >= u.seen_at and not (coalesce(c.others_used, false) and c.others_at > u.answered_at) then u.answered_at end), '-infinity')),
+           w.used, w.at,
+           case when coalesce(d.used_at, d.answered_at) is not null then coalesce(d.used_at > coalesce(d.answered_at, '-infinity'), false) end,
+           greatest(d.used_at, d.answered_at)
       from private.unheard_tablets(c) u
       join public.till_devices d on d.shop_id = c.shop_id and d.device_id = u.device_id
-     where u.arrived > coalesce(greatest(case when c.others_used = false and (c.others_by_owner or c.others_at >= coalesce(d.used_at, '-infinity')) then c.others_at end,
-                                         case when u.answered_at >= u.seen_at and not (coalesce(c.others_used, false) and (c.others_by_owner or c.others_at > u.answered_at)) then u.answered_at end), '-infinity');
+      left join lateral (
+        select x.used, x.at
+          from (values (1, c.owner_used, c.owner_at, d.owner_at >= c.owner_at), (2, d.owner_used, d.owner_at, true)) x (n, used, at, about_it)
+         where x.used is not null and x.at >= u.seen_at
+           and (u.arrived <= x.at or (x.used and x.about_it))
+         order by x.n limit 1) w on true;
 end;
 $$;
 
--- An answer is about the tablets and not only about one count. "Sí" takes back what was said before it.
+create or replace function private.silent_tablets(c public.cash_counts)
+returns setof public.till_devices
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select d.* from private.tablet_answers(c) t join public.till_devices d on d.shop_id = c.shop_id and d.device_id = t.device_id where t.silent
+$$;
+
+-- An answer is about the tablets and not only about one count. "Sí" takes back what the same side said before it.
 create or replace function private.note_unused_tablets(c public.cash_counts)
 returns void
 language plpgsql
@@ -68,21 +103,23 @@ volatile
 security definer
 set search_path = ''
 as $$
-declare
-  v_at constant timestamptz := c.others_at;
 begin
-  if c.others_used is null then
+  if c.others_used is null and c.owner_used is null then
     return;
   end if;
   -- In one order, so that two answers at once wait for each other.
   perform 1 from public.till_devices d where d.shop_id = c.shop_id order by d.device_id for update;
+  -- Not about one whose first sign of life came in after he had spoken.
+  update public.till_devices d set owner_used = c.owner_used, owner_at = c.owner_at
+   where d.shop_id = c.shop_id and c.owner_used is not null and c.owner_at >= coalesce(d.owner_at, '-infinity')
+     and d.device_id in (select u.device_id from private.unheard_tablets(c) u where u.arrived <= c.owner_at);
+  -- The shop's is noted also where the owner's holds: he is told of it.
   if c.others_used then
-    update public.till_devices d set answered_at = null, used_at = greatest(d.used_at, v_at)
-     where d.shop_id = c.shop_id and v_at > coalesce(d.answered_at, '-infinity') and d.device_id in (select u.device_id from private.unheard_tablets(c) u);
-  else
-    c.others_used := null;
-    update public.till_devices d set answered_at = greatest(d.answered_at, v_at)
-     where d.shop_id = c.shop_id and v_at >= coalesce(d.used_at, '-infinity') and d.device_id in (select x.device_id from private.silent_tablets(c) x);
+    update public.till_devices d set answered_at = null, used_at = greatest(d.used_at, c.others_at)
+     where d.shop_id = c.shop_id and c.others_at > coalesce(d.answered_at, '-infinity') and d.device_id in (select u.device_id from private.unheard_tablets(c) u);
+  elsif not c.others_used then
+    update public.till_devices d set answered_at = greatest(d.answered_at, c.others_at)
+     where d.shop_id = c.shop_id and c.others_at >= coalesce(d.used_at, '-infinity') and d.device_id in (select u.device_id from private.unheard_tablets(c) u);
   end if;
 end;
 $$;
@@ -97,8 +134,7 @@ as $$
 declare
   c public.cash_counts;
   v_old public.cash_counts;
-  v_said record;
-  v_known boolean;
+  v_said boolean;
   v_at timestamptz;
   p constant jsonb := p_event.payload;
 begin
@@ -128,25 +164,34 @@ begin
   if c.counted_at < private.start_of_business(c.day) - interval '5 minutes' then
     raise exception 'ENTRY_DAY_NOT_ALLOWED' using detail = format('Caja del %s, contada el %s', c.day, c.counted_at), errcode = 'P0001';
   end if;
-  -- What was said last of this count holds for every version of it. A form that is opened again brings the old answer along:
-  -- it is a new one only if it was given later. (A tablet's clock may move by some seconds between the two.)
-  select k.others_used, k.others_at, k.others_by_owner into v_said from public.cash_counts k
+  -- What each side said last of this count holds for every version of it.
+  select k.others_used, k.others_at into c.others_used, c.others_at from public.cash_counts k
    where k.shop_id = c.shop_id and k.day = c.day and k.counted_at = c.counted_at and k.others_used is not null
    order by k.others_at desc, k.seq desc limit 1;
-  v_known := found;
+  select k.owner_used, k.owner_at into c.owner_used, c.owner_at from public.cash_counts k
+   where k.shop_id = c.shop_id and k.day = c.day and k.counted_at = c.counted_at and k.owner_used is not null
+   order by k.owner_at desc, k.seq desc limit 1;
   if jsonb_typeof(p -> 'others_used') = 'boolean' then
-    c.others_used := (p ->> 'others_used')::boolean;
+    v_said := (p ->> 'others_used')::boolean;
     v_at := coalesce(least(private.jsonb_text(p -> 'others_at', 'others_at', 40, false)::timestamptz + p_event.clock_offset, c.made_at), c.made_at);
+    -- A form that is opened again may bring an old answer along, whoever saves it: that is nobody's new word. (A tablet's
+    -- clock may move by some seconds between the two.) Of the owner only what is the shop's to the second, so that his own
+    -- "No" just after theirs is his.
+    if p_event.actor = 'owner' then
+      if v_at > coalesce(c.owner_at, '-infinity')
+         and not exists (select 1 from public.cash_counts k
+                          where k.shop_id = c.shop_id and k.day = c.day and k.counted_at = c.counted_at and k.others_used = v_said
+                            and v_at between k.others_at - interval '10 seconds' and k.others_at + interval '10 seconds') then
+        c.owner_used := v_said;
+        c.owner_at := v_at;
+      end if;
+    elsif v_at > coalesce(c.others_at, '-infinity')
+          and not (v_said is not distinct from c.others_used and v_at <= c.others_at + interval '3 minutes')
+          and not coalesce(v_said = c.owner_used and v_at between c.owner_at - interval '10 seconds' and c.owner_at + interval '10 seconds', false) then
+      c.others_used := v_said;
+      c.others_at := v_at;
+    end if;
   end if;
-  if c.others_used is not null and (not v_known or (v_at > v_said.others_at and not (c.others_used = v_said.others_used and v_at <= v_said.others_at + interval '3 minutes'))) then
-    c.others_at := v_at;
-    c.others_by_owner := p_event.actor = 'owner';
-  elsif v_known then
-    c.others_used := v_said.others_used;
-    c.others_at := v_said.others_at;
-    c.others_by_owner := v_said.others_by_owner;
-  end if;
-  c.others_by_owner := coalesce(c.others_by_owner, false);
   c.opening_filled := coalesce(p -> 'opening_filled' = 'true'::jsonb, false);
   c.bizum_by_tickets := coalesce(p -> 'bizum_by_tickets' = 'true'::jsonb, false);
   c.opening_float := private.jsonb_answered_amount(p, 'opening_float');
@@ -173,9 +218,9 @@ declare
   c public.cash_counts := private.cash_count_in(p_event);
 begin
   insert into public.cash_counts (id, shop_id, day, counted_at, made_at, received_at, opening_float, card_total, bizum_total, typed_takings, counted, float_left,
-                                  unsent_sales, shown, device_id, opening_filled, bizum_by_tickets, card_at, bizum_at, counting_from, others_used, others_at, others_by_owner, voided_at)
+                                  unsent_sales, shown, device_id, opening_filled, bizum_by_tickets, card_at, bizum_at, counting_from, others_used, others_at, owner_used, owner_at, voided_at)
   values (c.id, c.shop_id, c.day, c.counted_at, c.made_at, c.received_at, c.opening_float, c.card_total, c.bizum_total, c.typed_takings, c.counted, c.float_left,
-          c.unsent_sales, c.shown, c.device_id, c.opening_filled, c.bizum_by_tickets, c.card_at, c.bizum_at, c.counting_from, c.others_used, c.others_at, c.others_by_owner,
+          c.unsent_sales, c.shown, c.device_id, c.opening_filled, c.bizum_by_tickets, c.card_at, c.bizum_at, c.counting_from, c.others_used, c.others_at, c.owner_used, c.owner_at,
           -- The owner has taken back a later one, and with it those before it: also one that was still on a tablet.
           case when exists (select 1 from public.cash_counts k where k.shop_id = c.shop_id and k.day = c.day and k.voided_at is not null and k.counted_at >= c.counted_at) then now() end);
   perform private.note_unused_tablets(c);
@@ -211,7 +256,6 @@ declare
   v_difference numeric;
   v_unsent integer;
   v_silent record;
-  v_answered jsonb;
   v_doubt text;
 begin
   select coalesce(sum(m.amount) filter (where m.direction = 'in'), 0), coalesce(sum(m.amount) filter (where m.direction = 'out'), 0)
@@ -285,10 +329,18 @@ begin
     v_missing := v_missing || 'unsent_entries'::text;
   end if;
   -- A figure added later rests on no other tablet: only what was counted does.
-  select count(*)::integer as many, min(x.seen_at) as since into v_silent from private.silent_tablets(c) x;
-  -- Somebody has answered for them. A wrong "No" is put right from here, so that he sees that there was one.
-  select jsonb_build_object('since', min(u.seen_at), 'count', count(*)) into v_answered from private.unheard_tablets(c) u
-   where u.device_id not in (select x.device_id from private.silent_tablets(c) x) having count(*) > 0;
+  --   answered: somebody has said "No" of them. It is put right from here, so that he sees that there was one.
+  --   shop_said: what the shop said of a tablet after the owner had answered; not his own word that came back with a form.
+  select count(*) filter (where t.silent)::integer as many, min(t.seen_at) filter (where t.silent) as since,
+         count(*) filter (where t.silent and t.owner_used is null)::integer as asked,
+         case when count(*) filter (where t.silent and t.owner_used is null) > 0 then
+                jsonb_build_object('since', min(t.seen_at) filter (where t.silent and t.owner_used is null), 'count', count(*) filter (where t.silent and t.owner_used is null)) end as open,
+         case when count(*) filter (where not t.silent) > 0 then
+                jsonb_build_object('since', min(t.seen_at) filter (where not t.silent), 'count', count(*) filter (where not t.silent)) end as answered,
+         (array_agg(jsonb_build_object('used', t.owner_used, 'at', t.owner_at) order by t.owner_at desc) filter (where t.owner_used is not null))[1] as owner_said,
+         (array_agg(jsonb_build_object('used', t.shop_used, 'at', t.shop_at) order by t.shop_at desc)
+            filter (where t.owner_used is not null and t.shop_at > t.owner_at and not (t.shop_used = t.owner_used and t.shop_at <= t.owner_at + interval '10 seconds')))[1] as shop_said
+    into v_silent from private.tablet_answers(c) t;
   if v_silent.many > 0 then v_missing := v_missing || 'silent_tablet'::text; end if;
   v_doubt := coalesce(private.count_in_doubt(c), case when s.figure_old then 'sold_meanwhile' end);
   if v_doubt is not null then v_missing := v_missing || v_doubt; end if;
@@ -307,7 +359,11 @@ begin
     'after_count', case when s.after_count > 0 then jsonb_build_object('count', s.after_count, 'total', s.after_total, 'cash', s.after_cash) end,
     'without_bizum', case when v_missing = array['bizum'] then v_opening + v_takings - c.card_total - v_out + v_in end,
     'silent', case when v_silent.many > 0 then jsonb_build_object('since', v_silent.since, 'count', v_silent.many) end,
-    'answered', v_answered, 'others_used', c.others_used, 'others_at', c.others_at, 'counted_at', c.counted_at, 'made_at', c.made_at, 'count_id', c.id, 'versions', p_versions,
+    'asked', v_silent.open, 'answered', v_silent.answered, 'owner_said', v_silent.owner_said, 'shop_said', v_silent.shop_said,
+    -- The answer that counts: the owner's wherever nobody else is asked.
+    'others_used', case when v_silent.asked = 0 and v_silent.owner_said is not null then v_silent.many > 0 else c.others_used end,
+    'others_at', case when v_silent.asked = 0 and v_silent.owner_said is not null then (v_silent.owner_said ->> 'at')::timestamptz else c.others_at end,
+     'counted_at', c.counted_at, 'made_at', c.made_at, 'count_id', c.id, 'versions', p_versions,
     'opening_filled', c.opening_filled, 'bizum_by_tickets', c.bizum_by_tickets, 'card_at', c.card_at, 'bizum_at', c.bizum_at, 'counting_from', c.counting_from);
 end;
 $$;
@@ -335,7 +391,7 @@ begin
     end if;
     update public.till_devices d set retired_at = now() where d.shop_id = c.shop_id and d.device_id = any (v_devices);
   elsif p_answer in ('unused', 'used') then
-    update public.cash_counts k set others_used = (p_answer = 'used'), others_at = now(), others_by_owner = true where k.id = c.id returning k.* into c;
+    update public.cash_counts k set owner_used = (p_answer = 'used'), owner_at = now() where k.id = c.id returning k.* into c;
     perform private.note_unused_tablets(c);
   else
     perform private.invalid_payload('p_answer: unused, used o retired');
@@ -345,7 +401,29 @@ end;
 $$;
 comment on function public.answer_silent_tablet(uuid, text) is
   'Whether the tablets of which a count has heard nothing were used after their last word (unused, used), or are not used any more '
-  '(retired). used also takes an earlier "unused" back. Returns CashResult. For the owner. Errors: INVALID_PAYLOAD, CASH_COUNT_NOT_FOUND.';
+  '(retired). used also takes an earlier "unused" back. Only he changes it again, or the tablet by sending something. Returns CashResult. For the owner. Errors: INVALID_PAYLOAD, CASH_COUNT_NOT_FOUND.';
+
+-- Until this release his answer was written over the shop's. One the shop gave is never later than the entry it came with; his
+-- is. It becomes his, also in the versions that took it along, and of the tablets it was about.
+do $$
+declare
+  c public.cash_counts;
+begin
+  for c in
+    select k.* from public.cash_counts k
+     where k.owner_at is null and exists (select 1 from public.cash_counts x where x.shop_id = k.shop_id and x.day = k.day and x.others_used = k.others_used
+                                             and x.others_at = k.others_at and x.others_at > x.made_at)
+     order by k.others_at, k.seq
+  loop
+    c.owner_used := c.others_used;
+    c.owner_at := c.others_at;
+    c.others_used := null;
+    c.others_at := null;
+    update public.cash_counts k set owner_used = c.owner_used, owner_at = c.owner_at, others_used = null, others_at = null where k.id = c.id;
+    perform private.note_unused_tablets(c);
+  end loop;
+end;
+$$;
 
 revoke all on all functions in schema private from public;
 revoke all on function public.answer_silent_tablet(uuid, text) from public, anon, authenticated;
