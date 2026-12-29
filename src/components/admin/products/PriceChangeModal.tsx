@@ -183,9 +183,9 @@ function UnitChangeForm({ product, shops, onBack, onClose, onDone }: Pick<PriceC
   const valid = value !== null && value > 0 && value <= MAX_PRICE_PER_KG && toCents(value) / 100 === value;
   const typed = offerFrom(offer);
   const newPrice = valid ? value : current;
-  // An offer he has not touched that saves nothing at the new price ends by itself.
+  // An offer he has not touched that saves nothing at the new price ends by itself (set_product_price), offers on or off: said either way.
   const offerTouched = offers && (typed === undefined || typed?.units !== offerNow?.units || typed?.price !== offerNow?.price);
-  const ends = offers && !offerTouched && offerNow !== null && valid && !offerSaves(value, offerNow);
+  const ends = !offerTouched && offerNow !== null && valid && !offerSaves(value, offerNow);
   const problem = offers && offerTouched ? offerProblem(offer, newPrice) : null;
   const least = min === "" ? null : Number(min);
   const patch = {
