@@ -17,7 +17,7 @@ import { QUESTION_WORDS, type AskWords, type Choice } from "@/lib/closing/questi
 import { mergedDay, isSaved } from "@/lib/closing/merge";
 import { asksAboutWaste } from "@/lib/closing/questions";
 import { wasteLines, wasteOfDay } from "@/lib/closing/waste";
-import { formatCount, formatInt, formatKg, formatStockKg } from "@/lib/money";
+import { formatInt, formatKg, formatStockKg } from "@/lib/money";
 import { OutboxError } from "@/lib/offline/outbox";
 import { padShown } from "@/lib/pos/pad";
 import { cratePartsOf, NOTHING_TYPED, wasteText, weightOf, type WasteAmount } from "@/lib/pos/waste-entry";
@@ -152,18 +152,19 @@ export function WasteSheet({ target, simulator, onClose, onStored }: WasteSheetP
   return (
     <Modal open onClose={close} title={`Se tira: ${product.name}`}>
       <div className="flex flex-col gap-3 [@media(height<45rem)]:gap-2">
-        {lines.length > 0 && failed === null && words === null && (
-          <Button className="-mt-2 self-start [@media(height<45rem)]:-mt-3" aria-expanded={reading} onClick={() => setReading((now) => !now)}>
-            {reading ? "Volver a las teclas" : `Hoy en la tienda: ${formatCount(lines.length, { one: "apunte", other: "apuntes" })}`}
-          </Button>
-        )}
-        {reading && <WasteList lines={lines} nameOf={(of) => products.find((p) => p.id === of)?.name ?? "Producto"} actor="staff" all />}
-        {!reading && (before > 0 || parts.length > 0) && (
-          <p className="num -mt-2 flex flex-wrap justify-between gap-x-4 text-ink-muted [@media(height<45rem)]:-mt-3 [@media(height<45rem)]:-mb-1 [@media(height<45rem)]:text-sm [@media(height<45rem)]:leading-4">
-            <span>{before > 0 && `Hoy ya apuntado${today.known ? "" : " en esta tablet"}: ${formatKg(before)}`}</span>
-            {parts.length > 0 && <span>1 caja, unos {formatStockKg(crateGrams)}</span>}
+        {(lines.length > 0 || parts.length > 0) && (
+          <p className="num -mt-2 flex flex-wrap items-center justify-between gap-x-4 text-ink-muted [@media(height<45rem)]:-mt-3 [@media(height<45rem)]:-mb-1 [@media(height<45rem)]:text-sm [@media(height<45rem)]:leading-4">
+            {!reading && before > 0 && <span>Hoy ya apuntado{today.known ? "" : " en esta tablet"}: {formatKg(before)}</span>}
+            {/* As high as a line of words, and as wide to the thumb as any key. */}
+            {lines.length > 0 && failed === null && words === null && (
+              <button type="button" aria-expanded={reading} onClick={() => setReading((now) => !now)} className="-my-3.5 min-h-12 font-semibold text-ink underline underline-offset-4">
+                {reading ? "Volver a las teclas" : `Ver lo de hoy (${formatInt(lines.length)})`}
+              </button>
+            )}
+            {!reading && parts.length > 0 && <span className="ml-auto">1 caja, unos {formatStockKg(crateGrams)}</span>}
           </p>
         )}
+        {reading && <WasteList lines={lines} nameOf={(of) => products.find((p) => p.id === of)?.name ?? "Producto"} actor="staff" all />}
         {!reading && <div className="flex min-h-10 items-center justify-between gap-4">
           <p className="num cartel shrink-0 text-readout whitespace-nowrap max-sm:text-4xl [@media(height<45rem)]:text-4xl">
             {amount.from === "typed" ? padShown(amount.text) || "–" : said.replace(/ (kg|\(.*)$/, "")}
