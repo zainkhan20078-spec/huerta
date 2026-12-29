@@ -400,7 +400,7 @@ Measured on 29 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Unit, route and SQL tests (Vitest) | **2,073 tests passed in 159 files; 13 lock tests in 1 more file skipped**, for want of a PostgreSQL server (CI has one) |
+| Unit, route and SQL tests (Vitest) | **2,074 tests passed in 159 files; 14 lock tests in 1 more file skipped**, for want of a PostgreSQL server (CI has one) |
 | SQL test suites among them, running the real migrations on in-process Postgres | 34 |
 | End-to-end tests (Playwright, local demo) | **33 tests in 12 files, plus 2 sign-in setup steps; all 35 passed** in Microsoft Edge |
 | Public demo tests (Playwright) | **14 tests in 3 files; all passed** |
@@ -413,7 +413,7 @@ Measured on 29 December 2026 on the development laptop (Windows).
 | Measure | Value |
 | --- | --- |
 | Application code | 35,434 non-blank lines of TypeScript in 368 files (227 `.ts`, 141 `.tsx`) |
-| Test code | 28,546 non-blank lines in 203 files, and 2,604 in 18 for the simulations in `tests/load/`, which are started by hand |
+| Test code | 28,610 non-blank lines in 203 files, and 2,604 in 18 for the simulations in `tests/load/`, which are started by hand |
 | SQL | 7,114 non-blank lines: migrations 6,454, local demo seed 286, public demo 296, local stubs 78 |
 | App routes | 9 pages and 14 API route handlers (one of them serves only the local demo) |
 | React component files | 116 |
@@ -449,8 +449,8 @@ being prepared to run in the owner's three shops in Zaragoza.
 
 **Verified so far** (on 29 December 2026, on the development laptop where nothing else is said)
 
-- The Vitest suite passes: 2,073 tests in 159 files, including the SQL suites that run the real
-  migrations on in-process Postgres. The 13 lock tests in `tests/pg/` need a PostgreSQL server and
+- The Vitest suite passes: 2,074 tests in 159 files, including the SQL suites that run the real
+  migrations on in-process Postgres. The 14 lock tests in `tests/pg/` need a PostgreSQL server and
   were skipped here; CI runs them.
 - The Playwright suite passes against the local demo backend: 33 end-to-end tests plus 2 sign-in
   setup steps, in Microsoft Edge. One of them changes a price in a second tab while a delivery
