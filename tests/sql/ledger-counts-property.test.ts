@@ -53,8 +53,8 @@ async function run(db: PGlite, seed: number): Promise<{ late: number; voids: num
   const shops = [1, 2] as const;
   const products: Product[] = [];
   for (let i = 0; i < 2; i += 1) products.push({ id: await createProduct(db, { name: `P${seed}-${i}`, crateWeightGrams: 1000, pricePerKg: 2 }), name: `P${seed}-${i}`, unit: false });
-  const cola = await createProduct(db, { name: `Cola ${seed}`, category: "Otros", pricePerKg: 0, active: false });
-  await db.query("update public.products set sold_by = 'unit', units_per_case = 12, unit_price = 1.5 where id = $1", [cola]);
+  const cola = await createProduct(db, { name: `Cola ${seed}`, category: "Envasados", active: false });
+  await db.query("update public.products set units_per_case = 12, unit_price = 1.5 where id = $1", [cola]);
   await db.query("update public.products set is_active = true where id = $1", [cola]);
   products.push({ id: cola, name: `Cola ${seed}`, unit: true });
 

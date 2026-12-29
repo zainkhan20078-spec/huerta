@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { CRATE_WEIGHT_RANGE } from "../crates";
 import { AppError } from "../errors";
-import { formatCratesCount, formatKg, formatStockKg, gramsToCrates } from "../money";
+import { formatCount, formatCratesCount, formatInt, formatKg, formatStockKg, gramsToCrates, UNIT_WORDS } from "../money";
 import type { Database } from "./database.types";
 import { DbError, readRows } from "./read";
 import type { ServiceClient } from "./server";
@@ -46,6 +46,7 @@ export const RPC_ERROR_CODES = [
   "SALE_ID_CONFLICT",
   "SALE_TOO_OLD",
   "SCALE_DAY_HAS_TICKETS",
+  "SCALE_TOTALS_MISMATCH",
   "SCALE_TOTAL_IN_USE",
   "SCALE_TOTAL_NOT_FOUND",
   "SETTINGS_CONFLICT",
@@ -101,6 +102,7 @@ export const RPC_ERRORS = {
   SALE_ID_CONFLICT: { status: 409, message: "Este identificador de venta ya existe en otra tienda." },
   SALE_TOO_OLD: { status: 422, message: "La venta tiene más de 30 días y no se puede registrar." },
   SCALE_DAY_HAS_TICKETS: { status: 409, message: "Ese día también vendió la tablet: el total de la balanza lo apunta el encargado." },
+  SCALE_TOTALS_MISMATCH: { status: 422, message: "No coincide con el papel. No se ha guardado nada." },
   SCALE_TOTAL_IN_USE: { status: 409, message: "El cierre siguiente de esa balanza resta un total anterior y no cuadra con este. Corrige primero el siguiente." },
   SCALE_TOTAL_NOT_FOUND: { status: 404, message: "Ese total de la balanza ya no está. Actualiza la pantalla." },
   SETTINGS_CONFLICT: { status: 409, message: "Las funciones han cambiado en otro dispositivo. Revísalas y vuelve a intentarlo." },
@@ -118,6 +120,19 @@ export const RPC_ERRORS = {
   UNLOADING_EVENT_IMMUTABLE: { status: 409, message: "Esa descarga ya no se puede modificar." },
   UNLOADING_EVENT_NOT_FOUND: { status: 404, message: "Esa descarga ya no existe. Actualiza la pantalla." },
 } as const satisfies Record<RpcErrorCode, RpcErrorEntry>;
+
+/** What SCALE_TOTALS_MISMATCH carries in its `detail`: which sum of which scale is more than 1 % away from the paper. */
+export const ScaleMismatchSchema = z.object({ scale_no: z.number().int(), what: z.enum(["articles", "amount", "weight"]) });
+const MISMATCH_WORDS = { articles: "faltan o sobran artículos", amount: "no salen los euros", weight: "no salen los kilos" } as const;
+
+/** TRANSFER_EXCEEDS_STOCK for goods sold by unit. */
+export const UnitTransferShortfallSchema = z.object({
+  shop: z.string(),
+  product: z.string(),
+  available_units: z.number().int(),
+  requested_units: z.number().int(),
+  units_per_case: z.number().int().positive().nullable(),
+});
 
 /** The figures TRANSFER_EXCEEDS_STOCK carries in its `detail`. */
 export const TransferShortfallSchema = z.object({
@@ -138,7 +153,13 @@ function inCrates(grams: number, crateGrams: number): string {
 
 /** Codes whose message states figures the database sends as JSON in `detail`. */
 const DETAILED: Partial<Record<RpcErrorCode, (detail: unknown) => string | null>> = {
+  SCALE_TOTALS_MISMATCH: (detail) => {
+    const s = ScaleMismatchSchema.safeParse(detail).data;
+    return s ? `No coincide con el papel de la balanza ${s.scale_no}: ${MISMATCH_WORDS[s.what]}. No se ha guardado nada.` : null;
+  },
   TRANSFER_EXCEEDS_STOCK: (detail) => {
+    const u = UnitTransferShortfallSchema.safeParse(detail).data;
+    if (u) return `${u.shop} solo tiene ${formatCount(u.available_units, UNIT_WORDS)} de ${u.product} y se piden ${formatInt(u.requested_units)}.`;
     const s = TransferShortfallSchema.safeParse(detail).data;
     if (!s) return null;
     return `${s.shop} solo tiene ${formatStockKg(s.available_grams)} de ${s.product} (${inCrates(s.available_grams, s.crate_grams)}) y se piden ${formatStockKg(s.requested_grams)} (${inCrates(s.requested_grams, s.crate_grams)}).`;

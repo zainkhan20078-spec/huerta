@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ago, answerSilent, approveTransfer, bookTotal, broken, call, changePrice, cleanShops, count, daysAgo, delivery, drawer, entry, lockShops, move, notOpened, parts, poll, priceList, pricesSet, product, publish, requestTransfer, restart, sale, silentTablet, stock, story, till, voidCounts, voidTotal, voidWaste, waste, writeLine } from "./actors";
+import { ago, answerSilent, approveTransfer, bookProducts, bookTotal, broken, byUnit, call, changePrice, cleanShops, count, daysAgo, delivery, drawer, entry, lockShops, minimum, move, notOpened, parts, poll, priceList, pricesSet, product, publish, publishUnits, requestTransfer, restart, sale, silentTablet, stock, story, till, voidCounts, voidTotal, voidWaste, waste, weighedDraft, writeLine } from "./actors";
 import { createServerDb, serverAvailable, type Session, type TestServer } from "./server";
 
 /**
@@ -304,6 +304,113 @@ describe.skipIf(!available)("several connections at once", () => {
     });
   });
 
+  describe("the products of a scale, and goods that change from kilos to units (release 4)", () => {
+    const EVENING = daysAgo(1);
+    const code = (sent: Promise<unknown>) => sent.then(() => "done", (err: { message: string }) => err.message);
+
+    it("kilos being booked: whoever makes that product one by unit waits, and is refused", async () => {
+      const { line, product: tea } = await weighedDraft(db, `Té ${randomUUID()}`);
+      await a.begin();
+      await bookProducts(a, 3, EVENING, [[tea, 1_000]]);
+      const turned = code(byUnit(b, line));
+      await b.waits();
+      await a.commit();
+      expect(await turned).toBe("PRODUCT_UNIT_FIXED");
+      expect(await stock(db, 3, tea)).toBe(-1_000);
+    });
+
+    it("made one by unit first: its kilos wait, and are refused with nothing in the stock", async () => {
+      const { line, product: tea } = await weighedDraft(db, `Té ${randomUUID()}`);
+      await a.begin();
+      await byUnit(a, line);
+      const booked = code(bookProducts(b, 3, EVENING, [[tea, 1_000], [tomato, 500]]));
+      await b.waits();
+      await a.commit();
+      expect(await booked).toBe("INVALID_PAYLOAD");
+      expect([await stock(db, 3, tea), await stock(db, 3, tomato)]).toEqual([0, 0]);
+    });
+
+    it("a price being published for a shop whose scale is being typed: one after the other, no deadlock", async () => {
+      const line = await delivery(db, tomato, [3]);
+      await c.begin();
+      await lockShops(c, [3]);
+      // First in the queue for the shop. Did it not hold the product yet, it would want it next ...
+      const booked = bookProducts(b, 3, EVENING, [[tomato, 1_000]]);
+      await b.waits();
+      // ... from this one, which would hold it by then and want the shop.
+      const published = publish(a, [line]);
+      await a.waits();
+      await c.commit();
+      expect([(await published).published.length, (await booked).result.has_products]).toEqual([1, true]);
+      expect(await stock(db, 3, tomato)).toBe(9_000);
+    });
+
+    it("a sale of the same product in another shop does not wait for the scale", async () => {
+      await a.begin();
+      await bookProducts(a, 3, EVENING, [[tomato, 1_000]]);
+      await b.query("set statement_timeout = '3s'");
+      await sale(b, 1, tomato, 500, ago(0));
+      await b.query("reset statement_timeout");
+      await a.commit();
+      expect([await stock(db, 1, tomato), await stock(db, 3, tomato)]).toEqual([49_500, -1_000]);
+    });
+
+    it("the products put right on two devices at once: the second is asked, and the stock falls once", async () => {
+      const { event_id } = await bookProducts(db, 3, EVENING, [[tomato, 1_000]]);
+      await a.begin();
+      await bookProducts(a, 3, EVENING, [[tomato, 2_000]], event_id);
+      const second = code(bookProducts(b, 3, EVENING, [[tomato, 4_000]], event_id));
+      await b.waits();
+      await a.commit();
+      expect([await second, await stock(db, 3, tomato)]).toEqual(["ANSWER_NEEDED", -2_000]);
+    });
+
+    it("counted while the products are being typed: what was counted stands", async () => {
+      await a.begin();
+      await count(a, 3, tomato, 7_000, ago(5));
+      const booked = bookProducts(b, 3, EVENING, [[tomato, 1_000]]);
+      await b.waits();
+      await a.commit();
+      await booked;
+      expect(await stock(db, 3, tomato)).toBe(7_000);
+    });
+
+    it("two drafts of one product turned at once, from two devices: both by unit, and no deadlock", async () => {
+      const name = `Té ${randomUUID()}`;
+      const [one, two] = [await weighedDraft(db, name), await weighedDraft(db, name)];
+      await a.begin();
+      await byUnit(a, one.line, 12);
+      const other = byUnit(b, two.line, 6);
+      await b.waits();
+      await a.commit();
+      expect((await other).changed).toEqual([two.line]);
+      expect((await db.query("select sold_by, units_per_case from public.invoice_lines where product_id = $1 order by units_per_case", [one.product])).rows).toEqual([{ sold_by: "unit", units_per_case: 6 }, { sold_by: "unit", units_per_case: 12 }]);
+    });
+
+    it("a draft turned while it is being published: it is what the publication found", async () => {
+      const { line, product: tea } = await weighedDraft(db, `Té ${randomUUID()}`);
+      await a.begin();
+      await publish(a, [line]);
+      const turned = code(byUnit(b, line));
+      await b.waits();
+      await a.commit();
+      expect(await turned).toBe("PRODUCT_UNIT_FIXED");
+      expect((await db.query("select sold_by, is_active from public.products where id = $1", [tea])).rows).toEqual([{ sold_by: "weight", is_active: true }]);
+    });
+
+    it("a minimum set while a price is published: both stay", async () => {
+      const { line, product: tea } = await weighedDraft(db, `Té ${randomUUID()}`);
+      await byUnit(db, line);
+      await a.begin();
+      await publishUnits(a, line);
+      const set = minimum(b, tea, 6);
+      await b.waits();
+      await a.commit();
+      await set;
+      expect((await db.query("select min_units, unit_price::float8 as price, offer_units from public.products where id = $1", [tea])).rows).toEqual([{ min_units: 6, price: 1.5, offer_units: 2 }]);
+    });
+  });
+
   it("counts of two shops taken back while goods move between them do not deadlock", async () => {
     await publish(db, [await delivery(db, tomato, [2])]);
     const counts = [randomUUID(), randomUUID()];
@@ -371,7 +478,11 @@ describe.skipIf(!available)("several connections at once", () => {
           else if (op < 0.79) await restart(session, shop);
           else if (op < 0.85) {
             const day = daysAgo(2 + Math.floor(Math.random() * 4));
-            await settled(bookTotal(session, shop, day, grams, { cleared: any([true, false]), deducts: any([true, false]) }).then((r) => booked.push(r.event_id)));
+            // Half of them with the scale's products, of the goods that are being sold, counted and priced.
+            const typed = Math.random() < 0.5
+              ? bookTotal(session, shop, day, grams, { cleared: any([true, false]), deducts: any([true, false]) })
+              : bookProducts(session, shop, day, [[p, 500 * (1 + Math.floor(Math.random() * 9))], [any(products.filter((x) => x !== p)), 500]]);
+            await settled(typed.then((r) => booked.push(r.event_id)));
           } else if (op < 0.87 && booked.length > 0) await settled(voidTotal(session, any(booked)));
           else if (op < 0.88) await settled(notOpened(session, shop, daysAgo(2 + Math.floor(Math.random() * 4))));
           else if (op < 0.9) await entry(session, "cash_movement", shop, daysAgo(0), { direction: "out", reason: "supplier", amount: 5 }, "staff");

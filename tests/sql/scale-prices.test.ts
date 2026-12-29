@@ -117,6 +117,7 @@ describe("a price stays until it is confirmed (DB42)", () => {
     expect([FEATURES.offers.defaultOn, FEATURES.packaged_goods.pending]).toEqual([true, true]);
     const drink = await cola(undefined, [2, 4]);
     await clock(TUE, "09:00");
+    await switchAll("packaged_goods", false);
     expect(await list()).toEqual([]);
     await switchAll("packaged_goods", true);
     await confirm(TUE, [{ product_id: drink, unit_price: 2.35, offer_units: 2, offer_price: 4 }]);
@@ -309,6 +310,7 @@ describe("a shop that never confirmed (DB43)", () => {
   it("envasados: all their prices are on the first list, from the day their switch goes on", async () => {
     await clock("2026-11-25", "08:00");
     const drink = await cola();
+    await switchAll("packaged_goods", false);
     await tillOff("2026-11-30", "10:00");
     await clock("2026-12-10", "10:00");
     await switchAll("packaged_goods", true);

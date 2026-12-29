@@ -43,17 +43,21 @@ export const RequestTransferRpcResultSchema = z.object({
 });
 
 /** inventory_ledger row as delivered by Realtime (bigint columns arrive as numbers or strings). */
-export const LedgerEventSchema = z.object({
-  id: DbInt.pipe(z.number().positive()),
-  shop_id: ShopIdSchema,
-  product_id: UuidSchema,
-  grams_delta: DbInt,
-  /**
-   * When it happened. A row of more than a minute ago may be one a count has taken back with a row of
-   * its own, which a till does not receive: it then asks for the stock again instead of subtracting.
-   */
-  happened_at: z.string().nullish(),
-});
+export const LedgerEventSchema = z
+  .object({
+    id: DbInt.pipe(z.number().positive()),
+    shop_id: ShopIdSchema,
+    product_id: UuidSchema,
+    /** One of the two, by how the product is sold. */
+    grams_delta: DbInt.nullable(),
+    units_delta: DbInt.nullish(),
+    /**
+     * When it happened. A row of more than a minute ago may be one a count has taken back with a row of
+     * its own, which a till does not receive: it then asks for the stock again instead of subtracting.
+     */
+    happened_at: z.string().nullish(),
+  })
+  .refine((e) => (e.grams_delta === null) !== (e.units_delta == null), { message: "grams_delta or units_delta, one of the two" });
 export type LedgerEvent = z.infer<typeof LedgerEventSchema>;
 
 /** Realtime DELETE payloads only carry the primary key (default replica identity). */

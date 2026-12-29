@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AiCategoryBracketSchema, CostPerKgSchema, MarkupPercentSchema, ParsedInvoiceLineSchema, PricePerKgSchema, UuidSchema } from "../contracts";
+import { AiCategoryBracketSchema, CostPerKgSchema, MarkupPercentSchema, ParsedInvoiceLineSchema, PricePerKgSchema, UnitPriceSchema, UnitsPerCaseSchema, UuidSchema } from "../contracts";
 import {
   INGEST_MAX_CRATES_PER_LINE,
   INGEST_MAX_LINE_WEIGHT_GRAMS,
@@ -32,13 +32,24 @@ export const IngestLineSchema = z.object({
   iva_printed: ParsedInvoiceLineSchema.shape.iva_printed,
 });
 
+/** A line without a weight: ingest_parsed_invoice makes it goods by the case, in "Envasados". */
+export const IngestUnitLineSchema = IngestLineSchema.omit({ total_weight_grams: true, cost_per_kg: true, final_retail_price_per_kg: true }).extend({
+  /** null = the paper does not say: "Revisar", and the product's own case if it has one. */
+  units_per_case: UnitsPerCaseSchema.nullable(),
+  line_amount: z.number().min(0).max(99_999_999.99),
+  final_unit_price: UnitPriceSchema.nullable().optional(),
+});
+
 export const IngestPayloadSchema = z.object({
   supplier_name: z.string().trim().min(1).max(L.supplier_name),
   supplier_tax_id: z.string().max(L.supplier_tax_id).nullable(),
   invoice_number: z.string().max(L.invoice_number).nullable(),
   invoice_date: z.iso.date().nullable(),
   source_image_paths: z.array(z.string().min(1).max(L.source_image_path)).max(INGEST_MAX_SOURCE_IMAGES),
-  lines: z.array(IngestLineSchema).min(1).max(INGEST_MAX_LINES),
+  lines: z
+    .array(z.union([IngestLineSchema, IngestUnitLineSchema]))
+    .min(1)
+    .max(INGEST_MAX_LINES),
 });
 export type IngestPayload = z.infer<typeof IngestPayloadSchema>;
 

@@ -55,9 +55,10 @@ const AskedIvaSchema = IvaRateSchema.nullable().optional();
 /** What the paper says, whatever it is ("5 %"): kept beside the rate to ask about it. */
 export const PrintedIvaSchema = z.number().min(0).max(99.9).nullable().optional();
 
-/** Categories the AI invoice parser may emit (per spec). Subset of CATEGORY_BRACKETS. */
+/** Categories the AI invoice parser is asked for today. Subset of CATEGORY_BRACKETS. */
 export const AI_CATEGORY_BRACKETS = ["Fruta", "Verdura", "Hortaliza", "Otros"] as const;
-export const AiCategoryBracketSchema = z.enum(AI_CATEGORY_BRACKETS);
+/** What a read line may carry: also "Envasados", which the reader is not asked for until packaged goods are received (I2). */
+export const AiCategoryBracketSchema = z.enum([...AI_CATEGORY_BRACKETS, "Envasados"]);
 
 export const PAYMENT_METHODS = ["cash", "card", "bizum"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -122,6 +123,25 @@ export const AnsweredEurSchema = EurSchema.nullable();
 
 /** "offer_units por offer_price": groups of N at that price, the rest at the unit price. Both or neither. */
 const OfferFields = { offer_units: z.number().int().min(2).max(100).optional(), offer_price: EurSchema.optional() };
+
+/** € for one unit: 0.01..999.99. */
+export const UnitPriceSchema = PricePerKgSchema.min(0.01);
+/** Units in a case: 1..10 000. Never guessed: a line without it is a draft that asks for it. */
+export const UnitsPerCaseSchema = z.number().int().min(1).max(10_000);
+
+/**
+ * Offer and minimum as the owner sets them with goods sold by unit. Keys left out = they stay as they are. null = none. Send them
+ * only when he has touched them: what is sent replaces what another device has changed meanwhile.
+ */
+const GoodsTermsFields = {
+  offer_units: z.number().int().min(2).max(100).nullable().optional(),
+  offer_price: EurSchema.min(0.01).nullable().optional(),
+  /** "Compra" says when a shop has this many units or fewer. */
+  min_units: z.number().int().min(0).max(100_000).nullable().optional(),
+};
+type OfferTerms = { offer_units?: number | null; offer_price?: number | null };
+const wholeOffer = (v: OfferTerms) => (v.offer_units === undefined) === (v.offer_price === undefined) && (v.offer_units == null) === (v.offer_price == null);
+const WHOLE_OFFER = { message: "an offer needs units and price" };
 
 /** Most crates one till may ask for in a single transfer request. */
 export const MAX_CRATES_PER_TRANSFER = 50;
@@ -275,6 +295,8 @@ export const ProductSchema = z.object({
   unit_price: DbNum.nullish(),
   offer_units: z.number().int().nullish(),
   offer_price: DbNum.nullish(),
+  /** At or below it "Compra" asks for more; null = nobody has set one. */
+  min_units: z.number().int().nullish(),
 });
 export type Product = z.infer<typeof ProductSchema>;
 
@@ -332,6 +354,17 @@ export const ParsedInvoiceLineSchema = z.object({
   iva_printed: PrintedIvaSchema,
 });
 export type ParsedInvoiceLine = z.infer<typeof ParsedInvoiceLineSchema>;
+
+/** A read line of goods by the case: the paper gives no weight. */
+export const ParsedUnitLineSchema = ParsedInvoiceLineSchema.omit({ total_weight_kg: true, cost_per_kg: true, suggested_retail_price: true }).extend({
+  /** null = not printed. */
+  units_per_case: UnitsPerCaseSchema.nullable(),
+  /** What the whole line cost, as printed. */
+  line_amount: z.number().min(0).max(99_999_999.99),
+  /** null while the case size or the rate is not known. */
+  suggested_unit_price: UnitPriceSchema.nullable(),
+});
+export type ParsedUnitLine = z.infer<typeof ParsedUnitLineSchema>;
 
 export const ParseInvoicesResponseSchema = z.object({
   invoices: z.array(
@@ -414,8 +447,21 @@ export const PublishItemSchema = z.object({
    */
   price_was: PricePerKgSchema.nullable().optional(),
 });
+/** The same for a line of goods sold by unit. */
+export const PublishUnitItemSchema = PublishItemSchema.omit({ final_retail_price_per_kg: true })
+  .extend({
+    final_unit_price: UnitPriceSchema,
+    /** Left out = the line's own. Without one anywhere the line stays a draft (CASE_SIZE_MISSING). */
+    units_per_case: UnitsPerCaseSchema.optional(),
+    ...GoodsTermsFields,
+  })
+  .refine(wholeOffer, WHOLE_OFFER);
+export type PublishUnitItem = z.infer<typeof PublishUnitItemSchema>;
 export const PublishDraftsInputSchema = z.object({
-  items: z.array(PublishItemSchema).min(1).max(500),
+  items: z
+    .array(z.union([PublishItemSchema, PublishUnitItemSchema]))
+    .min(1)
+    .max(500),
 });
 export type PublishDraftsInput = z.infer<typeof PublishDraftsInputSchema>;
 
@@ -434,3 +480,36 @@ export const ManualItemInputSchema = z.object({
   iva_percent: AskedIvaSchema,
 });
 export type ManualItemInput = z.infer<typeof ManualItemInputSchema>;
+
+/** "Añadir a mano", "Por unidades". The category is "Envasados" and is not asked. The payload of create_manual_item takes it as it is. */
+export const ManualUnitItemInputSchema = z
+  .object({
+    sold_by: z.literal("unit"),
+    product_name: ManualItemInputSchema.shape.product_name,
+    units_per_case: UnitsPerCaseSchema,
+    /** As on the invoice, without IVA and recargo. */
+    cost_per_case: EurSchema,
+    crates_by_shop: ManualItemInputSchema.shape.crates_by_shop,
+    markup_percent: MarkupPercentSchema,
+    final_unit_price: UnitPriceSchema,
+    is_promo: z.boolean(),
+    supplier_name: ManualItemInputSchema.shape.supplier_name,
+    iva_percent: AskedIvaSchema,
+    ...GoodsTermsFields,
+  })
+  .refine(wholeOffer, WHOLE_OFFER);
+export type ManualUnitItemInput = z.infer<typeof ManualUnitItemInputSchema>;
+
+/** Arguments of rpc set_min_units(); null takes the minimum away. */
+export const MinUnitsInputSchema = z.object({ product_id: UuidSchema, min_units: z.number().int().min(0).max(100_000).nullable() });
+
+/** Arguments of rpc set_draft_sold_by(): "Se vende por peso" and "Se vende por unidades" on a draft that was read the wrong way. */
+export const DraftSoldByInputSchema = z.discriminatedUnion("sold_by", [
+  /** units_per_case null: nobody has said yet, and the line asks for it. */
+  z.object({ sold_by: z.literal("unit"), invoice_line_id: UuidSchema, units_per_case: UnitsPerCaseSchema.nullable() }),
+  /** Without a category it is "Otros". */
+  z.object({ sold_by: z.literal("weight"), invoice_line_id: UuidSchema, total_weight_grams: z.number().int().min(1).max(100_000_000), category_bracket: z.enum(CATEGORY_BRACKETS).optional() }),
+]);
+export type DraftSoldByInput = z.infer<typeof DraftSoldByInputSchema>;
+/** `changed`: the lines that are sold another way now. The other drafts of a product nobody has published go with it, and ask for their case or weight. */
+export const DraftSoldByResultSchema = z.object({ invoice_line_id: UuidSchema, product_id: UuidSchema, sold_by: SoldBySchema, changed: z.array(UuidSchema) });
