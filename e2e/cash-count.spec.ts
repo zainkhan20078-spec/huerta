@@ -1,0 +1,152 @@
+import { expect, test } from "./support/fixtures";
+import { cobrarCorner, DEAF_MS, expectOneLook, openClosing, pictures, pressGreen, SIZES, tabletOf, typeAmount } from "./support/closing";
+import { openTill } from "./support/till";
+import type { Page } from "@playwright/test";
+
+/** "Contar el dinero", "Dinero" and the owner's month. The demo counts the drawer in every shop. Invented figures. */
+
+test.describe.configure({ mode: "serial" });
+
+let tablet: Page;
+let corner: { right: number; bottom: number };
+
+test.beforeAll(async ({ browser }) => {
+  const till = await (await browser.newContext({ storageState: "e2e/.auth/staff-1.json" })).newPage();
+  await openTill(till);
+  corner = await cobrarCorner(till);
+  await till.context().close();
+  tablet = await tabletOf(browser, 3);
+});
+test.afterAll(() => tablet.context().close());
+
+const key = async (name: string | RegExp) => {
+  await tablet.getByRole("button", { name, exact: typeof name === "string" }).first().click();
+  await tablet.waitForTimeout(DEAF_MS);
+};
+/** A closed shop shows its rows again with "Cambiar algo". */
+const openStep = async () => {
+  const change = tablet.getByRole("button", { name: "Cambiar algo" });
+  await expect(change.or(tablet.getByRole("button", { name: /^Contar el dinero/ })).first()).toBeVisible();
+  if (await change.isVisible()) await key("Cambiar algo");
+  await key(/^Contar el dinero/);
+};
+/** The last thing missing closes the shop. */
+const saved = () => expect(tablet.getByRole("button", { name: /^Contar el dinero.*Hecho/ }).or(tablet.getByRole("heading", { name: "Tienda cerrada" })).first()).toBeVisible({ timeout: 30_000 });
+const look = async (name: string, page: Page = tablet) => {
+  await pictures(page, name);
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await expectOneLook(page, size.width === 1280 ? corner : null, `${name} ${size.width}`);
+  }
+  await page.setViewportSize(SIZES[0]);
+};
+
+test("Dinero: a supplier paid, and taken back", async () => {
+  await tablet.getByRole("button", { name: "Dinero", exact: true }).click();
+  const dialog = tablet.getByRole("dialog", { name: "Dinero" });
+  await expect(dialog).toBeVisible();
+  await pictures(tablet, "G-01-money-empty");
+  await typeAmount(tablet, "60");
+  await dialog.getByRole("button", { name: /^Apuntar 60,00/ }).click();
+  await expect(tablet.getByText(/^Apuntado: proveedor, 60,00/)).toBeVisible();
+  await tablet.getByRole("button", { name: "Dinero", exact: true }).click();
+  await pictures(tablet, "G-02-money-noted");
+  await dialog.getByRole("button", { name: "Gasto o devolución" }).click();
+  await typeAmount(tablet, "4,50");
+  await dialog.getByRole("button", { name: /^Apuntar 4,50/ }).click();
+  await tablet.getByRole("button", { name: "Dinero", exact: true }).click();
+  await dialog.getByRole("button", { name: "Quitar" }).last().click();
+  await expect(dialog.getByText("quitado")).toBeVisible();
+  await dialog.getByRole("button", { name: "Cerrar" }).click();
+});
+
+test("«No lo sé» and a missing Bizum give no verdict", async () => {
+  await openClosing(tablet);
+  await openStep();
+  await look("G-03-form");
+  // The first count ever: nobody can fill in what the drawer opened with.
+  if (await tablet.getByText("¿Con cuánto dinero se abrió?", { exact: false }).isVisible()) {
+    await typeAmount(tablet, "100");
+    await key("Siguiente");
+  }
+  await typeAmount(tablet, "31015");
+  await expect(tablet.getByRole("button", { name: /^Poner 310,15/ })).toBeVisible();
+  await look("G-04-comma");
+  await key(/^Poner 310,15/);
+  await key("Siguiente");
+  await key("No lo sé");
+  await key(/^Dinero contado/);
+  if (await tablet.getByRole("button", { name: /^50 €/ }).isVisible()) await key("Escribir el total");
+  await key(/^Dinero contado/);
+  await typeAmount(tablet, "290,85");
+  await pressGreen(tablet, "Ver resultado");
+  await expect(tablet.getByText("Falta el Bizum.")).toBeVisible();
+  await look("G-05-only-bizum-missing");
+  await key("Corregir");
+  await key(/^Tarjeta/);
+  await key(/^Bizum/);
+  await look("G-06-form-filled");
+});
+
+test("counted by notes and coins, the result, the change, saved", async () => {
+  for (let i = 0; i < 8; i += 1) await tablet.getByRole("button", { name: /^borrar$/i }).click();
+  await typeAmount(tablet, "24");
+  await key("Contar por billetes y monedas");
+  for (const [piece, many] of [["50 €", "2"], ["20 €", "5"], ["10 €", "4"], ["5 €", "3"], ["2 €", "9"], ["1 €", "9"], ["0,50 €", "9"]] as const) {
+    await tablet.getByRole("button", { name: new RegExp(`^${piece}`) }).click();
+    await typeAmount(tablet, many);
+  }
+  await look("G-07-pieces");
+  await pressGreen(tablet, "Ver resultado");
+  await look("G-08-result");
+  await key("Apuntar un pago");
+  await pictures(tablet, "G-09-money-from-result");
+  await tablet.getByRole("dialog").getByRole("button", { name: "Cerrar" }).click();
+  await key("Otra cantidad");
+  await look("G-10-leave");
+  await pressGreen(tablet, "Ver resultado");
+  await pressGreen(tablet, /^Guardar y dejar/);
+  await saved();
+  await look("G-11-list-done");
+  await openStep();
+  await look("G-12-saved");
+  await tablet.getByRole("button", { name: "Pasos" }).click();
+  await tablet.waitForTimeout(DEAF_MS);
+});
+
+test("offline: the result at once, saved, and sent later; refused is said", async () => {
+  await tablet.context().setOffline(true);
+  await openStep();
+  await key("Corregir");
+  await pressGreen(tablet, "Ver resultado");
+  await look("G-13-offline-result");
+  await pressGreen(tablet, /^Guardar/);
+  await look("G-14-offline-list");
+  await tablet.context().setOffline(false);
+  await expect(tablet.getByText("En línea y al día")).toBeVisible({ timeout: 30_000 });
+  await tablet.route("**/api/pos/events", (route) => route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ error: { code: "ENTRY_DAY_NOT_ALLOWED", message: "Ese día ya no se puede cambiar desde aquí." } }) }));
+  await openStep();
+  await key("Corregir");
+  await pressGreen(tablet, "Ver resultado");
+  await pressGreen(tablet, /^Guardar/);
+  // The list leads to it.
+  await expect(tablet.locator("[data-green-key]")).toHaveText("Revisar", { timeout: 30_000 });
+  await pictures(tablet, "G-15-refused-list");
+  await pressGreen(tablet, "Revisar");
+  await look("G-15-refused");
+  await tablet.unroute("**/api/pos/events");
+});
+
+test("the owner: the column in Cierre and the month, with its gaps", async ({ owner }) => {
+  await owner.goto("/admin/cierre");
+  await expect(owner.getByRole("columnheader", { name: "Contar el dinero" }).or(owner.getByText("Contar el dinero")).first()).toBeVisible();
+  await pictures(owner, "G-16-cierre");
+  await owner.goto("/admin/cierre/dinero?tienda=3");
+  await expect(owner.getByRole("heading", { level: 1, name: /^Dinero de la Tienda 3/ })).toBeVisible();
+  await pictures(owner, "G-17-month");
+  await owner.locator("details summary").first().click();
+  await pictures(owner, "G-18-month-day");
+  await owner.goto("/admin/cierre/dinero?tienda=1&mes=2026-06");
+  await expect(owner.getByText(/^Todavía no se ha contado el dinero en /)).toBeVisible();
+  await pictures(owner, "G-19-month-empty");
+});

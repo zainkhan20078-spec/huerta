@@ -101,7 +101,7 @@ function SumOf({ result, scale, till }: { result: Result; scale: boolean; till: 
   return (
     <>
       {sums.length > 0 && <SlateSum label="La cuenta del dinero" sums={sums} />}
-      <p className="num text-lg">Contado: {formatEur(result.counted)}</p>
+      {sums.length < 2 && <p className="num text-lg">Contado: {formatEur(result.counted)}</p>}
       {(result.status === "short" || result.status === "over") && <p className="text-ink-muted">{causes(result.status, { scale, till })}</p>}
     </>
   );
@@ -166,7 +166,8 @@ function CashStep({ day, current, draft, saveDraft, correcting, submit, openStep
     };
   };
 
-  const form: Draft = draft ?? fill(null);
+  // The first count ever starts where nothing can be filled in.
+  const form: Draft = draft ?? { ...fill(null), ...(day.float.counted_before || correcting !== null ? {} : { active: "opening" as const }) };
   const set = (to: Partial<Draft>) => saveDraft({ ...form, seen: undefined, ...to });
 
   if (draft === null && cash !== null && correcting === null) {
@@ -242,7 +243,9 @@ function CashStep({ day, current, draft, saveDraft, correcting, submit, openStep
     setBusy(false);
     saveDraft({ ...form, view: "result", counted_at: countedAt, seen: { payload: payloadOf(null), detail } });
   };
-  const resultKey = { label: "Ver resultado", waitsFor: reason ?? (missing.length > 0 ? `Falta: ${missing.join(", ")}.` : null), busy, onPress: () => void see() };
+  // Typed on the pad a figure may be any size, so that a missing comma can be seen: only here is it too much.
+  const tooBig = [figures.opening_float, figures.card_total, figures.bizum_total, figures.typed_takings, figures.counted].some((eur) => (eur ?? 0) > 10_000);
+  const resultKey = { label: "Ver resultado", waitsFor: reason ?? (missing.length > 0 ? `Falta: ${missing.join(", ")}.` : tooBig ? "Como mucho 10.000 €." : null), busy, onPress: () => void see() };
 
   // -- the result ------------------------------------------------------------
 
@@ -387,7 +390,7 @@ function CashStep({ day, current, draft, saveDraft, correcting, submit, openStep
           action={{ ...resultKey, waitsFor: guess !== null ? `${formatEur((readTotal(entered) ?? 0) / 100)} es mucho. ¿Son ${formatEur(guess / 100)}?` : resultKey.waitsFor }}
           keys={guess !== null ? [{ label: `Poner ${formatEur(guess / 100)}`, onPress: () => type(padText(guess)) }] : []}
         >
-          <NumberPad kind="eur" plus value={entered} onChange={type} max={1_000_000} next={next} onRefused={say} />
+          <NumberPad kind="eur" plus value={entered} onChange={type} next={next} onRefused={say} />
         </ActColumn>
       }
     >

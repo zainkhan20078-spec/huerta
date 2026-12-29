@@ -71,7 +71,7 @@ export function MoneyDialog({ onClose, say }: { onClose: () => void; say: (line:
       <div className="mt-1 flex flex-wrap gap-2">
         {REASONS.map((r, i) =>
           r.direction !== direction ? null : (
-            <Button key={i} aria-pressed={i === chosen} className={cn("max-sm:grow", i === chosen && "border-ink bg-ink text-white hover:bg-ink")} onClick={() => setChosen(i)}>
+            <Button key={i} aria-pressed={i === chosen} className={cn("max-sm:grow", i === chosen && "border-ink! bg-ink! text-white!")} onClick={() => setChosen(i)}>
               {r.label}
             </Button>
           ),

@@ -92,7 +92,7 @@ export function CashMonthScreen({ month, thisMonth, shop, shops, figures, days: 
           shops.length < 2 ? undefined : (
             <nav aria-label="Tienda" className="flex flex-wrap gap-2">
               {shops.map((s) => (
-                <Link key={s.id} href={cashMonthHref(s.id, month)} aria-current={s.id === shop.id ? "page" : undefined} className={cn(buttonClass({ variant: "secondary", size: "lg" }), s.id === shop.id && "border-ink bg-ink text-white hover:bg-ink")}>
+                <Link key={s.id} href={cashMonthHref(s.id, month)} aria-current={s.id === shop.id ? "page" : undefined} className={cn(buttonClass({ variant: "secondary", size: "lg" }), s.id === shop.id && "border-ink! bg-ink! text-white!")}>
                   {s.name}
                 </Link>
               ))}
