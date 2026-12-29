@@ -194,9 +194,10 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
     if (doubt !== null) return { ...row, doubt };
     const gone = named(advice.shops.filter((s) => use?.soldOut.includes(s.id)));
     if (gone.length > 0) return { ...row, doubt: use!.soldOutEverywhere ? "Se acabó" : `Se acabó en ${shopsObject(gone)}` };
-    // The usual order is added as it is: a fiesta that would raise it is in no figure. With no sales at all that is said once, at the top.
+    // The usual order is added as it is: a fiesta that would raise it is in no figure. A whole category's is said on the
+    // category, and with no sales at all it is said once, at the top.
     const fiesta = !nothingKnown && row.usualPart > 0 ? pickFiesta(day, calendar, { product_id: row.id, category_bracket: row.category }) : null;
-    if (fiesta?.event && fiesta.hundredths > 100) return { ...row, doubt: `${eventLabel(fiesta.event.event_name)} ${onDay(fiesta.event.event_date, today)}: lo de siempre no la cuenta` };
+    if (fiesta?.event && fiesta.hundredths > 100 && fiesta.event.event_name !== fiestaOf.get(row.category)?.event?.event_name) return { ...row, doubt: `${eventLabel(fiesta.event.event_name)} ${onDay(fiesta.event.event_date, today)}: lo de siempre no la cuenta` };
     const newSince = row.sold > 0 ? since.get(row.id) : undefined;
     if (newSince !== undefined) return { ...row, doubt: `En venta desde el ${WEEKDAY_NAMES_ES[weekdayOf(newSince)]}: la media aún es baja` };
     return { ...row, doubt: row.estimate && row.estimate.counts.length > 0 ? countedBasis(row.estimate) : null };
@@ -244,7 +245,11 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
     countedDays,
     categoryFiestas: result.closed
       ? []
-      : [...fiestaOf].flatMap(([category, { event, hundredths }]) => (event ? [{ category, name: event.event_name, date: event.event_date, effect: percentChange(hundredths / 100) }] : [])),
+      : [...fiestaOf].flatMap(([category, { event, hundredths }]) => {
+          if (!event) return [];
+          const unseen = !nothingKnown && hundredths > 100 && rows.some((r) => r.category === category && r.usualPart > 0);
+          return [{ category, name: event.event_name, date: event.event_date, effect: `${percentChange(hundredths / 100)}${unseen ? " (lo de siempre no la cuenta)" : ""}` }];
+        }),
     closedLately,
     stillSelling: stillSelling(now),
     shops: shops.map((s) => ({ id: s.id, name: s.name })),

@@ -63,6 +63,8 @@ export interface ProductDay {
   /** Shop by shop, in the order of the day. */
   taken: Taken[];
   closes: number[];
+  /** A shop counts "nada" that evening, with this much on record. `closes` is 0 there. */
+  odd: { shop: number; record: number } | null;
 }
 
 const SLOT_MINUTES = 4;
@@ -77,6 +79,13 @@ const MIDDAY = SLOTS.indexOf(13 * 60 + 56);
 export const AFTERNOON = SLOTS.indexOf(17 * 60);
 const CLOSING = SLOTS.indexOf(20 * 60 + 24);
 const TWO_HOURS = 120 / SLOT_MINUTES;
+
+/**
+ * One evening in five days somebody in Tienda 2 counts "nada" of a product of which far too much had been
+ * delivered that morning: the count "Compra" says cannot be right. From then on the shop has none of it, so the
+ * record and the shop go on agreeing until somebody takes the count back.
+ */
+export const ODD_COUNT = { name: "Tomate Daniela", shop: 1, everyDays: 5, extraGrams: 40_000 } as const;
 
 /** With the week that is shown and a holiday or two, inside the 40 days of calendar that engine.ts reads. */
 const COUNTED_EVERY_DAYS = 21;
@@ -167,6 +176,12 @@ export function productDays(products: readonly DemoProduct[], events: readonly D
 
   const inSeason = (p: DemoProduct, day: string): boolean => !p.months || p.months.includes(Number(day.slice(5, 7)));
 
+  /** The last opening day of each stretch of `everyDays`: decided by the day alone, so a past day never changes. */
+  const isOddEvening = (day: string): boolean =>
+    Math.floor(dayNumber(nextOpen(day)) / ODD_COUNT.everyDays) > Math.floor(dayNumber(day) / ODD_COUNT.everyDays);
+
+  const oddShopOf = (p: DemoProduct, day: string): number | null => (p.name === ODD_COUNT.name && ODD_COUNT.shop < shopCount && isOddEvening(day) ? ODD_COUNT.shop : null);
+
   const turnOf = remember((name) => hash(name) % COUNTED_EVERY_DAYS);
   /** Is this the product's evening of the count? One that falls on a holiday waits for the next open day. */
   const isCounted = (p: DemoProduct, day: string): boolean => {
@@ -186,7 +201,7 @@ export function productDays(products: readonly DemoProduct[], events: readonly D
   /** Who sells out at midday and at closing, who still pays the old price and what is thrown away. No shop sells what it does not have. */
   const partsOf = remember((day) => {
     const dice = diceFor(`${day} parts`);
-    const free = allYear.filter((p) => !isCounted(p, day));
+    const free = allYear.filter((p) => !isCounted(p, day) && !(p.name === ODD_COUNT.name && isOddEvening(day)));
     const brisk = free.filter((p) => p.dailyGrams >= 3_000);
     const parts = new Map<string, Part>();
     const give = (among: readonly DemoProduct[], kind: Part["kind"], slot: number) => {
@@ -213,6 +228,7 @@ export function productDays(products: readonly DemoProduct[], events: readonly D
     const counted = countOf(p, day);
     const part = partsOf(day).get(p.name);
     const short = part?.kind === "sells_out" ? part : null;
+    const oddShop = oddShopOf(p, day);
     const basket = (percent: number) => Math.max(5, 5 * Math.round((p.basketGrams * percent) / 500));
 
     const buy = dice("customers");
@@ -234,8 +250,10 @@ export function productDays(products: readonly DemoProduct[], events: readonly D
     const crates = shops.map((shop) => {
       const [has, nowhere] = [left[shop], comes(3) === 0];
       const needs = (grams: number) => Math.min(100, Math.max(0, Math.ceil((grams - has) / p.crateGrams)));
+      if (oddShop === shop) return needs(enough + ODD_COUNT.extraGrams);
       if (counted) return needs(total(customers[shop]) + counted[shop]);
-      if (short?.shop === shop || (nowhere && has < 100)) return 0;
+      // A best seller is never sold out for want of a delivery: it is bought every day.
+      if (short?.shop === shop || (!fresh && nowhere && has < 100)) return 0;
       return needs(enough + (fresh || has < p.crateGrams ? 0 : p.crateGrams));
     });
     const stock = shops.map((shop) => left[shop] + crates[shop] * p.crateGrams);
@@ -264,7 +282,7 @@ export function productDays(products: readonly DemoProduct[], events: readonly D
         rest -= takes;
       }
     };
-    if (counted) for (const shop of shops) moreCustomers(shop, stock[shop] - total(customers[shop]) - counted[shop], AFTERNOON, CLOSING);
+    if (counted) for (const shop of shops) if (shop !== oddShop) moreCustomers(shop, stock[shop] - total(customers[shop]) - counted[shop], AFTERNOON, CLOSING);
     if (short) {
       const crumbs = 5 * more(20);
       const before = customers[short.shop].filter((c) => c.slot <= short.slot);
@@ -294,7 +312,10 @@ export function productDays(products: readonly DemoProduct[], events: readonly D
         taken.push({ shop, slot: wish.slot, grams, cents: wish.cents });
       }
     }
-    return { product: p, demand, crates, moved, opens, taken, closes: stock };
+    // What was counted "nada" that evening is what the next day starts from.
+    const found = oddShop === null ? null : stock[oddShop];
+    if (oddShop !== null) stock[oddShop] = 0;
+    return { product: p, demand, crates, moved, opens, taken, closes: stock, odd: found === null ? null : { shop: oddShop!, record: found } };
   }
 
   /** What each shop has of `p` when `day` begins: from the last evening it was counted, or from the start of its season. */
@@ -304,7 +325,8 @@ export function productDays(products: readonly DemoProduct[], events: readonly D
     for (let past = lastOpen(day); inSeason(p, past); past = lastOpen(past)) {
       const counted = countOf(p, past);
       if (counted) {
-        stock = counted;
+        const lost = oddShopOf(p, past);
+        stock = counted.map((grams, shop) => (shop === lost ? 0 : grams));
         break;
       }
       since.unshift(past);

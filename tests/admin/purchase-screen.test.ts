@@ -219,7 +219,7 @@ describe("what makes a figure doubtful", () => {
     });
     expect(view.stockUnknownIn).toEqual(["Tienda 3"]);
     // Its part of the usual order is not known to be received by anyone: one of three. A product without one is short.
-    expect(view.rows.map((r) => [r.name, r.usualPart, r.doubt])).toEqual([["Manzana Fuji", 5_000, "Nochevieja el jueves: lo de siempre no la cuenta"], ["Patata", 0, "Sin contar la Tienda 3"], ["Uva Blanca", 5_000, "Uvas de Nochevieja el jueves: lo de siempre no la cuenta"]]);
+    expect(view.rows.map((r) => [r.name, r.usualPart, r.doubt])).toEqual([["Manzana Fuji", 5_000, null], ["Patata", 0, "Sin contar la Tienda 3"], ["Uva Blanca", 5_000, "Uvas de Nochevieja el jueves: lo de siempre no la cuenta"]]);
     expect(stockHead(view)).toBe("En 2 de 3 tiendas, cajas");
     expect(view.rows.map(stockText)).toEqual(["1,0", "1,0", "1,0"]);
     expect(purchaseWarnings(view).map((w) => w.text)).toEqual([

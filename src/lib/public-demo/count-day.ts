@@ -1,16 +1,12 @@
 import { gramsOfQuarters } from "../closing/count-draft";
-import { diceFor } from "./product-day";
 import { dayId } from "./scale-day";
 
 /**
  * The public demo's "Qué queda" for one evening of one shop: the day in, rows out. Invented figures. Counted by
- * quarter crates, within half a quarter crate of the record, one in five a quarter off; `odd` is counted "nada"
- * against what the record holds, and marked.
+ * quarter crates; `odd` is counted "nada" against what the record holds, and marked.
  *
- * To join it: ten days back in Tienda 3 with six products a night, eight in Tienda 1 and 2; one `odd` night in
- * Tienda 2 (Tomate Daniela, 40 kg on record). The record handed in is the stock at that hour, and the next day
- * starts from what was counted (trade.ts). The demo copies rows with triggers off, so stock_levels is filled
- * afterwards. The local seed can count the same way through private.post_count().
+ * trade.ts calls it: Tienda 3 every evening with the products of TIENDA_3_COUNTS, and one `odd` evening in five
+ * days in Tienda 2. The demo copies rows with triggers off, so stock_levels is filled afterwards.
  *
  * For the guide: "At closing somebody taps how much is left of a few products that Huerta picks: nothing, a
  * quarter, a half, three quarters, one, one and a half or two crates, one tap each, or more or weighed kilos
@@ -32,18 +28,20 @@ export interface CountDayFacts {
   /** ISO time of the count. */
   at: string;
   /** What is counted that evening: the crate and what the record holds then, in grams. */
-  products: readonly { id: string; crate: number; record: number }[];
+  products: readonly { id: string; crate: number; record: number; found?: number }[];
   /** The product counted "nada" whatever the record says. */
   odd?: string;
 }
 
+/** What counting by quarter crates makes of what is there: the quarter above, so that nothing thrown away later takes the record below zero. */
+export const quartersFound = (grams: number, crate: number): number => Math.max(0, Math.ceil((Math.max(grams, 0) * 4) / crate));
+
 export function countDay({ shop, day, at, products, odd }: CountDayFacts): CountDayRows {
-  const dice = diceFor(`${day} count ${shop}`);
   const event = dayId(`${day} counts ${shop}`);
   const rows: CountDayRows = { stock_counts: [], inventory_ledger: [] };
-  for (const { id, crate, record } of products) {
-    const off = dice(5) === 0 ? (dice(2) === 0 ? -1 : 1) : 0;
-    const quarters = id === odd ? 0 : Math.max(0, Math.round((Math.max(record, 0) * 4) / crate) + off);
+  for (const { id, crate, record, found } of products) {
+    // `found`: what is really there, where the record cannot say it (a shop on its scale).
+    const quarters = id === odd ? 0 : quartersFound(found ?? record, crate);
     const grams = gramsOfQuarters(quarters, crate);
     const count = dayId(`${day} count ${shop} ${id}`);
     rows.stock_counts.push([count, event, shop, id, at, day, grams, quarters, id === odd, at]);

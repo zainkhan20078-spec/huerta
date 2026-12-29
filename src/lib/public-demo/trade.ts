@@ -1,5 +1,7 @@
 import { trueCost } from "../money";
 import { addDays, madridParts } from "../time";
+import { gramsOfQuarters } from "../closing/count-draft";
+import { countDay, quartersFound } from "./count-day";
 import { AFTERNOON, dayNumber, diceFor, OPENING, productDays, SLOTS, type DemoEvent, type DemoProduct, type ProductDay } from "./product-day";
 
 /**
@@ -16,6 +18,9 @@ import { AFTERNOON, dayNumber, diceFor, OPENING, productDays, SLOTS, type DemoEv
  *
  * Tienda 3 sells on its own scale: what its customers buy makes its takings and nothing else, no
  * ticket and no ledger row (./evenings.ts types the total).
+ *
+ * Tienda 3 also counts what is left of a few products at each closing, which is what "Compra" works its use out
+ * from (countDay), and one evening in five days Tienda 2 counts "nada" by mistake (./product-day.ts).
  *
  * The rows are what record_sale, create_manual_item + publish_invoice_lines, record_spoilage and
  * the transfer functions would have written (tests/public-demo/shop.test.ts checks it). What the
@@ -52,13 +57,14 @@ export const TRADE_COLUMNS = {
   sales: "id, shop_id, total_amount, payment_method, created_at, received_at",
   sale_items: "id, sale_id, product_id, grams_sold, price_per_kg_snapshot, cost_per_kg_snapshot, line_total, created_at, list_price_per_kg",
   inventory_ledger: "id, shop_id, product_id, grams_delta, movement_type, reference_id, note, created_at",
+  stock_counts: "id, event_id, shop_id, product_id, counted_at, closing_day, grams, quarters, doubtful, created_at",
 } as const;
 
 export type TradeTable = keyof typeof TRADE_COLUMNS;
 type Cell = string | number | boolean | null;
 export type TradeRows = Record<TradeTable, Cell[][]>;
 
-export const emptyRows = (): TradeRows => ({ invoices: [], invoice_lines: [], unloading_events: [], stock_transfers: [], sales: [], sale_items: [], inventory_ledger: [] });
+export const emptyRows = (): TradeRows => ({ invoices: [], invoice_lines: [], unloading_events: [], stock_transfers: [], sales: [], sale_items: [], inventory_ledger: [], stock_counts: [] });
 
 /** History shown before the current day. */
 export const HISTORY_DAYS = 7;
@@ -99,6 +105,12 @@ export function currentTradingDay(events: readonly DemoEvent[], now: number): st
 /** The shop that sells on its own scale (supabase/demo/catalogue.sql). */
 export const SCALE_SHOP = 3;
 
+/** What Tienda 3 counts under "Qué queda" each evening: its best sellers. By their names. */
+export const TIENDA_3_COUNTS = ["Plátano de Canarias", "Tomate Daniela", "Naranja", "Manzana Golden", "Patata", "Lechuga"] as const;
+/** When somebody taps in the counts: Tienda 2's mistake as the doors close, Tienda 3's as part of its evening. */
+const ODD_COUNTED_AT = 20 * 60 + 30;
+const SHELVES_COUNTED_AT = 20 * 60 + 45;
+
 /** What a shop took on a day, in cents. */
 export interface DayTakings {
   shop: number;
@@ -112,7 +124,7 @@ export interface TradeSlot {
   at: number;
   rows: TradeRows;
   /** With the last slot of a day: what each shop took in the whole of it. */
-  closing?: { day: string; takings: DayTakings[] };
+  closing?: { day: string; takings: DayTakings[]; counts: Pick<TradeRows, "stock_counts" | "inventory_ledger"> };
 }
 
 /** What Tienda 3 writes down as waste on every day of trade: by its name, when, how much and how it was measured. */
@@ -182,7 +194,10 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
 
   let rows = emptyRows();
   let number = 0;
+  /** The ledger's sum so far, by shop and product: what a count is written against. */
+  const record = new Map<string, number>();
   const move = (shop: number, p: DemoProduct, grams: number, type: string, reference: string | null, note: string | null, at: string) => {
+    record.set(`${shop} ${p.id}`, (record.get(`${shop} ${p.id}`) ?? 0) + grams);
     rows.inventory_ledger.push([++number, shops[shop].id, p.id, grams, type, reference, note, at]);
   };
   /** With this number a row goes into the ledger next. */
@@ -192,7 +207,14 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
   const before = addDays(first, -1);
   number = dayNumber(before) * NUMBERS_A_DAY;
   const countedAt = new Date(madridTime(before, COUNTED_AT)).toISOString();
-  trade.products.forEach((p, i) => left[i].forEach((grams, shop) => grams !== 0 && move(shop, p, grams, "count", null, "recuento", countedAt)));
+  // What Tienda 3 counted that evening is what it counts every evening: the same whether the history begins here or earlier.
+  const counts3 = (p: DemoProduct, shop: number) => shops[shop].id === SCALE_SHOP && (TIENDA_3_COUNTS as readonly string[]).includes(p.name);
+  trade.products.forEach((p, i) =>
+    left[i].forEach((left, shop) => {
+      const grams = counts3(p, shop) ? gramsOfQuarters(quartersFound(left, p.crateGrams), p.crateGrams) : left;
+      if (grams !== 0) move(shop, p, grams, "count", null, "recuento", countedAt);
+    }),
+  );
 
   for (let day = first; day <= current; day = addDays(day, 1)) {
     if (trade.isClosed(day)) continue;
@@ -270,7 +292,35 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
         const life = lives.find((l) => l.product.name === name);
         if (scaleShop >= 0 && life && life.opens[scaleShop] >= 2 * grams) move(scaleShop, life.product, -grams, "spoilage", idOf("waste", next()), note, now);
       }
-      yield slot === SLOTS.length - 1 ? { at, rows, closing: { day, takings } } : { at, rows };
+      if (slot < SLOTS.length - 1) {
+        yield { at, rows };
+        rows = emptyRows();
+        continue;
+      }
+      // The counts of the evening are written apart, with the rest of the evening (./evenings.ts).
+      const slotRows = rows;
+      rows = emptyRows();
+      /** Writes the counts and their ledger rows into `rows`. */
+      const count = (shop: number, minute: number, list: ReadonlyArray<{ product: DemoProduct; record: number; found?: number }>, odd?: string): Cell[][] => {
+        const countedOn = new Date(midnight + minute * 60_000).toISOString();
+        const made = countDay({ shop: shops[shop].id, day, at: countedOn, odd, products: list.map(({ product, record: held, found }) => ({ id: product.id, crate: product.crateGrams, record: held, found })) });
+        for (const [, product, grams, , reference] of made.inventory_ledger) {
+          move(shop, list.find((l) => l.product.id === product)!.product, Number(grams), "count", String(reference), null, countedOn);
+        }
+        return made.stock_counts;
+      };
+      // Tienda 2's first: its row is numbered as part of the day, and how many rows Tienda 3's counts need depends on
+      // where the history begins (a count that agrees writes none).
+      for (const { product, odd } of lives) {
+        const held = odd ? (record.get(`${odd.shop} ${product.id}`) ?? 0) : 0;
+        if (odd && held > 0) rows.stock_counts.push(...count(odd.shop, ODD_COUNTED_AT, [{ product, record: held }], product.id));
+      }
+      const oddRows = rows;
+      rows = emptyRows();
+      const theirs = scaleShop < 0 ? [] : lives.filter((l) => (TIENDA_3_COUNTS as readonly string[]).includes(l.product.name));
+      const counted = theirs.length === 0 ? [] : count(scaleShop, SHELVES_COUNTED_AT, theirs.map((l) => ({ product: l.product, record: record.get(`${scaleShop} ${l.product.id}`) ?? 0, found: l.closes[scaleShop] })));
+      yield { at, rows: slotRows, closing: { day, takings, counts: { stock_counts: counted, inventory_ledger: rows.inventory_ledger } } };
+      if (oddRows.stock_counts.length > 0) yield { at: midnight + ODD_COUNTED_AT * 60_000, rows: oddRows };
       rows = emptyRows();
     }
   }

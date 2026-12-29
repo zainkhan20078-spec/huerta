@@ -438,6 +438,14 @@ describe("what a row says beside its figure", () => {
     expect(doubt([off, off, off], { events: [NEW_YEAR] })).toBeNull();
   });
 
+  it("says it once on the category where the fiesta is a whole category's", () => {
+    const fruit = event({ event_date: addDays(TOMORROW, 2), event_name: "Nochevieja", demand_multiplier: 1.3, affected_categories: ["Fruta"] });
+    const view = buildPurchase(reads([sells, sells, off], { events: [fruit] }));
+    expect(view.categoryFiestas[0].effect).toMatch(/^\+30\s% \(lo de siempre no la cuenta\)$/);
+    expect(view.rows.find((r) => r.id === GRAPE)!.doubt).toBeNull();
+    expect(buildPurchase(reads([sells, sells, sells], { events: [fruit] })).categoryFiestas[0].effect).toMatch(/^\+30\s%$/);
+  });
+
   it("says that a product is new on sale, whose average is taken over days before it was there", () => {
     const inputs = reads([sells, sells, sells]);
     const first = addDays(TODAY, -4);

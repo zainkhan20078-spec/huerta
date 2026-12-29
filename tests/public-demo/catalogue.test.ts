@@ -342,7 +342,9 @@ describe("what release 1 shows", () => {
 
   it("dates its prices before the history it shows, not at the hour of the build", async () => {
     expect(await scalar(pg, "(select count(*)::int from public.product_prices)")).toBeGreaterThan(0);
-    expect(await scalar(pg, "(select count(*)::int from public.product_prices where valid_from >= timestamptz '2027-02-01')")).toBe(0);
+    expect(await scalar(pg, "(select count(*)::int from public.product_prices where valid_from >= timestamptz '2027-02-01' and source <> 'publish')")).toBe(0);
+    // But for the four on Tienda 3's list, each with the price it had and the one published this morning.
+    expect(await scalar(pg, "(select count(*)::int from public.product_prices where valid_from >= timestamptz '2027-02-01')")).toBe(8);
   });
 
   it("has a kiwi 18 % dearer in the waiting delivery, one crate of it left from nine days ago, and nuts at 10 %", async () => {
