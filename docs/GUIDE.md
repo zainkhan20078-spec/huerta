@@ -111,7 +111,8 @@ PIN of four digits opens it.
 One tablet in each shop. The top of its screen is always the same:
 
 - **The weight** on the scale, large, with its state: **Estable** (steady), **Inestable** (still
-  moving), **Sobrecarga** (too much weight) or **Sin señal** (no signal).
+  moving), **Sobrecarga** (too much weight) or **Sin señal** (no signal). A tablet of a shop that
+  sells on its own scale shows weight and scale only when one is connected to it.
 - **Three keys** for its three screens, **Venta**, **Otras tiendas** and **Merma**. The one you are on
   is black.
 - **The gear**, for the [scale settings](#ajustes-de-la-balanza-scale-settings).
@@ -294,7 +295,8 @@ An evening lasts until **06:00** of the next morning: who closes at 00:40 closes
 
 #### 1. Merma
 
-The entries of [Merma](#merma-waste), with the day's list in the row.
+The entries of [Merma](#merma-waste). The row shows how many there are today, and the list of them can be read
+there. Taking one back after its ten seconds is the manager's.
 
 #### 2. Ventas de la balanza (the scale's total)
 
@@ -308,21 +310,28 @@ Huerta asks a question only when a figure could be wrong or could hold another d
 total was not deleted last time. Each answer says what the day then comes to. A day with a total has money and
 no sales per product.
 
-> **No scale's paper has been seen.** Which number on it is the right one has not been checked. The first
-> night, check on the paper that it is the number you type.
+The help on the screen says which paper and which lines: print **Gran total** and add all lines under
+**Totales modo de pago** with **+**, not the number under **Gran total**. **La primera noche, comprueba con el
+papel que es este número** (the first night, check on the paper that this is the number).
+
+> **No scale's paper has been seen.** The help rests on the scale maker's documentation, not on a paper from
+> the shops' scales. Nothing here is claimed to work with any particular scale.
 
 #### 3. Contar el dinero (count the drawer)
 
 1. Say what was there at opening, if the tablet does not know it, and the total of the card terminal and of
-   Bizum. **No lo sé** (I don't know) is an answer.
+   Bizum. Where the shop sells on the tablet, Bizum can be left to the tickets. **No lo sé** (I don't know) is
+   an answer. What was left the evening before fills in the opening money by itself.
 2. Count by notes and coins, or **Escribir el total** (type the total), then **Ver resultado**.
 3. Read the sum: what there should be, what there is, and the difference, **Cuadra** (it fits), **Faltan**
    (short) or **Sobran** (over). Up to 1,00 € either way fits.
 4. Say what stays in the drawer for tomorrow, and save.
 
 A figure nobody knows gives **no verdict**, never a zero; the screen says which one is missing. The same holds
-while something the sum rests on is still waiting to be sent or has arrived late. The drawer's day runs from
-06:00 to 06:00.
+while something the sum rests on is waiting, late or from another day: sales or payments not yet sent,
+another tablet of the shop that has said nothing (**switch it on for a moment with a connection**), money taken
+while you were counting (**Contar otra vez**), or a count made the next day. The drawer's day runs from 06:00
+to 06:00. If it is counted more than once, the money counted last stands.
 
 > Counting the drawer is **off** in a new installation. **Ask your labour adviser** what staff have to be told
 > before you switch it on where they count.
@@ -368,6 +377,7 @@ owner. The menu is at the top: **Resumen**, **Descarga**, **Cierre**, **Compra**
 3. Under **Precios distintos hoy** (other prices today) see what was charged at another price than the
    list's.
 4. Once the first shop has closed, one line per shop says whether it has closed and whether its drawer fits.
+   Until noon of the next day it still shows what is missing from the evening before.
 5. When the shops close, go on with **Cierre del día** and **Compra para mañana**.
 
 | Key | What it does |
@@ -524,7 +534,8 @@ What **Por revisar** says most often:
   it cannot be undone.
 - **Nobody counts the shelves.** The screen speaks for what was recorded, not for what is really there.
 - **A shop that sells on its scale** has money but no sales per product, so its kilos are not checked. The
-  line under the title names the shops whose kilos were checked.
+  line under the title names the shops whose kilos were checked. Its green check waits until every shop that
+  opened has closed.
 
 ### Compra (buy for tomorrow)
 
