@@ -25,6 +25,13 @@ test("waste of today is in the shop's evening, is taken back in its own row and 
   // The table is there once a shop has closed.
   await openClosing(till);
   if (await till.getByRole("button", { name: "Terminar", exact: true }).isVisible()) await till.getByRole("button", { name: "Terminar", exact: true }).click();
+  // With steps switched on it asks first.
+  const anyway = till.getByRole("button", { name: "Terminar así" });
+  await expect(anyway.or(till.getByRole("heading", { name: "Tienda cerrada" })).first()).toBeVisible();
+  if (await anyway.isVisible()) {
+    await till.waitForTimeout(450);
+    await anyway.click();
+  }
   await expect(till.getByRole("heading", { name: "Tienda cerrada" })).toBeVisible();
   await expect(till.getByText("Todo enviado.")).toBeVisible({ timeout: 20_000 });
 

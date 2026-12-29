@@ -141,6 +141,13 @@ test("the owner: the column in Cierre and the month, with its gaps", async ({ ow
   await owner.goto("/admin/cierre");
   await expect(owner.getByRole("columnheader", { name: "Contar el dinero" }).or(owner.getByText("Contar el dinero")).first()).toBeVisible();
   await pictures(owner, "G-16-cierre");
+  // The shop's evening has the drawer's sum, every count and the way to the month.
+  await owner.getByRole("table", { name: "El día de cada tienda" }).getByRole("button", { name: "Tienda 3" }).click();
+  const evening = owner.getByRole("dialog", { name: /^Tienda 3, / });
+  await expect(evening.getByText(/^Contado \d+ (vez|veces)$/)).toBeVisible();
+  await expect(evening.getByRole("link", { name: "Ver el mes" })).toBeVisible();
+  await pictures(owner, "G-21-shop-evening");
+  await evening.getByRole("button", { name: "Cerrar" }).click();
   await owner.goto("/admin/cierre/dinero?tienda=3");
   await expect(owner.getByRole("heading", { level: 1, name: /^Dinero de la Tienda 3/ })).toBeVisible();
   await pictures(owner, "G-17-month");
