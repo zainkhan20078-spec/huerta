@@ -15,6 +15,7 @@ import { closingDayAt, shortDay } from "@/lib/closing/closing-day";
 import { concerns, mergedDay } from "@/lib/closing/merge";
 import { closesShop, eveningOf, type Evening } from "@/lib/closing/status";
 import type { ClosingInfo, ClosingStepId } from "@/lib/closing/types";
+import { wasteLines } from "@/lib/closing/waste";
 import { closedAtText, longDay, missingHead, missingList, STEP_WORDS } from "@/lib/closing/words";
 import { useFeatures } from "@/lib/features/client";
 import { formatEur, formatInt } from "@/lib/money";
@@ -93,7 +94,7 @@ const rowOf = (part: ClosingPart | null) => (part === "waste" ? WASTE_ROW : part
  * reload, a restart and midnight.
  */
 export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, onLeave, backTo, onWaste, onMoney, onStay, onBusy }: ClosingShellProps) {
-  const { shop, clock, closing: info, outbox, sales, settle } = useTill();
+  const { shop, clock, closing: info, outbox, sales, settle, products } = useTill();
   const on = useFeatures();
   const leaveTo = useLeaveTill(onStay);
   useClockTick();
@@ -426,7 +427,7 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
       {header(current || closed ? "Cerrar tienda" : `Terminar el ${shortDay(place.day)}`, where, status)}
       <StepFrame act={act}>
         {failure}
-        <ClosingList day={day} evening={evening} current={current} lit={lit} onOpen={closed && !changing ? null : (id) => go(id)} onWaste={backTo === undefined ? onWaste : null} onMoney={backTo === undefined ? onMoney : null}>
+        <ClosingList thrown={{ lines: wasteLines(day.waste, entries), nameOf: (id) => products.find((p) => p.id === id)?.name ?? "Producto", actor }} day={day} evening={evening} current={current} lit={lit} onOpen={closed && !changing ? null : (id) => go(id)} onWaste={backTo === undefined ? onWaste : null} onMoney={backTo === undefined ? onMoney : null}>
           {backTo === undefined && (unfinished || !current) && (
             <SegmentedControl
               label="Día"

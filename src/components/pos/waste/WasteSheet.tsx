@@ -10,12 +10,14 @@ import { Modal } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
 import { useTransient } from "@/hooks/useTransient";
 import type { WasteTarget } from "@/hooks/useSpoilageMode";
+import { WasteList } from "./WasteList";
 import { playAddChime, playErrorTone } from "@/lib/audio/chime";
 import type { TillEventPayload } from "@/lib/closing/events";
 import { QUESTION_WORDS, type AskWords, type Choice } from "@/lib/closing/question-words";
-import { wasteQuestion } from "@/lib/closing/questions";
-import { wasteOfDay } from "@/lib/closing/waste";
-import { formatInt, formatKg, formatStockKg } from "@/lib/money";
+import { mergedDay, isSaved } from "@/lib/closing/merge";
+import { asksAboutWaste } from "@/lib/closing/questions";
+import { wasteLines, wasteOfDay } from "@/lib/closing/waste";
+import { formatCount, formatInt, formatKg, formatStockKg } from "@/lib/money";
 import { OutboxError } from "@/lib/offline/outbox";
 import { padShown } from "@/lib/pos/pad";
 import { cratePartsOf, NOTHING_TYPED, wasteText, weightOf, type WasteAmount } from "@/lib/pos/waste-entry";
@@ -56,7 +58,7 @@ function SureQuestion({ words, onSure, onChange }: { words: AskWords; onSure: (p
  */
 export function WasteSheet({ target, simulator, onClose, onStored }: WasteSheetProps) {
   const { product, id, correcting } = target;
-  const { outbox, closing, clock, rowOf, scale } = useTill();
+  const { outbox, closing, clock, rowOf, scale, products } = useTill();
   // What its crates usually weigh, as the server reckons: the last delivery's own average would make ½ caja "8,991 kg".
   const crateGrams = product.default_crate_weight_grams;
   const parts = cratePartsOf(crateGrams);
@@ -67,6 +69,8 @@ export function WasteSheet({ target, simulator, onClose, onStored }: WasteSheetP
     return now.ok ? { from: "scale", grams: now.grams } : NOTHING_TYPED;
   });
   const [asking, setAsking] = useState(false);
+  /** Today's entries of the shop, in the pad's place. */
+  const [reading, setReading] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [unsteady, setUnsteady] = useState(false);
   const [reason, say, clearReason] = useTransient<string>(REASON_MS);
@@ -79,7 +83,7 @@ export function WasteSheet({ target, simulator, onClose, onStored }: WasteSheetP
 
   useEffect(() => {
     openedAt.current = performance.now();
-  }, [asking, failed]);
+  }, [asking, failed, reading]);
 
   // No weight when the product was tapped: the first steady one that comes is taken, once.
   useEffect(() => {
@@ -129,14 +133,17 @@ export function WasteSheet({ target, simulator, onClose, onStored }: WasteSheetP
   const payload: TillEventPayload<"waste"> | null = weight.ok ? { product_id: product.id, grams: weight.grams, entry: amount.from } : null;
   const save = (at: number) => {
     if (payload === null || weight.ok === false || at - openedAt.current < DEAF_MS) return;
-    if (wasteQuestion(weight.grams, { row: rowOf(product.id), caseSize: product.default_crate_weight_grams })) setAsking(true);
+    if (asksAboutWaste(weight.grams, amount.from, { row: rowOf(product.id), caseSize: product.default_crate_weight_grams })) setAsking(true);
     else void store(payload);
   };
 
   const words = asking && payload ? (QUESTION_WORDS.over_stock?.({ product: product.name }, { kind: "waste", payload }, closing) ?? null) : null;
 
-  const today = wasteOfDay(closing, outbox.entries("waste"), clock.day());
-  const before = today.notes.filter((n) => n.product_id === product.id && n.event_id !== id).reduce((sum, n) => sum + (n.grams ?? 0), 0);
+  const own = outbox.entries("waste");
+  const day = clock.day();
+  const today = wasteOfDay(closing, own.filter(isSaved), day);
+  const lines = wasteLines(closing ? mergedDay(closing, day, own, clock.wrongBy()).waste : today.notes, own).filter((l) => l.id !== id);
+  const before = lines.filter((l) => l.product_id === product.id).reduce((sum, l) => sum + (l.grams ?? 0), 0);
   const close = () => {
     // The second tap on the tile lands beside the sheet.
     if (performance.now() - openedAt.current >= DEAF_MS) onClose();
@@ -145,13 +152,19 @@ export function WasteSheet({ target, simulator, onClose, onStored }: WasteSheetP
   return (
     <Modal open onClose={close} title={`Se tira: ${product.name}`}>
       <div className="flex flex-col gap-3 [@media(height<45rem)]:gap-2">
-        {(before > 0 || parts.length > 0) && (
+        {lines.length > 0 && failed === null && words === null && (
+          <Button className="-mt-2 self-start [@media(height<45rem)]:-mt-3" aria-expanded={reading} onClick={() => setReading((now) => !now)}>
+            {reading ? "Volver a las teclas" : `Hoy en la tienda: ${formatCount(lines.length, { one: "apunte", other: "apuntes" })}`}
+          </Button>
+        )}
+        {reading && <WasteList lines={lines} nameOf={(of) => products.find((p) => p.id === of)?.name ?? "Producto"} actor="staff" all />}
+        {!reading && (before > 0 || parts.length > 0) && (
           <p className="num -mt-2 flex flex-wrap justify-between gap-x-4 text-ink-muted [@media(height<45rem)]:-mt-3 [@media(height<45rem)]:-mb-1 [@media(height<45rem)]:text-sm [@media(height<45rem)]:leading-4">
             <span>{before > 0 && `Hoy ya apuntado${today.known ? "" : " en esta tablet"}: ${formatKg(before)}`}</span>
             {parts.length > 0 && <span>1 caja, unos {formatStockKg(crateGrams)}</span>}
           </p>
         )}
-        <div className="flex min-h-10 items-center justify-between gap-4">
+        {!reading && <div className="flex min-h-10 items-center justify-between gap-4">
           <p className="num cartel shrink-0 text-readout whitespace-nowrap max-sm:text-4xl [@media(height<45rem)]:text-4xl">
             {amount.from === "typed" ? padShown(amount.text) || "–" : said.replace(/ (kg|\(.*)$/, "")}
             {amount.from !== "crates" && " kg"}
@@ -167,8 +180,8 @@ export function WasteSheet({ target, simulator, onClose, onStored }: WasteSheetP
               weight.ok && (amount.from === "crates" ? `= ${formatKg(weight.grams)}` : `= ${formatInt(weight.grams)} g`)
             )}
           </p>
-        </div>
-        {failed !== null ? (
+        </div>}
+        {reading ? null : failed !== null ? (
           <>
             <Notice tone="error">{failed}</Notice>
             <div className="grid grid-cols-2 gap-3">
