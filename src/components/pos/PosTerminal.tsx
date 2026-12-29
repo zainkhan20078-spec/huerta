@@ -59,6 +59,8 @@ export interface PosTerminalProps {
   /** Public demo: start on the simulated scale (there is no hardware) and say it is a demo. */
   demo?: boolean;
   role?: "staff" | "owner";
+  /** The id of the owner's session, in his own. */
+  ownerSession?: string;
   /** The page was opened on "Cerrar tienda" (?cerrar=…&paso=…). */
   closing?: ClosingStart;
   /** The owner came from Cierre to look at a day: only its closing is shown, and this is the way back. */
@@ -89,7 +91,7 @@ function weighingNotice(check: Extract<WeighingCheck, { ok: false }>): TapNotice
  * offline-safe checkout, merma and the multi-shop stock hub. This component only wires the
  * screens together; it never subscribes to scale readings (see useSerialScale).
  */
-export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed, demo = false, role = "staff", closing, backTo }: PosTerminalProps) {
+export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed, demo = false, role = "staff", ownerSession, closing, backTo }: PosTerminalProps) {
   const scale = useSerialScale(demo);
   const queue = useSaleQueue();
   const catalog = useLiveCatalog(initial, shopId, backTo === undefined ? undefined : (closing?.day ?? undefined));
@@ -249,7 +251,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   // Around every screen, also the one of a till that is off: what waits on the tablet is sent from there too.
   const inTill = (screen: ReactNode) => (
     <FeaturesProvider overrides={features} shopId={shopId}>
-      <TillProvider shopId={shopId} shopName={displayShopName(shops, shopId)} products={products} scale={scale} catalog={catalog} sales={queue} serverTime={initial.server_time}>
+      <TillProvider shopId={shopId} shopName={displayShopName(shops, shopId)} products={products} scale={scale} catalog={catalog} sales={queue} serverTime={initial.server_time} ownerSession={ownerSession}>
         {screen}
       </TillProvider>
     </FeaturesProvider>

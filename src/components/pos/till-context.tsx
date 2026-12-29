@@ -28,6 +28,8 @@ export interface Till {
   /** What time and which business day it is, also on a tablet whose clock is wrong. */
   clock: TillClock;
   outbox: Outbox;
+  /** The owner's session, where this page was drawn in it: an answer that binds the shop says so. */
+  ownerSession: string | undefined;
   /** The shop's evening as the last poll had it: null until the server has said. */
   closing: ClosingInfo | null;
   /** When the poll that brought `closing` was sent (tablet's clock, as chargedSince); null while there is none. */
@@ -60,6 +62,7 @@ export interface TillProviderProps {
   sales: SaleQueueApi;
   /** The server's time when it drew the page. */
   serverTime: string | undefined;
+  ownerSession?: string;
   children: ReactNode;
 }
 
@@ -73,7 +76,7 @@ function ledgerRowOf({ event, result }: Entry): LedgerEvent | null {
   return spoilageLedgerEvent({ shop_id: event.shop_id, product_id: event.payload.product_id, grams: event.payload.grams }, answer.data);
 }
 
-export function TillProvider({ shopId, shopName, products, scale, catalog, sales, serverTime, children }: TillProviderProps) {
+export function TillProvider({ shopId, shopName, products, scale, catalog, sales, serverTime, ownerSession, children }: TillProviderProps) {
   const outbox = useOutbox(shopId);
   const [clock] = useState(() => {
     const clock = typeof window === "undefined" ? new TillClock() : getBrowserOutbox().clock;
@@ -115,6 +118,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
       scale,
       clock,
       outbox,
+      ownerSession,
       closing,
       polledAt,
       rowOf: (productId) => {
@@ -133,7 +137,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
         return entries.unsent() === 0;
       },
     }),
-    [shopId, shopName, products, scale, clock, outbox, closing, polledAt, inventory, notCurrent, sales, refresh],
+    [shopId, shopName, products, scale, clock, outbox, ownerSession, closing, polledAt, inventory, notCurrent, sales, refresh],
   );
   return <TillContext value={till}>{children}</TillContext>;
 }

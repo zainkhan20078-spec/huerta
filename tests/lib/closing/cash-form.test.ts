@@ -126,6 +126,10 @@ describe("the tablet that does not answer (decision 81)", () => {
     expect(formOf({ ...counted, others_used: false, others_at: at("21:20") }, 0)).toMatchObject({ others_used: undefined, others_at: undefined });
     // That of an entry which never got through was given for it.
     expect(formOf(countPayload(form, readForm(form, context), form.counted_at!, 100), 0)).toMatchObject({ others_used: false, others_at: T("21:20").toISOString() });
+    // In the owner's own session the answer says so, and only the answer; the shop's never does.
+    const his = sayOthers(form, true, T("21:22"), "00000000-0000-4000-8000-0000000000aa");
+    expect(countPayload(his, readForm(his, context), his.counted_at!, 100).answered_in).toBe("00000000-0000-4000-8000-0000000000aa");
+    for (const next of [sayOthers(his, false, T("21:23")), countAgain(his, false), sayCounted(his, { total: "1" }, T("21:30"))]) expect(next.answered_in).toBeUndefined();
     expect(countAgain(form, false).others_used).toBeUndefined();
     expect(sayCounted(form, { total: "1" }, T("21:30")).others_used).toBeUndefined();
   });
