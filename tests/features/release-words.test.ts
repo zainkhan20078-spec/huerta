@@ -7,8 +7,8 @@ import { isOn } from "@/lib/features/resolve";
 
 /** "Cerrar tienda", the scale's total and the drawer are live. What is agreed and not finished has no word in the menu, on a tablet or in a message. */
 
-const PENDING: readonly FeatureKey[] = ["scale_price_list", "shelf_count", "packaged_goods", "buy_order", "buy_budget"];
-const WORDS = /Añadir productos|Precios nuevos para la balanza|Qué queda\b|Envasados por|Recuento|Tu pedido\b(?! habitual)|[Pp]resupuesto|sale la lista/;
+const PENDING: readonly FeatureKey[] = ["scale_price_list", "shelf_count", "packaged_goods"];
+const WORDS = /Añadir productos|Precios nuevos para la balanza|Qué queda\b|Envasados por|Recuento|sale la lista/;
 
 /** Every text a file can show: its source without the comments. */
 const code = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");

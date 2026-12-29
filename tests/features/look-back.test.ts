@@ -62,7 +62,7 @@ describe("requireFeatureAt", () => {
 
 describe("features agreed and not built", () => {
   const PENDING: readonly FeatureKey[] = [
-    "close_shop", "scale_sales", "cash_count", "scale_price_list", "shelf_count", "packaged_goods", "buy_order", "buy_budget",
+    "close_shop", "scale_sales", "cash_count", "scale_price_list", "shelf_count", "packaged_goods",
   ];
 
   it("have their switch, stay out of the owner's menu and are off until somebody finishes them", () => {
