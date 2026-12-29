@@ -98,7 +98,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   /** Where "Cerrar tienda" opens; `no` makes each opening a new one. */
   const [closingStart, setClosingStart] = useState<ClosingStart & { no: number }>({ day: null, part: null, ...closing, no: 0 });
   const [stepOpen, setStepOpen] = useState(false);
-  const [moneyOpen, setMoneyOpen] = useState(false);
+  /** The evening it is about; true = today's. */
+  const [moneyOpen, setMoneyOpen] = useState<string | boolean>(false);
   /** Merma was opened from "Cerrar tienda": there is more than one thing to throw away, and it stays on. */
   const [binning, setBinning] = useState(false);
   const [category, setCategory] = useState<SaleTab>("top");
@@ -119,7 +120,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   const { clearError: clearCheckoutError } = checkout;
 
   // The owner's switches ("Funciones"): a change waits for the ticket or merma in progress.
-  const features = useTillFeatures(catalog.features, lineCount > 0 || checkout.checkingOut || spoilage.target !== null || stepOpen || moneyOpen);
+  const features = useTillFeatures(catalog.features, lineCount > 0 || checkout.checkingOut || spoilage.target !== null || stepOpen || moneyOpen !== false);
   const on = (key: FeatureKey) => isOn(features, key, shopId);
   const tillOn = on("till");
   const wasteOn = on("waste");
@@ -271,11 +272,11 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
           onLeave={home === "cerrar" ? null : () => setTab(home ?? "venta")}
           backTo={backTo}
           onWaste={wasteOn ? openWasteScreen : null}
-          onMoney={moneyOn ? () => setMoneyOpen(true) : null}
+          onMoney={moneyOn ? setMoneyOpen : null}
           onStay={sayStays}
           onBusy={setStepOpen}
         />
-        {moneyOpen && moneyOn && cashDoor && <cashDoor.Dialog onClose={() => setMoneyOpen(false)} say={showToast} />}
+        {moneyOpen && moneyOn && cashDoor && <cashDoor.Dialog day={typeof moneyOpen === "string" ? moneyOpen : undefined} onClose={() => setMoneyOpen(false)} say={showToast} />}
         <Toast text={toast} onDismiss={clearToast} placement="bottom" />
       </div>,
     );

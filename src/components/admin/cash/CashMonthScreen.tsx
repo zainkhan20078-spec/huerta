@@ -39,7 +39,8 @@ function sumsOf({ sums }: CashMonth): Sum[] {
       terms: [
         term(`Sobró en ${days(sums.over.days)}`, "", sums.over.cents),
         term(`Faltó en ${days(sums.short.days)}`, "−", sums.short.cents),
-        term(`En los ${formatInt(sums.fit.days)} que cuadran`, sums.fit.cents < 0 ? "−" : "+", sums.fit.cents),
+        // Without a day that fits there is nothing to add.
+        ...(sums.fit.days === 0 ? [] : [term(sums.fit.days === 1 ? "En el día que cuadra" : `En los ${formatInt(sums.fit.days)} que cuadran`, sums.fit.cents < 0 ? "−" : "+", sums.fit.cents)]),
       ],
       result: result("Diferencia", sums.difference),
     },

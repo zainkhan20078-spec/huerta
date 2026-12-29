@@ -5,7 +5,7 @@ import { NumberPad } from "@/components/pos/pad/NumberPad";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { useTransient } from "@/hooks/useTransient";
-import { closingDayAt, dayIn } from "@/lib/closing/closing-day";
+import { closingDayAt, dayIn, shortDay } from "@/lib/closing/closing-day";
 import { reasonLabel, REASONS } from "@/lib/closing/cash-words";
 import { readTotal } from "@/lib/closing/scale-sales";
 import { mergedDay } from "@/lib/closing/merge";
@@ -17,9 +17,9 @@ import { AskPanel } from "../AskPanel";
 
 /**
  * "Dinero": money taken out of the drawer or put in during the day. It opens from the till and from the count,
- * and leaves the ticket alone. Nothing is deleted: "Quitar" notes that a line is taken back, and both stay.
+ * and leaves the ticket alone. `day`: the evening that is being counted, which may be an earlier one; today if left out. Nothing is deleted: "Quitar" notes that a line is taken back, and both stay.
  */
-export function MoneyDialog({ onClose, say }: { onClose: () => void; say: (line: string) => void }) {
+export function MoneyDialog({ day: evening, onClose, say }: { day?: string; onClose: () => void; say: (line: string) => void }) {
   const { closing, outbox, clock } = useTill();
   const [chosen, setChosen] = useState(0);
   const [text, setText] = useState("");
@@ -28,7 +28,9 @@ export function MoneyDialog({ onClose, say }: { onClose: () => void; say: (line:
   const [refused, warn] = useTransient<string>(3_000);
   const [failed, setFailed] = useState<string | null>(null);
 
-  const day = closingDayAt(clock.now());
+  const today = closingDayAt(clock.now());
+  const day = evening ?? today;
+  const [of, on] = day === today ? ["de hoy", "hoy"] : [`del ${shortDay(day)}`, `el ${shortDay(day)}`];
   const known = closing === null ? null : mergedDay(closing, day, outbox.entries(), clock.wrongBy());
   const movements = known?.movements ?? (closing === null ? [] : dayIn(closing, day).movements);
   const cancelled = new Set(movements.map((m) => m.cancels));
@@ -81,17 +83,17 @@ export function MoneyDialog({ onClose, say }: { onClose: () => void; say: (line:
   );
 
   return (
-    <Modal open onClose={onClose} title="Dinero" size="xl">
+    <Modal open onClose={onClose} title={day === today ? "Dinero" : `Dinero ${of}`} size="xl">
       <div className="grid gap-4 sm:grid-cols-[1fr_20rem]">
         <div className="flex min-w-0 flex-col gap-3">
-          {counted && <p className="font-semibold">El dinero de hoy ya está contado. Apunta solo lo que pasó antes.</p>}
+          {counted && <p className="font-semibold">El dinero {of} ya está contado. Apunta aquí solo lo que pasó antes. Lo de después, apúntalo {day === today ? "mañana" : "en el día de hoy"}.</p>}
           {keys("out")}
           {keys("in")}
           <p className="text-ink-muted">{reason.line}</p>
           <div>
-            <h3 className="font-semibold">Apuntado hoy</h3>
+            <h3 className="font-semibold">Apuntado {on}</h3>
             {movements.length === 0 ? (
-              <p className="text-ink-muted">Hoy no se ha sacado ni metido dinero.</p>
+              <p className="text-ink-muted">{day === today ? "Hoy no" : `El ${shortDay(day)} no`} se ha sacado ni metido dinero.</p>
             ) : (
               <ul className="divide-y divide-line">
                 {movements

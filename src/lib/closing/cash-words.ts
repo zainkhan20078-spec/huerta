@@ -50,7 +50,17 @@ export function whyNot({ missing, previous_day }: Why, scales: boolean): string[
       case "takings_of_one_day":
         return "El total de la balanza es de dos días.";
       case "unsent_sales":
-        return "Hay ventas sin enviar.";
+        return "Hay ventas sin enviar. El resultado saldrá cuando se envíen.";
+      case "unsent_entries":
+        return "Una tablet tiene algo sin enviar. El resultado saldrá cuando se envíe.";
+      case "silent_tablet":
+        return "Otra tablet de la tienda no da señal: puede tener ventas o pagos sin enviar. Enciéndela un momento con conexión.";
+      case "sold_meanwhile":
+        return "Se ha cobrado mientras se contaba. Mira otra vez la tarjeta y cuenta otra vez.";
+      case "counted_late":
+        return "Se contó al día siguiente, cuando ya se había cobrado.";
+      case "no_connection":
+        return "Sin conexión. El resultado saldrá cuando vuelva.";
     }
   });
 }
@@ -66,6 +76,11 @@ export function notChecked({ missing, previous_day }: Why): string {
     previous_count: previous_day ? `no se sabe qué quedó el ${dayName(previous_day)}` : "no se sabe qué quedó antes",
     takings_of_one_day: "total de dos días",
     unsent_sales: "hay ventas sin enviar",
+    unsent_entries: "una tablet tiene algo sin enviar",
+    silent_tablet: "otra tablet no da señal",
+    sold_meanwhile: "se cobró mientras se contaba",
+    counted_late: "se contó al día siguiente",
+    no_connection: "sin conexión",
     bizum: "falta el Bizum",
   };
   return first ? `sin comprobar: ${reason[first]}` : "sin comprobar";
@@ -94,22 +109,25 @@ export function drawerSum(s: Pick<CashSum, "opening_float" | "takings" | "card_t
   };
 }
 
-/** "Dinero": the six reasons, what goes out first. `line`: under the keys, what belongs there. */
+/** "Dinero": the six reasons, what goes out first. No two keys have the same name. `line`: under the keys, what belongs there. */
 export const REASONS = [
   { direction: "out", reason: "supplier", label: "Proveedor", line: "Se paga a un proveedor con dinero de la tienda." },
   { direction: "out", reason: "expense", label: "Gasto o devolución", line: "Bolsas, limpieza, o dinero que se devuelve a un cliente." },
   { direction: "out", reason: "withdrawal", label: "Para el encargado", line: "Lo que se lleva durante el día." },
-  { direction: "out", reason: "other", label: "Otro", line: "Cualquier otro dinero que sale." },
+  { direction: "out", reason: "other", label: "Otra salida", line: "Cualquier otro dinero que sale." },
   { direction: "in", reason: "change_added", label: "Cambio", line: "Monedas o billetes que se añaden." },
-  { direction: "in", reason: "other", label: "Otro", line: "Cualquier otro dinero que entra." },
+  { direction: "in", reason: "other", label: "Otra entrada", line: "Cualquier otro dinero que entra." },
 ] as const;
 
 export function reasonLabel(direction: "in" | "out", reason: string): string {
-  return REASONS.find((r) => r.direction === direction && r.reason === reason)?.label ?? "Otro";
+  return REASONS.find((r) => r.direction === direction && r.reason === reason)?.label ?? (direction === "out" ? "Otra salida" : "Otra entrada");
 }
 
 /** "500 €", "0,50 €" */
 export const pieceName = (piece: number) => (piece >= 100 ? `${piece / 100} €` : `0,${String(piece).padStart(2, "0")} €`);
+
+/** Over the pad: "¿Cuántos billetes de 50 €?", "¿Cuántas monedas de 2 €?" */
+export const howMany = (piece: number) => `${piece >= 500 ? "¿Cuántos billetes" : "¿Cuántas monedas"} de ${pieceName(piece)}?`;
 
 /** Under the result: what else it can be, only for the side it can explain. */
 export function causes(status: "short" | "over", { scale, till }: { scale: boolean; till: boolean }): string {

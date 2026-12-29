@@ -88,7 +88,8 @@ export interface TillDialog {
   label: string;
   what: string;
   Icon: LucideIcon;
-  Dialog: ComponentType<{ onClose: () => void; say: (line: string) => void }>;
+  /** `day`: the evening being finished, if it is not today's. */
+  Dialog: ComponentType<{ day?: string; onClose: () => void; say: (line: string) => void }>;
 }
 
 /** "Precios nuevos": a screen of a tablet that does not sell, under the till's own header. */
