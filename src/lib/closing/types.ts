@@ -10,8 +10,39 @@ import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
  * null always means "nobody said" or "not known". No field here is 0 for a missing figure.
  */
 
-export const CASH_MISSING = ["opening_float", "card", "bizum", "takings", "takings_of_one_day", "unsent_sales", "previous_count"] as const;
+/** Why the drawer has no verdict. The last one only a tablet says: private.cash_result() knows no other. */
+export const CASH_MISSING = [
+  "opening_float",
+  "card",
+  "bizum",
+  "takings",
+  "takings_of_one_day",
+  "unsent_sales",
+  /** A tablet still has a sale, a payment, a total or a count of that day. */
+  "unsent_entries",
+  /** Another tablet that worked there has said nothing since the money was counted. */
+  "silent_tablet",
+  /** Somebody paid between two figures of the same count. */
+  "sold_meanwhile",
+  /** Counted the next day, with that day's money already in it. */
+  "counted_late",
+  "previous_count",
+  "no_connection",
+] as const;
 export type CashMissing = (typeof CASH_MISSING)[number];
+
+/** What a count carries of the result as it stood on the screen (payload.shown): these figures and nothing else. */
+export const ShownSchema = z.object({
+  status: z.enum(["unknown", "ok", "short", "over"]),
+  missing: z.array(z.enum(CASH_MISSING)).max(CASH_MISSING.length),
+  takings: z.number().nullable(),
+  cash_in: z.number(),
+  cash_out: z.number(),
+  expected: z.number().nullable(),
+  difference: z.number().nullable(),
+  without_bizum: z.number().nullable(),
+});
+export type Shown = z.infer<typeof ShownSchema>;
 
 /** jsonb of private.cash_result(): the only place the drawer is worked out. */
 export const CashResultSchema = z.discriminatedUnion("status", [
@@ -41,6 +72,16 @@ export const CashResultSchema = z.discriminatedUnion("status", [
     /** Of the sales the tablet still had to send then, those that have not arrived yet. */
     unsent_sales: DbInt,
     counted_at: z.string(),
+    /** When this version was made. The money counted last stands, and of it the last version. The server always sends it and the five below. */
+    made_at: z.string().optional(),
+    /** Nobody typed the opening money: it is what the evening before left, also when that is put right later. */
+    opening_filled: z.boolean().optional(),
+    /** "Según los tickets": bizum_total is what they say now. */
+    bizum_by_tickets: z.boolean().optional(),
+    /** When those figures were typed, and the first pile was counted; null = not said. */
+    card_at: z.string().nullable().optional(),
+    bizum_at: z.string().nullable().optional(),
+    counting_from: z.string().nullable().optional(),
     count_id: DbId,
     /** How often the drawer was counted that day: the last count stands. */
     versions: DbInt,
@@ -69,7 +110,7 @@ export const CashDaysSchema = z.array(
       closed: z.boolean(),
       /** What the owner took out ("Para el encargado"). */
       withdrawn: DbNum,
-      /** Every version of the count, oldest first; the last one is the result above. */
+      /** Every count and version, oldest first; the last one not taken back is the result above. */
       counts: z.array(
         z.object({
           count_id: DbId,
@@ -78,6 +119,8 @@ export const CashDaysSchema = z.array(
           opening_float: DbNum.nullable(),
           card_total: DbNum.nullable(),
           bizum_total: DbNum.nullable(),
+          opening_filled: z.boolean(),
+          bizum_by_tickets: z.boolean(),
           typed_takings: DbNum.nullable(),
           counted: DbNum,
           float_left: DbNum.nullable(),

@@ -1422,6 +1422,12 @@ export type Database = {
           unsent_sales: number;
           shown: Json | null;
           voided_at: string | null;
+          device_id: string | null;
+          opening_filled: boolean;
+          bizum_by_tickets: boolean;
+          card_at: string | null;
+          bizum_at: string | null;
+          counting_from: string | null;
         };
         Insert: {
           id: string;
@@ -1440,6 +1446,12 @@ export type Database = {
           unsent_sales?: number;
           shown?: Json | null;
           voided_at?: string | null;
+          device_id?: string | null;
+          opening_filled?: boolean;
+          bizum_by_tickets?: boolean;
+          card_at?: string | null;
+          bizum_at?: string | null;
+          counting_from?: string | null;
         };
         Update: {
           id?: string;
@@ -1458,10 +1470,48 @@ export type Database = {
           unsent_sales?: number;
           shown?: Json | null;
           voided_at?: string | null;
+          device_id?: string | null;
+          opening_filled?: boolean;
+          bizum_by_tickets?: boolean;
+          card_at?: string | null;
+          bizum_at?: string | null;
+          counting_from?: string | null;
         };
         Relationships: [
           {
             foreignKeyName: "cash_counts_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      till_devices: {
+        Row: {
+          shop_id: number;
+          device_id: string;
+          seen_at: string;
+          waiting: string[];
+          is_till: boolean;
+        };
+        Insert: {
+          shop_id: number;
+          device_id: string;
+          seen_at: string;
+          waiting?: string[];
+          is_till?: boolean;
+        };
+        Update: {
+          shop_id?: number;
+          device_id?: string;
+          seen_at?: string;
+          waiting?: string[];
+          is_till?: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "till_devices_shop_id_fkey";
             columns: ["shop_id"];
             isOneToOne: false;
             referencedRelation: "shops";
@@ -1758,8 +1808,16 @@ export type Database = {
         Args: { p_booking_id: string };
         Returns: Json;
       };
+      till_seen: {
+        Args: { p_shop_id: number; p_device_id: string; p_as_of: string; p_waiting: string[]; p_is_till?: boolean };
+        Returns: undefined;
+      };
       cash_days: {
         Args: { p_shop_id: number; p_from: string; p_to: string };
+        Returns: Json;
+      };
+      preview_cash_count: {
+        Args: { p_event: Json };
         Returns: Json;
       };
       void_cash_count: {
