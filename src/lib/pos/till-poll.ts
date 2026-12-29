@@ -34,7 +34,9 @@ export const TillPollResponseSchema = PosInventoryResponseSchema.extend({
 export type TillPollResponse = z.infer<typeof TillPollResponseSchema>;
 
 /** What the till's screens work with. */
-export interface TillPoll extends PosInventoryResponse {
+export interface TillPoll extends Omit<PosInventoryResponse, "inventory"> {
+  /** With the goods sold by unit: the till leaves them out itself while their switch is off (tillProducts). */
+  inventory: Array<InventoryRow | UnitInventoryRow>;
   closing?: ClosingInfo | null;
   server_time?: string;
 }

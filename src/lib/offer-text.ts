@@ -1,4 +1,4 @@
-import { formatInt, formatPriceNumber, toCents } from "@/lib/money";
+import { formatInt, formatPriceNumber, toCents, type Offer } from "@/lib/money";
 
 /**
  * An offer "N units for P" as a shop's own scale takes it: a price per unit from N units on. Pure.
@@ -40,4 +40,21 @@ export function scaleAgainstTill(unit: number, units: number, price: number): st
   const scale = offer.perCents * n;
   const till = toCents(price) + toCents(unit);
   return scale === till ? null : `${formatInt(n)} uds son ${eur(scale)} en la balanza y ${eur(till)} en la tablet`;
+}
+
+/* The tablet's own words. It charges whole groups at the offer and the rest one by one. */
+
+/** "2 por 2,80 €": on the tile and on the line. */
+export function offerSign({ units, price }: Offer): string {
+  return `${formatInt(units)} por ${eur(toCents(price))}`;
+}
+
+/** Under a unit line: what the amount is made of. "2 por 2,80 € + 1 a 1,50 €" */
+export function lineOfferText(units: number, unitPrice: number, offer: Offer | null): string {
+  const single = eur(toCents(unitPrice));
+  if (offer === null || units < offer.units) return `a ${single}/ud`;
+  const rest = units % offer.units;
+  const grouped = units - rest;
+  const group = grouped === offer.units ? offerSign(offer) : `${formatInt(grouped)} a ${offerSign(offer)}`;
+  return rest === 0 ? group : `${group} + ${formatInt(rest)} a ${single}`;
 }

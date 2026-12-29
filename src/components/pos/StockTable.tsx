@@ -7,8 +7,9 @@ import { cn } from "@/lib/cn";
 import { crateGramsOrNull } from "@/lib/crates";
 import { SHOP_IDS, type Product, type ShopId } from "@/lib/contracts";
 import { useFeature } from "@/lib/features/client";
-import { formatCratesCount, formatKg, gramsToCrates } from "@/lib/money";
-import { shownStockOf, stockLevel, type InventoryGrams, type NotCurrentStock, type StockLevel } from "@/lib/pos/catalog";
+import { formatCount, formatCratesCount, formatInt, formatKg, gramsToCrates, UNIT_WORDS } from "@/lib/money";
+import { shownStockOf, stockLevel, type InventoryGrams, type InventoryUnits, type NotCurrentStock, type StockLevel } from "@/lib/pos/catalog";
+import { casesOf, shownUnitsOf, soldByUnit, unitLevel } from "@/lib/pos/unit-stock";
 import { shopName, type Shop } from "@/lib/shops";
 import type { ShownStock } from "@/lib/stock";
 import { countedDay, countedFigure, countedOut, type CountedStock } from "./stock-words";
@@ -16,21 +17,21 @@ import { countedDay, countedFigure, countedOut, type CountedStock } from "./stoc
 const CRATES = new Intl.NumberFormat("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /**
- * One shop's stock of one product: crates (the unit is in the column head), kilos under it,
- * the transfer arrows beside the crates. Colour is only this shop's ("Agotado" red, "Bajo"
- * amber); another shop with nothing is "–".
+ * One shop's stock of one product: crates or cases (the unit is in the column head), kilos or units
+ * under it (`fine`), the transfer arrows beside the crates. Colour is only this shop's ("Agotado" red,
+ * "Bajo" amber); another shop with nothing is "–".
  */
-function Figures({ grams, level, crates, here, arrows }: { grams: number; level: StockLevel; crates: number | null; here: boolean; arrows?: ReactNode }) {
+function Figures({ fine, level, crates, here, arrows }: { fine: string; level: StockLevel; crates: number | null; here: boolean; arrows?: ReactNode }) {
   if (level === "out") return here ? <span className="font-semibold text-alert-ink">Agotado</span> : <span className="text-ink-muted">–</span>;
   return (
     <span className="flex flex-col items-end">
       <span className="num inline-flex items-center gap-2 text-lg font-bold">
         {here && level === "low" && <span className="text-sm font-semibold text-warn-ink">Bajo</span>}
         {arrows}
-        {crates === null ? formatKg(grams) : CRATES.format(crates)}
+        {crates === null ? fine : CRATES.format(crates)}
       </span>
       {" "}
-      {crates !== null && <span className="num text-sm whitespace-nowrap text-ink-muted">{formatKg(grams)}</span>}
+      {crates !== null && <span className="num text-sm whitespace-nowrap text-ink-muted">{fine}</span>}
     </span>
   );
 }
@@ -69,6 +70,8 @@ function showsNoData(stock: ShownStock): boolean {
   return stock.kind === "unknown" || (stock.kind === "counted" && stock.arrivedSince && stock.quantity.amount <= 0);
 }
 
+const NO_UNITS: InventoryUnits = {};
+
 /**
  * Live stock of every product in the 3 shops side by side; a tap on another shop's stock asks
  * for a transfer. The products this shop is short of and another has come first, with the
@@ -77,6 +80,7 @@ function showsNoData(stock: ShownStock): boolean {
 export function StockTable({
   products,
   inventory,
+  units = NO_UNITS,
   notCurrent,
   today,
   shopId,
@@ -86,6 +90,7 @@ export function StockTable({
 }: {
   products: readonly Product[];
   inventory: InventoryGrams;
+  units?: InventoryUnits;
   notCurrent: NotCurrentStock;
   /** The shop's day, for "ayer" (till clock). */
   today: string;
@@ -96,13 +101,16 @@ export function StockTable({
   empty: string;
 }) {
   const transfers = useFeature("transfers");
-  const stockOf = (id: ShopId, productId: string) => shownStockOf({ inventory, notCurrent }, id, productId);
+  const stockOf = (id: ShopId, p: Product) => (soldByUnit(p) ? shownUnitsOf({ inventory, units, notCurrent }, id, p.id) : shownStockOf({ inventory, notCurrent }, id, p.id));
+  /** Grams of a crate, or units of a case; null when the stored crate weight is a mistake. */
+  const caseOf = (p: Product) => (soldByUnit(p) ? (p.units_per_case ?? null) : crateGramsOrNull(p.default_crate_weight_grams));
+  const levelOf = (p: Product, amount: number) => (soldByUnit(p) ? unitLevel(amount, p) : stockLevel(amount, caseOf(p) ?? 0));
   const rows = products.map((p) => {
-    const own = stockOf(shopId, p.id);
+    const own = stockOf(shopId, p);
     // Short and elsewhere only by what is known: the stock, or what was counted.
-    const short = own.kind === "current" ? stockLevel(own.quantity.amount, crateGramsOrNull(p.default_crate_weight_grams) ?? 0) !== "ok" : own.kind === "counted" && countedOut(own);
+    const short = own.kind === "current" ? levelOf(p, own.quantity.amount) !== "ok" : own.kind === "counted" && countedOut(own);
     const elsewhere = SHOP_IDS.some((id) => {
-      const stock = stockOf(id, p.id);
+      const stock = stockOf(id, p);
       return id !== shopId && stock.kind !== "unknown" && stock.quantity.amount > 0;
     });
     return { p, short, ask: transfers && short && elsewhere };
@@ -114,7 +122,7 @@ export function StockTable({
     // shrink-0: this box sits in StockHub's scrolling column, which scrolls instead.
     <div className="w-full max-w-[62rem] shrink-0 rounded-card border border-line bg-surface">
       <table className="w-full table-fixed border-collapse">
-        <caption className="sr-only">Stock por tienda: kilos y cajas</caption>
+        <caption className="sr-only">{products.some(soldByUnit) ? "Stock por tienda: kilos o unidades, y cajas" : "Stock por tienda: kilos y cajas"}</caption>
         <colgroup>
           <col />
           {SHOP_IDS.map((id) => (
@@ -139,23 +147,26 @@ export function StockTable({
             <tr key={p.id} className="border-b border-line last:border-b-0">
               <th scope="row" className="px-3 py-1 text-left font-semibold hyphens-auto wrap-break-word">
                 {p.name}
-                {p.is_promo && (
+                {soldByUnit(p) && p.units_per_case != null && <span className="num block text-sm font-normal text-ink-muted">Caja de {formatInt(p.units_per_case)}</span>}
+                {(p.is_promo || p.offer_units != null) && (
                   <span className="mt-1 block">
                     <PromoBadge />
                   </span>
                 )}
               </th>
               {SHOP_IDS.map((id) => {
-                const stock = stockOf(id, p.id);
+                const stock = stockOf(id, p);
                 // A count of "Nada" with nothing since reads like a shop that ran out.
                 const counted = stock.kind === "unknown" || (stock.kind === "counted" && !countedOut(stock));
-                const grams = stock.kind === "unknown" ? 0 : stock.quantity.amount;
-                const crate = crateGramsOrNull(p.default_crate_weight_grams);
-                const level = stockLevel(grams, crate ?? 0);
-                const crates = crate === null ? null : gramsToCrates(grams, crate);
+                const amount = stock.kind === "unknown" ? 0 : stock.quantity.amount;
+                const crate = caseOf(p);
+                const byUnit = soldByUnit(p);
+                const level = levelOf(p, amount);
+                const crates = crate === null ? null : byUnit ? casesOf(amount, crate) : gramsToCrates(amount, crate);
+                const fine = byUnit ? formatCount(amount, UNIT_WORDS) : formatKg(amount);
                 const here = id === shopId;
                 // Where nobody knows, crates can still be asked for: the owner decides.
-                const canRequest = transfers && !here && (counted || grams > 0);
+                const canRequest = transfers && !here && (counted || amount > 0);
                 const arrows = <ArrowRightLeft className={cn("size-5 shrink-0 max-sm:size-4", ask && short ? "text-primary" : "text-ink-faint")} aria-hidden />;
                 const asking = `pedir traspaso de ${p.name} desde ${shopName(shops, id)}`;
                 return (
@@ -170,15 +181,15 @@ export function StockTable({
                             ? stock.kind === "counted"
                               ? `${countedCell(stock, today).text}: ${asking}`
                               : `s/d: ${asking}, sin datos de stock`
-                            : `${crates === null ? "" : `${CRATES.format(crates)} `}${formatKg(grams)}: ${asking}${crates === null ? "" : `, que tiene ${formatCratesCount(crates)}`}`
+                            : `${crates === null ? "" : `${CRATES.format(crates)} `}${fine}: ${asking}${crates === null ? "" : `, que tiene ${formatCratesCount(crates)}`}`
                         }
                         className="flex min-h-16 w-full items-center justify-end px-1 text-right transition-transform duration-75 active:scale-[0.98] active:bg-canvas sm:px-2"
                       >
-                        {counted ? <NotCurrentFigures stock={stock} today={today} arrows={arrows} /> : <Figures grams={grams} level={level} crates={crates} here={false} arrows={arrows} />}
+                        {counted ? <NotCurrentFigures stock={stock} today={today} arrows={arrows} /> : <Figures fine={fine} level={level} crates={crates} here={false} arrows={arrows} />}
                       </button>
                     ) : (
                       <div className="flex min-h-16 items-center justify-end px-1 text-right sm:px-2">
-                        {counted ? <NotCurrentFigures stock={stock} today={today} /> : <Figures grams={grams} level={level} crates={crates} here={here} />}
+                        {counted ? <NotCurrentFigures stock={stock} today={today} /> : <Figures fine={fine} level={level} crates={crates} here={here} />}
                       </div>
                     )}
                   </td>
@@ -195,7 +206,7 @@ export function StockTable({
           )}
         </tbody>
       </table>
-      {products.some((p) => SHOP_IDS.some((id) => showsNoData(stockOf(id, p.id)))) && (
+      {products.some((p) => SHOP_IDS.some((id) => showsNoData(stockOf(id, p)))) && (
         <p className="border-t border-line px-3 py-2 text-sm text-ink-muted">s/d: sin datos. Donde vende la balanza solo se sabe lo contado.</p>
       )}
     </div>

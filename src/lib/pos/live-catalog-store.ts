@@ -8,7 +8,7 @@ import { log, zodSummary } from "@/lib/log";
 import type { Database } from "@/lib/supabase/database.types";
 import { applyCatalogChange, applyLedgerToCatalog, catalogFromSnapshot, type CatalogChange, type CatalogState } from "./catalog";
 import { DeletedRowSchema, LedgerEventSchema, type LedgerEvent } from "./schemas";
-import { TillPollResponseSchema, weighedOnly, type TillPoll } from "./till-poll";
+import { TillPollResponseSchema, type TillPoll } from "./till-poll";
 
 /**
  * Live products / inventory / transfers for the POS (spec §S4.2, ARCHITECTURE.md §5).
@@ -327,7 +327,8 @@ export class LiveCatalogStore {
       return;
     }
     if (!this.started) return;
-    const poll = weighedOnly(result.data);
+    // Also the goods sold by unit: the till leaves them out itself while their switch is off (tillProducts).
+    const poll = result.data;
     const current = this.snap;
     // Unchanged switches keep the same array, so the till re-renders nothing for them.
     const features = sameSwitches(current.features, poll.features) ? current.features : poll.features ?? current.features;

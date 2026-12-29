@@ -6,7 +6,7 @@ import { AppError } from "@/lib/errors";
 import { log } from "@/lib/log";
 import type { Shop } from "@/lib/shops";
 import { readRows } from "@/lib/supabase/read";
-import { callRpc, TransferShortfallSchema, type TransferShortfall } from "@/lib/supabase/rpc-errors";
+import { callRpc, TransferShortfallSchema, UnitTransferShortfallSchema, type AnyTransferShortfall } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { loadShopsOrLabels } from "@/lib/supabase/shops";
 import { DbId } from "@/lib/supabase/values";
@@ -29,7 +29,7 @@ export type TransferFailureCode = "TRANSFER_NOT_FOUND" | "TRANSFER_ALREADY_REJEC
 export type TransferFailure =
   | { ok: false; code: Exclude<TransferFailureCode, "TRANSFER_EXCEEDS_STOCK"> }
   /** The giving shop holds less than asked (null: the database did not say how much). */
-  | { ok: false; code: "TRANSFER_EXCEEDS_STOCK"; shortfall: TransferShortfall | null };
+  | { ok: false; code: "TRANSFER_EXCEEDS_STOCK"; shortfall: AnyTransferShortfall | null };
 
 export type TransferActionResult = { ok: true; data: TransferRpcResult } | TransferFailure;
 
@@ -57,7 +57,7 @@ async function resolveTransfer(client: ServiceClient, decision: TransferDecision
     return { ok: true, data: await decideTransfer(client, decision, transferId, reason) };
   } catch (err) {
     if (err instanceof AppError && err.code === "TRANSFER_EXCEEDS_STOCK") {
-      return { ok: false, code: err.code, shortfall: TransferShortfallSchema.safeParse(err.details).data ?? null };
+      return { ok: false, code: err.code, shortfall: UnitTransferShortfallSchema.safeParse(err.details).data ?? TransferShortfallSchema.safeParse(err.details).data ?? null };
     }
     const code = knownFailure(err);
     if (code) return { ok: false, code };

@@ -10,7 +10,7 @@ import { useMutation } from "@/hooks/useMutation";
 import { kg } from "@/lib/admin/figures";
 import type { TransferDto } from "@/lib/admin/dashboard";
 import { loginHref } from "@/lib/auth/login-href";
-import { CRATE_WORDS, formatCount } from "@/lib/money";
+import { CRATE_WORDS, UNIT_WORDS, formatCount } from "@/lib/money";
 import { shopLabel, shopName, type Shop } from "@/lib/shops";
 import { formatLongDayEs, formatTimeMadrid, madridToday } from "@/lib/time";
 import { CountPill } from "../CountPill";
@@ -105,7 +105,7 @@ export function PendingTransfers({ transfers, shops, today }: { transfers: reado
             const request = `${displayShopName(shops, t.to_shop_id)} pide ${formatCount(t.crates_requested, CRATE_WORDS)} de ${t.product_name} a ${displayShopName(shops, t.from_shop_id)}`;
             const details = (
               <p className="num text-sm text-ink-muted">
-                {kg(t.grams_amount)} kg, pedido{requester(t, shops)} {requestedAt(t.requested_at, today)}
+                {t.grams_amount === null ? formatCount(t.units_amount ?? 0, UNIT_WORDS) : `${kg(t.grams_amount)} kg`}, pedido{requester(t, shops)} {requestedAt(t.requested_at, today)}
               </p>
             );
             if (t.status !== "pending") {

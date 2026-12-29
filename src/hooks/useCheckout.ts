@@ -9,8 +9,8 @@ import { ticketTotal, toRecordSaleRequest, type TicketLine } from "@/lib/pos/tic
 import type { SaleQueueApi } from "./useSaleQueue";
 import { useTransient } from "./useTransient";
 
-/** What one "Cobrar" did: the lines it charged leave the ticket, nothing else does. */
-export type CheckoutResult = { charged: true; lineIds: readonly string[] } | { charged: false };
+/** What one "Cobrar" did: what it charged leaves the ticket, nothing else does. */
+export type CheckoutResult = { charged: true; lines: readonly TicketLine[] } | { charged: false };
 
 export interface Checkout {
   /** "Cobrar": stores the sale on this device (never waits for the network), then starts delivery. */
@@ -60,7 +60,7 @@ export function useCheckout(queue: Pick<SaleQueueApi, "enqueue" | "flush">, shop
     showPaid(ticketTotal(lines));
     void queue.flush();
     // Product taps stay enabled while the sale is stored: lines weighed meanwhile stay on the ticket.
-    return { charged: true, lineIds: lines.map((l) => l.line_id) };
+    return { charged: true, lines };
   };
 
   return { charge, checkingOut, error, clearError, paidAmount };
