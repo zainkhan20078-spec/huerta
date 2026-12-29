@@ -103,9 +103,9 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
         <div role="status" className="flex items-center gap-3 rounded-card border-2 border-alert bg-alert-soft py-1 pr-1 pl-4 text-alert-ink">
           <Trash2 className="size-7 shrink-0" aria-hidden />
           <p className="min-w-0 flex-1 text-xl font-semibold max-sm:text-base">
-            {tillOff ? "La caja está apagada en esta tablet: aquí no se vende. Merma: toca el producto y pesa o escribe los kilos." : "Modo merma: pesa y toca el producto"}
+            {tillOff ? "La caja está apagada en esta tablet: aquí no se vende. Merma: toca lo que vas a tirar." : "Merma: toca lo que vas a tirar."}
             <InEnglish as="span" inherit className="block">
-              {tillOff ? "No sales on this tablet. Waste: weigh, tap the product." : "Waste: weigh, then tap the product."}
+              {tillOff ? "No sales on this tablet. Waste: tap what you throw away." : "Waste: tap what you throw away."}
             </InEnglish>
           </p>
           {onExitSpoilage && (
@@ -116,7 +116,7 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
         </div>
       )}
       {/* The margin and padding leave room for the tiles' focus ring and edge. */}
-      <div ref={gridBox} className="-m-1 min-h-0 flex-1 overflow-y-auto p-1 short:flex-none short:overflow-visible">
+      <div ref={gridBox} className="-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 short:flex-none short:overflow-visible">
         {visible.length === 0 ? (
           <p className="py-4 text-lg text-ink-muted">{emptyText(products.length, neverLoaded)}</p>
         ) : (

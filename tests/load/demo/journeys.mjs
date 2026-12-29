@@ -117,9 +117,12 @@ const journeys = {
       await scaleKey(p.page, 250).click();
       if (!(await tile(p.page, "Lechuga").isVisible())) await p.page.getByRole("radio", { name: "Todo" }).click();
       await tile(p.page, "Lechuga").click();
-      const dialog = p.page.getByRole("dialog", { name: "Registrar merma" });
-      await dialog.getByRole("button", { name: "Registrar merma" }).click();
+      const dialog = p.page.getByRole("dialog", { name: "Se tira: Lechuga" });
+      // The green key hears nothing for the first 400 ms; the entry goes after ten seconds, or with the next one.
+      await p.page.waitForTimeout(500);
+      await dialog.getByRole("button", { name: "Apuntar 0,250 kg de Lechuga" }).click();
       await expect(dialog).toBeHidden();
+      await p.page.waitForTimeout(12_000);
     });
     await p.shot("till-after");
     await p.think();

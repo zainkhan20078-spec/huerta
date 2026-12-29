@@ -8,6 +8,7 @@ import { useLeaveTill } from "@/hooks/useLeaveTill";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import type { RequestError } from "@/lib/client/request";
 import type { ShopId } from "@/lib/contracts";
+import type { Entry } from "@/lib/offline/outbox";
 import { useFeature } from "@/lib/features/client";
 import type { ScaleController } from "@/lib/scale/controller";
 import { ScaleControls } from "./ScaleControls";
@@ -45,6 +46,7 @@ export function PosTopBar({
   catalogError,
   neverLoaded,
   onStay,
+  onCorrect,
 }: {
   shopId: ShopId;
   shopName: string;
@@ -61,6 +63,8 @@ export function PosTopBar({
   neverLoaded: boolean;
   /** A way out of the till was tapped without a network. */
   onStay: () => void;
+  /** The way to a refused entry's own form, if this till has it. */
+  onCorrect: (entry: Entry) => (() => void) | undefined;
 }) {
   const leave = useLeaveTill(onStay);
   const till = useFeature("till");
@@ -127,7 +131,7 @@ export function PosTopBar({
           options={keys}
           className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight low:min-w-0 low:*:px-2.5 low:*:text-base low:*:leading-tight"
         />
-        <SyncStatus queue={queue} shopId={shopId} catalogError={catalogError} neverLoaded={neverLoaded} onStay={onStay} />
+        <SyncStatus queue={queue} shopId={shopId} catalogError={catalogError} neverLoaded={neverLoaded} onStay={onStay} onCorrect={onCorrect} />
       </div>
     </header>
   );

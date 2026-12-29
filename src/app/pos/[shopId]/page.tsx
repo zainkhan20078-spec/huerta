@@ -7,8 +7,8 @@ import type { Session } from "@/lib/auth/session";
 import { ShopIdSchema, type ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
 import { inventoryFromRows } from "@/lib/pos/catalog";
-import { loadPosInventory } from "@/lib/pos/queries";
-import type { PosInventoryResponse } from "@/lib/pos/schemas";
+import { loadTillPoll } from "@/lib/pos/queries";
+import { weighedOnly, type TillPoll } from "@/lib/pos/till-poll";
 import { isPublicDemo } from "@/lib/public-demo/config";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { normalizeShops, type Shop } from "@/lib/shops";
@@ -25,16 +25,16 @@ function parseShopId(raw: string): ShopId | null {
   return r.success ? r.data : null;
 }
 
-const EMPTY_INVENTORY: PosInventoryResponse = { products: [], inventory: [], max_ledger_id: 0, transfers: [] };
+const EMPTY_INVENTORY: TillPoll = { products: [], inventory: [], max_ledger_id: 0, transfers: [] };
 
-type InitialData = { initial: PosInventoryResponse; shops: Shop[]; popular: string[]; failed: boolean };
+type InitialData = { initial: TillPoll; shops: Shop[]; popular: string[]; failed: boolean };
 
 async function loadInitialData(session: Session, shopId: ShopId): Promise<InitialData> {
   try {
     const db = getServiceClient();
     const now = new Date();
-    const [initial, shops, sold] = await Promise.all([
-      loadPosInventory(db, session, now),
+    const [poll, shops, sold] = await Promise.all([
+      loadTillPoll(db, session, shopId, now),
       loadShops(db),
       // Only an ordering: without it the till opens on what the shop has most of.
       loadSoldLines(db, shopId, now).catch((err) => {
@@ -42,6 +42,7 @@ async function loadInitialData(session: Session, shopId: ShopId): Promise<Initia
         return [];
       }),
     ]);
+    const initial = weighedOnly(poll);
     const inventory = inventoryFromRows(initial.inventory);
     return { initial, shops, popular: rankPopular(sold, initial.products, inventory, shopId), failed: false };
   } catch (err) {

@@ -42,6 +42,55 @@ function transfer(patch: Partial<StockTransfer> = {}): StockTransfer {
   };
 }
 
+describe("the poll of a till that knows its shop", () => {
+  const answers = (...polls: object[]) => {
+    const urls: string[] = [];
+    const waiting: (() => void)[] = [];
+    const fetchImpl = async (url: string) => {
+      const poll = polls[Math.min(urls.length, polls.length - 1)];
+      urls.push(url);
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return new Response(JSON.stringify({ ...BASE, ...poll }), { status: 200 });
+    };
+    return { urls, fetchImpl, answer: () => waiting.shift()?.() };
+  };
+  const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("asks for its shop, leaves goods by unit out, and hands on when it started", async () => {
+    const unit = { shop_id: 1, product_id: B, remaining_units: 6 };
+    const { urls, fetchImpl, answer } = answers({ inventory: [...BASE.inventory, unit], server_time: "2026-12-28T20:00:00Z" });
+    let clock = 7;
+    const arrived = vi.fn();
+    const store = new LiveCatalogStore(BASE, { fetchImpl, shopId: 1, polls: { started: () => clock, arrived } });
+    store.start();
+    const poll = store.reconcile();
+    clock = 8;
+    answer();
+    await poll;
+    expect(urls).toEqual([`${INVENTORY_ENDPOINT}?v=2&shop=1`]);
+    expect(arrived).toHaveBeenCalledExactlyOnceWith(7, expect.objectContaining({ server_time: "2026-12-28T20:00:00Z", inventory: BASE.inventory }));
+    expect(store.getSnapshot().products.map((p) => p.id)).toEqual([A]);
+    store.stop();
+  });
+
+  it("refresh() is a poll that starts after it was asked for, and one for everybody who asks meanwhile", async () => {
+    const { urls, fetchImpl, answer } = answers({});
+    const store = new LiveCatalogStore(BASE, { fetchImpl, shopId: 1 });
+    store.start();
+    const running = store.reconcile();
+    const done = vi.fn();
+    const both = Promise.all([store.refresh(), store.refresh()]).then(done);
+    answer();
+    await running;
+    await turn();
+    expect([urls.length, done.mock.calls.length]).toEqual([2, 0]);
+    answer();
+    await both;
+    expect(urls).toHaveLength(2);
+    store.stop();
+  });
+});
+
 const BASE: PosInventoryResponse = {
   products: [product(A, "Tomate"), product(B, "Lechuga")],
   inventory: [{ shop_id: 1, product_id: A, remaining_grams: 10_000, remaining_crates: 1 }],
@@ -114,6 +163,15 @@ function setup() {
   store.start();
   return { rt, net, store };
 }
+
+it("a ledger row that happened more than a minute ago is not subtracted: the till asks for the stock (DB31)", () => {
+  const { rt, net, store } = setup();
+  const row = (id: number, secondsAgo: number) => ({ eventType: "INSERT", new: { id, shop_id: 1, product_id: A, grams_delta: -1_000, happened_at: new Date(Date.now() - secondsAgo * 1000).toISOString() }, old: {} });
+  rt.emit("inventory_ledger", row(101, 5));
+  expect([stockGrams(store.getSnapshot().inventory, 1, A), net.pendingCount]).toEqual([9_000, 0]);
+  rt.emit("inventory_ledger", row(102, 3_600));
+  expect([stockGrams(store.getSnapshot().inventory, 1, A), net.pendingCount]).toEqual([9_000, 1]);
+});
 
 describe("LiveCatalogStore reconciliation vs Realtime", () => {
   it("a snapshot read before a publish/approval committed does not undo the Realtime changes received meanwhile", async () => {

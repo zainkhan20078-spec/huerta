@@ -1,14 +1,16 @@
 import "server-only";
 import { z } from "zod";
 import type { Session } from "@/lib/auth/session";
-import { ProductSchema, StockTransferSchema, type InventoryRow, type Product, type StockTransfer } from "@/lib/contracts";
+import { ProductSchema, StockTransferSchema, type Product, type ShopId, type StockTransfer } from "@/lib/contracts";
 import { AppError } from "@/lib/errors";
 import { overridesInForce } from "@/lib/features/server";
+import { isOn } from "@/lib/features/resolve";
 import { withholdFromTill } from "@/lib/features/till";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
-import { InventorySnapshotSchema, type InventorySnapshot, type PosInventoryResponse } from "./schemas";
+import { InventorySnapshotSchema, type PosInventoryResponse } from "./schemas";
+import { TillSnapshotSchema, weighedOnly, type TillPollResponse, type TillSnapshot } from "./till-poll";
 
 /**
  * Server-side POS reads (service role, after the caller has been authorized).
@@ -29,14 +31,14 @@ async function loadActiveProducts(db: ServiceClient): Promise<Product[]> {
   return readRows("products.active", z.array(ProductSchema), await query);
 }
 
-/** The stock and the feature switches in one call, so the till's poll makes no extra request. */
-async function loadInventorySnapshot(db: ServiceClient): Promise<InventorySnapshot> {
+/** The stock, the feature switches and one shop's closing in one call, so the till's poll makes no extra request. */
+async function loadSnapshot(db: ServiceClient, shopId: ShopId | null): Promise<TillSnapshot> {
   try {
-    return await callRpc(db, "till_snapshot", {}, InventorySnapshotSchema);
+    return await callRpc(db, "till_snapshot", shopId === null ? {} : { p_shop_id: shopId }, TillSnapshotSchema);
   } catch (err) {
-    // The feature-switches migration is not applied yet: the stock alone, the tills keep their switches.
-    if (err instanceof AppError && err.code === "NOT_DEPLOYED") return callRpc(db, "inventory_snapshot", {}, InventorySnapshotSchema);
-    throw err;
+    if (!(err instanceof AppError) || err.code !== "NOT_DEPLOYED") throw err;
+    // A database without the closing: as before it. Without the feature switches: the stock alone, the tills keep theirs.
+    return shopId === null ? callRpc(db, "inventory_snapshot", {}, InventorySnapshotSchema) : loadSnapshot(db, null);
   }
 }
 
@@ -69,21 +71,32 @@ async function loadRecentTransfers(db: ServiceClient, session: Session, now: Dat
 }
 
 /**
- * Goods sold by unit, and their transfers, are left out until the till says it can read them. A page opened
- * before they existed cannot, and one unreadable row fails its whole poll: no stock and no price updates.
+ * For a page opened before goods were sold by unit: they are left out, because one row it cannot read fails its
+ * whole poll, and it would have no stock and no price updates.
  */
-function weighedOnly(products: readonly Product[], rows: InventorySnapshot["rows"]): { products: Product[]; inventory: InventoryRow[] } {
-  const byUnit = new Set(rows.flatMap((row) => ("remaining_units" in row ? [row.product_id] : [])));
-  return {
-    products: products.filter((p) => !byUnit.has(p.id) && p.category_bracket !== "Envasados"),
-    inventory: rows.flatMap((row) => ("remaining_grams" in row ? [row] : [])),
-  };
+export async function loadPosInventory(db: ServiceClient, session: Session, now: Date): Promise<PosInventoryResponse> {
+  const { products, inventory, max_ledger_id, transfers, features } = weighedOnly(await loadPoll(db, session, now, null));
+  return { products, inventory, max_ledger_id, transfers, ...(features === undefined ? {} : { features }) };
 }
 
-export async function loadPosInventory(db: ServiceClient, session: Session, now: Date): Promise<PosInventoryResponse> {
-  const [products, snapshot, transfers] = await Promise.all([loadActiveProducts(db), loadInventorySnapshot(db), loadRecentTransfers(db, session, now)]);
+/** For a till that says its shop: everything, with that shop's closing. The caller has checked that the session may see it. */
+export function loadTillPoll(db: ServiceClient, session: Session, shopId: ShopId, now: Date): Promise<TillPollResponse> {
+  return loadPoll(db, session, now, shopId);
+}
+
+async function loadPoll(db: ServiceClient, session: Session, now: Date, shopId: ShopId | null): Promise<TillPollResponse> {
+  const [products, snapshot, transfers] = await Promise.all([loadActiveProducts(db), loadSnapshot(db, shopId), loadRecentTransfers(db, session, now)]);
   const shared = snapshot.features?.overrides;
   const overrides = overridesInForce(shared);
-  const data = { ...weighedOnly(products, snapshot.rows), max_ledger_id: snapshot.max_ledger_id, transfers: transfers.filter((t) => t.grams_amount !== null) };
-  return { ...withholdFromTill(data, session, overrides), ...(shared === undefined ? {} : { features: overrides }) };
+  const { rows, closing, server_time } = snapshot;
+  // As withholdFromTill() does for the weighed rows, whose type is all it takes.
+  const inventory = session.role === "staff" && !isOn(overrides, "other_shop_stock", session.shopId) ? rows.filter((row) => row.shop_id === session.shopId) : rows;
+  const shown = withholdFromTill({ products, inventory: [], max_ledger_id: snapshot.max_ledger_id, transfers }, session, overrides);
+  return {
+    ...shown,
+    inventory,
+    ...(shared === undefined ? {} : { features: overrides }),
+    ...(closing === undefined ? {} : { closing }),
+    ...(server_time === undefined ? {} : { server_time }),
+  };
 }

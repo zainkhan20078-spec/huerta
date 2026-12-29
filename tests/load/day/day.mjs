@@ -352,9 +352,12 @@ try {
       await scaleKey(p.page, 250).click();
       if (!(await tile(p.page, "Patata").isVisible())) await p.page.getByRole("radio", { name: "Todo" }).click();
       await tile(p.page, "Patata").click();
-      const dialog = p.page.getByRole("dialog", { name: "Registrar merma" });
-      await dialog.getByRole("button", { name: "Registrar merma" }).click();
+      const dialog = p.page.getByRole("dialog", { name: "Se tira: Patata" });
+      // The green key hears nothing for the first 400 ms; the entry goes after ten seconds, or with the next one.
+      await p.page.waitForTimeout(500);
+      await dialog.getByRole("button", { name: "Apuntar 0,250 kg de Patata" }).click();
       await expect(dialog).toBeHidden();
+      await p.page.waitForTimeout(12_000);
     });
     const patata = (await table("products")).find((x) => x.name === "Patata").id;
     book.waste.push({ shop_id: 3, product_id: patata, grams: 250 });
