@@ -143,11 +143,11 @@ test("the usual order by hand, and back to the average", async ({ owner }) => {
   await dialog.getByRole("button", { name: "Listo" }).click();
   await expect(dialog).toBeHidden();
   await expect(sum(owner).getByText(new RegExp(`^Pedido habitual del \\S+: ${before + 1} cajas?$`))).toBeVisible();
-  await sum(owner).getByRole("button", { name: /^Cambiar un/ }).click();
+  await sum(owner).getByRole("button", { name: /^Cambiar el pedido habitual/ }).click();
   await dialog.getByRole("button", { name: "Usar la media" }).click();
   await expect(dialog).toBeHidden();
   // Back to the figure it had: the other specs share this database.
-  await sum(owner).getByRole("button", { name: /^Cambiar un/ }).click();
+  await sum(owner).getByRole("button", { name: /^Cambiar el pedido habitual/ }).click();
   await field.fill(String(before));
   await field.press("Enter");
   await dialog.getByRole("button", { name: "Listo" }).click();

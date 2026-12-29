@@ -156,6 +156,8 @@ test("the tablet opens on the list by day, and every other screen has one row th
   await tablet.waitForTimeout(DEAF_MS);
   await row.click();
   await expect(tablet.getByRole("heading", { name: "Precios nuevos para la balanza" })).toBeVisible();
+  // As after the key: a row that has just appeared hears nothing for a moment.
+  await tablet.waitForTimeout(DEAF_MS);
 });
 
 test("ticks stay over another screen and a reload; a price that changes loses its tick and is asked about", async ({ owner }) => {
