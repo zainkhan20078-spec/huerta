@@ -1,11 +1,43 @@
 import "server-only";
-import type { FeatureOverride } from "@/lib/features/resolve";
+import { BuyingInputsSchema, type BuyingInputs } from "@/lib/buying";
+import { isOn, type FeatureOverride } from "@/lib/features/resolve";
+import type { AdviceInputs } from "@/lib/forecast/advice";
 import { readAdvice } from "@/lib/forecast/data";
+import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { buildPurchase } from "./build";
+import type { OrderData, Switches } from "./order";
 import type { PurchaseView } from "./types";
 
 /** /admin/compra: the reads and the advice of the 04:30 message (readAdvice, adviceFor), explained. */
 export async function loadPurchase(client: ServiceClient, day: string, now: Date, switches?: Promise<readonly FeatureOverride[]>): Promise<PurchaseView> {
   return buildPurchase(await readAdvice(client, day, now, switches));
+}
+
+export const orderSwitches = (overrides: readonly FeatureOverride[]): Switches => ({ writing: isOn(overrides, "buy_order"), money: isOn(overrides, "buy_budget") });
+
+/** His order for `day` and the last costs (rpc buying_inputs). The owner's only. */
+export async function loadBuyingInputs(client: ServiceClient, day: string): Promise<BuyingInputs> {
+  return callRpc(client, "buying_inputs", { p_day: day }, BuyingInputsSchema);
+}
+
+export function orderDataOf({ order, costs, products }: BuyingInputs, { day, history }: Pick<AdviceInputs, "day" | "history">): OrderData {
+  // A count corrects the record: nothing came in with it.
+  const received = history.days.filter((d) => d.day === day && d.net_grams + d.sold_grams - (d.count_grams ?? 0) > 0).map((d) => d.product_id);
+  return { order, costs, products, received: [...new Set(received)] };
+}
+
+export interface Ordering {
+  /** The calculation alone: the order lies over it in the browser (applyOrder), with what still waits there. */
+  view: PurchaseView;
+  /** null while both switches are off: the screen is then the released one, and nothing more is read. */
+  data: OrderData | null;
+  switches: Switches;
+}
+
+export async function loadOrdering(client: ServiceClient, day: string, now: Date, overrides: Promise<readonly FeatureOverride[]>): Promise<Ordering> {
+  const switches = orderSwitches(await overrides);
+  const wanted = switches.writing || switches.money;
+  const [read, inputs] = await Promise.all([readAdvice(client, day, now, overrides), wanted ? loadBuyingInputs(client, day) : null]);
+  return { view: buildPurchase(read), data: inputs === null ? null : orderDataOf(inputs, read), switches };
 }

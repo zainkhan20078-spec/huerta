@@ -9,9 +9,14 @@ import { morningBlock, morningLines, type MorningLines } from "@/lib/reports/nig
 import { daysToTell } from "@/lib/reports/told";
 import { getServiceClient, type ServiceClient } from "@/lib/supabase/server";
 import { addDays } from "@/lib/time";
-import { adviceFor, gapsOf } from "./advice";
+import { buildPurchase } from "@/lib/purchase/build";
+import { loadBuyingInputs, orderDataOf, orderSwitches } from "@/lib/purchase/data";
+import { applyOrder } from "@/lib/purchase/order";
+import type { PurchaseView } from "@/lib/purchase/types";
+import { adviceFor, gapsOf, type AdviceInputs } from "./advice";
 import { readAdvice } from "./data";
 import { formatForecastMessage } from "./format";
+import { formatOrderMessage } from "./order-message";
 
 /**
  * What the night's message could not say, or said otherwise. The buying advice never waits for it, nor fails with it.
@@ -30,6 +35,19 @@ async function lastNightLines(client: ServiceClient, today: string): Promise<{ e
 }
 
 /**
+ * His order of `date` as the screen shows it, once he has written something for it; else null, and the
+ * message is the calculation's. A failed read fails the job: never half an order.
+ */
+async function writtenOrder(client: ServiceClient, date: string, read: AdviceInputs): Promise<PurchaseView | null> {
+  const switches = orderSwitches(await loadFeatureOverrides(client));
+  if (!switches.writing) return null;
+  const inputs = await loadBuyingInputs(client, date);
+  if (inputs.order.lines.length === 0) return null;
+  const view = applyOrder(buildPurchase(read), orderDataOf(inputs, read), switches);
+  return view.closed === null ? view : null;
+}
+
+/**
  * GET /api/cron/morning-forecast job: JSON { date, sent, forecast, gaps } + the owner message. The
  * advice is adviceFor's, the one of /admin/compra: at the same moment both say the same.
  */
@@ -42,12 +60,13 @@ export function createMorningForecastJob(getClient: () => ServiceClient = getSer
       const advice = adviceFor(read);
       const forecast = advice.result;
       const gaps = gapsOf(advice);
+      const order = await writtenOrder(getClient(), date, read);
       return {
         payload: { forecast, gaps: { on_usual_order: gaps.onUsual, stock_unknown: gaps.stockUnknown } },
         message: {
           text: (style, locale) => {
             const lines = lastNight?.[locale].lines ?? [];
-            const text = formatForecastMessage(forecast, { style, locale, gaps });
+            const text = order ? formatOrderMessage(order, forecast, { style, locale, gaps }) : formatForecastMessage(forecast, { style, locale, gaps });
             return lines.length === 0 ? text : `${text}\n\n${morningBlock(lines, locale, styleKit(style))}`;
           },
         },
@@ -58,6 +77,7 @@ export function createMorningForecastJob(getClient: () => ServiceClient = getSer
           skipped: forecast.skipped,
           on_usual_order: gaps.onUsual.length,
           stock_unknown: gaps.stockUnknown.length,
+          ...(order && { written_order_crates: order.order!.total.crates }),
           // What the owner knows of those evenings from now on.
           ...(lastNight && lastNight.es.lines.length > 0 ? { told: lastNight.es.told } : {}),
         },

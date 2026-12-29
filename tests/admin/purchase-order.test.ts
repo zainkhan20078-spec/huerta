@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PurchaseOrder } from "@/lib/buying";
+import { orderingDay } from "@/lib/purchase/day";
 import { lineCents, moneyWords, parseBudget } from "@/lib/purchase/money";
 import { applyOrder, keepLines, removeLines, type OrderData } from "@/lib/purchase/order";
 import type { OrderTotal, PurchaseRow, PurchaseView } from "@/lib/purchase/types";
@@ -136,5 +137,17 @@ describe("his number over the calculation", () => {
     const v = applyOrder(view([row(1, "Tomate Daniela", 4)]), data({ order: order([line(3, 2, null)]) }), BOTH);
     expect(keepLines(v.rows, "t").map((l) => [l.product_id, l.crates, l.calculated])).toEqual([[id(1), 4, 4], [id(2), 0, null]]);
     expect(removeLines(v.rows, "t").map((l) => [l.product_id, l.crates])).toEqual([[id(3), null]]);
+  });
+});
+
+describe("which day opens while he writes", () => {
+  const at = (iso: string, writtenToday = false) => orderingDay(new Date(iso), { writtenToday, opens: (day) => day !== "2027-01-01" && day !== "2027-01-03" });
+  it("today before 9, until 12 with his order, else the next opening day", () => {
+    expect(at("2026-12-29T07:59:00+01:00")).toBe("2026-12-29");
+    expect(at("2026-12-29T09:00:00+01:00")).toBe("2026-12-30");
+    expect(at("2026-12-29T11:59:00+01:00", true)).toBe("2026-12-29");
+    expect(at("2026-12-29T12:00:00+01:00", true)).toBe("2026-12-30");
+    expect(at("2026-12-31T21:50:00+01:00")).toBe("2027-01-02");
+    expect(orderingDay(new Date("2026-12-29T21:00:00+01:00"), { writtenToday: false, opens: () => false })).toBe("2026-12-29");
   });
 });

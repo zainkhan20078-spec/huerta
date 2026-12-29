@@ -29,6 +29,25 @@ export function defaultPurchaseDay(now: Date): string {
   return hour < TODAY_UNTIL_HOUR ? date : addDays(date, 1);
 }
 
+/** Until this hour today's list stays, once he has written an order for it: it is what he took to the market. */
+export const TODAY_WITH_ORDER_UNTIL_HOUR = 12;
+
+/** How far ahead the next opening day is looked for. */
+export const NEXT_OPENING_WITHIN = 5;
+
+/**
+ * The day shown without a ?dia= while he writes his orders: today before 9, and until 12 with an order
+ * of his; after that the next day on which any shop opens, up to five days ahead; if none, today.
+ */
+export function orderingDay(now: Date, { writtenToday, opens }: { writtenToday: boolean; opens: (day: string) => boolean }): string {
+  const { date, hour } = madridParts(now);
+  if (hour < TODAY_UNTIL_HOUR || (hour < TODAY_WITH_ORDER_UNTIL_HOUR && writtenToday)) return date;
+  for (let ahead = 1; ahead <= NEXT_OPENING_WITHIN; ahead += 1) {
+    if (opens(addDays(date, ahead))) return addDays(date, ahead);
+  }
+  return date;
+}
+
 /** The address of a day's list: the plain one for the default day. */
 export function purchaseHref(day: string, now: Date): string {
   return day === defaultPurchaseDay(now) ? PURCHASE_PATH : `${PURCHASE_PATH}?dia=${day}`;

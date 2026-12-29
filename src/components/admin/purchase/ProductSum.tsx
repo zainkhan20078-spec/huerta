@@ -2,11 +2,16 @@ import { keepTogether } from "@/lib/admin/figures";
 import { cn } from "@/lib/cn";
 import { CRATE_WORDS, formatCount, formatInt, pluralWord } from "@/lib/money";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
+import { OwnSum } from "./OwnSum";
 import { productTerms, stockOfShop } from "@/lib/purchase/words";
 import { weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
 
 /** One product's order worked out line by line, and what its figure cannot see. `title`: its name, where nothing above says it. */
-export function ProductSum({ row, view, title }: { row: PurchaseRow; view: PurchaseView; title?: { id: string } }) {
+export function ProductSum({ row, view, title, onWrite }: { row: PurchaseRow; view: PurchaseView; title?: { id: string }; onWrite?: (productId: string, crates: number | null) => void }) {
+  const order = view.order;
+  // The terms explain the calculation: his number stands over them.
+  const calculated = row.own ? row.own.calculated : row.crates;
+  const shown = calculated === null ? [] : productTerms({ ...row, crates: calculated }, view);
   return (
     <div className="num">
       <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-2">
@@ -21,15 +26,18 @@ export function ProductSum({ row, view, title }: { row: PurchaseRow; view: Purch
           </p>
           <p className="text-sm text-ink-muted">Caja de {(row.crateSize / 1000).toLocaleString("es-ES", { maximumFractionDigits: 3 })} kg</p>
         </div>
-        <p className="shrink-0 text-right">
-          <span className="cartel block text-readout">{formatInt(row.crates)}</span>
-          <span className="block text-sm text-ink-muted">{pluralWord(row.crates, CRATE_WORDS)}</span>
-        </p>
+        {!order?.writing && (
+          <p className="shrink-0 text-right">
+            <span className="cartel block text-readout">{formatInt(row.crates)}</span>
+            <span className="block text-sm text-ink-muted">{pluralWord(row.crates, CRATE_WORDS)}</span>
+          </p>
+        )}
       </div>
-      <table className="w-full border-collapse">
+      {order && <OwnSum row={row} view={view} onWrite={onWrite ?? (() => {})} />}
+      <table className={cn("w-full border-collapse", shown.length === 0 && "hidden")}>
         <caption className="sr-only">Cómo sale la cifra de {row.name}</caption>
         <tbody>
-          {productTerms(row, view).map((term) => (
+          {shown.map((term) => (
             <tr key={`${term.sign}${term.label}`} className={cn("align-baseline", term.result && "border-t border-ink")}>
               <th scope="row" className={cn("relative py-1.5 pr-3 pl-10 text-left", term.result ? "font-bold" : "font-normal")}>
                 <span aria-hidden className={cn("absolute left-5 w-3 text-center", !term.result && "text-ink-muted")}>

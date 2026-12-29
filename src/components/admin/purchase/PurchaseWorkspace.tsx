@@ -5,9 +5,12 @@ import { useDeferredValue, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { Toast, TOAST_MS } from "@/components/ui/Toast";
 import { keepTogether } from "@/lib/admin/figures";
 import { downloadTextFile } from "@/lib/client/download";
 import { purchaseCsv, purchaseFileName } from "@/lib/purchase/csv";
+import type { OrderData, Switches } from "@/lib/purchase/order";
+import { changedNotice, hasFigures, keptToast, NOTHING_YET, orderSmallPrint, ownCountedCaption, whoseSentence } from "@/lib/purchase/order-words";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { countOf, purchaseGroups, type PurchaseList } from "@/lib/purchase/view";
 import { basisSentence, countedCaption, coverSentences, dateLine, NOTHING_TO_BUY, NOTHING_TO_GO_BY, orderSum, purchaseTitle, purchaseWarnings, statusSentence } from "@/lib/purchase/words";
@@ -18,12 +21,18 @@ import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 import { SearchField } from "../SearchField";
 import { CountedDays } from "./CountedDays";
 import { MarketList } from "./MarketList";
+import { MoneyKey } from "./MoneyKey";
+import { OrderKeys } from "./OrderKeys";
+import { Deaf } from "./OwnSum";
 import { OrderSum } from "./OrderSum";
 import { PrintSheet } from "./PrintSheet";
 import { ProductSum } from "./ProductSum";
 import { PurchaseDayKey } from "./PurchaseDayKey";
 import { PurchaseTable } from "./PurchaseTable";
 import { PurchaseWarnings } from "./PurchaseWarnings";
+import { SaveStatus } from "./SaveStatus";
+import { useOrder } from "./useOrder";
+import { useRenew, useToday } from "./useToday";
 
 /** From lg the chosen product's sum stands beside the table; below, it opens over it. */
 const BESIDE = "(min-width: 64rem)";
@@ -32,8 +41,27 @@ const BESIDE = "(min-width: 64rem)";
  * How much to buy of each product. From sm up a table with the order as a sum over it; on a
  * phone the list to take to the market; on paper one A4 page.
  */
-export function PurchaseWorkspace({ view, problem, demo, dayClose = null }: { view: PurchaseView; problem: string | null; demo: boolean; dayClose?: string | null }) {
-  const { rows } = view;
+export function PurchaseWorkspace({
+  view: calculation,
+  data = null,
+  switches = { writing: false, money: false },
+  problem,
+  demo,
+  dayClose = null,
+}: {
+  view: PurchaseView;
+  data?: OrderData | null;
+  switches?: Switches;
+  problem: string | null;
+  demo: boolean;
+  dayClose?: string | null;
+}) {
+  const ordered = useOrder(calculation, data, switches);
+  // The calculation with his order over it; with both switches off, the calculation itself.
+  const view = ordered.view;
+  const { rows, order } = view;
+  const today = useToday(view.today);
+  const [toast, setToast] = useState<string | null>(null);
   const [list, setList] = useState<PurchaseList>("order");
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<string | null>(null);
@@ -44,11 +72,31 @@ export function PurchaseWorkspace({ view, problem, demo, dayClose = null }: { vi
   // The first row until one is chosen, and again when the chosen one is filtered out.
   const selected = shown.find((r) => r.id === chosen) ?? shown[0];
   const inDialog = rows.find((r) => r.id === opened);
+  useRenew(view.asOf, order !== undefined, inDialog !== undefined);
+  const figures = hasFigures(view);
+  const changed = order ? changedNotice(order.marked) : null;
+  const whose = order ? whoseSentence(order, today) : null;
   const searching = query.trim() !== "";
   const emptyText =
-    rows.length === 0 ? NOTHING_TO_GO_BY : searching ? "Ningún producto con ese nombre." : list === "order" ? NOTHING_TO_BUY : "Ningún producto cambia.";
-  const warnings = [...(problem === null ? [] : [{ text: problem }]), ...purchaseWarnings(view, dayClose)];
+    searching ? "Ningún producto con ese nombre." : !figures ? NOTHING_YET : rows.length === 0 ? NOTHING_TO_GO_BY : list === "order" ? NOTHING_TO_BUY : "Ningún producto cambia.";
   const status = statusSentence(view);
+  // With his order or its money, what a shop without sales rests on goes to the small print: the amber box is for what he can put right.
+  const gapNotes = order ? purchaseWarnings(view, dayClose).filter((w) => !w.link && view.gaps.onUsual.some((shop) => w.text.includes(shop.replace(/^Tienda /, "")))) : [];
+  const warnings = [...(problem === null ? [] : [{ text: problem }]), ...purchaseWarnings(view, dayClose).filter((w) => !gapNotes.some((g) => g.text === w.text))];
+  const smallPrint = order
+    ? [...(view.gaps.nothingKnown || status === null || order.allMine ? [] : [status]), ...gapNotes.map((g) => g.text), ...orderSmallPrint(view)]
+    : coverSentences(view);
+  const caption = order ? ownCountedCaption(view) : countedCaption(view);
+  const keep = () => {
+    if (!order) return;
+    ordered.keep();
+    setToast(keptToast(order));
+    setTimeout(() => setToast(null), TOAST_MS);
+  };
+  const close = () => {
+    setOpened(null);
+    ordered.send();
+  };
   const english = view.day === addDays(view.today, 1) ? SCREENS_IN_ENGLISH.purchase : SCREENS_IN_ENGLISH.purchaseOtherDay;
 
   const select = (row: PurchaseRow) => {
@@ -61,7 +109,7 @@ export function PurchaseWorkspace({ view, problem, demo, dayClose = null }: { vi
       aria-label="Descargar la lista en CSV"
       icon={<Download className="size-6" aria-hidden />}
       disabled={shown.length === 0}
-      onClick={() => downloadTextFile(purchaseFileName(view.day, shown.length !== rows.length), purchaseCsv(shown, { adjusted: view.adjusted }))}
+      onClick={() => downloadTextFile(purchaseFileName(view.day, shown.length !== rows.length), purchaseCsv(shown, { adjusted: view.adjusted, view }))}
     >
       CSV
     </Button>
@@ -76,27 +124,31 @@ export function PurchaseWorkspace({ view, problem, demo, dayClose = null }: { vi
     <>
       <div className="max-sm:hidden print:hidden">
         <ScreenHead
-          title={purchaseTitle(view.day, view.today)}
+          title={purchaseTitle(view.day, today)}
           lead={
             <p className="num text-ink-muted">
               <span className="block">{keepTogether(`${dateLine(view.day)}. ${basisSentence(view)}`)}</span>
-              {status !== null && <span className="block">{keepTogether(status)}</span>}
+              {!order && status !== null && <span className="block">{keepTogether(status)}</span>}
+              {whose !== null && <span className="block font-semibold text-ink">{whose}</span>}
             </p>
           }
           english={english}
           keys={
             <>
               <PurchaseDayKey view={view} />
-              <RefreshButton />
+              <RefreshButton offlineText={order ? "Sin conexión. Esta lista sigue aquí." : undefined} />
               {print}
             </>
           }
         />
+        {order && <SaveStatus ordered={ordered} />}
+        {changed !== null && <p className="mt-2 w-fit rounded-tag bg-warn-soft px-2 font-semibold text-warn-ink">{changed}</p>}
         <PurchaseWarnings warnings={warnings} className="mt-3" />
         {rows.length > 0 && (
           <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3 min-[68.75rem]:gap-x-10">
-            <OrderSum sum={orderSum(rows, view.day)} />
-            <CountedDays days={view.countedDays} bought={view.day} today={view.today} caption={countedCaption(view)} className="max-w-[30rem] min-w-[23rem] flex-1" />
+            {figures && <OrderSum sum={orderSum(rows, view.day)} />}
+            {order?.money && figures && <MoneyKey order={order} onBudget={ordered.setBudget} />}
+            <CountedDays days={view.countedDays} bought={view.day} today={today} caption={caption} className="max-w-[30rem] min-w-[23rem] flex-1" />
           </div>
         )}
         <div className="mt-3 mb-3 flex flex-wrap items-center gap-3">
@@ -108,10 +160,14 @@ export function PurchaseWorkspace({ view, problem, demo, dayClose = null }: { vi
               { value: "order", label: `Lista ${countOf(rows, "order")}` },
               { value: "changes", label: `Cambios ${countOf(rows, "changes")}` },
               { value: "all", label: `Todos ${rows.length}` },
+              ...(order && (order.marked.length > 0 || list === "review") ? [{ value: "review" as const, label: `Por revisar ${order.marked.length}` }] : []),
             ]}
           />
           <SearchField label="Buscar producto" value={query} onValueChange={setQuery} className="min-w-52 flex-1 md:max-w-80" />
-          <div className="ml-auto">{csv}</div>
+          <div className="ml-auto flex flex-wrap gap-3">
+            {csv}
+            {order && <OrderKeys order={order} onKeep={keep} onRemove={ordered.removeMine} />}
+          </div>
         </div>
         {selected === undefined ? (
           <p className="py-6 text-ink-muted">{emptyText}</p>
@@ -125,19 +181,33 @@ export function PurchaseWorkspace({ view, problem, demo, dayClose = null }: { vi
               aria-labelledby="chosen-product"
               className="sticky top-[calc(var(--demo-strip,0px)+0.75rem)] max-h-[calc(100dvh-var(--demo-strip,0px)-1.5rem)] overflow-y-auto rounded-card border border-line bg-surface max-lg:hidden"
             >
-              <ProductSum row={selected} view={view} title={{ id: "chosen-product" }} />
+              <ProductSum row={selected} view={view} title={{ id: "chosen-product" }} onWrite={ordered.write} />
             </aside>
           </div>
         )}
-        <p className="num mt-3 max-w-[40rem] text-sm text-ink-muted">{keepTogether(coverSentences(view).join(" "))}</p>
+        <p className="num mt-3 max-w-[40rem] text-sm text-ink-muted">{keepTogether(smallPrint.join(" "))}</p>
       </div>
 
       <MarketList
         view={view}
         rows={rows}
         english={english}
+        today={today}
+        caption={caption}
+        head={
+          order && (
+            <>
+              {order.money && figures && <MoneyKey order={order} onBudget={ordered.setBudget} className="mt-2 w-full" />}
+              <SaveStatus ordered={ordered} />
+            </>
+          )
+        }
+        keys={order && <OrderKeys order={order} onKeep={keep} onRemove={ordered.removeMine} />}
         notices={
           <>
+            {whose !== null && <p className="font-semibold">{whose}</p>}
+            {changed !== null && <p className="w-fit rounded-tag bg-warn-soft px-2 font-semibold text-warn-ink">{changed}</p>}
+            {!figures && <p>{NOTHING_YET}</p>}
             {view.gaps.nothingKnown && <p>{status}</p>}
             <PurchaseWarnings warnings={warnings} />
           </>
@@ -146,11 +216,11 @@ export function PurchaseWorkspace({ view, problem, demo, dayClose = null }: { vi
           <>
             <div className="flex flex-wrap gap-3">
               <PurchaseDayKey view={view} />
-              <RefreshButton />
+              <RefreshButton offlineText={order ? "Sin conexión. Esta lista sigue aquí." : undefined} />
               {csv}
               {print}
             </div>
-            <p className="text-sm text-ink-muted">{keepTogether([basisSentence(view), ...(view.gaps.nothingKnown || status === null ? [] : [status]), ...coverSentences(view)].join(" "))}</p>
+            <p className="text-sm text-ink-muted">{keepTogether([basisSentence(view), ...(order ? smallPrint : [...(view.gaps.nothingKnown || status === null ? [] : [status]), ...coverSentences(view)])].join(" "))}</p>
           </>
         }
         onOpen={(row) => setOpened(row.id)}
@@ -161,21 +231,28 @@ export function PurchaseWorkspace({ view, problem, demo, dayClose = null }: { vi
       {inDialog && (
         <Modal
           open
-          onClose={() => setOpened(null)}
+          onClose={close}
           title={inDialog.name}
           footer={
             <div className="sm:flex sm:justify-end">
-              <Button size="lg" onClick={() => setOpened(null)} className="max-sm:w-full">
-                Cerrar
+              <Button size="lg" onClick={close} className="max-sm:w-full">
+                {order?.writing ? "Listo" : "Cerrar"}
               </Button>
             </div>
           }
         >
           <div className="-mx-5 -my-4">
-            <ProductSum row={inDialog} view={view} />
+            {order?.writing ? (
+              <Deaf>
+                <ProductSum row={inDialog} view={view} onWrite={ordered.write} />
+              </Deaf>
+            ) : (
+              <ProductSum row={inDialog} view={view} />
+            )}
           </div>
         </Modal>
       )}
+      {toast !== null && <Toast text={toast} onDismiss={() => setToast(null)} placement="owner" />}
     </>
   );
 }
