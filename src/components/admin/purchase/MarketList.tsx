@@ -8,7 +8,7 @@ import { int, keepTogether, NOTHING, UNKNOWN } from "@/lib/admin/figures";
 import { cn } from "@/lib/cn";
 import { categoryLabel } from "@/lib/day-close/ledger";
 import { CRATE_WORDS, formatCount, formatInt, pluralWord } from "@/lib/money";
-import { eurOf, ownNote } from "@/lib/purchase/order-words";
+import { eurOf, ownNote, savedSentence } from "@/lib/purchase/order-words";
 import { onDay } from "@/lib/purchase/reasons";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { countOf, purchaseGroups } from "@/lib/purchase/view";
@@ -167,6 +167,7 @@ export function MarketList({
         </div>
         {total > 0 && <Progress bought={bought} total={total} />}
         {head}
+        {order?.writing && <p className="mt-1 text-sm text-ink-muted">{savedSentence(order.updatedAt) ?? "\u00a0"}</p>}
       </header>
       <div className="flex flex-col gap-3 px-4 py-3">
         <InEnglish>{english}</InEnglish>

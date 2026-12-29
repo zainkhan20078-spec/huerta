@@ -10,7 +10,7 @@ import { keepTogether } from "@/lib/admin/figures";
 import { downloadTextFile } from "@/lib/client/download";
 import { purchaseCsv, purchaseFileName } from "@/lib/purchase/csv";
 import type { OrderData, Switches } from "@/lib/purchase/order";
-import { changedNotice, hasFigures, keptToast, NOTHING_YET, orderSmallPrint, ownCountedCaption, whoseSentence } from "@/lib/purchase/order-words";
+import { changedNotice, hasFigures, keptToast, NOTHING_YET, orderSmallPrint, ownCountedCaption, savedSentence, whoseSentence } from "@/lib/purchase/order-words";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { countOf, purchaseGroups, type PurchaseList } from "@/lib/purchase/view";
 import { basisSentence, countedCaption, coverSentences, dateLine, NOTHING_TO_BUY, NOTHING_TO_GO_BY, orderSum, purchaseTitle, purchaseWarnings, statusSentence } from "@/lib/purchase/words";
@@ -23,7 +23,7 @@ import { CountedDays } from "./CountedDays";
 import { MarketList } from "./MarketList";
 import { MoneyKey } from "./MoneyKey";
 import { NowAndThen } from "./UsualModal";
-import { OrderKeys } from "./OrderKeys";
+import { KeepKey, RemoveKey } from "./OrderKeys";
 import { Deaf } from "./OwnSum";
 import { OrderSum } from "./OrderSum";
 import { PrintSheet } from "./PrintSheet";
@@ -130,7 +130,14 @@ export function PurchaseWorkspace({
             <p className="num text-ink-muted">
               <span className="block">{keepTogether(`${dateLine(view.day)}. ${basisSentence(view)}`)}</span>
               {!order && status !== null && <span className="block">{keepTogether(status)}</span>}
-              {whose !== null && <span className="block font-semibold text-ink">{whose}</span>}
+              {/* One line, there from the start: the first tap must not move the keys under the finger. */}
+              {order && (
+                <span className="flex min-h-6 flex-wrap items-center gap-x-3">
+                  {whose !== null && <span className="font-semibold text-ink">{whose}</span>}
+                  {changed !== null && <span className="rounded-tag bg-warn-soft px-2 font-semibold text-warn-ink">{changed}</span>}
+                  <span className="text-sm">{ordered.pending > 0 ? "Guardando" : savedSentence(order.updatedAt)}</span>
+                </span>
+              )}
             </p>
           }
           english={english}
@@ -143,7 +150,6 @@ export function PurchaseWorkspace({
           }
         />
         {order && <SaveStatus ordered={ordered} />}
-        {changed !== null && <p className="mt-2 w-fit rounded-tag bg-warn-soft px-2 font-semibold text-warn-ink">{changed}</p>}
         <PurchaseWarnings warnings={warnings} className="mt-3" />
         {rows.length > 0 && (
           <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3 min-[68.75rem]:gap-x-10">
@@ -167,7 +173,7 @@ export function PurchaseWorkspace({
           <SearchField label="Buscar producto" value={query} onValueChange={setQuery} className="min-w-52 flex-1 md:max-w-80" />
           <div className="ml-auto flex flex-wrap gap-3">
             {csv}
-            {order && <OrderKeys order={order} onKeep={keep} onRemove={ordered.removeMine} />}
+            {order && <KeepKey order={order} onKeep={keep} />}
           </div>
         </div>
         {selected === undefined ? (
@@ -187,6 +193,11 @@ export function PurchaseWorkspace({
           </div>
         )}
         {order?.writing && <NowAndThen view={view} onOpen={select} />}
+        {order && (
+          <div className="mt-4">
+            <RemoveKey order={order} onRemove={ordered.removeMine} />
+          </div>
+        )}
         <p className="num mt-3 max-w-[40rem] text-sm text-ink-muted">{keepTogether(smallPrint.join(" "))}</p>
       </div>
 
@@ -199,12 +210,19 @@ export function PurchaseWorkspace({
         head={
           order && (
             <>
-              {order.money && figures && <MoneyKey order={order} onBudget={ordered.setBudget} className="mt-2 w-full" />}
+              {order.money && figures && <MoneyKey order={order} onBudget={ordered.setBudget} className="mt-2 w-full flex-row! flex-wrap items-center! justify-start! gap-x-3" />}
               <SaveStatus ordered={ordered} />
             </>
           )
         }
-        keys={order && <OrderKeys order={order} onKeep={keep} onRemove={ordered.removeMine} />}
+        keys={
+          order && (
+            <>
+              <KeepKey order={order} onKeep={keep} />
+              <RemoveKey order={order} onRemove={ordered.removeMine} />
+            </>
+          )
+        }
         notices={
           <>
             {whose !== null && <p className="font-semibold">{whose}</p>}

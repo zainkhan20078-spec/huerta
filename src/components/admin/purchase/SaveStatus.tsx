@@ -6,7 +6,6 @@ import { Button, buttonClass } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { loginHref } from "@/lib/auth/login-href";
 import { formatCount } from "@/lib/money";
-import { savedSentence } from "@/lib/purchase/order-words";
 import type { Ordered } from "./useOrder";
 
 const CHANGES = { one: "cambio", other: "cambios" } as const;
@@ -14,7 +13,7 @@ const CHANGES = { one: "cambio", other: "cambios" } as const;
 /** What became of what he wrote. Never a spinner over the list. */
 export function SaveStatus({ ordered }: { ordered: Ordered }) {
   const path = usePathname();
-  const { save, pending, waiting, arrived, view } = ordered;
+  const { save, pending, waiting, arrived } = ordered;
   const changes = formatCount(pending, CHANGES);
   if (pending > 0 && save.kind === "offline") {
     return (
@@ -49,16 +48,11 @@ export function SaveStatus({ ordered }: { ordered: Ordered }) {
       </div>
     );
   }
-  const saved = pending > 0 || save.kind === "saving" ? "Guardando" : savedSentence(view.order?.updatedAt ?? null);
+  if (!arrived) return null;
   return (
-    <div className="num text-sm text-ink-muted" role="status" aria-live="polite">
-      {arrived && (
-        <p className="text-ink">
-          {arrived.sent > 0 && `Este móvil tenía ${formatCount(arrived.sent, CHANGES)} sin enviar: ya ${arrived.sent === 1 ? "está" : "están"} en el pedido. `}
-          {arrived.beaten > 0 && `${arrived.beaten === 1 ? "1 cambio viejo no se ha puesto" : `${arrived.beaten} cambios viejos no se han puesto`}: hay algo escrito después.`}
-        </p>
-      )}
-      {saved}
-    </div>
+    <p className="num text-sm" role="status" aria-live="polite">
+      {arrived.sent > 0 && `Este móvil tenía ${formatCount(arrived.sent, CHANGES)} sin enviar: ya ${arrived.sent === 1 ? "está" : "están"} en el pedido. `}
+      {arrived.beaten > 0 && `${arrived.beaten === 1 ? "1 cambio viejo no se ha puesto" : `${arrived.beaten} cambios viejos no se han puesto`}: hay algo escrito después.`}
+    </p>
   );
 }
