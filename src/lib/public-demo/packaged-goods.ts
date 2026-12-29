@@ -6,7 +6,15 @@ import { dayId } from "./scale-day";
  * The public demo's packaged goods (IJ.md section 7): the catalogue, its prices and one delivery of it, the moments in, rows
  * out. Invented goods and figures. Nothing loads them yet: whoever joins them loads the rows in this order with triggers off,
  * rebuilds the stock (private.rebuild_stock_levels), adds the days (unit-day.ts), "Demo" and "L" to the names the catalogue
- * test allows, and "ă" to the letters of the picture's file name.
+ * test allows, and "ă" to the letters of the picture's file name. The pictures are in public/demo/products under the names
+ * the rows already carry. Not here: days on which units sell (the delivery alone lets a visitor sell, count and throw away).
+ *
+ * For the guide: "Packaged goods (drinks, tins, jars, eggs) are sold by the unit: on the tablet one tap is one unit, nothing
+ * is weighed, and an offer such as «2 por 2,80 €» is worked out on the line. Staff bin them by units, count them as cases and
+ * loose units under «Contar envasados», and ask other shops for whole cases. The manager receives them by the case, from an
+ * invoice or «Añadir a mano», sets the price of one unit, the offer and each shop's minimum, and «Compra» asks for a case
+ * where a shop is at or below it. Cierre adds them up in units, apart from the kilos. «Envasados por unidades» switches all
+ * of it; it starts off where no shop charges on the tablet."
  */
 
 export interface PackagedGoods {
@@ -34,7 +42,7 @@ export const PACKAGED_GOODS: readonly PackagedGoods[] = [
 
 /** Tables in the order their rows are loaded. */
 export const PACKAGED_COLUMNS = {
-  products: "id, name, category_bracket, sold_by, units_per_case, min_units, unit_price, offer_units, offer_price, iva_percent, is_active",
+  products: "id, name, category_bracket, sold_by, units_per_case, min_units, unit_price, offer_units, offer_price, iva_percent, is_active, image_url",
   product_prices: "product_id, valid_from, unit_price, offer_units, offer_price, source",
   invoices: "id, supplier_id, invoice_date, source, status, created_at, updated_at",
   invoice_lines:
@@ -47,6 +55,10 @@ export type PackagedRows = Record<keyof typeof PACKAGED_COLUMNS, (string | numbe
 const eur = (cents: number): string => (cents / 100).toFixed(2);
 
 /** `day`: the delivery's, `at`: when it was in the shops and priced (ISO). One case of everything to each shop. */
+/** "Judías Demo 400 g" -> "judias-demo-400-g": the picture's file. */
+export const packagedPicture = (name: string): string =>
+  `/demo/products/${name.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.webp`;
+
 export function packagedGoodsRows({ day, at, shops, supplierId }: { day: string; at: string; shops: readonly number[]; supplierId: string | null }): PackagedRows {
   const rows: PackagedRows = { products: [], product_prices: [], invoices: [], invoice_lines: [], unloading_events: [], inventory_ledger: [] };
   const invoice = dayId(`${day} packaged invoice`);
@@ -56,7 +68,7 @@ export function packagedGoodsRows({ day, at, shops, supplierId }: { day: string;
     const line = dayId(`${day} packaged line ${g.name}`);
     const offer = [g.offer?.units ?? null, g.offer ? eur(g.offer.price) : null];
     const markup = (g.price / ((g.cost * (1000 + TAX_PER_MILLE[g.iva])) / 1000) - 1) * 100;
-    rows.products.push([product, g.name, "Envasados", "unit", g.unitsPerCase, g.minUnits, eur(g.price), ...offer, g.iva, true]);
+    rows.products.push([product, g.name, "Envasados", "unit", g.unitsPerCase, g.minUnits, eur(g.price), ...offer, g.iva, true, packagedPicture(g.name)]);
     rows.product_prices.push([product, at, eur(g.price), ...offer, "publish"]);
     rows.invoice_lines.push([
       line, invoice, supplierId, product, g.name.toUpperCase(), shops.length, shops.length, "unit", g.unitsPerCase, eur(g.cost * g.unitsPerCase * shops.length), eur(g.cost), g.iva, markup.toFixed(2), eur(g.price), "published", at, at, at,
