@@ -233,7 +233,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         onCorrect={wayToCorrect}
       />
       {/* A visitor's clock is his own affair. */}
-      {!demo && <ClockNotice className="mx-3 mt-3 max-sm:mx-1 max-sm:mt-1" />}
+      {!demo && <ClockNotice />}
       {/* Nothing is weighed on "Otras tiendas": only the real shop's warning stays there. */}
       <ScaleSimulatorPanel controller={scale} demo={demo} controls={shownTab === "venta"} />
       {/* On the product screen the merma banner says it (SaleView). */}

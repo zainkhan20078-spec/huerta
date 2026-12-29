@@ -102,7 +102,7 @@ export function PendingModal({ queue, onCorrect, onClose }: { queue: SaleQueueAp
               {stuckSales.map((s) => (
                 <PendingRow key={s.sale_id} what={`Venta: ${formatEur(sumEur(s.request.items.map(saleItemTotal)))}`} at={s.request.sold_at}>
                   <p className="text-warn-ink">El servidor falla con esta venta. Se vuelve a intentar sola; no la cobres otra vez.</p>
-                  {s.last_message && <p className="text-ink-muted">{s.last_message}</p>}
+                  {s.last_message && <p className="text-ink-muted">{s.last_message.replace(/ *Inténtalo de nuevo\.$/, "")}</p>}
                 </PendingRow>
               ))}
               {freshSales > 0 && <PendingRow what={formatCount(freshSales, { one: "venta cobrada", other: "ventas cobradas" })} />}
