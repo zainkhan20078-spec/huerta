@@ -73,6 +73,7 @@ describe("migration", () => {
       "supabase/migrations/20270102000000_packaged_goods.sql",
       "supabase/migrations/20270102100000_scale_products.sql",
       "supabase/migrations/20270102200000_units_per_day.sql",
+      "supabase/migrations/20270102300000_poll_time.sql",
     ]);
   });
 

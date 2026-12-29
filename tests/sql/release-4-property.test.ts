@@ -36,7 +36,12 @@ interface Goods { id: string; name: string; cost: number; unit: boolean; prices:
 interface Row { goods: Goods | null; quantity: number; unit: boolean; amount: number }
 interface Evening { id: string; rows: Row[]; noProduct: number; discounts: number }
 
-const seen = { tickets: 0, late: 0, differ: 0, ended: 0, switched: 0, bookings: 0, corrected: 0, voided: 0, counts: 0, unknown: 0 };
+/** The day is known product by product: at most a tenth of its money has none, rows nobody knows included. */
+const isKnown = (e: Evening) => {
+  const cents = (list: readonly Row[]) => list.reduce((a, x) => a + toCents(x.amount), 0);
+  return 10 * (toCents(e.noProduct) + cents(e.rows.filter((x) => x.goods === null))) <= cents(e.rows) + toCents(e.noProduct) - toCents(e.discounts);
+};
+const seen = { blind: 0, tickets: 0, late: 0, differ: 0, ended: 0, switched: 0, bookings: 0, corrected: 0, voided: 0, counts: 0, unknown: 0 };
 
 async function weeks(db: PGlite, seed: number): Promise<void> {
   const r = prng(seed);
@@ -85,7 +90,7 @@ async function weeks(db: PGlite, seed: number): Promise<void> {
       return { goods: g, quantity, unit: g.unit, amount };
     });
     if (r.chance(0.3) || list.length === 0) {
-      list.push({ goods: null, quantity: r.int(1, 500), unit: r.chance(0.5), amount: eur(r.int(10, 300)) });
+      list.push({ goods: null, quantity: r.int(1, 500), unit: r.chance(0.5), amount: eur(r.int(10, r.chance(0.3) ? 3000 : 300)) });
       seen.unknown += 1;
     }
     const amount = eur(list.reduce((a, x) => a + toCents(x.amount), 0));
@@ -216,8 +221,9 @@ async function weeks(db: PGlite, seed: number): Promise<void> {
     for (const x of days) {
       const evening = evenings.get(x.day);
       const cents = (list: readonly Row[]) => list.reduce((a, y) => a + toCents(y.amount), 0);
-      expect([x.day, x.state, x.revenue], where).toEqual(evening ? [x.day, "detail", eur(cents(evening.rows) + toCents(evening.noProduct) - toCents(evening.discounts))] : [x.day, "missing", null]);
-      if (evening && evening.rows.every((y) => y.goods === null || !y.goods.unit)) {
+      if (evening && !isKnown(evening)) seen.blind += 1;
+      expect([x.day, x.state, x.revenue], where).toEqual(evening ? [x.day, isKnown(evening) ? "detail" : "total", eur(cents(evening.rows) + toCents(evening.noProduct) - toCents(evening.discounts))] : [x.day, "missing", null]);
+      if (evening && isKnown(evening) && evening.rows.every((y) => y.goods === null || !y.goods.unit)) {
         const known = evening.rows.filter((y) => y.goods !== null);
         const margin = known.reduce((a, y) => a + y.amount - (y.goods!.cost * y.quantity) / 1000, 0) - evening.discounts;
         if (known.length > 0) expect(x.margin, where).toBeCloseTo(margin, 6);
@@ -227,7 +233,7 @@ async function weeks(db: PGlite, seed: number): Promise<void> {
     const expected = new Map<string, number>();
     const detail = new Set(buying.detail_days.map((x) => `${x.shop_id} ${x.day}`));
     for (const [key, q] of sold) if (detail.has(`${key.split(" ")[0]} ${key.split(" ")[2]}`)) expected.set(key, q);
-    for (const [past, evening] of evenings) for (const x of evening.rows) if (x.goods?.unit) expected.set(`3 ${x.goods.id} ${past}`, x.quantity);
+    for (const [past, evening] of evenings) if (isKnown(evening)) for (const x of evening.rows) if (x.goods?.unit) expected.set(`3 ${x.goods.id} ${past}`, x.quantity);
     const said = new Map(buying.units_days.filter((u) => units.some((g) => g.id === u.product_id)).map((u) => [`${u.shop_id} ${u.product_id} ${u.day}`, u.units]));
     expect(Object.fromEntries([...said].sort()), where).toEqual(Object.fromEntries([...expected].sort()));
   }
@@ -311,7 +317,7 @@ describe("in any order of arrival", () => {
       expect(seen.tickets).toBeGreaterThan(300);
       expect(seen.late).toBeGreaterThan(80);
       expect(seen.differ).toBeGreaterThan(20);
-      for (const what of ["ended", "switched", "corrected", "voided", "unknown"] as const) expect([what, seen[what] > 5]).toEqual([what, true]);
+      for (const what of ["ended", "switched", "corrected", "voided", "unknown", "blind"] as const) expect([what, seen[what] > 5]).toEqual([what, true]);
     } finally {
       await db.close();
     }
@@ -336,6 +342,7 @@ const FAULTS: Readonly<Record<string, readonly [(db: PGlite, seed: number) => Pr
   "a corrected booking leaves its old rows in the stock": [weeks, "where id = v_old.id;\n    perform private.unpost_scale_rows(v_old.id);", "where id = v_old.id;"],
   "a booking taken back leaves its rows": [weeks, "  perform private.unpost_scale_rows(v_booking.id);\n", ""],
   "a scale's sales are of the evening, after the counts": [weeks, "'sale', w.id, 'Balanza', private.start_of_business(v_to)", "'sale', w.id, 'Balanza', v_day_end - interval '1 minute'"],
+  "rows nobody knows make a day known": [weeks, "+ (select coalesce(sum(w.amount), 0) from public.scale_report_rows w where w.report_id = v_report_id and w.product_id is null)", ""],
   "discounts are not taken off": [weeks, "- coalesce(v_returns, 0) - coalesce(v_discounts, 0));", "- coalesce(v_returns, 0));"],
   "units of a day are dated by when they arrived": [weeks, "from private.sale_lines(p_day - 15, least(p_day - 1, v_today)) l", "from (select q.shop_id, private.madrid_day(q.received_at) as day, i.product_id, i.units_sold as units from public.sales q join public.sale_items i on i.sale_id = q.id) l"],
   "the units of the scale are left out": [weeks, "where l.units is not null and l.product_id is not null\n", "where l.units is not null and l.product_id is not null and l.source = 'till'\n"],

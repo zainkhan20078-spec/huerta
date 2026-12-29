@@ -8,7 +8,7 @@
 --   rows + no_product - returns - discounts = printed_total, and rows = amount, grams and articles as printed.
 -- Up to 1 % may be missing of each sum, and is asked about ('unexplained'); more is SCALE_TOTALS_MISMATCH and nothing is stored.
 -- Only the owner types them, for a paper of one day. A day is known product by product (has_products) only when every scale
--- that was used has them, and no more than a tenth of its money was sold without a product: 20 EUR of rows under a total of
+-- that was used has them, and no more than a tenth of its money has no product, rows without one included: 20 EUR under a total of
 -- 592 EUR never make a day known (DECISIONS 24).
 -- =============================================================================
 
@@ -83,6 +83,7 @@ declare
   v_n integer;
   v_code text;
   v_codes text[] := '{}';
+  v_later text[];
   v_product public.products;
   v_row_grams bigint;
   v_row_units integer;
@@ -98,6 +99,9 @@ begin
   select r.* into v_report from public.scale_reports r where r.id = p_report_id;
   select b.* into v_booking from public.scale_bookings b where b.id = v_report.booking_id;
   v_day_end := (v_booking.day_to + 1)::timestamp at time zone 'Europe/Madrid';
+  -- The codes of later evenings that stand: what they mean now is said there.
+  v_later := array(select distinct w.code from public.scale_bookings b join public.scale_reports r on r.booking_id = b.id join public.scale_report_rows w on w.report_id = r.id
+                    where b.shop_id = v_booking.shop_id and b.replaced_at is null and b.day_to > v_booking.day_to and w.code is not null);
   perform private.jsonb_require_object(p_products, p_label);
   v_articles := private.jsonb_int(p_products -> 'articles', p_label || '.articles', 1, 1000)::integer;
   v_grams := private.jsonb_int(p_products -> 'grams', p_label || '.grams', 0, 100000000, false);
@@ -164,9 +168,11 @@ begin
     v_sum_amount := v_sum_amount + v_row_amount;
     v_sum_grams := v_sum_grams + coalesce(v_row_grams, 0);
 
-    -- A code means one product in a shop, until somebody says another, or that it is none of Huerta's.
-    if v_product.id is not null then
-      insert into public.scale_codes as c (shop_id, code, product_id) select v_booking.shop_id, v_code, v_product.id where v_code is not null
+    -- A code means one product in a shop, until somebody says another, or that it is none of Huerta's, of this evening or a later one.
+    if v_code is null or v_code = any (v_later) then
+      continue;
+    elsif v_product.id is not null then
+      insert into public.scale_codes as c (shop_id, code, product_id) values (v_booking.shop_id, v_code, v_product.id)
       on conflict (shop_id, code) do update set product_id = excluded.product_id, linked_at = now() where c.product_id <> excluded.product_id;
     else
       delete from public.scale_codes c where c.shop_id = v_booking.shop_id and c.code = v_code;
@@ -188,7 +194,8 @@ $$;
 
 -- 2. The prices the scale may still have had --------------------------------------------------------------------------------------
 -- What a day's row of a scale would have come to at each price that was in force in the 14 days before it or earlier that day,
--- and was not the one when the shop shut; the last to go first. For units the amount nearest to the one charged, as above.
+-- and was not the one when the shop shut; the last to go first. With offers switched on or off a price counts as it was then
+-- (private.switch_times, as in the list of prices for the scale). For units the amount nearest to the one charged, as above.
 create or replace function private.old_prices(p_product_id uuid, p_day date, p_grams bigint, p_units integer, p_amount numeric)
 returns jsonb
 language sql
@@ -196,16 +203,18 @@ stable
 security definer
 set search_path = ''
 as $$
-  with shut as (
-    select private.day_over_at(p_day) as at, private.shop_switch_on('offers', null, private.day_over_at(p_day), true) as offers
+  with published as (
+    select x.price_per_kg, x.unit_price, x.offer_units, x.offer_price, x.valid_from, lead(x.valid_from, 1, 'infinity') over (order by x.valid_from, x.id) as until
+      from public.product_prices x
+     where x.product_id = p_product_id and x.valid_from <= private.day_over_at(p_day)
   ),
   history as (
-    select x.id, x.price_per_kg, x.unit_price, case when s.offers then x.offer_units end as offer_units, case when s.offers then x.offer_price end as offer_price,
-           x.valid_from, lead(x.valid_from) over (order by x.valid_from, x.id) as until
-      from public.product_prices x cross join shut s
-     where x.product_id = p_product_id and x.valid_from <= s.at
+    select x.price_per_kg, x.unit_price, case when o.is_on then x.offer_units end as offer_units, case when o.is_on then x.offer_price end as offer_price,
+           greatest(x.valid_from, o.from_at) as valid_from, least(x.until, o.until_at) as until
+      from published x join private.switch_times('offers', true) o on o.from_at < x.until and o.until_at > x.valid_from
+     where o.from_at <= private.day_over_at(p_day)
   ),
-  now_in_force as (select h.* from history h where h.until is null),
+  now_in_force as (select h.* from history h where h.until > private.day_over_at(p_day) and h.until > h.valid_from),
   old as (
     select h.price_per_kg, h.unit_price, h.offer_units, h.offer_price, max(h.until) as until
       from history h join now_in_force n on (h.price_per_kg, h.unit_price, h.offer_units, h.offer_price) is distinct from (n.price_per_kg, n.unit_price, n.offer_units, n.offer_price)
@@ -413,8 +422,9 @@ begin
       if v_rest <> '{"amount": 0, "grams": 0, "takings": 0}'::jsonb and coalesce(p #>> '{answers,unexplained}', '') <> 'accept' then
         perform private.ask('unexplained', jsonb_build_object('scale_no', v_no) || v_rest);
       end if;
-      -- Goods sold by a typed price are in no stock. A few bags are nothing; more, and nobody knows what is left of what.
-      v_detail := v_detail and 10 * coalesce((v_scale #>> '{products,no_product}')::numeric, 0) <= v_total;
+      -- Goods sold by a typed price, or on a code nobody knows, are in no stock. A few bags are nothing; more, and nobody knows what is left of what.
+      v_detail := v_detail and 10 * (coalesce((v_scale #>> '{products,no_product}')::numeric, 0)
+                                         + (select coalesce(sum(w.amount), 0) from public.scale_report_rows w where w.report_id = v_report_id and w.product_id is null)) <= v_total;
     end if;
   end loop;
 
