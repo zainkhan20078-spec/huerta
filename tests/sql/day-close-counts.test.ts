@@ -1,8 +1,10 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadDashboard } from "@/lib/admin/dashboard-data";
+import { loadDashboard, loadTransfers } from "@/lib/admin/dashboard-data";
+import type { Session } from "@/lib/auth/session";
 import { loadDayClose } from "@/lib/day-close/data";
 import { readAdvice } from "@/lib/forecast/data";
+import { loadPosInventory } from "@/lib/pos/queries";
 import { loadPurchase } from "@/lib/purchase/data";
 import { loadNightlyInputs } from "@/lib/reports/nightly-data";
 import { buildNightlyReport } from "@/lib/reports/nightly-report";
@@ -104,6 +106,7 @@ it("one cola delivered, sold, binned and moved, and one in a draft: every report
   await submitEntry(db, "waste", 1, DAY, { product_id: cola, units: 1, entry: "units" });
   const asked = await value<{ transfer: { id: string } }>(db, "public.request_stock_transfer(1::smallint, 2::smallint, $1, 1)", [cola]);
   await db.query("select public.approve_stock_transfer($1::uuid)", [asked.transfer.id]);
+  await value(db, "public.request_stock_transfer(1::smallint, 2::smallint, $1, 1)", [cola]); // and one that waits
   await clock(DAY, "21:30");
   const now = new Date(await at(DAY, "21:30"));
   const client = supabaseOver(db);
@@ -122,6 +125,9 @@ it("one cola delivered, sold, binned and moved, and one in a draft: every report
   expect((await loadDayClose(client, DAY, { now, openDay: true })).summary.shops[0].revenueCents).toBe(200);
   expect(ShopDaysSchema.parse((await close(DAY)).days).find((d) => d.shop_id === 1)).toMatchObject({ state: "detail", revenue: 5.4 });
   expect((await loadDashboard(now)).days[0].shops[0].revenueCents).toBe(540);
+  expect((await loadTransfers(now)).transfers).toEqual([]);
+  // A till page opened before goods by unit existed could read neither the product nor its transfers.
+  expect(JSON.stringify(await loadPosInventory(client, { role: "owner" } as Session, now))).not.toContain(cola);
   const advice = await readAdvice(client, NEXT, now);
   expect(JSON.stringify([advice.products, advice.history])).not.toContain(cola);
   expect(JSON.stringify(await loadPurchase(client, NEXT, now))).not.toContain(cola);

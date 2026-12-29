@@ -63,20 +63,21 @@ export const TransferRowSchema = z.object({
   to_shop_id: DbInt,
   product_id: DbId,
   crates_requested: DbInt,
-  grams_amount: DbInt,
+  /** null: goods sold by unit. */
+  grams_amount: DbInt.nullable(),
   status: z.enum(TRANSFER_STATUSES),
   requested_at: z.string(),
   requested_by: z.string().nullable(),
   products: z.preprocess(firstIfArray, z.object({ name: z.string() }).nullable()).optional(),
 });
 
-/** Transfer requests; rows naming a shop outside 1..3 are ignored. */
+/** Transfer requests. Rows naming a shop outside 1..3 are ignored, and those in units until the tills sell goods by unit. */
 export function mapTransferRows(rows: ReadonlyArray<z.infer<typeof TransferRowSchema>>): TransferDto[] {
   const out: TransferDto[] = [];
   for (const r of rows) {
     const from = r.from_shop_id;
     const to = r.to_shop_id;
-    if (!isShopId(from) || !isShopId(to)) continue;
+    if (!isShopId(from) || !isShopId(to) || r.grams_amount === null) continue;
     out.push({
       id: r.id,
       from_shop_id: from,
