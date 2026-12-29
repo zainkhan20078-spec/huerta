@@ -98,15 +98,15 @@ export function PosTopBar({
     pricesDoor !== null && prices && !till ? [
           {
             value: "precios",
-            label: pricesDoor.label,
-            icon: <pricesDoor.Icon className="size-6 max-xl:hidden low:hidden" aria-hidden />,
-            // The comma is read aloud only: "Precios nuevos, 4".
-            badge: waitingPrices > 0 ? (
+            // The comma is read aloud only, "Precios nuevos, 4": without a size and not taken out of the line, so no space comes before it.
+            label: (
               <>
-                <span className="sr-only">, </span>
-                {waitingPrices}
+                {pricesDoor.label}
+                {waitingPrices > 0 && <span className="text-[0px]">,</span>}
               </>
-            ) : undefined,
+            ),
+            icon: <pricesDoor.Icon className="size-6 max-xl:hidden low:hidden" aria-hidden />,
+            badge: waitingPrices > 0 ? waitingPrices : undefined,
           },
         ]
       : [];
@@ -178,7 +178,8 @@ export function PosTopBar({
           value={screen}
           onChange={choose}
           options={keys}
-          className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight low:min-w-0 low:*:px-2.5 low:*:text-base low:*:leading-tight"
+          // On a phone a key with a count has it under its words.
+          className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight max-sm:[&>:has(.rounded-full)]:flex-col max-sm:[&>:has(.rounded-full)]:gap-0 low:min-w-0 low:*:px-2.5 low:*:text-base low:*:leading-tight"
         />
         {!phone && onMoney && cashDoor && (
           <Button size="lg" icon={<cashDoor.Icon className="size-6" aria-hidden />} onClick={onMoney} className={DOOR}>

@@ -1,4 +1,6 @@
-import { CalendarDays, Truck } from "lucide-react";
+import { CalendarDays, Tag, Truck } from "lucide-react";
+import { SCALE_LISTS_ID } from "@/components/admin/unloading/ScalePriceLists";
+import { RESUMEN_TITLE } from "@/lib/closing/price-words";
 import { firstRecord, sold, todayState, type DashboardDto } from "@/lib/admin/dashboard";
 import { CLOSING_DAYS_HREF } from "@/lib/closing-days";
 import type { ClosingLines } from "@/lib/day-close/closing-lines";
@@ -14,7 +16,7 @@ import { WeekSales } from "./WeekSales";
  * first): today's sales as a sum, what else needs a look beside it, and the week.
  * `showMismatches`: they are switched on in "Funciones". `nothingWaits`: said last, below the tables.
  */
-export function DashboardScreen({ data, showMismatches, nothingWaits, scanning, next, closings }: { closings?: ClosingLines | null; data: DashboardDto; showMismatches: boolean; nothingWaits: boolean; scanning: boolean; next: NextSteps }) {
+export function DashboardScreen({ data, showMismatches, nothingWaits, scanning, next, closings, scale }: { scale?: { lines: string[]; late: boolean }; closings?: ClosingLines | null; data: DashboardDto; showMismatches: boolean; nothingWaits: boolean; scanning: boolean; next: NextSteps }) {
   const first = firstRecord(data);
   const tills = data.days[0].shops.filter((d) => d.sells_on === "till").length;
   return (
@@ -32,6 +34,9 @@ export function DashboardScreen({ data, showMismatches, nothingWaits, scanning, 
               title="Descarga y precios"
               lines={[data.draftCount === 0 ? "Nada pendiente de publicar" : `${formatCount(data.draftCount, { one: "producto pendiente", other: "productos pendientes" })} de publicar`]}
             />
+          )}
+          {scale && scale.lines.length > 0 && (
+            <DeskLink href={`/admin/unloading#${SCALE_LISTS_ID}`} icon={<Tag className="size-7 shrink-0" aria-hidden />} title={RESUMEN_TITLE} lines={scale.lines} tone={scale.late ? "warn" : undefined} />
           )}
           {data.closingDaysUnset && (
             <DeskLink href={CLOSING_DAYS_HREF} icon={<CalendarDays className="size-7 shrink-0" aria-hidden />} title="Días de cierre" lines={["Di qué días cierra cada tienda"]} />
