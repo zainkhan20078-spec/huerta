@@ -145,17 +145,20 @@ export function buildNightlyReport(inputs: NightlyInputs): NightlyReport {
   }
 
   const unknownStock = new Set((inputs.unknownStock ?? []).map((u) => `${u.shop_id}:${u.product_id}`));
+  // A shop whose sales by product are not known is in no product block: nothing of its is "Sin vender".
+  const unsaid = new Set((inputs.unknownShops ?? []).filter((id) => !inputs.sales.some((r) => r.shop_id === id)));
+  const noStock = (shopId: number, productId: string) => unsaid.has(shopId) || unknownStock.has(`${shopId}:${productId}`);
   const stockByProduct = new Map<string, { grams: number; crateWeight: number | null }>();
   for (const inv of inputs.inventory) {
     const cur = stockByProduct.get(inv.product_id) ?? { grams: 0, crateWeight: null };
-    if (!unknownStock.has(`${inv.shop_id}:${inv.product_id}`)) cur.grams += Math.max(0, inv.remaining_grams);
+    if (!noStock(inv.shop_id, inv.product_id)) cur.grams += Math.max(0, inv.remaining_grams);
     cur.crateWeight = cur.crateWeight ?? crateGramsOrNull(inv.default_crate_weight_grams ?? 0);
     stockByProduct.set(inv.product_id, cur);
   }
 
   const products: ProductReportLine[] = [...byProduct.entries()].map(([productId, rows]) => {
     const stock = stockByProduct.get(productId);
-    const counted = shops.filter((s) => !unknownStock.has(`${s.id}:${productId}`)).map((s) => s.id);
+    const counted = shops.filter((s) => !noStock(s.id, productId)).map((s) => s.id);
     const stockGrams = counted.length === 0 ? null : (stock?.grams ?? 0);
     const by_shop = shops.map((s) => {
       const shopRows = rows.filter((r) => r.shop_id === s.id);

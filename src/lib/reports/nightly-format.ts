@@ -173,11 +173,8 @@ export function formatNightlyReport(report: NightlyReport, { locale, style }: Fo
 
   parts.push(k.bold(L.products));
   for (const p of report.products) {
-    const rows: string[][] = p.by_shop.map((s) =>
-      unknown.has(s.shop_id)
-        ? [shopName(report.shops, s.shop_id), L.marginUnknown, L.marginUnknown]
-        : [shopName(report.shops, s.shop_id), fmtKg(s.grams_sold, locale), fmtEur(s.revenue, locale)],
-    );
+    // A shop without sales by product is in no product block: "Por tienda" says it below.
+    const rows: string[][] = p.by_shop.filter((s) => !unknown.has(s.shop_id)).map((s) => [shopName(report.shops, s.shop_id), fmtKg(s.grams_sold, locale), fmtEur(s.revenue, locale)]);
     if (known.length > 0) rows.push([combinedLabel, fmtKg(p.total_grams, locale), fmtEur(p.total_revenue, locale)]);
     rows.push(
       p.stock_grams === null
