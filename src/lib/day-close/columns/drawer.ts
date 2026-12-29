@@ -18,4 +18,6 @@ export const drawerColumn: EveningColumn | null = {
     if (cash.status !== "ok") return { text: text.toLocaleLowerCase("es"), warn: amber };
     return { text: off === 0 ? "cuadra" : `cuadra, ${eurSigned(off).replace(/\s€$/, "")}` };
   },
+  // A drawer counted today is something to read, even where nobody has pressed "Terminar".
+  hasClosed: (view, shop) => (view.drawer?.[shop]?.status ?? "none") !== "none",
 };

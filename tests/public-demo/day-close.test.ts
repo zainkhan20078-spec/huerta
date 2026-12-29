@@ -20,6 +20,10 @@ const NOW = Date.parse("2027-02-01T20:00:00Z");
 const TODAY = "2027-02-01";
 const WEEK = Array.from({ length: 8 }, (_, i) => addDays(TODAY, i - 7));
 const HOLIDAY = "2027-01-29";
+/** The night nobody typed Tienda 3's total: the last opening day at least four days back. */
+const FORGOTTEN = "2027-01-28";
+/** Tienda 3 sells on its own scale: a day of it has a total, or none yet, never sales by product. */
+const stateOfTienda3 = (day: string) => (day === TODAY || day === FORGOTTEN ? "missing" : "total");
 
 let shop: DemoShop;
 const days = new Map<string, DayCloseView>();
@@ -34,27 +38,30 @@ beforeAll(async () => {
 afterAll(closeAll);
 
 describe("the day close", () => {
-  it("adds up to the gram on every day of trade, in the three shops", () => {
+  it("adds up to the gram on every day of trade, in the two shops with a till", () => {
     for (const { day, view } of openDays()) {
-      expect([day, view.checks]).toEqual([day, { verdict: "balanced", rowsChecked: expect.any(Number), rowsWithDifference: 0, moneyGaps: [] }]);
-      expect(view.checks.rowsChecked).toBeGreaterThan(300);
+      // The day as a whole stays "unchecked": nothing to check Tienda 3's kilos against.
+      expect([day, view.checks]).toEqual([day, { verdict: "unchecked", rowsChecked: expect.any(Number), rowsWithDifference: 0, moneyGaps: [] }]);
+      expect([day, view.shops.map((s) => s.verdict)]).toEqual([day, ["balanced", "balanced", "unchecked"]]);
+      expect(view.checks.rowsChecked).toBeGreaterThan(200);
       expect([day, view.products.flatMap((p) => p.gaps)]).toEqual([day, []]);
     }
   });
 
   it("knows the stock of every product, and says nothing arrived late or is still unpublished", () => {
     for (const { day, view } of openDays()) {
-      expect([day, view.kilos.leftOut, view.shops.map((s) => s.state)]).toEqual([day, [], ["detail", "detail", "detail"]]);
+      // Its stock is not known either: it is left out of the kilos.
+      expect([day, view.kilos.leftOut, view.shops.map((s) => s.state)]).toEqual([day, [2], ["detail", "detail", stateOfTienda3(day)]]);
       // The delivery that waits on the unloading screen has crates in a shop today.
       expect([day, view.lateSales.tickets, day === TODAY ? [] : view.unpublished]).toEqual([day, 0, []]);
     }
   });
 
-  it("gives every day something to look at: a count below zero, sell-outs, waste and an old price", () => {
+  it("gives every day something to look at, sell-outs, waste and an old price, and never a stock below zero", () => {
     for (const { day, view } of openDays()) {
       const kinds = new Set(view.review.map((r) => r.kind));
-      expect([day, [...kinds].filter((k) => ["money", "difference", "no_detail"].includes(k))]).toEqual([day, []]);
-      for (const kind of ["negative", "sold_out", "high_waste", "off_list"] as const) expect([day, kind, kinds.has(kind)]).toEqual([day, kind, true]);
+      expect([day, [...kinds].filter((k) => ["money", "difference", "negative"].includes(k))]).toEqual([day, []]);
+      for (const kind of ["sold_out", "high_waste", "off_list"] as const) expect([day, kind, kinds.has(kind)]).toEqual([day, kind, true]);
     }
   });
 
@@ -74,18 +81,21 @@ describe("the day close", () => {
     await read(db.rpc("approve_stock_transfer", { transfer_id: transfer.id }));
 
     const [mine, untouched] = [await loadDayClose(clientOf(ana), TODAY), days.get(TODAY)!];
-    expect(mine.checks).toMatchObject({ verdict: "balanced", rowsWithDifference: 0, moneyGaps: [] });
+    expect(mine.checks).toMatchObject({ verdict: "unchecked", rowsWithDifference: 0, moneyGaps: [] });
+    expect(mine.shops.slice(0, 2).map((s) => s.verdict)).toEqual(["balanced", "balanced"]);
     expect(mine).not.toEqual(untouched);
     expect(await loadDayClose(clientOf(new Browser()), TODAY)).toEqual(untouched);
   });
 });
 
 describe("the buying screen", () => {
-  it("has a full week behind tomorrow's advice, with every stock known", async () => {
+  it("has a full week of the two tills behind tomorrow's advice, and Tienda 3 on its part of the usual order", async () => {
     const view = await loadPurchase(clientOf(new Browser()), addDays(TODAY, 1), new Date(NOW));
     expect(view.missingSales).toEqual([]);
     expect(view.rows.length).toBeGreaterThan(80);
-    expect(view.rows.filter((r) => r.stockShown !== "full")).toEqual([]);
+    // Tienda 3's stock is not known and is never shown as known; its sales count by the usual order.
+    expect([view.counted, view.gaps.onUsual, view.stockUnknownIn]).toEqual([["Tienda 1", "Tienda 2"], ["Tienda 3"], ["Tienda 3"]]);
+    expect(view.rows.filter((r) => r.stockShown !== "partial")).toEqual([]);
     expect(view.rows.filter((r) => r.crates > 0).length).toBeGreaterThan(0);
     // The usual order is a little off on purpose, so there is a difference to explain.
     expect(view.rows.filter((r) => r.deltaCrates !== null && r.deltaCrates !== 0).length).toBeGreaterThan(10);

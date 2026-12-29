@@ -1,5 +1,7 @@
+import path from "node:path";
 import { defineConfig } from "@playwright/test";
 import { SPANISH_TABLET, suiteBrowser } from "./e2e/browser";
+import { nightShiftMs, shiftClock } from "./e2e/support/clock";
 import { e2eEnv } from "./e2e/env";
 
 /**
@@ -16,6 +18,11 @@ import { e2eEnv } from "./e2e/env";
 const env = e2eEnv();
 
 const browser = suiteBrowser(env.ci);
+
+// The runner decides once; its workers and the server get the same number (e2e/support/clock.js).
+process.env.E2E_CLOCK_MS ??= String(nightShiftMs(new Date()));
+const clockMs = Number(process.env.E2E_CLOCK_MS);
+shiftClock(clockMs);
 
 export default defineConfig({
   testDir: "e2e",
@@ -39,7 +46,9 @@ export default defineConfig({
     command: `npx next dev --port ${env.port}`,
     // Ready when the app answers and its database is up (the demo database is built on first use).
     url: `${env.baseURL}/api/health`,
-    reuseExistingServer: !env.ci,
+    // At night the server needs the suite's clock, so one that is already running cannot serve.
+    reuseExistingServer: !env.ci && clockMs === 0,
+    env: clockMs === 0 ? {} : { E2E_CLOCK_MS: String(clockMs), NODE_OPTIONS: `--require "${path.resolve("e2e/support/clock.js").replaceAll("\\", "/")}"` },
     timeout: 180_000,
   },
 });

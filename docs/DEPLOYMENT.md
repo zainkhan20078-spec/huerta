@@ -175,6 +175,15 @@ changed. They must be in the database before the new version goes live: the new 
 only they create. What happens to the data is tested on PostgreSQL in memory
 (`tests/sql/upgrade.test.ts`), never yet on a Supabase project.
 
+The release "Cerrar tienda" adds seven more, `20261230000000` to `20261230900000`, again without
+changing a published one, and **`supabase db push` comes first** here too. It also adds a fifth call to
+`vercel.json`: the night's message at 22:30 ([AUTOMATION.md](AUTOMATION.md#4-vercel-cron)). If n8n makes
+the calls instead of Vercel, add the 22:30 call there by hand. The same limit holds: the migrations have
+never run on a Supabase project.
+
+Counting the drawer is off in a new installation and after this update. Before switching it on in
+**Funciones** where staff count, ask the labour adviser.
+
 ## Rollback
 
 - **App**: Vercel → Deployments → the last good deployment → **Promote to Production** (instant).

@@ -1,31 +1,22 @@
 import { expect, test } from "./support/fixtures";
 import { DEAF_MS, openClosing, pictures, pressGreen, typeAmount } from "./support/closing";
 import { enableScaleSimulator, openTill, ticket, weighAndTap } from "./support/till";
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import type { ShopId } from "@/lib/contracts";
 import { e2eEnv } from "./env";
 import { enterPin } from "./support/login";
 
 /**
  * "Cerrar tienda" where the shop sells on the tablet, and what is left when somebody stops halfway. Each case
- * needs a new demo database, and the sales it charges must fall on the day being closed: run it after 06:00.
+ * needs a new demo database. The sales it charges must fall on the day being closed: at night the suite runs
+ * on a midday clock (support/clock.js).
  */
 
 test.describe.configure({ mode: "serial" });
 
-/**
- * To run it at night: a script that puts Date some hours ahead, given to the server with NODE_OPTIONS="--require …"
- * and to every browser here, or the pages would not match the server's.
- */
-const later = process.env.LATER_CLOCK;
-const shifted = async (context: BrowserContext) => {
-  if (later) await context.addInitScript({ path: later });
-};
-
 /** A tablet of its own for `shop`, on the same clock. */
 async function tablet(browser: Browser, shop: ShopId): Promise<Page> {
   const context = await browser.newContext();
-  await shifted(context);
   const page = await context.newPage();
   await page.goto(`/pos/${shop}`);
   await enterPin(page, e2eEnv().staffPin);
@@ -65,7 +56,6 @@ async function count(page: Page, counted: (takings: number) => number): Promise<
 
 test("a shop that sells on the tablet: one sale still unsent, and one charged after the count", async ({ till }) => {
   test.setTimeout(150_000);
-  await shifted(till.context());
   await openTill(till);
   await enableScaleSimulator(till);
   await sell(till, 1_000);
@@ -154,7 +144,6 @@ test("Tienda 2, its till off after selling: the total is the owner's", async ({ 
   await enableScaleSimulator(page);
   await page.getByRole("radiogroup", { name: "Categoría" }).getByRole("radio", { name: "Todo" }).click();
   await sell(page, 1_000);
-  await shifted(owner.context());
   await owner.goto("/admin/ajustes");
   const toggle = owner.getByRole("article", { name: "Caja de la tienda" }).getByRole("switch", { name: "Tienda 2" });
   await toggle.click();

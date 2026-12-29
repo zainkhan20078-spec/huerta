@@ -116,7 +116,7 @@ const total = (list: readonly Taken[]): number => list.reduce((sum, one) => sum 
 
 /** Something to look at when closing the day. At most one for each product, and only for products that are sold all year. */
 interface Part {
-  kind: "sells_out" | "below_zero" | "old_price" | "waste";
+  kind: "sells_out" | "old_price" | "waste";
   shop: number;
   slot: number;
   /** Which of the other shops gets what is too much. */
@@ -126,8 +126,6 @@ interface Part {
 interface Wish extends Taken {
   /** Only if the shop still has this much. */
   atLeast?: number;
-  /** Taken even if the shop has less: its stock was wrong. */
-  anyway?: boolean;
 }
 
 /** The days of all products, for a number of shops. */
@@ -185,7 +183,7 @@ export function productDays(products: readonly DemoProduct[], events: readonly D
     return shops.map(() => 5 * Math.round((demand >= p.crateGrams ? demand * (60 + dice(60)) : p.crateGrams * (30 + dice(100))) / 500));
   };
 
-  /** Who sells out at midday and at closing, whose count goes below zero, who still pays the old price and what is thrown away. */
+  /** Who sells out at midday and at closing, who still pays the old price and what is thrown away. No shop sells what it does not have. */
   const partsOf = remember((day) => {
     const dice = diceFor(`${day} parts`);
     const free = allYear.filter((p) => !isCounted(p, day));
@@ -194,10 +192,11 @@ export function productDays(products: readonly DemoProduct[], events: readonly D
     const give = (among: readonly DemoProduct[], kind: Part["kind"], slot: number) => {
       const [first, shop, other] = [dice(among.length), dice(shopCount), dice(shopCount - 1)];
       const chosen = among.map((_, k) => among[(first + k) % among.length]).find((p) => !parts.has(p.name));
-      if (chosen) parts.set(chosen.name, { kind, shop, slot, other: (shop + 1 + other) % shopCount });
+      // The old price is paid at a till, and the last shop has none: it sells on its own scale.
+      const where = kind === "old_price" ? shop % (shopCount - 1) : shop;
+      if (chosen) parts.set(chosen.name, { kind, shop: where, slot, other: (where + 1 + other) % shopCount });
     };
     give(free, "sells_out", MIDDAY);
-    give(free, "below_zero", MIDDAY);
     give(free, "sells_out", CLOSING);
     give(free, "sells_out", CLOSING);
     for (const slot of [MIDDAY, CLOSING]) {
@@ -213,7 +212,7 @@ export function productDays(products: readonly DemoProduct[], events: readonly D
     const demand = demandOf(p, day);
     const counted = countOf(p, day);
     const part = partsOf(day).get(p.name);
-    const short = part?.kind === "sells_out" || part?.kind === "below_zero" ? part : null;
+    const short = part?.kind === "sells_out" ? part : null;
     const basket = (percent: number) => Math.max(5, 5 * Math.round((p.basketGrams * percent) / 500));
 
     const buy = dice("customers");
@@ -267,10 +266,9 @@ export function productDays(products: readonly DemoProduct[], events: readonly D
     };
     if (counted) for (const shop of shops) moreCustomers(shop, stock[shop] - total(customers[shop]) - counted[shop], AFTERNOON, CLOSING);
     if (short) {
-      const [crumbs, wrong] = [5 * more(20), 200 + 5 * more(140)];
+      const crumbs = 5 * more(20);
       const before = customers[short.shop].filter((c) => c.slot <= short.slot);
       moreCustomers(short.shop, stock[short.shop] - total(before) - crumbs, short.slot - TWO_HOURS, short.slot);
-      if (short.kind === "below_zero") customers[short.shop].push({ shop: short.shop, slot: short.slot, grams: crumbs + wrong, cents: p.priceCents, anyway: true });
     }
 
     // A little of a few things goes in the bin (under 500 g and a third of what there is), and two bad cases a day.
@@ -290,8 +288,8 @@ export function productDays(products: readonly DemoProduct[], events: readonly D
         const has = stock[shop];
         // A customer takes what there is, unless it is only crumbs.
         const enoughFor = wish.cents === null ? (wish.atLeast ?? wish.grams) : Math.min(100, wish.grams);
-        if (!wish.anyway && has < enoughFor) continue;
-        const grams = wish.anyway ? wish.grams : Math.min(wish.grams, has);
+        if (has < enoughFor) continue;
+        const grams = Math.min(wish.grams, has);
         stock[shop] -= grams;
         taken.push({ shop, slot: wish.slot, grams, cents: wish.cents });
       }

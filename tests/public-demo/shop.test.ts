@@ -48,13 +48,13 @@ describe("the invented week", () => {
     expect(tickets["2027-01-30"]).toBeGreaterThan(tickets["2027-01-28"] * 1.1); // Saturday over Thursday
     expect(tickets["2027-01-26"]).toBeLessThan(tickets["2027-01-28"]); // Tuesday under Thursday
     for (const d of days.filter((x) => x.tickets > 0)) {
-      expect(d.tickets).toBeGreaterThan(250);
+      expect(d.tickets).toBeGreaterThan(165); // two shops with a till
       expect(d.waste).toBeGreaterThan(5);
       expect(d.old_price).toBeGreaterThan(0);
     }
     const [{ negative }] = await sql<{ negative: number }>(shop, "select count(*)::int as negative from v_shop_live_inventory where is_active and remaining_grams < 0");
-    expect(negative).toBeGreaterThan(0);
-    expect(negative).toBeLessThan(12);
+    // No shop of the demo sells what it does not have (DECISIONS 77).
+    expect(negative).toBe(0);
   });
 
   it("is the same on every instance and simply grows with the clock", async () => {
@@ -287,8 +287,8 @@ describe("visitors", () => {
       ana.client(shop).rpc("set_feature_settings", { p_changes: [{ key, shop_id, enabled: false }], p_expected_revision: expected, p_changed_by: "owner" });
 
     const untouched = await state(ana, one);
-    // The till and the simulated scale are on in the three shops: every door of the start page leads to one.
-    const start = ["till", "scale_simulator"].flatMap((key) => [1, 2, 3].map((shop_id) => ({ key, shop_id, enabled: true, baseline: true })));
+    // Tienda 3 sells on its own scale; every tablet has the simulated one, and every drawer is counted.
+    const start = ["till", "scale_simulator", "cash_count"].flatMap((key) => [1, 2, 3].map((shop_id) => ({ key, shop_id, enabled: key !== "till" || shop_id !== 3, baseline: true })));
     expect([...untouched.overrides].sort(byKey)).toEqual(start.sort(byKey));
     const first = await read<State>(change(one, untouched.revision, "waste", 1));
     const second = await read<State>(change(two, first.revision, "offers", null)); // the same number on an instance that replays the first
@@ -311,29 +311,30 @@ describe("visitors", () => {
     };
     const switchTill = async (shop: DemoShop, enabled: boolean | null) => {
       const { revision } = await read<{ revision: number }>(ana.client(shop).rpc("feature_settings_snapshot", { p_history: 0 }));
-      await read(ana.client(shop).rpc("set_feature_settings", { p_changes: [{ key: "till", shop_id: 3, enabled }], p_expected_revision: revision, p_changed_by: "owner" }));
+      await read(ana.client(shop).rpc("set_feature_settings", { p_changes: [{ key: "till", shop_id: 2, enabled }], p_expected_revision: revision, p_changed_by: "owner" }));
     };
 
     await switchTill(one, false);
     later(40);
     const hers = await tickets(ana, one, 0, 40);
     const his = await tickets(luis, one, 0, 40);
-    expect(his[3]).toBeGreaterThan(3);
-    expect(hers).toEqual({ ...his, 3: 0 });
+    expect(his[2]).toBeGreaterThan(3);
+    expect(his[3]).toBe(0); // Tienda 3 sells on its own scale
+    expect(hers).toEqual({ ...his, 2: 0 });
     expect(await tickets(ana, one, -60, 0)).toEqual(await tickets(luis, one, -60, 0)); // what was sold before stays
     // The goods those customers would have taken are still there, in every shop's books.
-    const stock = async (browser: Browser) => (await read<Snapshot>(browser.client(two).rpc("inventory_snapshot"))).rows.filter((r) => r.shop_id === 3).reduce((sum, r) => sum + r.remaining_grams, 0);
+    const stock = async (browser: Browser) => (await read<Snapshot>(browser.client(two).rpc("inventory_snapshot"))).rows.filter((r) => r.shop_id === 2).reduce((sum, r) => sum + r.remaining_grams, 0);
     expect(await stock(luis)).toBeLessThan(await stock(ana));
     // Her copy is the one open now: the stock kept beside her ledger is what its rows add up to.
     expect(await sql(two, "select * from private.stock_levels_check()")).toEqual([]);
 
     // A sale her tablet kept while it was offline still counts, and the customers come back with the till.
     const [product] = await read<{ id: string }[]>(ana.client(two).from("products").select("id").eq("is_active", true).limit(1));
-    await read(ana.client(two).rpc("record_sale", { p_shop_id: 3, p_payment_method: "cash", p_sale_id: crypto.randomUUID(), p_items: [{ product_id: product.id, grams_sold: 500, price_per_kg: 2 }] }));
+    await read(ana.client(two).rpc("record_sale", { p_shop_id: 2, p_payment_method: "cash", p_sale_id: crypto.randomUUID(), p_items: [{ product_id: product.id, grams_sold: 500, price_per_kg: 2 }] }));
     await switchTill(two, null);
     later(80);
-    expect((await tickets(ana, one, 0, 41))[3]).toBe(1);
-    expect((await tickets(ana, one, 41, 80))[3]).toBe((await tickets(luis, one, 41, 80))[3]);
+    expect((await tickets(ana, one, 0, 41))[2]).toBe(1);
+    expect((await tickets(ana, one, 41, 80))[2]).toBe((await tickets(luis, one, 41, 80))[2]);
   });
 });
 

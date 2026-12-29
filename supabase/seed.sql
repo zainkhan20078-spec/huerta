@@ -279,6 +279,30 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
+-- What Tienda 1 and 2 had before those tickets, written as a count of the evening before: no shop of the
+-- demo sells what it does not have. A schema that cannot hold a count yet (tests of an update) gets none.
+-- -----------------------------------------------------------------------------
+do $$
+declare
+  v_evening timestamptz := (((now() at time zone 'Europe/Madrid')::date - 8) + time '21:00') at time zone 'Europe/Madrid';
+begin
+  if not exists (select 1 from pg_enum where enumtypid = 'public.movement_type'::regtype and enumlabel = 'count') then
+    return;
+  end if;
+  if exists (select 1 from public.inventory_ledger where movement_type = 'count' and note = 'recuento inicial') then
+    return;
+  end if;
+  execute $sql$
+    insert into public.inventory_ledger (shop_id, product_id, grams_delta, movement_type, note, created_at)
+    select shop_id, product_id, ceil(-sum(grams_delta) / 1000.0) * 1000 + 3000, 'count', 'recuento inicial', $1
+      from public.inventory_ledger
+     where movement_type = 'sale' and shop_id <= 2
+     group by shop_id, product_id
+  $sql$ using v_evening;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
 -- Tienda 3 charges on its own scales: no tickets, and their total typed at closing on the last eight evenings. On one of
 -- them nobody did: the last opening day at least four days back. A holiday has none and misses none. The tests of an update load this file into a schema that cannot take a total yet: then there is none.
 -- -----------------------------------------------------------------------------

@@ -129,19 +129,28 @@ owner's last message. For production, submit the template for WhatsApp approval 
 
 | Job | UTC schedules | Madrid (winter CET / summer CEST) |
 |---|---|---|
-| nightly-report | `30 19 * * *`, `30 20 * * *` | 20:30 / **21:30** — **21:30** / 22:30 |
+| nightly-report | `30 19 * * *`, `30 20 * * *`, `30 21 * * *` | 20:30 / **21:30** / **22:30** — **21:30** / **22:30** / 23:30 |
 | morning-forecast | `30 2 * * *`, `30 3 * * *` | 03:30 / **04:30** — **04:30** / 05:30 |
 
-The handler proceeds only when the **Madrid local hour** is 21 (nightly) or 4 (morning); the other
-invocation answers `200 {"skipped":"OUTSIDE_WINDOW"}`. Then `try_start_cron_run(job, date)` claims
-the Madrid day: duplicate deliveries answer `{"skipped":"ALREADY_RAN"}`. Every claimed run ends with
+The morning handler proceeds only when the **Madrid local hour** is 4; the other invocation answers
+`200 {"skipped":"OUTSIDE_WINDOW"}`.
+
+The night's message goes **when the last shop has closed**, not before 21:30 and at the latest at 22:30;
+where no shop closes with the tablet, at 21:30. The 21:30 call answers `{"skipped":"WAITING"}` while a
+shop that is expected to close has not, and every closing that reaches the server after 21:30 sends it if
+it was the last. The 22:30 call sends what is still waiting. A shop that closes after the message gets one
+short message; after midnight the 04:30 message tells the rest.
+
+`try_start_cron_run(job, date)` claims the Madrid day: duplicate deliveries answer
+`{"skipped":"ALREADY_RAN"}`. Every claimed run ends with
 `finish_cron_run(job, date, 'ok' | 'error', details)` — check the `cron_runs` table.
 
 - Vercel sends `Authorization: Bearer $CRON_SECRET` automatically when `CRON_SECRET` is set.
 - **Hobby plan caveat:** each cron runs once a day and only with *hourly* precision (a `30 19` job
-  may fire anywhere between 19:00 and 19:59 UTC). The hour guard checks only the hour, so the
-  report still goes out once, but possibly up to ~30 min earlier/later than 21:30/04:30. Use Pro
-  (per-minute precision) or n8n (§5) if the exact minute matters.
+  may fire anywhere between 19:00 and 19:59 UTC). A night call that fires before 21:30 in Madrid does
+  nothing, and one that fires before 22:30 waits for shops that are still open: with Hobby a message can
+  then be left until a shop closes, or until the 04:30 message tells it. Use Pro (per-minute precision)
+  or n8n (§5) if the message must go out by 22:30.
 - A failed send (provider error) answers **502** `DELIVERY_FAILED` with
   `details: { job, date, channel, delivery_error }` and records `status='error'`. `try_start_cron_run`
   lets an `error` run be claimed again, so a manual call during the same Madrid hour retries it;
@@ -152,14 +161,14 @@ the Madrid day: duplicate deliveries answer `{"skipped":"ALREADY_RAN"}`. Every c
 
 ## 5. n8n alternative
 
-1. **Schedule Trigger** node: set the workflow time zone to `Europe/Madrid`; rules 21:30 daily and
-   04:30 daily (two triggers or two workflows).
+1. **Schedule Trigger** node: set the workflow time zone to `Europe/Madrid`; rules 21:30, **22:30** and
+   04:30 daily. The 22:30 rule is new with "Cerrar tienda": an existing workflow needs it added by hand.
 2. **HTTP Request** node: method `GET`, URL
    `https://YOUR-APP.vercel.app/api/cron/nightly-report` (or `/morning-forecast`);
    Authentication → *Generic credential* → **Header Auth**: name `Authorization`, value
    `Bearer <INTERNAL_API_SECRET>`.
-3. Scheduled in Madrid time, the hour guard passes and `cron_runs` de-duplicates n8n retries.
-   Add `?force=1` only for manual re-sends or schedules outside the 21:xx / 04:xx hour:
+3. Scheduled in Madrid time, the time window is met and `cron_runs` de-duplicates n8n retries.
+   Add `?force=1` only for manual re-sends or schedules outside 21:30 to 23:59 and the 04:xx hour:
    `force` skips the hour guard **and** the de-dup claim (and does not write `cron_runs`).
 4. Re-sending a transfer request from n8n: `POST /api/notifications/transfer-request` with the same
    Bearer header and JSON `{ "transfer_id": "<uuid>" }`. Responses: `200 {delivered, channel, error?}`
@@ -216,6 +225,10 @@ Ref. 1a2b3c4d
 [ ✅ Aprobar ] [ ❌ Rechazar ]
 ```
 A warning line is added when the source shop has less stock on record than requested.
+
+Since "Cerrar tienda" the night's message also tells, for each shop, whether it has closed
+("sin cerrar" if not), what its drawer says where it is counted, and which steps are missing; a shop
+without sales by product is named as such. No message of this app has yet been really sent.
 
 **Nightly report** (`report_sales_by_product_shop`, `daily_shop_sales`, `daily_spoilage`,
 `daily_price_mismatches`, and `v_shop_live_inventory` for the products sold that day only):

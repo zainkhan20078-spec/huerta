@@ -10,9 +10,12 @@ import { AFTERNOON, dayNumber, diceFor, OPENING, productDays, SLOTS, type DemoEv
  *
  * Trade follows the real calendar (closed days have nothing), 09:00-14:00 and 17:00-20:30:
  * Friday and Saturday +30 %, Monday and Tuesday -15 %, and more in the days before a fiesta. Each
- * open morning the shops restock; at midday and at closing there is waste, a sell-out or two, one
- * count below zero and a sale at an old price, so that there is something to look at when
- * closing the day. Weights are multiples of 5 g.
+ * open morning the shops restock; at midday and at closing there is waste, a sell-out or two and a
+ * sale at an old price, so that there is something to look at when closing the day. No shop's stock
+ * goes below zero. Weights are multiples of 5 g.
+ *
+ * Tienda 3 sells on its own scale: what its customers buy makes its takings and nothing else, no
+ * ticket and no ledger row (./evenings.ts types the total).
  *
  * The rows are what record_sale, create_manual_item + publish_invoice_lines, record_spoilage and
  * the transfer functions would have written (tests/public-demo/shop.test.ts checks it). What the
@@ -78,7 +81,7 @@ function idOf(kind: string, number: number): string {
 const euros = (cents: number): string => (cents / 100).toFixed(2);
 
 /** Milliseconds of a Madrid wall-clock minute of `day` (the shops are shut when clocks change). */
-function madridTime(day: string, minutes: number): number {
+export function madridTime(day: string, minutes: number): number {
   const noon = Date.parse(`${day}T12:00:00Z`);
   const offsetHours = madridParts(new Date(noon)).hour - 12;
   return Date.parse(`${day}T00:00:00Z`) + (minutes - offsetHours * 60) * 60_000;
@@ -93,11 +96,30 @@ export function currentTradingDay(events: readonly DemoEvent[], now: number): st
   return day;
 }
 
+/** The shop that sells on its own scale (supabase/demo/catalogue.sql). */
+export const SCALE_SHOP = 3;
+
+/** What a shop took on a day, in cents. */
+export interface DayTakings {
+  shop: number;
+  cents: number;
+  card: number;
+  bizum: number;
+}
+
 export interface TradeSlot {
   /** When it happens (epoch ms). */
   at: number;
   rows: TradeRows;
+  /** With the last slot of a day: what each shop took in the whole of it. */
+  closing?: { day: string; takings: DayTakings[] };
 }
+
+/** What Tienda 3 writes down as waste on every day of trade: by its name, when, how much and how it was measured. */
+const SCALE_SHOP_WASTE = [
+  { name: "Plátano de Canarias", minute: 13 * 60 + 56, grams: 3_000, note: "Peso escrito a mano" },
+  { name: "Lechuga", minute: 20 * 60 + 24, grams: 2_500, note: "Estimado en cajas" },
+] as const;
 
 type Line = { product: DemoProduct; slot: number; grams: number; cents: number };
 interface Ticket {
@@ -215,7 +237,15 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
     });
 
     const sold: Ticket[][] = SLOTS.map(() => []);
-    for (const shop of shops.keys()) for (const ticket of ticketsOf(day, shop, lives)) sold[ticket.slot].push(ticket);
+    const takings = shops.map(({ id }): DayTakings => ({ shop: id, cents: 0, card: 0, bizum: 0 }));
+    for (const shop of shops.keys()) {
+      for (const ticket of ticketsOf(day, shop, lives)) {
+        const cents = ticket.lines.reduce((sum, line) => sum + Math.floor((line.grams * line.cents + 500) / 1000), 0);
+        takings[shop].cents += cents;
+        if (ticket.payment !== "cash") takings[shop][ticket.payment === "card" ? "card" : "bizum"] += cents;
+        if (shops[shop].id !== SCALE_SHOP) sold[ticket.slot].push(ticket);
+      }
+    }
     const thrownAway = lives.flatMap(({ product, taken }) => taken.filter((t) => t.cents === null).map((t) => ({ ...t, product })));
     const midnight = madridTime(day, 0);
     for (const [slot, minute] of SLOTS.entries()) {
@@ -234,7 +264,13 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
         rows.sales.push([saleId, shops[shop].id, euros(totalCents), payment, now, now]);
       }
       for (const { shop, product, grams } of thrownAway.filter((t) => t.slot === slot)) move(shop, product, -grams, "spoilage", idOf("waste", next()), null, now);
-      yield { at, rows };
+      const scaleShop = shops.findIndex((s) => s.id === SCALE_SHOP);
+      for (const { name, grams, note } of SCALE_SHOP_WASTE.filter((w) => w.minute === minute)) {
+        // Only of what the shop had twice as much of that morning.
+        const life = lives.find((l) => l.product.name === name);
+        if (scaleShop >= 0 && life && life.opens[scaleShop] >= 2 * grams) move(scaleShop, life.product, -grams, "spoilage", idOf("waste", next()), note, now);
+      }
+      yield slot === SLOTS.length - 1 ? { at, rows, closing: { day, takings } } : { at, rows };
       rows = emptyRows();
     }
   }

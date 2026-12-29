@@ -10,6 +10,7 @@ import { handleRest, type RestRequest } from "../demo/postgrest";
 import { isOn, type FeatureOverride } from "../features/resolve";
 import { log } from "../log";
 import { addDays } from "../time";
+import { earlierDrawers, emptyEvenings, EVENING_COLUMNS, eveningDueAt, eveningRows, forgottenNight, type EveningRows, type EveningTable } from "./evenings";
 import { copyText, currentTradingDay, emptyRows, HISTORY_DAYS, invoiceNumberOn, TRADE_COLUMNS, tradeUpTo, type DemoShopData, type TradeSlot, type TradeTable } from "./trade";
 import { costOf, VISITOR_RPCS, VisitorCodec, type Change, type VisitorRpc } from "./visitor";
 
@@ -107,6 +108,10 @@ export class DemoShop {
   private breathedAt = 0;
   private keep = false;
   private nextTrade: IteratorResult<TradeSlot, void>;
+  /** Days of trade whose evening is not written yet: the app still calls them today. */
+  private readonly evenings: NonNullable<TradeSlot["closing"]>[] = [];
+  /** The night Tienda 3's total was not typed. */
+  private readonly forgotten: string;
   private lastVisitor: Visitor = { key: "", changes: [], cost: 0 };
   private readonly db: DemoDb;
 
@@ -122,6 +127,7 @@ export class DemoShop {
     private readonly now: () => number,
   ) {
     this.nextTrade = trade.next();
+    this.forgotten = forgottenNight(events, day);
     this.db = {
       dataDir: "",
       query: async <T>(sql: string, params: readonly unknown[] = []) => (await pg.query<T>(sql, [...params])).rows,
@@ -187,6 +193,7 @@ export class DemoShop {
     const sequences = (await pg.query<{ name: string }>("select schemaname || '.' || sequencename as name from pg_sequences where schemaname = 'public'")).rows.map((s) => s.name);
     const trade = tradeUpTo({ shops, products, events, suppliers }, day, history);
     const shop = new DemoShop(pg, day, events, trade, new VisitorCodec(secret, catalogue), sequences, now);
+    await shop.load(earlierDrawers(events, shops, day, addDays(day, -history)));
     await shop.catchUp();
     await pg.exec("analyze public.sales, public.sale_items, public.inventory_ledger, public.invoice_lines");
     return shop;
@@ -386,18 +393,39 @@ export class DemoShop {
   /** Loads the invented trade up to this minute. Does nothing until the next customers are due. */
   private async catchUp(): Promise<void> {
     const now = this.now();
-    if (this.nextTrade.done || this.nextTrade.value.at > now) return;
+    const eveningDue = () => this.evenings.length > 0 && eveningDueAt(this.evenings[0].day) <= now;
+    if ((this.nextTrade.done || this.nextTrade.value.at > now) && !eveningDue()) return;
     await this.unmount();
     const rows = emptyRows();
     for (; !this.nextTrade.done && this.nextTrade.value.at <= now; this.nextTrade = this.trade.next()) {
       for (const table of Object.keys(rows) as TradeTable[]) rows[table].push(...this.nextTrade.value.rows[table]);
+      if (this.nextTrade.value.closing) this.evenings.push(this.nextTrade.value.closing);
+    }
+    const evenings = emptyEvenings();
+    while (eveningDue()) {
+      const { day, takings } = this.evenings.shift()!;
+      const made = eveningRows(day, takings, this.forgotten);
+      for (const table of Object.keys(evenings) as EveningTable[]) evenings[table].push(...made[table]);
     }
     await this.pg.exec("begin; set local session_replication_role = replica");
     for (const [table, columns] of Object.entries(TRADE_COLUMNS) as [TradeTable, string][]) {
       if (rows[table].length > 0) await this.pg.query(`copy public.${table} (${columns}) from '/dev/blob'`, [], { blob: new Blob([copyText(rows[table])]) });
     }
+    await this.copyEvenings(evenings);
     // Without its trigger the ledger did not add up the stock of each product (public.stock_levels).
     await this.pg.exec("select private.rebuild_stock_levels(); commit");
+  }
+
+  private async load(evenings: EveningRows): Promise<void> {
+    await this.pg.exec("begin; set local session_replication_role = replica");
+    await this.copyEvenings(evenings);
+    await this.pg.exec("commit");
+  }
+
+  private async copyEvenings(rows: EveningRows): Promise<void> {
+    for (const [table, columns] of Object.entries(EVENING_COLUMNS) as [EveningTable, string][]) {
+      if (rows[table].length > 0) await this.pg.query(`copy public.${table} (${columns}) from '/dev/blob'`, [], { blob: new Blob([copyText(rows[table])]) });
+    }
   }
 
   private refuseOne(): void {
