@@ -1,0 +1,60 @@
+import { diceFor } from "./product-day";
+import { dayId } from "./scale-day";
+
+/**
+ * The public demo's drawer for one evening of one shop: the day in, rows out. Invented figures. A supplier is
+ * paid at 12:10; the count is at 21:00 and leaves 100,00 €. One shop a day, in turn, is short by 3 to 12 €,
+ * the others fit or are over by up to 3 €. Tienda 2 is not counted twice a month; Tienda 3 never misses.
+ *
+ * For the guide: "At closing the drawer is counted by notes and coins, or typed as one total. The till adds
+ * the card and Bizum figures and shows the sum: what there should be, what there is, and the difference. A
+ * figure nobody knows gives no verdict, never a zero. The manager reads one line per shop in Cierre and the
+ * month behind it. Money paid out during the day is noted under Dinero."
+ */
+
+export const CASH_COLUMNS = {
+  cash_movements: "id, shop_id, day, direction, reason, amount, occurred_at",
+  cash_counts: "id, shop_id, day, counted_at, made_at, received_at, opening_float, card_total, bizum_total, typed_takings, counted, float_left",
+} as const;
+
+export type CashDayRows = Record<keyof typeof CASH_COLUMNS, (string | number | null)[][]>;
+
+const FLOAT = 10_000;
+const SUPPLIER = 6_000;
+
+export interface CashDayFacts {
+  shop: number;
+  day: string;
+  /** Cents the shop took that day, and of them by card and by Bizum. */
+  takings: number;
+  card: number;
+  bizum: number;
+  /** The shop's tickets or total of that day are not loaded: the count carries the takings. */
+  typed?: boolean;
+  /** ISO times of the payment (12:10) and of the count (21:00). */
+  noon: string;
+  evening: string;
+}
+
+/** Whole days since 1 January 2026: whose turn it is to be short. */
+const dayNo = (day: string) => Math.round((Date.parse(day) - Date.parse("2026-01-01")) / 86_400_000);
+
+/** Two days of the month, the same all month. */
+function missed(shop: number, day: string): boolean {
+  if (shop !== 2) return false;
+  const dice = diceFor(`${day.slice(0, 7)} uncounted ${shop}`);
+  const first = 2 + dice(12);
+  return [first, first + 9].includes(Number(day.slice(8, 10)));
+}
+
+export function cashDay({ shop, day, takings, card, bizum, typed, noon, evening }: CashDayFacts): CashDayRows {
+  const paid = [dayId(`${day} supplier ${shop}`), shop, day, "out", "supplier", SUPPLIER / 100, noon];
+  if (missed(shop, day)) return { cash_movements: [paid], cash_counts: [] };
+  const dice = diceFor(`${day} drawer ${shop}`);
+  const off = dayNo(day) % 3 === shop - 1 ? -(300 + 5 * dice(181)) : 5 * dice(61);
+  const counted = Math.max(0, FLOAT + takings - card - bizum - SUPPLIER + off);
+  return {
+    cash_movements: [paid],
+    cash_counts: [[dayId(`${day} count ${shop}`), shop, day, evening, evening, evening, FLOAT / 100, card / 100, bizum / 100, typed ? takings / 100 : null, counted / 100, FLOAT / 100]],
+  };
+}

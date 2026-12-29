@@ -60,6 +60,22 @@ function finished(draft: ScaleDraft, { info, day }: StepContext): StepEntry[] {
   return [entryOf(payload, takingsOf(payload, known))];
 }
 
+/**
+ * Public demo: an invented slip in two lines, cash and card, that still holds the last day. So the visitor is
+ * asked whether it does, and sees the sum. Without an earlier total, an ordinary figure.
+ */
+function example({ info, day }: StepContext): ScaleDraft {
+  const facts = scaleFacts(withDay(info, day), day.day);
+  const scales = (facts.scales.length > 0 ? facts.scales : [1]).map((no) => {
+    const last = facts.previous[no];
+    if (!last || last.printed_total === null || last.takings === null) return { no, text: "282,25+310,15" };
+    const paper = Math.round(last.printed_total * 100) + Math.round(last.takings * 93);
+    const cash = Math.round(paper * 0.48);
+    return { no, text: `${padText(cash)}+${padText(paper - cash)}` };
+  });
+  return { scales, confirmed: false, ...(day.booking ? { replaces: day.booking.id } : {}), said: {} };
+}
+
 function ScaleSalesStep({ day, info, actor, draft, saveDraft, correcting, submit, onDone }: ClosingStepProps<ScaleDraft>) {
   const { shop, clock, outbox } = useTill();
   const [active, setActive] = useState<number | null>(null);
@@ -327,5 +343,6 @@ export const scaleSalesStep = closingStep<ScaleDraft>({
   },
   flush: (draft, when, context) => (when === "finishing" ? finished(draft, context) : []),
   pastNote: "Si hoy ya se ha vendido en la balanza, no lo pongas aquí: esta noche el total llevará los dos días.",
+  demoDraft: example,
   Screen: ScaleSalesStep,
 });

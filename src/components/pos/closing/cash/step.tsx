@@ -9,7 +9,7 @@ import { NumberPad } from "@/components/pos/pad/NumberPad";
 import { Button } from "@/components/ui/Button";
 import { useTransient } from "@/hooks/useTransient";
 import type { Sum } from "@/lib/admin/sum";
-import { beyondPoll, cashSum, commaGuess, countPieces, openingOf, PIECES, type CashSum, type Shown } from "@/lib/closing/cash";
+import { beyondPoll, cashSum, commaGuess, countPieces, openingOf, PIECES, standingMovements, type CashSum, type Shown } from "@/lib/closing/cash";
 import { causes, drawerSum, eurSigned, pieceName, reasonLabel, verdict, whyNot, withoutBizum } from "@/lib/closing/cash-words";
 import { closingDayAt, shortDay } from "@/lib/closing/closing-day";
 import { padText } from "@/lib/closing/scale-words";
@@ -20,7 +20,7 @@ import { formatEur, sumEur, toCents } from "@/lib/money";
 import { getBrowserSaleQueue } from "@/lib/offline/sale-queue";
 import { saleItemTotal } from "@/lib/pos/sale-items";
 import { useTill, type Till } from "../../till-context";
-import { closingStep, type ClosingStepProps, type StepEntry } from "../closing-step";
+import { closingStep, type ClosingStepProps, type StepContext, type StepEntry } from "../closing-step";
 import { ActColumn, AmountRow, RowGroup, StepFrame } from "../frame";
 import { MoneyDialog } from "./MoneyDialog";
 
@@ -437,6 +437,34 @@ function CashStep({ day, current, draft, saveDraft, correcting, submit, openStep
   );
 }
 
+/**
+ * Public demo: the card's total and notes and coins so that 7,40 € are missing. Invented figures. A payment
+ * noted then changes the sum before the visitor's eyes.
+ */
+function example({ day }: StepContext): Draft {
+  const takings = toCents(day.booking?.takings ?? day.tickets.total);
+  const card = Math.round(takings / 2);
+  const bizum = day.tickets.count > 0 ? toCents(day.tickets.bizum) : 2_400;
+  const opening = openingOf(day.float);
+  const moved = standingMovements(day.movements).reduce((sum, m) => sum + (m.direction === "in" ? 1 : -1) * toCents(m.amount), 0);
+  let left = Math.max(0, toCents(opening ?? 100) + takings - card - bizum + moved - 740);
+  const pieces: Record<string, string> = {};
+  for (const piece of PIECES.filter((p) => p <= 5_000)) {
+    const many = Math.floor(left / piece);
+    if (many > 0) pieces[piece] = String(many);
+    left -= many * piece;
+  }
+  return {
+    ...empty(),
+    byTotal: false,
+    pieces,
+    ...(opening === null ? { opening: "100" } : {}),
+    card: padText(card),
+    ...(day.tickets.count > 0 ? {} : { bizum: padText(bizum) }),
+    counted_at: new Date().toISOString(),
+  };
+}
+
 /** "Terminar" with a count whose result was seen: it is stored, with the change to leave as nobody's. */
 function finished(draft: Draft): StepEntry[] {
   return draft.seen ? [entryOf(draft.seen.payload, draft.seen.detail)] : [];
@@ -448,5 +476,6 @@ export const cashStep = closingStep<Draft>({
   unsaved: (draft) => (draft.seen ? "falta guardar el recuento" : "falta contar el dinero"),
   flush: (draft, when) => (when === "finishing" ? finished(draft) : []),
   pastNote: "Cuenta solo si hoy no se ha cobrado ni pagado nada.",
+  demoDraft: example,
   Screen: CashStep,
 });
