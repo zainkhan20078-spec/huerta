@@ -13,9 +13,9 @@ data, and a key on the PIN screen enters the PIN for you.
 [![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE.md)
 
 <p align="center">
-  <img src="docs/demo/huerta-demo.gif" width="900" alt="Walkthrough of the demo with English captions. At the Tienda 1 till oranges and apples are weighed and charged; the network drops in the middle of the next sale, the till charges it anyway and sends it when the network returns. Then Tienda 3 closes: the scale's total, the drawer, which lacks 7,40 euros, and Tienda cerrada. Then the owner's day with the sums and each shop, and the crates to buy for tomorrow, with the sum behind the figure for white grapes.">
+  <img src="docs/demo/huerta-demo.gif" width="900" alt="Walkthrough of the demo with English captions. At the Tienda 1 till oranges and apples are weighed and charged; the network drops in the middle of the next sale, the till charges it anyway and sends it when the network returns. Then Tienda 3 closes: a count of what is left, the scale's total, the drawer, which lacks 7,40 euros, and Tienda cerrada. Then the owner's day with the sums and each shop, the new prices to key into the scale of Tienda 3, and the crates to buy for tomorrow, with the sum behind the figure for white grapes.">
 </p>
-<p align="center"><sub>This is the demo: invented sales and a simulated scale. Huerta is not in use in the shops yet.<br>Also as a <a href="docs/demo/huerta-demo.mp4">video (48 s)</a>.</sub></p>
+<p align="center"><sub>This is the demo: invented sales and a simulated scale. Huerta is not in use in the shops yet.<br>Also as a <a href="docs/demo/huerta-demo.mp4">video (52 s)</a>.</sub></p>
 
 Huerta is built to run the counter, the stock and the buying for three fruit and vegetable shops
 (fruterías). A till on a tablet takes the weight from a scale and records each sale. Every delivery,
@@ -89,38 +89,63 @@ was recorded; nobody counts the shelves.
 
 ### Closing the shop
 
-*Cerrar tienda* is the evening on the shop's own tablet, in one list: what is thrown away, the total of a
-scale that sells on its own, and the money in the drawer, counted by notes and coins against what there
+*Cerrar tienda* is the evening on the shop's own tablet, in one list: what is thrown away, a count of a few
+products, the total of a scale that sells on its own, and the money in the drawer, counted by notes and coins against what there
 should be. Money taken out during the day, to pay a supplier for example, is noted under *Dinero*. The owner
 reads one row per shop in *Cierre*, with the month of each drawer behind it, and the night's message goes
 when the last shop has closed, at 22:30 at the latest. A figure nobody knows gives no verdict, never a zero.
 The [user guide](docs/GUIDE.md#cerrar-tienda-close-the-shop) goes through an evening.
 
 <p align="center">
-  <img src="docs/screenshots/11-closing-list.jpg" width="420" alt="Cerrar tienda on the tablet of Tienda 3: the waste of the day, then the scale's total and the drawer, still to do, and the green key that leads to the next step">
+  <img src="docs/screenshots/11-closing-list.jpg" width="420" alt="Cerrar tienda on the tablet of Tienda 3: the waste of the day, then the count, the scale's total and the drawer, still to do, and the green key that leads to the next step">
+  <img src="docs/screenshots/16-count.jpg" width="420" alt="Qué queda in Tienda 3: eight products, each with keys from Nada to two crates and Más, one tap each">
   <img src="docs/screenshots/12-scale-total.jpg" width="420" alt="After typing the scale's total the app asks whether it still holds yesterday's sales, and shows what today comes to with each answer">
-  <img src="docs/demo/cerrar-tienda.gif" width="260" align="top" alt="Cerrar tienda on a phone in Tienda 3: the list of the evening; the scale's total is typed and the app asks whether it still holds yesterday's sales; the drawer is counted and lacks 7,40 euros; the change is left for tomorrow and the screen says Tienda cerrada">
+  <img src="docs/demo/cerrar-tienda.gif" width="260" align="top" alt="Cerrar tienda on a phone in Tienda 3: the list of the evening; a few products are counted with one tap each; the scale's total is typed and the app asks whether it still holds yesterday's sales; the drawer is counted and lacks 7,40 euros; the change is left for tomorrow and the screen says Tienda cerrada">
   <img src="docs/screenshots/14-drawer.jpg" width="560" align="top" alt="Contar el dinero in Tienda 3: opening money, taken, card, Bizum and paid out give what there should be; against what was counted, 7,40 euros are missing">
 </p>
 
 **Not tried:** no paper of a real scale has been seen, so which number on it to type is not checked; no
-message was really sent; and counting the drawer is off until it is switched on. Ask the labour adviser
+message was really sent; counting the drawer is off until it is switched on, and no price has been keyed into a real scale from the list. Ask the labour adviser
 before counting it with staff.
+
+- **Count what is left.** *Qué queda* asks for a few products, one tap each in quarter crates. The count
+  becomes the stock, and *Cierre* shows the manager what differs from the record, to the gram, with a key
+  to take a wrong count back.
+
+### New prices for a scale that sells on its own
+
+<p align="center">
+  <img src="docs/screenshots/17-prices.jpg" width="420" alt="Precios nuevos para la balanza on the tablet of Tienda 3: four products with their scale code, the old price and the new one in large figures, and the key Ya están puestos">
+  <img src="docs/screenshots/18-price-lists.jpg" width="420" alt="The manager's list on Descarga y precios: Tienda 3 has not confirmed four prices, with a key to copy the list">
+</p>
+
+A price published in Huerta does not reach a scale that sells on its own. That shop's tablet lists what to
+key in, with a tick for each and *Ya están puestos* when all are in, and the manager sees which shop has not
+confirmed. Huerta changes no scale: *confirmed* means that somebody said so.
 
 ### Buying for tomorrow
 
 <p align="center">
-  <img src="docs/screenshots/06-buying.jpg" width="520" align="top" alt="Compra for Wednesday 30 December: 177 crates, the usual 158 and 19 more, with Nochevieja on Thursday and a closed New Year's Day; a note that Tienda 3 goes with its part of the usual order; the list by product and, beside it, the sum for white grapes, 13 crates">
-  <img src="docs/demo/buying.gif" width="260" align="top" alt="Steps on a phone through tomorrow's buying list of 170 crates: a tap on white grapes shows the sum behind their 13 crates, down to the rounding up to whole crates; then, at the market, products are ticked off and the count of crates bought goes up">
+  <img src="docs/screenshots/06-buying.jpg" width="520" align="top" alt="Compra for Wednesday 30 December: the crates to buy and their cost against a budget, a count of Tienda 2 that cannot be right with the key Anular, Nochevieja on Thursday and a closed New Year's Day, the list by product and, beside it, the figure for white grapes">
+  <img src="docs/demo/buying.gif" width="260" align="top" alt="Steps on a phone through tomorrow's buying list: the money against the budget; a tap on white grapes shows the sum behind their crates, down to the rounding up to whole crates; then, at the market, products are ticked off and the count of crates bought goes up">
 </p>
 
 *Compra para mañana* says how many crates of each product to order, and shows the sum behind each
 figure: what sold in the last seven days (days the shop was closed do not count against it), the
 day of the week (Fridays and Saturdays sell more, Mondays and Tuesdays less), the holidays and
 fiestas of Zaragoza and Aragón (white grapes count 3.5 times for New Year's Eve), ten per cent extra,
-less what is already in the shops, rounded up to whole crates. A shop whose till is off has no sales
-to count, so it gets its part of the usual order. The list can be printed or saved as CSV, and with
-a bot set up the same advice reaches the owner by message at 04:30, before the wholesale market. It
+less what is already in the shops, rounded up to whole crates.
+
+- **Your order.** Change a number and it stays yours, on screen, on paper and in the 04:30 message; the app
+  says when newer sales would give another. The order is added up in euros against your budget, at the
+  prices of the last purchases.
+- **At the market** the list on a phone is ticked off, also without signal.
+- **A shop without tickets** is worked out from two closing counts a week or more apart, else from its part
+  of the usual order, and the figure then says *Estimado*.
+- **It says what it cannot see:** a count that cannot be right, a product too new for its average, a fiesta
+  that the usual order does not count.
+
+With a bot set up the same advice reaches the owner by message at 04:30, before the wholesale market. It
 never places an order.
 
 ### Switches
@@ -130,7 +155,7 @@ never places an order.
 </p>
 
 *Funciones* switches features on and off, several of them shop by shop: the till itself, each way of
-paying, the scale, offers, closing the shop, the scale's total, counting the drawer, waste, the other shops' stock, transfers, the buying screen and advice,
+paying, the scale, offers, closing the shop, the count, the scale's total, the price list for a scale, counting the drawer, waste, the other shops' stock, transfers, the buying screen and advice, your written order and its budget,
 the day close, the nightly report, the messages, the invoice and crate scans, the last cost and
 left-over crates, changing one price, and keeping the price on sale. Switching off what
 a till uses asks first and says what will stop. Nothing is deleted, and switching it back on brings
@@ -153,8 +178,8 @@ a tablet is always accepted. The PIN, saving sales and the stock record cannot b
   into draft lines. *Escanear cajas*: it counts the crates in a photo, matches them to an invoice
   line and asks which shop they were unloaded at. Each draft shows the supplier's cost, the crates
   per shop, a *Revisar* flag when the AI's figures look wrong, a markup % (20 / 35 / 50 presets)
-  linked both ways to the price per kilo, and an *OFERTA* switch. *Publicar en las 3 tiendas* sends
-  prices and stock to every till; *Añadir a mano* covers produce without an invoice.
+  linked both ways to the price per kilo, and an *OFERTA* switch. *Publicar precios* (or *Publicar
+  en las 3 tiendas* where every till is on) sends prices and stock to every till; *Añadir a mano* covers produce without an invoice.
 - **IVA per product.** 4, 10 or 21 % with its recargo de equivalencia, in the cost, the margin and
   every report. A new product that is not fruit or vegetables has no price until the owner says its
   rate.
@@ -503,6 +528,8 @@ e2e badges at the top show the latest result.
 - **The drawer can still give a wrong difference** until these reconnect: a tablet used without a network
   after somebody answered that it was not used, a tablet that has delivered nothing for seven days, and a card
   payment taken on a tablet that is offline, after the count. **Count after the last customer.**
+- **Counts, price lists and written orders in a shop.** They have only run with invented figures: no price has
+  been keyed into a real scale from the list, and nobody has bought from the order at a market.
 - **Real keys for Gemini, Telegram and Twilio.** Never used. In the demos the invoice and crate
   scans return invented results, and no bot message has been sent.
 - **The shops' own installation.** Only the demo is on a server. The shops' system, with its database,
