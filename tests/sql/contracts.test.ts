@@ -189,7 +189,7 @@ it("a draft read the wrong way: one call, and the lines that changed", async () 
 
 it("the products of a scale: checked on the screen as in the database, and an old price is named in the day close", async () => {
   const day = addDays(today, -1);
-  const products = { articles: 2, grams: 10_000, amount: 17.1, no_product: 0.4, rows: [{ code: "12", product_id: tomato, grams: 10_000, amount: 14.1 }, { code: "57", units: 2, amount: 3 }] };
+  const products = { articles: 2, grams: 10_000, amount: 17.1, no_product: 0.4, rows: [{ code: "12", product_id: tomato, grams: 10_000, amount: 16.1 }, { code: "57", units: 2, amount: 1 }] };
   expect([productsProblem(products, 17.5), productsProblem(products, 592.4)]).toEqual([null, "amount"]);
   const payload = { day_from: day, scales: [{ scale_no: 1, printed_total: 17.5, was_reset: true, products }] };
   expect(knowsProducts(payload)).toBe(true);

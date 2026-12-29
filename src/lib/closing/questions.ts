@@ -222,9 +222,13 @@ export function productsProblem(products: ScaleProducts, printedTotal: number): 
 
 /**
  * Whether this entry makes its day known product by product (`has_products` of the booking): every scale that was used has its
- * products, and at most a tenth of its money was sold without one. Otherwise the rows are kept, and the day stays a total.
+ * products, and at most a tenth of its money has none: sold without an article, or on a code nobody knows. Otherwise the rows are kept, and the day stays a total.
  */
 export function knowsProducts(payload: ScaleSales): boolean {
   const used = payload.scales.filter(inUse);
-  return used.length > 0 && used.every((s) => s.products !== undefined && toCents(s.products.no_product ?? 0) * 10 <= toCents(s.printed_total));
+  return used.length > 0 && used.every(({ products, printed_total }) => {
+    if (products === undefined) return false;
+    const unknown = products.rows.reduce((sum, r) => (r.product_id === undefined ? sum + toCents(r.amount) : sum), toCents(products.no_product ?? 0));
+    return unknown * 10 <= toCents(printed_total);
+  });
 }

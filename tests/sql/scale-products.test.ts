@@ -117,6 +117,17 @@ describe("they are the takings of the scale, or nothing is stored (DB52)", () =>
     }
   });
 
+  it("a row nobody knows is money without a product: 95 of 100 € on an unknown code leave the day a total", async () => {
+    let standing: string | undefined;
+    for (const [unknown, bags, known] of [[10, 0, true], [10.01, 0, false], [6, 4, true], [6, 4.01, false], [95, 0, false]] as const) {
+      const products = paper([kg(tomato, 1_000, Math.round((100 - unknown - bags) * 100) / 100), kg(undefined, 1_000, unknown, { code: "57" })], bags ? { no_product: bags } : {});
+      const payload: Payload = { day_from: DAY, scales: [scale(100, { products })], ...(standing ? { replaces: standing } : {}) };
+      const { event_id, result } = await type(DAY, payload.scales, standing ? { replaces: standing } : {});
+      standing = event_id;
+      expect([unknown, bags, (result as { has_products: boolean }).has_products, knowsProducts(payload)]).toEqual([unknown, bags, known, known]);
+    }
+  });
+
   it("two scales: known only when both have theirs", async () => {
     const one = scale(20, { products: paper([kg(tomato, 10_000, 20)]) });
     const first = await type(DAY, [one, scale(12, { scale_no: 2 })]);
@@ -177,6 +188,24 @@ describe("putting right and taking back", () => {
     expect([await difference(), await stock(tomato)]).toEqual([-500, 20_000]);
     const close = await value<{ stock: { product_id: string; opening_grams: number; sold_grams: number; count_grams: number; closing_grams: number }[] }>(db, "public.day_close($1)", [DAY]);
     expect(close.stock.find((s) => s.product_id === tomato)).toMatchObject({ opening_grams: 36_000, sold_grams: 15_500, count_grams: -500, closing_grams: 20_000 });
+  });
+
+  it("an older evening put right does not touch what a code is today, unless no later one has it", async () => {
+    const answers = { skipped_day: "only_today", includes_previous: "only_today", much_higher: "yes", repeat: "yes_today" } as const;
+    const codes = () => rows(db, "select code, product_id from public.scale_codes order by code");
+    const old = await type(day(-7), [scale(32, { products: paper(TWO()) })], { answers });
+    const today = await type(DAY, [scale(20, { products: paper([kg(pear, 10_000, 20, { code: "12" })]) })], { answers });
+    // Of last week: 12 was tomato, 31 nothing of ours, 40 a pear.
+    const corrected = [kg(tomato, 10_000, 20, { code: "12" }), kg(undefined, 1_000, 2, { code: "31" }), kg(pear, 3_000, 10, { code: "40" })];
+    const again = await type(day(-7), [scale(32, { products: paper(corrected) })], { answers, replaces: old.event_id });
+    expect(await codes()).toEqual([{ code: "12", product_id: pear }, { code: "40", product_id: pear }]);
+    // Nor does it take 12 away; a later evening that no longer stands says nothing.
+    const unknown = () => [scale(32, { products: paper([kg(undefined, 10_000, 2, { code: "12" }), kg(pear, 9_000, 30)]) })];
+    const third = await type(day(-7), unknown(), { answers, replaces: again.event_id });
+    expect(await codes()).toContainEqual({ code: "12", product_id: pear });
+    await value(db, "public.void_scale_booking($1)", [today.event_id]);
+    await type(day(-7), unknown(), { answers, replaces: third.event_id });
+    expect(await codes()).toEqual([{ code: "40", product_id: pear }]);
   });
 
   it("staff do not throw the products away with another total; the owner may", async () => {
@@ -244,6 +273,25 @@ describe("list, cost and old prices (DB53)", () => {
     const old = (amount: number) => [[2.5, amount]];
     expect(seen).toEqual([[], [], [], [[14, -1.5, old(12.5)]], [[14, -0.2, old(13.8)]], [[15, 0.2, old(15)]]]);
     expect(await value(db, "(select array_agg(list_line_total::float8 order by b.made_at, b.id) from public.scale_report_rows w join public.scale_reports r on r.id = w.report_id join public.scale_bookings b on b.id = r.booking_id where b.replaced_at is null)")).toEqual([15]); // the nearest right amount
+  });
+
+  it("«Ofertas» counts as it was at each moment: an offer switched off this morning is an old price, and one switched on again ended nothing", async () => {
+    const offers = (enabled: boolean) => db.query("select public.set_feature_settings($1::jsonb, coalesce((select max(id) from public.feature_setting_changes), 0)::int, 'owner')", [JSON.stringify([{ key: "offers", shop_id: null, enabled }])]);
+    const ten = async (amount: number, replaces?: string) => (await type(DAY, [scale(amount, { products: paper([{ product_id: cola, units: 10, amount }]) })], replaces ? { replaces } : {})).event_id;
+    await clock(DAY, "07:00");
+    await offers(false);
+    await clock(DAY, "22:00");
+    const first = await ten(14);
+    expect(await differences()).toMatchObject([{ list_amount: 15, difference: -1, old_prices: [{ price: 1.5, offer_units: 2, offer_price: 2.8, amount: 14 }] }]);
+    // Switched on before the shop shut: 14.00 is right, and 16.00 has the time without the offer beside it.
+    await db.query("update public.feature_setting_changes set changed_at = $1 where key = 'offers'", [await madridInstant(db, day(-2), "07:00")]);
+    await clock(DAY, "12:00");
+    await offers(true);
+    await clock(DAY, "22:00");
+    const second = await ten(14, first);
+    expect(await differences()).toEqual([]);
+    await ten(16, second);
+    expect((await differences())[0].old_prices).toEqual([{ price: 1.5, offer_units: null, offer_price: null, amount: 15 }]);
   });
 
   it("the cost is that day's, or the first after it for goods sold before they had a price", async () => {

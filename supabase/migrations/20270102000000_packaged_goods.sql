@@ -61,7 +61,9 @@ as $$
   select private.shop_switch_on('packaged_goods', null, p_at, coalesce((select bool_or(private.till_on(s.id, p_at)) from public.shops s), false))
 $$;
 
--- Since when they have been on without a break; null = they are off, -infinity = for as long as anybody knows.
+-- When they began to be used, once and for all (DECISIONS 90 and 94): the first moment they were on with a packaged product to
+-- sell. Every till off for a minute, or the switch off for a month, begins nothing again. Null = they are off now.
+create index if not exists product_prices_unit_from_idx on public.product_prices (valid_from) where unit_price is not null;
 create or replace function private.packaged_goods_since()
 returns timestamptz
 language plpgsql
@@ -70,15 +72,20 @@ security definer
 set search_path = ''
 as $$
 declare
+  v_first constant timestamptz := (select x.valid_from from public.product_prices x where x.unit_price is not null order by x.valid_from limit 1);
   v_at timestamptz;
 begin
   if not private.packaged_goods_on(now()) then
     return null;
   end if;
   for v_at in
-    select distinct c.changed_at from public.feature_setting_changes c where c.key in ('packaged_goods', 'till') and c.changed_at <= now() order by 1 desc
+    select v_first where v_first is not null
+    union
+    select c.changed_at from public.feature_setting_changes c where c.key in ('packaged_goods', 'till') and c.changed_at > v_first and c.changed_at <= now()
+    order by 1
   loop
-    if not private.packaged_goods_on(v_at - interval '1 microsecond') then
+    -- As it was once everything of that moment was done.
+    if private.packaged_goods_on(v_at) then
       return v_at;
     end if;
   end loop;
@@ -720,6 +727,59 @@ end;
 $$;
 
 
+-- As in 20261229000400, but a price changed on its own ends such an offer, instead of refusing or leaving it.
+create or replace function public.set_product_price(p_product_id uuid, p_price jsonb)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_product public.products;
+  v_kg numeric;
+  v_unit numeric;
+  v_promo boolean := null;
+begin
+  perform private.jsonb_require_object(p_price, 'p_price');
+  select p.* into v_product from public.products p where p.id = p_product_id for no key update;
+  if not found or not v_product.is_active then
+    raise exception 'UNKNOWN_PRODUCT' using detail = 'El producto no está publicado', errcode = 'P0001';
+  end if;
+  v_kg := private.jsonb_num(p_price -> 'price_per_kg', 'price_per_kg', 0.01, 999.99, 2, false);
+  v_unit := private.jsonb_num(p_price -> 'unit_price', 'unit_price', 0.01, 999.99, 2, false);
+  if p_price ? 'is_promo' then
+    v_promo := private.jsonb_bool(p_price -> 'is_promo', 'is_promo');
+  end if;
+  if (v_kg is not null and v_product.sold_by <> 'weight') or (v_unit is not null and v_product.sold_by <> 'unit')
+     or (p_price ? 'offer' and v_product.sold_by <> 'unit')
+     or (v_kg is null and v_unit is null and v_promo is null and not p_price ? 'offer') then
+    perform private.invalid_payload('El precio no corresponde a cómo se vende el producto');
+  end if;
+  if p_price ? 'offer' then
+    v_product.offer_units := private.jsonb_int(p_price #> '{offer,units}', 'offer.units', 2, 100, jsonb_typeof(p_price -> 'offer') = 'object');
+    v_product.offer_price := private.jsonb_num(p_price #> '{offer,price}', 'offer.price', 0.01, 99999.99, 2, jsonb_typeof(p_price -> 'offer') = 'object');
+  end if;
+  v_product.unit_price := coalesce(v_unit, v_product.unit_price);
+  -- As when a price is published: an offer he is not typing now ends if it saves nothing at the new price.
+  if v_unit is not null and not p_price ? 'offer' and not private.offer_saves(v_unit, v_product.offer_units, v_product.offer_price) then
+    v_product.offer_units := null;
+    v_product.offer_price := null;
+  end if;
+  if v_product.offer_price > v_product.offer_units * v_product.unit_price then
+    raise exception 'OFFER_DEARER' using detail = 'La oferta sale más cara que las unidades sueltas', errcode = 'P0001';
+  end if;
+  perform set_config('huerta.price_source', case when v_kg is null and v_unit is null then 'offer' else 'direct' end, true);
+  update public.products
+     set current_retail_price_per_kg = coalesce(v_kg, current_retail_price_per_kg),
+         unit_price = v_product.unit_price, offer_units = v_product.offer_units, offer_price = v_product.offer_price,
+         is_promo = coalesce(v_promo, is_promo)
+   where id = p_product_id;
+  perform set_config('huerta.price_source', '', true);
+  return (select to_jsonb(x) - 'id' from public.product_prices x where x.product_id = p_product_id order by x.id desc limit 1);
+end;
+$$;
+
 -- 5. The minimum, and a line read the wrong way ------------------------------------------------------------------------------------
 create or replace function public.set_min_units(p_product_id uuid, p_min_units integer)
 returns void
@@ -884,68 +944,36 @@ comment on function public.set_draft_sold_by(uuid, text, integer, bigint, public
 
 
 -- 6. Lists that leave packaged goods out while they are not used -----------------------------------------------------------------
--- As in 20261231000000, but whether packaged goods are used is private.packaged_goods_since()'s.
-create or replace function private.scale_prices(p_shop_id smallint)
-returns table (product_id uuid, name text, code text, price_per_kg numeric, unit_price numeric, offer_units smallint, offer_price numeric,
-               old_price_per_kg numeric, old_unit_price numeric, old_offer_units smallint, old_offer_price numeric,
-               changed_at timestamptz, since timestamptz, unchecked boolean)
+-- As in 20261231000000, but for packaged goods: their default hangs on the tills, and private.scale_prices asks here since when
+-- they are used. Whatever version of that function is current gets the answer; p_default counts for nothing then.
+create or replace function private.switch_times(p_key text, p_default boolean)
+returns table (from_at timestamptz, until_at timestamptz, is_on boolean)
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  with offers as materialized (select t.* from private.switch_times('offers', true) t),
-  now_on as materialized (
-    select (select o.is_on from offers o where o.until_at = 'infinity') as offers,
-           t.since is not null as goods, t.since as goods_from
-      from (select private.packaged_goods_since() as since) t
+  with standard as (
+    select coalesce((select f.enabled from public.feature_settings f where f.key = p_key and f.shop_id is null and f.baseline), p_default) as enabled
   ),
-  start as materialized (
-    select private.previous_business_day(p_shop_id, private.madrid_day(private.scale_list_from(p_shop_id)))::timestamp at time zone 'Europe/Madrid' as at
+  c as (
+    select x.changed_at, x.id, x.old_enabled, x.new_enabled from public.feature_setting_changes x where x.key = p_key and x.shop_id is null
   ),
-  p as (
-    select q.id, q.name, q.sold_by = 'unit' as by_unit, w.goods_from, nullif(q.current_retail_price_per_kg, 0) as kg, q.unit_price as unit,
-           case when w.offers then q.offer_units end as offer_n, case when w.offers then q.offer_price end as offer_eur
-      from public.products q cross join now_on w
-     where q.is_active and coalesce(q.unit_price, nullif(q.current_retail_price_per_kg, 0)) is not null and (q.sold_by = 'weight' or w.goods)
+  states as (
+    (select '-infinity'::timestamptz as at, 0::bigint as id, c.old_enabled as enabled from c order by c.changed_at, c.id limit 1)
+    union all
+    select c.changed_at, c.id, c.new_enabled from c
+    union all
+    select '-infinity', 0, (select f.enabled from public.feature_settings f where f.key = p_key and f.shop_id is null and not f.baseline)
+     where not exists (select 1 from c)
   )
-  select p.id, p.name,
-         (select c.code from public.scale_codes c where c.shop_id = p_shop_id and c.product_id = p.id order by length(c.code), c.code limit 1),
-         p.kg, p.unit, p.offer_n, p.offer_eur, s.price_per_kg, s.unit_price, s.offer_units, s.offer_price,
-         h.changed_at,
-         case when s.event_id is not null then
-                -- What differs now is always listed.
-                coalesce(h.first_other, case when (p.kg, p.unit, p.offer_n, p.offer_eur) is distinct from (s.price_per_kg, s.unit_price, s.offer_units, s.offer_price)
-                                             then coalesce(h.changed_at, now()) end)
-              when p.by_unit then greatest(h.last_other_until, h.changed_at, p.goods_from, start.at)
-              -- The price of now began when the last other one ended; or it is the only one, and new since then.
-              when h.last_other_until is not null then h.last_other_until
-              when not h.had_before then h.first_at end,
-         s.event_id is null and not p.by_unit and h.last_other_until is null and h.had_before
-    from p
-   cross join start
-    left join lateral (
-      select x.* from public.scale_prices_set x where x.shop_id = p_shop_id and x.product_id = p.id order by x.set_at desc, x.seq desc limit 1) s on true
-   cross join lateral (select coalesce(s.set_at, start.at) as at) anchor
-    left join lateral (
-      select x.valid_from, x.id from public.product_prices x where x.product_id = p.id and x.valid_from <= anchor.at order by x.id desc limit 1) b on true
-   cross join lateral (
-      -- Every price from the one in force at that moment on, cut where the offers were switched.
-      select max(v.valid_from) as changed_at,
-             min(v.from_at) as first_at,
-             b.id is not null as had_before,
-             min(v.from_at) filter (where (v.kg, v.unit, v.offer_n, v.offer_eur) is distinct from (s.price_per_kg, s.unit_price, s.offer_units, s.offer_price)) as first_other,
-             max(v.until_at) filter (where (v.kg, v.unit, v.offer_n, v.offer_eur) is distinct from (p.kg, p.unit, p.offer_n, p.offer_eur)) as last_other_until
-        from (select r.valid_from, greatest(r.valid_from, o.from_at) as from_at, least(r.until_at, o.until_at) as until_at,
-                     r.price_per_kg as kg, r.unit_price as unit, case when o.is_on then r.offer_units end as offer_n, case when o.is_on then r.offer_price end as offer_eur
-                from (select y.id, y.starts as valid_from, y.price_per_kg, y.unit_price, y.offer_units, y.offer_price,
-                             lead(y.starts, 1, 'infinity') over (order by y.id) as until_at
-                        -- One written after another cannot begin before it.
-                        from (select x.*, max(x.valid_from) over (order by x.id) as starts
-                                from public.product_prices x where x.product_id = p.id and (b.id is null or x.id >= b.id)) y) r
-                join offers o on o.from_at < r.until_at and o.until_at > r.valid_from
-               -- Nothing that was over before the confirmation, and nothing that never stood.
-               where least(r.until_at, o.until_at) > anchor.at and least(r.until_at, o.until_at) > greatest(r.valid_from, o.from_at)) v) h
+  select s.at, lead(s.at, 1, 'infinity') over (order by s.at, s.id), coalesce(s.enabled, d.enabled) from states s, standard d
+   where p_key <> 'packaged_goods'
+  union all
+  -- Off before they began, and as they are now since then: a break in between is no new beginning.
+  select '-infinity'::timestamptz, coalesce(g.since, 'infinity'), false from (select private.packaged_goods_since() as since) g where p_key = 'packaged_goods' and g.since is distinct from '-infinity'
+  union all
+  select g.since, 'infinity'::timestamptz, true from (select private.packaged_goods_since() as since) g where p_key = 'packaged_goods' and g.since is not null
 $$;
 
 -- As in 20261230200000, without packaged goods while they are not used.
