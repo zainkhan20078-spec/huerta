@@ -21,6 +21,8 @@ export const ScaleDraftSchema = z.object({
   scales: z.array(z.object({ no: z.number(), text: z.string(), unused: z.boolean().optional(), gone: z.boolean().optional() })),
   /** "Apuntar" was tapped: now the questions come. Any change of a figure starts again (edited). */
   confirmed: z.boolean(),
+  /** The question on screen, for the list of steps: "cleared" = only "¿está borrado?" is left. */
+  open: z.string().optional(),
   /** "Cambiar": the booking this one takes the place of. */
   replaces: z.string().optional(),
   said: z.object({
@@ -46,7 +48,7 @@ type DraftScale = ScaleDraft["scales"][number];
 export const emptyDraft = (scales: number[]): ScaleDraft => ({ scales: scales.map((no) => ({ no, text: "" })), confirmed: false, said: {} });
 
 /** A figure was typed or a row changed: what was said about the old one goes. */
-export const edited = (draft: ScaleDraft, scales: DraftScale[]): ScaleDraft => ({ ...draft, scales, confirmed: false, said: {} });
+export const edited = (draft: ScaleDraft, scales: DraftScale[]): ScaleDraft => ({ ...draft, scales, confirmed: false, open: undefined, said: {} });
 
 /**
  * Whole cents of a figure as the pad keeps it ("282,25+310,15") or as it is shown ("1.204,80"); null where

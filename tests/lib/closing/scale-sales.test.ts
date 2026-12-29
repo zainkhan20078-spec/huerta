@@ -148,7 +148,7 @@ describe("the number", () => {
 
 describe("without a network", () => {
   it("knows on Monday what was typed on Saturday and is still here", () => {
-    const own = { event_id: "x", shop_id: 3, day: back(2), occurred_at: "2026-12-26T20:00:00Z", kind: "scale_sales" as const, payload: { day_from: back(2), scales: [{ scale_no: 1, printed_total: 612.4, was_reset: false }] } };
+    const own = { event_id: "x", shop_id: 3 as const, day: back(2), occurred_at: "2026-12-26T20:00:00Z", kind: "scale_sales" as const, payload: { day_from: back(2), scales: [{ scale_no: 1, printed_total: 612.4, was_reset: false }] } };
     const info = withOwnTotals(scaleInfo([{ day: back(4), scales: [{ total: 540 }] }]), [own]);
     expect(info.scale_totals[0]).toMatchObject({ day: back(2), printed_total: 612.4, was_reset: false, takings: 612.4 });
     expect(asks(typed("1204,80"), info).id).toBe("not_reset");

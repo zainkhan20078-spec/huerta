@@ -93,3 +93,28 @@ export function drawerSum(s: Pick<CashSum, "opening_float" | "takings" | "card_t
     result: { label: "Debería haber", value: eurSigned(toCents(expected)).replace(/\s€$/, ""), unit: "€" },
   };
 }
+
+/** "Dinero": the six reasons, what goes out first. `line`: under the keys, what belongs there. */
+export const REASONS = [
+  { direction: "out", reason: "supplier", label: "Proveedor", line: "Se paga a un proveedor con dinero de la tienda." },
+  { direction: "out", reason: "expense", label: "Gasto o devolución", line: "Bolsas, limpieza, o dinero que se devuelve a un cliente." },
+  { direction: "out", reason: "withdrawal", label: "Para el encargado", line: "Lo que se lleva durante el día." },
+  { direction: "out", reason: "other", label: "Otro", line: "Cualquier otro dinero que sale." },
+  { direction: "in", reason: "change_added", label: "Cambio", line: "Monedas o billetes que se añaden." },
+  { direction: "in", reason: "other", label: "Otro", line: "Cualquier otro dinero que entra." },
+] as const;
+
+export function reasonLabel(direction: "in" | "out", reason: string): string {
+  return REASONS.find((r) => r.direction === direction && r.reason === reason)?.label ?? "Otro";
+}
+
+/** "500 €", "0,50 €" */
+export const pieceName = (piece: number) => (piece >= 100 ? `${piece / 100} €` : `0,${String(piece).padStart(2, "0")} €`);
+
+/** Under the result: what else it can be, only for the side it can explain. */
+export function causes(status: "short" | "over", { scale, till }: { scale: boolean; till: boolean }): string {
+  if (status === "short") {
+    return `También puede ser un ticket sin cobrar, el datáfono cerrado a otra hora, un cambio de más o de menos${scale ? ", o que el total de la balanza lleve también otro día" : ""}.`;
+  }
+  return `También puede ser el datáfono cerrado a otra hora, un cambio de más o de menos, o ${till ? "algo cobrado solo en la balanza" : "algo sin marcar en la balanza"}.`;
+}
