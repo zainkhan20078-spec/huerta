@@ -47,7 +47,7 @@ async function restoreDefaults(owner: Page): Promise<void> {
 
 /** The poll that tells the open till its till is switched off. */
 async function toldTillIsOff(response: Response): Promise<boolean> {
-  if (!response.url().endsWith("/api/pos/inventory")) return false;
+  if (new URL(response.url()).pathname !== "/api/pos/inventory") return false;
   const { features = [] } = (await response.json()) as { features?: Array<{ key: string; shop_id: number | null; enabled: boolean }> };
   return features.some((f) => f.key === "till" && f.shop_id === 1 && !f.enabled);
 }
