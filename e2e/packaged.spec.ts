@@ -92,9 +92,18 @@ test("they are binned by the unit and counted in cases and loose units", async (
   await pad.getByRole("button", { name: "Siguiente" }).click();
   await pad.getByRole("button", { name: "5", exact: true }).click();
   await expect(till.getByRole("listitem", { name: PRODUCT })).toContainText("17 uds");
+  // The green key hears nothing for a moment after it appears.
+  await till.waitForTimeout(500);
   await till.getByRole("button", { name: "Listo" }).click();
-  // More than a case over what there was: asked about, or stored at once.
+  // Far from the record it is asked about first; otherwise it is stored at once and the count closes.
   const sure = till.getByRole("button", { name: "Sí, es así" });
-  if (await sure.isVisible()) await sure.click();
+  const back = till.getByRole("button", { name: "Contar envasados" });
+  await expect(sure.or(back)).toBeVisible();
+  if (await sure.isVisible()) {
+    await sure.click();
+    await till.waitForTimeout(500);
+    await till.getByRole("button", { name: "Listo" }).click();
+  }
+  await expect(back).toBeVisible();
   await expect.poll(() => serverUnits(till), { timeout: TILL_SYNC_TIMEOUT }).toBe(17);
 });
