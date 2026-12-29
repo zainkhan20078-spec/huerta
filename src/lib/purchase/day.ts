@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addDays, madridParts } from "@/lib/time";
+import { addDays, madridParts, weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
 import { EXTRA_DAYS } from "./types";
 
 /** ?dia= of /admin/compra: the day to buy for, from today to the end of the forecast's window. */
@@ -46,6 +46,12 @@ export function orderingDay(now: Date, { writtenToday, opens }: { writtenToday: 
     if (opens(addDays(date, ahead))) return addDays(date, ahead);
   }
   return date;
+}
+
+/** Said where the list opens past tomorrow, which it only does when no shop opens in between; null otherwise. */
+export function skippedToSentence(day: string, today: string): string | null {
+  if (day <= addDays(today, 1)) return null;
+  return `Mañana no abre ninguna tienda: esta compra es para el ${WEEKDAY_NAMES_ES[weekdayOf(day)]} ${Number(day.slice(8, 10))}.`;
 }
 
 /** The address of a day's list: the plain one for the default day. */

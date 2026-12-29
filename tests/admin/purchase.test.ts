@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { purchaseCsv } from "@/lib/purchase/csv";
-import { parsePurchaseDay, purchaseDays } from "@/lib/purchase/day";
+import { parsePurchaseDay, purchaseDays, skippedToSentence } from "@/lib/purchase/day";
 import { reasonText, relativeDay } from "@/lib/purchase/reasons";
 import { outOfStockDays, type StockHistory } from "@/lib/purchase/stock-outs";
 import type { PurchaseRow } from "@/lib/purchase/types";
@@ -76,6 +76,15 @@ describe("?dia= of the buying screen", () => {
     for (const bad of ["2027-01-03", "2026-12-27", "mañana"]) {
       expect(parsePurchaseDay(bad, "2026-12-28")).toEqual({ day: "2026-12-29", problem: expect.any(String) });
     }
+  });
+});
+
+/** LMO.md: the day Compra opens on passes over the days on which no shop opens, and says so. */
+describe("a list that opens past tomorrow", () => {
+  it("says that no shop opens tomorrow, and which day it is for", () => {
+    expect(skippedToSentence("2027-01-02", "2026-12-31")).toBe("Mañana no abre ninguna tienda: esta compra es para el sábado 2.");
+    expect(skippedToSentence("2026-12-29", "2026-12-28")).toBeNull();
+    expect(skippedToSentence("2026-12-28", "2026-12-28")).toBeNull();
   });
 });
 

@@ -689,7 +689,8 @@ message. **Anular** takes it back and the order is worked out again.
 **Special cases**
 
 - **Which day opens.** Before 09:00, today. From 09:00 to 12:00 today only if you wrote an order for it.
-  After that, the next day on which a shop opens.
+  After that, the next day on which a shop opens; if that is not tomorrow it says **Mañana no abre ninguna
+  tienda: esta compra es para el sábado 2** (no shop opens tomorrow, this order is for Saturday the 2nd).
 - **No Wi-Fi at the market.** With the list open, ticking and the sums go on working, and a number you change
   is kept on the phone and sent when the signal returns. Do not close the page: it cannot be opened again
   without a network.

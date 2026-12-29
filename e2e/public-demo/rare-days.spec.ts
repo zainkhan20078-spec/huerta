@@ -16,12 +16,11 @@ async function openAsOwner(page: Page, screen: string): Promise<void> {
 test.describe("on 31 December, with the shops closed the next day", () => {
   test.use({ moment: "2026-12-31T18:00:00+01:00" });
 
-  test("Compra says why there is nothing to buy, and leads to the next list", async ({ page }) => {
+  test("Compra opens on the next day a shop opens, and says why", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("link", { name: /^Compra para mañana/ }).click();
     await enterPin(page, "1234");
-    await expect(page.getByText("Mañana no hay compra: las tiendas cierran por Año Nuevo.")).toBeVisible();
-    await page.getByRole("link", { name: "Ver la compra del sábado 2" }).click();
+    await expect(page.getByText("Mañana no abre ninguna tienda: esta compra es para el sábado 2.").first()).toBeVisible();
     await expect(page.getByRole("table", { name: "Cajas que comprar de cada producto" })).toBeVisible();
   });
 });
@@ -42,6 +41,6 @@ test.describe("on a Monday, three days before a holiday", () => {
     await page.getByRole("button", { name: "Guardar días de cierre" }).click();
     await expect(page.getByText("Guardado.")).toBeVisible();
     await page.getByRole("link", { name: "Compra", exact: true }).click();
-    await expect(page.getByText("Mañana no hay compra: las tiendas cierran por descanso semanal.")).toBeVisible();
+    await expect(page.getByText("Mañana no abre ninguna tienda: esta compra es para el miércoles 30.").first()).toBeVisible();
   });
 });

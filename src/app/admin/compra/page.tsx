@@ -9,7 +9,7 @@ import { pageFeatureOverrides } from "@/lib/features/server";
 import { isPublicDemo } from "@/lib/public-demo/config";
 import { loadOrdering } from "@/lib/purchase/data";
 import { chooseDay } from "@/lib/purchase/day-data";
-import { parsePurchaseDay, PURCHASE_PATH } from "@/lib/purchase/day";
+import { parsePurchaseDay, PURCHASE_PATH, skippedToSentence } from "@/lib/purchase/day";
 import { purchaseTitle } from "@/lib/purchase/words";
 import { getServiceClient } from "@/lib/supabase/server";
 import { madridToday } from "@/lib/time";
@@ -44,5 +44,7 @@ export default async function PurchasePage({ searchParams }: { searchParams: Sea
   const [{ view, data, switches }, overrides] = await Promise.all([loadOrdering(getServiceClient(), day, now, flags), flags]);
 
   if (view.closed !== null) return <ClosedPurchase view={view} problem={problem} />;
-  return <PurchaseWorkspace key={day} view={view} data={data} switches={switches} problem={problem} demo={isPublicDemo()} dayClose={isOn(overrides, "day_close") ? DAY_CLOSE_PATH : null} />;
+  // Not where he chose the day himself.
+  const skipped = dia === undefined && switches.writing ? skippedToSentence(day, madridToday(now)) : null;
+  return <PurchaseWorkspace key={day} skipped={skipped} view={view} data={data} switches={switches} problem={problem} demo={isPublicDemo()} dayClose={isOn(overrides, "day_close") ? DAY_CLOSE_PATH : null} />;
 }

@@ -50,6 +50,7 @@ export function PurchaseWorkspace({
   problem,
   demo,
   dayClose = null,
+  skipped = null,
 }: {
   view: PurchaseView;
   data?: OrderData | null;
@@ -57,6 +58,8 @@ export function PurchaseWorkspace({
   problem: string | null;
   demo: boolean;
   dayClose?: string | null;
+  /** Why the list is not for tomorrow (skippedToSentence). */
+  skipped?: string | null;
 }) {
   const ordered = useOrder(calculation, data, switches);
   // The calculation with his order over it; with both switches off, the calculation itself.
@@ -130,6 +133,7 @@ export function PurchaseWorkspace({
           lead={
             <p className="num text-ink-muted">
               <span className="block">{keepTogether(`${dateLine(view.day)}. ${basisSentence(view)}`)}</span>
+              {skipped !== null && <span className="block font-semibold text-ink">{keepTogether(skipped)}</span>}
               {!order && status !== null && <span className="block">{keepTogether(status)}</span>}
               {/* One line, there from the start: the first tap must not move the keys under the finger. */}
               {order && (
@@ -231,6 +235,7 @@ export function PurchaseWorkspace({
         }
         notices={
           <>
+            {skipped !== null && <p className="font-semibold">{skipped}</p>}
             {whose !== null && <p className="font-semibold">{whose}</p>}
             {changed !== null && <p className="w-fit rounded-tag bg-warn-soft px-2 font-semibold text-warn-ink">{changed}</p>}
             {!figures && <p>{NOTHING_YET}</p>}
