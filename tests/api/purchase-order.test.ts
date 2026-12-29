@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PurchaseOrderChangesSchema, PurchaseOrderSchema, type PurchaseOrder } from "@/lib/buying";
 import { orderDay, PURCHASE_ORDER_COLUMNS } from "@/lib/public-demo/order-day";
-import { byOurClock, OrderRequestSchema, type OrderRequest } from "@/lib/purchase/order-api";
+import { OrderRequestSchema, serverOffset, type OrderRequest } from "@/lib/purchase/order-api";
 import { keepLines } from "@/lib/purchase/order";
 import { addBudget, addLines, EMPTY, overlay, pendingCount, queuedDays, readQueue, requestOf, settled, writeQueue, type Queue } from "@/lib/purchase/save-queue";
 import { createProduct, createTestDb, madridInstant, setNow, value } from "../sql/helpers";
@@ -20,21 +20,30 @@ const DAY = "2026-12-29";
 /** What the route does, at our time `now`. */
 async function arrive(request: OrderRequest, now: number): Promise<PurchaseOrder> {
   await setNow(db, new Date(now).toISOString());
-  const changes = PurchaseOrderChangesSchema.parse(byOurClock(OrderRequestSchema.parse(request), new Date(now)));
+  const { day, ...rest } = OrderRequestSchema.parse(request);
+  const changes = PurchaseOrderChangesSchema.parse(rest);
+  expect(day).toBe(DAY);
   return PurchaseOrderSchema.parse(await value(db, "public.save_purchase_order($1, $2::jsonb)", [DAY, JSON.stringify(changes)]));
 }
 const reset = () => db.exec("delete from public.purchase_order_lines; delete from public.purchase_orders");
 const stored = (order: PurchaseOrder, id: string) => order.lines.find((l) => l.product_id === id)?.crates ?? null;
 
-/** A device whose clock is `skew` ms wrong, which has one request on its way at most. */
+/** A device whose clock is `skew` ms wrong. It puts it right with what our server last told it, `slow` ms each way at worst. */
 class Device {
   queue: Queue = EMPTY;
-  constructor(readonly skew: number) {}
-  clock(now: number) {
-    return new Date(now + this.skew).toISOString();
+  offset: number;
+  constructor(
+    public skew: number,
+    slow = 0,
+  ) {
+    this.offset = serverOffset(new Date(slow).toISOString(), skew, skew + slow);
+  }
+  /** What it stamps at our time `now`. */
+  stamp(now: number) {
+    return new Date(now + this.skew + this.offset).toISOString();
   }
   write(product: string, crates: number | null, now: number) {
-    this.queue = addLines(this.queue, [{ product_id: product, crates, calculated: 4, written_at: this.clock(now) }]);
+    this.queue = addLines(this.queue, [{ product_id: product, crates, calculated: 4, written_at: this.stamp(now) }]);
   }
 }
 
@@ -50,16 +59,16 @@ describe("O1c", () => {
     const laptop = new Device(0);
     phone.write(id, 7, await at("21:20"));
     laptop.write(id, 4, await at("21:25"));
-    await arrive(requestOf(laptop.queue, DAY, laptop.clock(await at("21:25"))), await at("21:25"));
+    await arrive(requestOf(laptop.queue, DAY), await at("21:25"));
     laptop.queue = EMPTY;
     laptop.write(id, null, await at("21:30"));
-    await arrive(requestOf(laptop.queue, DAY, laptop.clock(await at("21:30"))), await at("21:30"));
-    const after = await arrive(requestOf(phone.queue, DAY, phone.clock(await at("05:00", DAY))), await at("05:00", DAY));
+    await arrive(requestOf(laptop.queue, DAY), await at("21:30"));
+    const after = await arrive(requestOf(phone.queue, DAY), await at("05:00", DAY));
     expect(stored(after, id)).toBeNull();
     // And written at 21:40 it stands.
     phone.queue = EMPTY;
     phone.write(id, 7, await at("21:40"));
-    expect(stored(await arrive(requestOf(phone.queue, DAY, phone.clock(await at("05:01", DAY))), await at("05:01", DAY)), id)).toBe(7);
+    expect(stored(await arrive(requestOf(phone.queue, DAY), await at("05:01", DAY)), id)).toBe(7);
   });
 });
 
@@ -72,7 +81,7 @@ describe("the queue on the device", () => {
     expect(writeQueue(storage, DAY, queue)).toBe(true);
     expect(queuedDays(storage)).toEqual([DAY]);
     expect(pendingCount(readQueue(storage, DAY))).toBe(2);
-    const order: PurchaseOrder = { market_day: DAY, budget: null, budget_set: false, last_budget: null, updated_at: null, lines: [] };
+    const order: PurchaseOrder = { market_day: DAY, budget: null, budget_set: false, last_budget: null, last_budget_day: null, updated_at: null, lines: [] };
     expect(overlay(order, readQueue(storage, DAY))).toMatchObject({ budget: 600, budget_set: true, lines: [{ product_id: "a", crates: 6 }] });
     storage.full = true;
     expect(writeQueue(storage, DAY, queue)).toBe(false);
@@ -80,10 +89,10 @@ describe("the queue on the device", () => {
 
   it("an answered request leaves only what was written since", () => {
     let queue = addLines(EMPTY, [{ product_id: "a", crates: 5, calculated: 4, written_at: "2026-12-29T05:00:00.000Z" }]);
-    const sent = requestOf(queue, DAY, "2026-12-29T05:00:01.000Z");
+    const sent = requestOf(queue, DAY);
     queue = addLines(queue, [{ product_id: "b", crates: 1, calculated: null, written_at: "2026-12-29T05:00:02.000Z" }]);
-    expect(Object.keys(settled(queue, sent, 500, true).lines)).toEqual(["b"]);
-    expect(Object.keys(settled(queue, sent, 500, false).lines).sort()).toEqual(["a", "b"]);
+    expect(Object.keys(settled(queue, sent, true).lines)).toEqual(["b"]);
+    expect(Object.keys(settled(queue, sent, false).lines).sort()).toEqual(["a", "b"]);
   });
 
   it("a newer figure is not taken for the older one after a slow request", async () => {
@@ -92,12 +101,43 @@ describe("the queue on the device", () => {
     const phone = new Device(0);
     const start = await at("05:00", DAY);
     phone.write(id, 5, start);
-    const first = requestOf(phone.queue, DAY, phone.clock(start + 1000));
+    const first = requestOf(phone.queue, DAY);
     phone.write(id, 6, start + 2000);
-    // The first one needs 14 s to get there, the second one none.
     await arrive(first, start + 15_000);
-    phone.queue = settled(phone.queue, first, 14_000, false);
-    expect(stored(await arrive(requestOf(phone.queue, DAY, phone.clock(start + 16_000)), start + 16_000), id)).toBe(6);
+    phone.queue = settled(phone.queue, first, false);
+    expect(stored(await arrive(requestOf(phone.queue, DAY), start + 16_000), id)).toBe(6);
+  });
+});
+
+describe("what a request's journey cannot change", () => {
+  it("a request that arrives minutes after the phone gave up on it replaces nothing newer", async () => {
+    await reset();
+    const id = await createProduct(db, { name: "Pera atascada", category: "Fruta", crateWeightGrams: 5000 });
+    const phone = new Device(-7 * MINUTE);
+    const laptop = new Device(0);
+    const start = await at("05:00", DAY);
+    phone.write(id, 5, start);
+    const stuck = requestOf(phone.queue, DAY);
+    // He gives up on it after 15 s, writes 6 and that one arrives; so does a figure of the laptop.
+    phone.queue = settled(phone.queue, stuck, false);
+    phone.write(id, 6, start + 20_000);
+    expect(stored(await arrive(requestOf(phone.queue, DAY), start + 21_000), id)).toBe(6);
+    expect(stored(await arrive(stuck, start + 5 * MINUTE), id)).toBe(6);
+    laptop.write(id, 9, start + 6 * MINUTE);
+    await arrive(requestOf(laptop.queue, DAY), start + 6 * MINUTE);
+    expect(stored(await arrive(stuck, start + 10 * MINUTE), id)).toBe(9);
+  });
+
+  it.each([3 * HOUR, -3 * HOUR])("the phone's clock changed by %i ms between writing and sending moves nothing", async (jump) => {
+    await reset();
+    const id = await createProduct(db, { name: `Higo ${jump}`, category: "Fruta", crateWeightGrams: 5000 });
+    const phone = new Device(0);
+    const laptop = new Device(0);
+    phone.write(id, 7, await at("21:20"));
+    phone.skew += jump;
+    laptop.write(id, 4, await at("21:30"));
+    await arrive(requestOf(laptop.queue, DAY), await at("21:30"));
+    expect(stored(await arrive(requestOf(phone.queue, DAY), await at("05:00", DAY)), id)).toBe(4);
   });
 });
 
@@ -120,20 +160,24 @@ describe("two devices over random histories", () => {
     for (let seed = 1; seed <= 120; seed += 1) {
       await reset();
       const d = dice(seed);
-      const devices = [new Device((d(21) - 10) * 7 * MINUTE), new Device((d(21) - 10) * 7 * MINUTE)];
+      const devices = [new Device((d(21) - 10) * 7 * MINUTE, d(4000)), new Device((d(21) - 10) * 7 * MINUTE, d(4000))];
       const writes: Array<{ device: number; product: string; crates: number | null; at: number; n: number }> = [];
       let now = await at("20:00");
+      const late: OrderRequest[] = [];
       /** Sends a device's queue; `signal` false: nothing gets there. */
       const send = async (i: number, signal: boolean, lost: boolean) => {
         const device = devices[i];
         if (pendingCount(device.queue) === 0) return;
-        const request = requestOf(device.queue, DAY, device.clock(now));
+        const request = requestOf(device.queue, DAY);
         const slow = d(5) === 0 ? d(TIMEOUT - 1000) : d(400);
         // He goes on tapping while it is on its way.
         if (d(3) === 0) write(i, now + Math.floor(slow / 2));
         if (signal) await arrive(request, now + slow);
         const answered = signal && !lost;
-        device.queue = settled(device.queue, request, answered ? slow : signal ? TIMEOUT : 20, answered);
+        device.queue = settled(device.queue, request, answered);
+        // Now and then the one he gave up on arrives much later.
+        if (signal && lost && d(3) === 0) late.push(request);
+        else if (late.length > 0 && d(4) === 0) await arrive(late.shift()!, now + slow);
         now += answered ? slow : TIMEOUT;
       };
       function write(i: number, time: number) {
@@ -151,11 +195,12 @@ describe("two devices over random histories", () => {
       let last: PurchaseOrder | null = null;
       for (const i of [0, 1]) {
         now += MINUTE;
-        const request = requestOf(devices[i].queue, DAY, devices[i].clock(now));
+        const request = requestOf(devices[i].queue, DAY);
         last = await arrive(request, now);
-        devices[i].queue = settled(devices[i].queue, request, 100, true);
+        devices[i].queue = settled(devices[i].queue, request, true);
         expect(pendingCount(devices[i].queue), `seed ${seed}`).toBe(0);
       }
+      for (const request of late) last = await arrive(request, (now += MINUTE));
       for (const product of products) {
         const mine = writes.filter((w) => w.product === product);
         if (mine.length === 0) continue;
@@ -186,10 +231,10 @@ describe("a screen that was read before another device wrote", () => {
     const [laptop, phone] = [new Device(0), new Device(7 * MINUTE)];
     const read = await at("21:30");
     laptop.write(id, 12, await at("21:40"));
-    await arrive(requestOf(laptop.queue, DAY, laptop.clock(await at("21:40"))), await at("21:40"));
+    await arrive(requestOf(laptop.queue, DAY), await at("21:40"));
     // The phone, still showing what it read at 21:30, keeps the order at 21:50: the calculated 4.
-    phone.queue = addLines(phone.queue, keepLines([{ id, crates: 4, own: { mine: null, calculated: 4 } } as never], () => phone.clock(read)));
-    const after = await arrive(requestOf(phone.queue, DAY, phone.clock(await at("21:50"))), await at("21:50"));
+    phone.queue = addLines(phone.queue, keepLines([{ id, crates: 4, own: { mine: null, calculated: 4 } } as never], () => phone.stamp(read)));
+    const after = await arrive(requestOf(phone.queue, DAY), await at("21:50"));
     expect(stored(after, id)).toBe(12);
   });
 });

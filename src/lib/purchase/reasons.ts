@@ -41,15 +41,17 @@ export function rowReason(p: ProductForecast, about: { day: string; today: strin
   const weekday = p.day_of_week_factor;
   if (p.reasons.some((r) => r.kind === "bad_crate")) return "Peso por caja mal";
   if (p.fiesta !== null && p.fiesta_multiplier > 1 && p.fiesta.event_name !== about.categoryFiesta) return `${eventLabel(p.fiesta.event_name)} ${onDay(p.fiesta.event_date, about.today)}`;
-  if (p.grams_sold_7d === 0) return p.usual_part_grams > 0 ? "Lo de siempre" : "Sin ventas en 7 días";
+  // A line by counts says what "sale", never what was sold.
+  const counted = p.counted_daily_grams > 0;
+  if (p.grams_sold_7d === 0 && !counted) return p.usual_part_grams > 0 ? "Lo de siempre" : "Sin ventas en 7 días";
   if (about.stockKnown && p.recommended_crates === 0 && p.current_stock_grams > 0) return "Hay de sobra";
   if (about.stockKnown && change !== null && change < 0 && p.current_stock_crates >= 1) return "Queda mucho";
   if (change !== null && change !== 0 && weekday !== 1 && Math.sign(change) === Math.sign(weekday - 1)) {
     return `${capital(WEEKDAY_NAMES_ES[weekdayOf(about.day)])}: se vende ${weekday > 1 ? "más" : "menos"}`;
   }
   if (change === null) return "Sin pedido habitual";
-  if (change > 0) return about.categoryFiesta === null ? "Se está vendiendo más" : p.alert_reasons.includes("baseline_delta") ? "Se vende más con la fiesta" : "";
-  return change < 0 ? "Se está vendiendo menos" : "–";
+  if (change > 0) return about.categoryFiesta === null ? (counted ? "Está saliendo más" : "Se está vendiendo más") : p.alert_reasons.includes("baseline_delta") ? "Se vende más con la fiesta" : "";
+  return change < 0 ? (counted ? "Está saliendo menos" : "Se está vendiendo menos") : "–";
 }
 
 /** `day` is the day being bought for; `today` is when the screen is read. `atClosing`: the stock is the one expected at closing. */

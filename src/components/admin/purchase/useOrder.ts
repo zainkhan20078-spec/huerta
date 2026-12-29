@@ -5,7 +5,7 @@ import type { PurchaseOrder } from "@/lib/buying";
 import { requestJson } from "@/lib/client/request";
 import { log } from "@/lib/log";
 import { applyOrder, keepLines, removeLines, type OrderData, type OrderLine, type Switches } from "@/lib/purchase/order";
-import { ORDER_URL, OrderResponseSchema } from "@/lib/purchase/order-api";
+import { ORDER_URL, OrderClockSchema, OrderResponseSchema, serverOffset } from "@/lib/purchase/order-api";
 import { addBudget, addLines, EMPTY, QUEUE_PREFIX, overlay, pendingCount, queuedDays, readQueue, requestOf, settled, writeQueue, type Queue } from "@/lib/purchase/save-queue";
 import type { PurchaseView } from "@/lib/purchase/types";
 
@@ -56,6 +56,20 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Our clock, as this device knows it
+// ---------------------------------------------------------------------------
+
+/** What to add to the device's clock. Read from the server when there is signal; until then, from when the page was made. */
+let offset: number | null = null;
+const now = () => new Date(Date.now() + (offset ?? 0)).toISOString();
+
+async function readClock(): Promise<void> {
+  const sent = Date.now();
+  const result = await requestJson(ORDER_URL, { method: "GET", schema: OrderClockSchema, timeoutMs: TIMEOUT_MS });
+  if (result.ok) offset = serverOffset(result.data.now, sent, Date.now());
+}
+
 export type SaveState =
   | { kind: "idle" }
   | { kind: "saving" }
@@ -90,8 +104,8 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
   const [save, setSave] = useState<SaveState>({ kind: "idle" });
   const [arrived, setArrived] = useState<Ordered["arrived"]>(null);
   const inFlight = useRef(false);
-  /** When the order on the screen was read, by this device's clock, and what it wrote since, by product. */
-  const readAt = useRef(0);
+  /** When the order on the screen was read, by our clock, and what was written here since, by product. */
+  const readAt = useRef(Date.parse(base.asOf));
   const wrote = useRef(new Map<string, number>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Figures that waited from before the screen was opened: day, product -> crates. */
@@ -105,8 +119,12 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
   );
 
   useEffect(() => {
-    readAt.current = Date.now();
-  }, [data, answered]);
+    readAt.current = Date.parse(base.asOf);
+    offset ??= Date.parse(base.asOf) - Date.now();
+  }, [base.asOf]);
+  useEffect(() => {
+    if (answered) readAt.current = Date.parse(now());
+  }, [answered]);
   const seenAt = (productId: string) => new Date(Math.max(readAt.current, (wrote.current.get(productId) ?? -1) + 1)).toISOString();
 
   const send = useCallback(
@@ -119,8 +137,7 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
         for (const queuedDay of queuedDays(window.localStorage).concat(pendingCount(get(day)) > 0 ? [day] : []).filter((d, i, all) => all.indexOf(d) === i)) {
           while (pendingCount(get(queuedDay)) > 0) {
             setSave({ kind: "saving" });
-            const started = Date.now();
-            const request = requestOf(get(queuedDay), queuedDay, new Date(started).toISOString());
+            const request = requestOf(get(queuedDay), queuedDay);
             const result = await requestJson(ORDER_URL, {
               method: "POST",
               json: request,
@@ -128,7 +145,7 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
               timeoutMs: TIMEOUT_MS,
               ...(keepalive && { fetchImpl: (url: string, init: RequestInit) => fetch(url, { ...init, keepalive: true }) }),
             });
-            put(queuedDay, settled(get(queuedDay), request, Date.now() - started, result.ok));
+            put(queuedDay, settled(get(queuedDay), request, result.ok));
             if (!result.ok) {
               if (result.code === "ENTRY_DAY_NOT_ALLOWED") {
                 put(queuedDay, EMPTY);
@@ -176,8 +193,9 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
   const write = useCallback(
     (productId: string, crates: number | null) => {
       const calculated = view.rows.find((r) => r.id === productId)?.own?.calculated ?? null;
-      wrote.current.set(productId, Date.now());
-      writeLines([{ product_id: productId, crates, calculated, written_at: new Date().toISOString() }], true);
+      const at = now();
+      wrote.current.set(productId, Date.parse(at));
+      writeLines([{ product_id: productId, crates, calculated, written_at: at }], true);
     },
     [view, writeLines],
   );
@@ -185,22 +203,22 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
   useEffect(() => {
     if (!on) return;
     const waiting = get(day);
-    const old = Object.entries(waiting.lines).filter(([, l]) => Date.now() - Date.parse(l.written_at) > LATE_MS);
+    const old = Object.entries(waiting.lines).filter(([, l]) => Date.parse(now()) - Date.parse(l.written_at) > LATE_MS);
     if (old.length > 0) late.current = new Map(old.map(([id, l]) => [id, l.crates]));
     const hidden = () => {
       if (document.visibilityState === "hidden") void send(true);
       else void send();
     };
-    const online = () => void send();
+    const online = () => void readClock().then(() => send());
     window.addEventListener("online", online);
     document.addEventListener("visibilitychange", hidden);
     const retry = setInterval(() => void send(), RETRY_MS);
-    const now = setTimeout(() => void send(), 0);
+    const first = setTimeout(online, 0);
     return () => {
       window.removeEventListener("online", online);
       document.removeEventListener("visibilitychange", hidden);
       clearInterval(retry);
-      clearTimeout(now);
+      clearTimeout(first);
     };
   }, [day, on, send]);
 
@@ -212,7 +230,7 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
     waiting: Object.keys(queue.lines).flatMap((id) => names.get(id) ?? []),
     arrived,
     write,
-    setBudget: (value) => change(addBudget(get(day), value, new Date().toISOString()), []),
+    setBudget: (value) => change(addBudget(get(day), value, now()), []),
     keep: () => writeLines(keepLines(view.rows, seenAt)),
     removeMine: () => writeLines(removeLines(view.rows, seenAt)),
     send: () => void send(),

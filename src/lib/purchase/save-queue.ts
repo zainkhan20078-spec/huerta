@@ -14,7 +14,7 @@ const Line = z.object({ crates: z.number().int().nullable(), calculated: z.numbe
 const QueueSchema = z.object({
   lines: z.record(z.string(), Line),
   budget: z.object({ value: z.number().nullable(), written_at: z.string() }).optional(),
-  /** Per product, the earliest time a later figure may carry (see settled()). */
+  /** Per product, the time of the last figure sent: a later one carries a later time, also if the clock has been put right since. */
   floor: z.record(z.string(), z.string()).optional(),
 });
 export type Queue = z.infer<typeof QueueSchema>;
@@ -43,35 +43,22 @@ export function addBudget(queue: Queue, value: number | null, now: string): Queu
   return { ...queue, budget: { value, written_at: later(now, queue.budget?.written_at, undefined) } };
 }
 
-export function requestOf(queue: Queue, day: string, now: string): OrderRequest {
+export function requestOf(queue: Queue, day: string): OrderRequest {
   const lines = Object.entries(queue.lines).map(([product_id, l]) => ({ product_id, ...l }));
   return {
     day,
-    sent_at: now,
     ...(queue.budget ? { budget: queue.budget.value, budget_at: queue.budget.written_at } : {}),
     ...(lines.length > 0 ? { lines } : {}),
   };
 }
 
-/**
- * After a request, answered or not: `elapsed` is how long it took, or how long we waited.
- * The server dates a figure by the time it arrives less its age, so one that was slow is dated up to
- * `elapsed` late. A newer figure of the same product is kept after that, or the server would take it
- * for the older one and drop it.
- */
-export function settled(queue: Queue, sent: OrderRequest, elapsed: number, answered: boolean): Queue {
+/** After a request, answered or not: what arrived leaves the queue, unless it has been written again since. */
+export function settled(queue: Queue, sent: OrderRequest, answered: boolean): Queue {
   const lines = { ...queue.lines };
   const floor = { ...queue.floor };
   for (const s of sent.lines ?? []) {
-    const after = new Date(Date.parse(s.written_at) + Math.max(0, elapsed)).toISOString();
-    floor[s.product_id] = after;
-    const now = lines[s.product_id];
-    if (!now) continue;
-    if (now.written_at === s.written_at) {
-      if (answered) delete lines[s.product_id];
-    } else if (Date.parse(now.written_at) <= Date.parse(after)) {
-      lines[s.product_id] = { ...now, written_at: later(after, undefined, undefined) };
-    }
+    floor[s.product_id] = s.written_at;
+    if (answered && lines[s.product_id]?.written_at === s.written_at) delete lines[s.product_id];
   }
   const budget = answered && queue.budget && queue.budget.written_at === sent.budget_at ? undefined : queue.budget;
   return { lines, floor, ...(budget ? { budget } : {}) };
@@ -108,9 +95,7 @@ export function readQueue(storage: Storage, day: string): Queue {
 /** false = the device could not keep it (full, or storage off): the change then lives only on the open page. */
 export function writeQueue(storage: Storage, day: string, queue: Queue): boolean {
   try {
-    // A floor in the past holds nothing back any more.
-    const floors = Object.values(queue.floor ?? {}).some((at) => Date.parse(at) >= Date.now());
-    if (pendingCount(queue) === 0 && !floors) storage.removeItem(PREFIX + day);
+    if (pendingCount(queue) === 0) storage.removeItem(PREFIX + day);
     else storage.setItem(PREFIX + day, JSON.stringify(queue));
     return true;
   } catch (err) {

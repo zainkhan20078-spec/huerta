@@ -65,7 +65,7 @@ const product = (n: number, name: string, o: Partial<OrderData["products"][numbe
   id: id(n), name, category_bracket: "Hortaliza", sold_by: "weight", is_active: true, default_crate_weight_grams: 6000, units_per_case: null, ...o,
 });
 const order = (lines: PurchaseOrder["lines"] = [], o: Partial<PurchaseOrder> = {}): PurchaseOrder => ({
-  market_day: "2026-12-29", budget: null, budget_set: false, last_budget: null, updated_at: null, lines, ...o,
+  market_day: "2026-12-29", budget: null, budget_set: false, last_budget: null, last_budget_day: null, updated_at: null, lines, ...o,
 });
 const line = (n: number, crates: number, calculated: number | null) => ({ product_id: id(n), crates, calculated, written_at: "2026-12-28T20:50:00Z" });
 const data = (o: Partial<OrderData> = {}): OrderData => ({ order: order(), costs: [], products: [product(1, "Tomate Daniela"), product(2, "Lechuga"), product(3, "Ajo")], received: [], ...o });
@@ -123,7 +123,7 @@ describe("his number over the calculation", () => {
   it("the budget: of the day, the last one, none on purpose, never said", () => {
     const of = (o: Partial<PurchaseOrder>) => applyOrder(view([]), data({ order: order([], o) }), BOTH).order!.budget;
     expect(of({ budget: 600, budget_set: true, last_budget: 500 })).toEqual({ amount: 600, from: "day" });
-    expect(of({ last_budget: 500 })).toEqual({ amount: 500, from: "last" });
+    expect(of({ last_budget: 500, last_budget_day: "2026-12-28" })).toEqual({ amount: 500, from: "last", day: "2026-12-28" });
     expect(of({ budget_set: true, last_budget: 500 })).toEqual({ amount: null, from: "none" });
     expect(of({})).toEqual({ amount: null, from: "unsaid" });
   });
@@ -166,5 +166,12 @@ describe("no data", () => {
     const v = applyOrder(view([], { counted: [], stockUnknownIn: [], adjusted: false }), data(), BOTH);
     const cells = purchaseCsv(v.rows, { view: v }).split(/\r?\n/)[1].split(";");
     expect([cells[3], cells[4], cells[11], cells[13]]).toEqual(["", "", "", ""]);
+  });
+});
+
+describe("what was not known when he wrote", () => {
+  it("cannot have moved: no mark", () => {
+    const v = applyOrder(view([row(1, "Tomate Daniela", 9)]), data({ order: order([line(1, 2, null)]) }), BOTH);
+    expect(by(v, "Tomate Daniela")).toMatchObject({ crates: 2, own: { calculated: 9, marked: false } });
   });
 });

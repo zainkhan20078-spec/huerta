@@ -29,16 +29,18 @@ const HEADER = [
   "Avisos",
 ];
 
-const OWN_HEADER = ["Calculado (cajas)", "Puesto por ti"];
+const OWN_HEADER = ["Según Huerta (cajas)", "Puesto por ti"];
 const MONEY_HEADER = ["Coste con IVA (€/kg)", "Fecha del coste", "Importe (€)"];
 
 /** What a row rests on, by shop: the sales of some, the usual order of others. */
 function basis(row: PurchaseRow, view: PurchaseView): string {
   if (row.own?.calculated === null) return "";
   if (view.gaps.nothingKnown) return "Lo de siempre";
+  const counts = row.estimate?.counts.map((c) => c.shop) ?? [];
   const parts = [
     ...(view.counted.length > 0 ? [`Ventas de ${shopsObject(view.counted)}`] : []),
-    ...(row.usualPart > 0 ? [`lo de siempre de ${shopsObject(view.gaps.onUsual)}`] : []),
+    ...(counts.length > 0 ? [`recuentos de ${shopsObject(counts)}`] : []),
+    ...(row.usualPart > 0 ? [`lo de siempre de ${shopsObject(row.estimate?.usualShops ?? view.gaps.onUsual)}`] : []),
   ];
   return parts.join("; ");
 }
@@ -54,7 +56,7 @@ export function purchaseCsv(rows: readonly PurchaseRow[], { adjusted = false, vi
   const body = rows.map((r): CsvCell[] => {
     const quantity = (amount: number) => csvQuantity({ amount, unit: r.unit });
     // Where no sale is known the columns of sales are empty, not 0.
-    const noSales = order !== undefined && (view!.gaps.nothingKnown || r.own?.calculated === null);
+    const noSales = r.source === "counts" || (order !== undefined && (view!.gaps.nothingKnown || r.own?.calculated === null));
     const noFigure = order !== undefined && r.own?.calculated === null;
     const sold = (cell: CsvCell) => (noSales ? null : cell);
     const calculated = (cell: CsvCell) => (noFigure ? null : cell);

@@ -6,9 +6,9 @@ import { Modal } from "@/components/ui/Modal";
 import { TextField } from "@/components/ui/TextField";
 import { keepTogether } from "@/lib/admin/figures";
 import { cn } from "@/lib/cn";
-import { formatEur } from "@/lib/money";
 import { BUDGET_REFUSED, moneyWords, parseBudget } from "@/lib/purchase/money";
 import type { OrderState } from "@/lib/purchase/types";
+import { shortDate } from "@/lib/purchase/words";
 
 /** What the order costs against the budget: one key, which opens the budget. `quiet`: on a phone, where it is one line. */
 export function MoneyKey({ order, onBudget, className }: { order: OrderState; onBudget: (value: number | null) => void; className?: string }) {
@@ -31,7 +31,7 @@ export function MoneyKey({ order, onBudget, className }: { order: OrderState; on
 }
 
 function BudgetModal({ order, onBudget, onClose }: { order: OrderState; onBudget: (value: number | null) => void; onClose: () => void }) {
-  const { amount, from } = order.budget;
+  const { amount, from, day } = order.budget;
   const [text, setText] = useState(amount === null ? "" : amount.toFixed(2).replace(".", ","));
   const [error, setError] = useState<string | null>(null);
   const done = (value: number | null) => {
@@ -84,7 +84,7 @@ function BudgetModal({ order, onBudget, onClose }: { order: OrderState; onBudget
           autoComplete="off"
           error={error ?? undefined}
         />
-        {from === "last" && amount !== null && <p className="text-sm text-ink-muted">El de tu último pedido: {formatEur(amount)}.</p>}
+        {from === "last" && amount !== null && <p className="text-sm text-ink-muted">El de tu último pedido{day ? `, del ${shortDate(day)}` : ""}.</p>}
         {from === "none" && <p className="text-sm text-ink-muted">Este pedido va sin presupuesto.</p>}
       </form>
     </Modal>

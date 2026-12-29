@@ -20,6 +20,7 @@ import { ScreenHead } from "../ScreenHead";
 import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 import { SearchField } from "../SearchField";
 import { CountedDays } from "./CountedDays";
+import { DoubtfulCounts } from "./CountSums";
 import { MarketList } from "./MarketList";
 import { MoneyKey } from "./MoneyKey";
 import { NowAndThen } from "./UsualModal";
@@ -82,7 +83,7 @@ export function PurchaseWorkspace({
     searching ? "Ningún producto con ese nombre." : !figures ? NOTHING_YET : rows.length === 0 ? NOTHING_TO_GO_BY : list === "order" ? NOTHING_TO_BUY : "Ningún producto cambia.";
   const status = statusSentence(view);
   // With his order or its money, what a shop without sales rests on goes to the small print: the amber box is for what he can put right.
-  const gapNotes = order ? purchaseWarnings(view, dayClose).filter((w) => !w.link && view.gaps.onUsual.some((shop) => w.text.includes(shop.replace(/^Tienda /, "")))) : [];
+  const gapNotes = order ? purchaseWarnings(view, dayClose).filter((w) => !w.link && (view.gaps.noSales ? w.text.startsWith("Sin ventas") : view.gaps.onUsual.some((shop) => w.text.includes(shop.replace(/^Tienda /, ""))))) : [];
   const warnings = [...(problem === null ? [] : [{ text: problem }]), ...purchaseWarnings(view, dayClose).filter((w) => !gapNotes.some((g) => g.text === w.text))];
   const smallPrint = order
     ? [...(view.gaps.nothingKnown || status === null || order.allMine ? [] : [status]), ...gapNotes.map((g) => g.text), ...orderSmallPrint(view)]
@@ -151,6 +152,7 @@ export function PurchaseWorkspace({
         />
         {order && <SaveStatus ordered={ordered} />}
         <PurchaseWarnings warnings={warnings} className="mt-3" />
+        <DoubtfulCounts view={view} />
         {rows.length > 0 && (
           <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3 min-[68.75rem]:gap-x-10">
             {figures && <OrderSum sum={orderSum(rows, view.day)} />}
@@ -231,6 +233,7 @@ export function PurchaseWorkspace({
             {!figures && <p>{NOTHING_YET}</p>}
             {view.gaps.nothingKnown && <p>{status}</p>}
             <PurchaseWarnings warnings={warnings} />
+            <DoubtfulCounts view={view} />
           </>
         }
         tools={

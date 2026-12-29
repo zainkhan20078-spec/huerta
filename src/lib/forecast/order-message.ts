@@ -42,9 +42,13 @@ function totalLine(es: boolean, view: PurchaseView): string {
 /** One bracket at most: what was calculated on a number of his, else the usual figure when the change is large. */
 function bracket(es: boolean, row: PurchaseRow): string {
   const { calculated, mine } = row.own!;
-  if (mine !== null && calculated !== null && calculated !== mine) return ` (${es ? "calculado" : "calculated"} ${calculated})`;
+  if (mine !== null && calculated !== null && calculated !== mine) {
+    const word = row.estimate?.estimated ? (es ? "estimado" : "estimated") : es ? "calculado" : "calculated";
+    return ` (${word} ${calculated})`;
+  }
   const usual = row.usualCrates;
-  return usual !== null && Math.abs(row.crates - usual) >= alertThreshold(usual) ? ` (${es ? "sueles" : "usually"} ${usual})` : "";
+  if (usual !== null && Math.abs(row.crates - usual) >= alertThreshold(usual)) return ` (${es ? "sueles" : "usually"} ${usual})`;
+  return (row.estimate?.counts.length ?? 0) > 0 ? ` (${es ? "por recuentos" : "by shelf counts"})` : "";
 }
 
 export function formatOrderMessage(view: PurchaseView, result: ForecastResult, { locale, style, gaps }: { locale: BotLocale; style: MessageStyle; gaps: ForecastGaps }): string {
@@ -64,6 +68,7 @@ export function formatOrderMessage(view: PurchaseView, result: ForecastResult, {
     const name = es ? categoryLabel(category) : (CATEGORY_EN[category] ?? categoryLabel(category));
     return [[k.bold(`${name}, ${crates} ${crateWord(crates, locale)}`), ...rows.map((r) => `• ${k.text(forecastUsualLine(locale, r.crates, r.name) + bracket(es, r))}`)].join("\n")];
   });
+  const odd = (view.oddCounts ?? []).map((c) => `• ${k.text(es ? `${c.shop}, ${c.product}: ${c.words} Se puede anular en Compra.` : `${c.shop}, ${c.product}: check the count. It can be taken back in Compra.`)}`);
   const look = view.rows
     .filter((r) => r.own?.marked && r.own.calculated !== null)
     .sort((a, b) => a.name.localeCompare(b.name, "es"))
@@ -77,6 +82,6 @@ export function formatOrderMessage(view: PurchaseView, result: ForecastResult, {
     ...closureNotices(locale, result.closures).map((notice) => k.bold(notice)),
     ...forecastGapNotes(locale, gaps, true).map((note) => k.text(note)),
     ...(blocks.length > 0 ? blocks : [k.text(es ? "Nada que comprar." : "Nothing to buy.")]),
-    ...(look.length > 0 ? [[k.bold(es ? "Para mirar" : "To check"), ...look].join("\n")] : []),
+    ...(look.length + odd.length > 0 ? [[k.bold(es ? "Para mirar" : "To check"), ...look, ...odd].join("\n")] : []),
   ].join("\n\n");
 }

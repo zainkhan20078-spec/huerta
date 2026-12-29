@@ -18,6 +18,8 @@ const RECEIVED_DAYS = 14;
 export interface ShopFacts {
   id: number;
   name: string;
+  /** Whether it opens on a day. */
+  opensOn: (day: string) => boolean;
   /** It opens on the day bought for: only then does anything of it count. */
   opensThen: boolean;
   tillOn: boolean;
@@ -88,6 +90,7 @@ export function shopFacts({ day, now, shops, history, calendar, closingDays, not
     return {
       id,
       name,
+      opensOn: (d) => !rests(d) && !holidays.has(d),
       opensThen: !rests(day),
       tillOn: !tillsOff.includes(id),
       selling: stillSelling(now) && opens(today),

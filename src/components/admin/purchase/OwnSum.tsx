@@ -6,7 +6,7 @@ import { NumberStepper } from "@/components/ui/NumberStepper";
 import { keepTogether, NOTHING } from "@/lib/admin/figures";
 import { cn } from "@/lib/cn";
 import { CRATE_WORDS, formatInt } from "@/lib/money";
-import { costSentence, lastBoughtSentence, ownNote } from "@/lib/purchase/order-words";
+import { calculatedWord, costSentence, lastBoughtSentence, ownNote } from "@/lib/purchase/order-words";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 
 /** A thumb that opened the sheet must not change a number with the same touch. */
@@ -46,7 +46,7 @@ export function OwnSum({ row, view, onWrite }: { row: PurchaseRow; view: Purchas
       {cost !== null && <p className="text-sm text-ink-muted">{keepTogether(cost)}</p>}
       {order.writing && own.mine !== null && own.calculated !== null && own.mine !== own.calculated && (
         <Button size="lg" onClick={() => onWrite(row.id, null)}>
-          Usar la calculada, {formatInt(own.calculated)}
+          Usar la {calculatedWord(row).toLowerCase().replace(/o$/, "a")}, {formatInt(own.calculated)}
         </Button>
       )}
     </div>

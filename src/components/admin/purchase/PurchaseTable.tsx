@@ -113,7 +113,7 @@ export function PurchaseTable({ view, groups, changeTotal, selected, onSelect }:
                 <td className={cn(CELL, "text-sm text-ink-muted")}>
                   {note !== null && <span className={cn("block font-semibold", note.amber ? "w-fit rounded-tag bg-warn-soft px-1.5 text-warn-ink" : "text-ink")}>{note.text}</span>}
                   {note === null && (row.reason !== NOTHING || row.doubt === null) && <span className="block">{row.reason}</span>}
-                  {row.doubt !== null && <span className="block">{keepTogether(row.doubt)}</span>}
+                  {row.doubt !== null && <span className={cn("block", row.doubtAmber && note?.amber !== true && "w-fit rounded-tag bg-warn-soft px-1.5 font-semibold text-warn-ink")}>{keepTogether(row.doubt)}</span>}
                 </td>
                 {two && <td className={cn(CELL, "text-right", row.usualCrates === null && "text-ink-muted")}>{row.usualCrates === null ? NOTHING : int(row.usualCrates)}</td>}
                 <td className={cn(CELL, "text-right")}>

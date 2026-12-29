@@ -35,13 +35,16 @@ export function changedNotice(marked: readonly string[]): string | null {
 
 export const nowSays = (crates: number) => `Ahora ${crates === 1 ? "sale" : "salen"} ${formatInt(crates)}`;
 
+/** "Calculado" only when every shop in the figure has sales. */
+export const calculatedWord = (row: PurchaseRow) => (row.estimate?.estimated ? "Estimado" : "Calculado");
+
 /** What stands on a line of his: amber when the calculation has moved, else where his number came from. null: not his. */
 export function ownNote(row: PurchaseRow): { text: string; amber: boolean } | null {
   const own = row.own;
   if (!own || own.mine === null) return null;
   if (own.marked && own.calculated !== null) return { text: nowSays(own.calculated), amber: true };
   if (own.calculated === null) return own.mine > 0 ? { text: "Lo pusiste tú", amber: false } : null;
-  return own.calculated === own.mine ? null : { text: `Calculado ${formatInt(own.calculated)}`, amber: false };
+  return own.calculated === own.mine ? null : { text: `${calculatedWord(row)} ${formatInt(own.calculated)}`, amber: false };
 }
 
 export function keptToast(order: OrderState): string {

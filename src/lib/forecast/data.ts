@@ -16,6 +16,7 @@ import { addDays, madridToday } from "@/lib/time";
 import type { AdviceInputs } from "./advice";
 import { FIESTA_WINDOW_DAYS, type CalendarEventRow, type ForecastProductRow } from "./advisor";
 import { usualOrders } from "./usual";
+import { shopFacts } from "./shop-facts";
 
 /**
  * Every read behind the buying advice, for the message and the screen alike, Zod-parsed: a failed
@@ -120,7 +121,10 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date, 
     tillsOff: tillOffShops(overrides),
     partDays,
   };
-  return isOn(overrides, "buy_order") ? withUsualOrders(client, read) : read;
+  if (isOn(overrides, "buy_order")) return withUsualOrders(client, read);
+  // Without his order only the counts are wanted, and only where a shop's sales or stock are not known.
+  const wanted = read.tillsOff.length > 0 || read.currency.since.length > 0 || shopFacts(read).some((s) => s.opensThen && !s.salesKnown);
+  return wanted ? { ...read, buying: await callRpc(client, "buying_inputs", { p_day: read.day }, BuyingInputsSchema) } : read;
 }
 
 /**

@@ -10,6 +10,7 @@ import { daysToTell } from "@/lib/reports/told";
 import { getServiceClient, type ServiceClient } from "@/lib/supabase/server";
 import { addDays } from "@/lib/time";
 import { buildPurchase } from "@/lib/purchase/build";
+import { withCounts } from "@/lib/purchase/counts-data";
 import { orderDataOf, orderSwitches } from "@/lib/purchase/data";
 import { applyOrder } from "@/lib/purchase/order";
 import type { PurchaseView } from "@/lib/purchase/types";
@@ -42,7 +43,8 @@ async function writtenOrder(client: ServiceClient, read: AdviceInputs): Promise<
   // readAdvice brings the order while "buy_order" is on.
   if (!read.buying || read.buying.order.lines.length === 0) return null;
   const switches = orderSwitches(await loadFeatureOverrides(client));
-  const view = applyOrder(buildPurchase(read), orderDataOf(read.buying, read), switches);
+  if (!switches.writing) return null;
+  const view = applyOrder(await withCounts(client, read, buildPurchase(read)), orderDataOf(read.buying, read), switches);
   return view.closed === null ? view : null;
 }
 
@@ -62,7 +64,7 @@ export function createMorningForecastJob(getClient: () => ServiceClient = getSer
       const order = await writtenOrder(getClient(), read);
       // While he writes his orders: with no figure, closure, fiesta or last evening to tell, nothing is sent.
       const silent =
-        read.buying !== undefined && !order && !forecast.closed && forecast.products.length === 0 && forecast.closures.length === 0 && gaps.fiestas.length === 0 && !lastNight?.es.lines.length;
+        read.usual !== undefined && !order && !forecast.closed && forecast.products.length === 0 && forecast.closures.length === 0 && gaps.fiestas.length === 0 && !lastNight?.es.lines.length;
       return {
         payload: { forecast, gaps: { on_usual_order: gaps.onUsual, stock_unknown: gaps.stockUnknown } },
         silent,

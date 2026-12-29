@@ -124,7 +124,8 @@ export function applyOrder(view: PurchaseView, data: OrderData, { writing, money
         calculated: figure,
         mine,
         calculatedThen: then,
-        marked: mine !== null && figure !== null && figure !== mine && !received.has(row.id) && Math.abs(figure - (then ?? 0)) >= alertThreshold(then ?? 0),
+        // What the app showed when he wrote it was not known: nothing can have moved away from it.
+        marked: mine !== null && then !== null && figure !== null && figure !== mine && !received.has(row.id) && Math.abs(figure - then) >= alertThreshold(then),
         listed: (then ?? 0) > 0 || touched.has(row.id),
         lastBought: cost ? { day: cost.day, crates: cost.crates } : null,
         cents,
@@ -152,7 +153,7 @@ function totalOf(rows: readonly PurchaseRow[]): OrderTotal {
 
 export function budgetOf(order: PurchaseOrder): OrderState["budget"] {
   if (order.budget_set) return order.budget === null ? { amount: null, from: "none" } : { amount: order.budget, from: "day" };
-  return order.last_budget === null ? { amount: null, from: "unsaid" } : { amount: order.last_budget, from: "last" };
+  return order.last_budget === null ? { amount: null, from: "unsaid" } : { amount: order.last_budget, from: "last", day: order.last_budget_day };
 }
 
 function stateOf(rows: readonly PurchaseRow[], order: PurchaseOrder, switches: Switches): OrderState {

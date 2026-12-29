@@ -80,7 +80,7 @@ function OrderRow({ row, money, ticked, onTick, onOpen }: { row: PurchaseRow; mo
           <span className={cn("leading-5 font-semibold wrap-break-word", done)}>{row.name}</span>
           {note !== null && <span className={cn("text-sm font-semibold", note.amber ? "w-fit rounded-tag bg-warn-soft px-1 text-warn-ink" : "text-ink-muted")}>{note.text}</span>}
           {under !== "" && <span className="text-sm text-ink-muted">{under}</span>}
-          {row.doubt !== null && <span className="text-sm text-ink-muted">{keepTogether(row.doubt)}</span>}
+          {row.doubt !== null && <span className={cn("text-sm", row.doubtAmber && note?.amber !== true ? "w-fit rounded-tag bg-warn-soft px-1 font-semibold text-warn-ink" : "text-ink-muted")}>{keepTogether(row.doubt)}</span>}
         </span>
         {money && <span className="shrink-0 text-ink-muted">{row.crates === 0 ? NOTHING : row.own?.cents == null ? UNKNOWN : eurOf(row.own.cents).replace(/\s€$/, "")}</span>}
       </button>

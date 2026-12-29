@@ -23,13 +23,17 @@ import {
 
 export const MAX_ALERT_LINES = 25;
 
+/** Said after a product that rests on shelf counts. */
+const byCounts = (locale: BotLocale, p: ProductForecast) => (p.counted_daily_grams > 0 ? (locale === "es" ? " (por recuentos)" : " (by shelf counts)") : "");
+
 export function forecastLineFor(locale: BotLocale, p: ProductForecast): string {
-  return forecastLine(locale, {
+  const line = forecastLine(locale, {
     productName: p.product_name,
     recommendedCrates: p.recommended_crates,
     baselineCrates: p.baseline_crates,
     reasons: p.reasons,
   });
+  return line + byCounts(locale, p);
 }
 
 export function formatForecastMessage(
@@ -50,7 +54,8 @@ export function formatForecastMessage(
     const hidden = lines.length - shown.length;
     return [...shown, ...(hidden > 0 ? [k.text(forecastMore(locale, hidden))] : [])].join("\n");
   };
-  if (gaps.nothingKnown) return usual.length === 0 ? head : `${head}\n\n${list(usual.map((p) => forecastUsualLine(locale, p.recommended_crates, p.product_name)))}`;
+  // With no shop's sales the list is the order itself: the usual one, and what the counts change.
+  if (gaps.nothingKnown || gaps.noSales) return usual.length === 0 ? head : `${head}\n\n${list(usual.map((p) => forecastUsualLine(locale, p.recommended_crates, p.product_name) + byCounts(locale, p)))}`;
   if (result.alerts.length === 0) return `${head}\n\n${k.text(forecastNoChanges(locale, gaps.onUsual.length === 0))}`;
-  return `${head}\n\n${list(result.alerts.map((p) => forecastLineFor(locale, p)))}\n\n${k.italic(forecastFootnote(locale, gaps.stockOf))}`;
+  return `${head}\n\n${list(result.alerts.map((p) => forecastLineFor(locale, p)))}\n\n${k.italic(forecastFootnote(locale, gaps.stockOf, (gaps.byCounts?.length ?? 0) > 0))}`;
 }
