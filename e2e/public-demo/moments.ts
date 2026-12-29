@@ -18,7 +18,8 @@ const CLOCK = path.resolve(".next/moment.txt");
 export const test = base.extend<{ moment: string }>({
   moment: ["", { option: true }],
   baseURL: async ({ moment }, use) => {
-    writeFileSync(CLOCK, String(Date.parse(moment) - Date.now()));
+    // Date.now() here may be the suite's night clock; the server below lives by the real one, plus this.
+    writeFileSync(CLOCK, String(Date.parse(moment) - (Date.now() - Number(process.env.E2E_CLOCK_MS ?? 0))));
     const log = openSync(LOG, "w");
     // The server itself and not scripts/serve-public-demo.mjs: on Windows, stopping that script leaves its server running.
     const server = spawn(process.execPath, ["--require", path.resolve("tests/load/demo/clock.cjs"), ".next/standalone/server.js"], {
