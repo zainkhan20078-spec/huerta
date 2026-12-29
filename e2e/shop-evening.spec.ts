@@ -46,7 +46,7 @@ test("waste of today is in the shop's evening, is taken back in its own row and 
   const row = dialog.getByRole("listitem").filter({ hasText: "Lechuga" }).last();
   await expect(row).toContainText(/1,000\skg/);
   await row.getByRole("button", { name: /^Anular/ }).click();
-  await expect(row).toContainText(/¿Anular 1,000\skg de Lechuga\? Vuelven al stock de Tienda 1, salvo que se haya contado después\./);
+  await expect(row).toContainText(/¿Anular 1,000\skg de Lechuga\? Vuelven al stock de Tienda 1\. Si después se ha contado este producto, vale lo contado\./);
   await pictures(owner, "21-undo-question");
   await row.getByRole("button", { name: "Cancelar" }).click();
   await row.getByRole("button", { name: /^Anular/ }).click();

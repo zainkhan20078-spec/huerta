@@ -62,7 +62,8 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
   const averaged = daysUpTo(week.to, daysBetween(week.from, week.to) + 1);
   // Where nobody knows the stock, nobody knows when it ran out.
   const noStock = (shopId: number, d: string) => closedShop(shopId, d) || !facts.get(shopId)?.stockKnown;
-  const outDays = outOfStockDays(history, { from: history.days.reduce((acc, d) => (d.day < acc ? d.day : acc), week.from), countFrom: week.from, countTo: week.to, closed: closedDays, closedShop: noStock }, UNIT);
+  const restartedOn = (shopId: number) => currency.shops.find((s) => s.shop_id === shopId)?.restart_day ?? null;
+  const outDays = outOfStockDays(history, { from: history.days.reduce((acc, d) => (d.day < acc ? d.day : acc), week.from), countFrom: week.from, countTo: week.to, closed: closedDays, closedShop: noStock, restartedOn }, UNIT);
 
   const unpublished = new Map<string, number>();
   for (const u of history.unpublished) unpublished.set(u.product_id, (unpublished.get(u.product_id) ?? 0) + u.crates);

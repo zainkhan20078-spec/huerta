@@ -1,9 +1,11 @@
 import { CalendarDays, Truck } from "lucide-react";
 import { firstRecord, sold, todayState, type DashboardDto } from "@/lib/admin/dashboard";
 import { CLOSING_DAYS_HREF } from "@/lib/closing-days";
+import type { ClosingLines } from "@/lib/day-close/closing-lines";
 import { formatCount } from "@/lib/money";
 import { DeskLink } from "./DeskLink";
 import { PriceMismatches } from "./PriceMismatches";
+import { ShopClosings } from "./ShopClosings";
 import { TodaySales, type NextSteps } from "./TodaySales";
 import { WeekSales } from "./WeekSales";
 
@@ -12,11 +14,12 @@ import { WeekSales } from "./WeekSales";
  * first): today's sales as a sum, what else needs a look beside it, and the week.
  * `showMismatches`: they are switched on in "Funciones". `nothingWaits`: said last, below the tables.
  */
-export function DashboardScreen({ data, showMismatches, nothingWaits, scanning, next }: { data: DashboardDto; showMismatches: boolean; nothingWaits: boolean; scanning: boolean; next: NextSteps }) {
+export function DashboardScreen({ data, showMismatches, nothingWaits, scanning, next, closings }: { closings?: ClosingLines | null; data: DashboardDto; showMismatches: boolean; nothingWaits: boolean; scanning: boolean; next: NextSteps }) {
   const first = firstRecord(data);
   const tills = data.days[0].shops.filter((d) => d.sells_on === "till").length;
   return (
     <div className="flex flex-col gap-8">
+      {closings && <ShopClosings closings={closings} />}
       {/* From 1152 px what else needs a look stands beside the day and the week, however long it is. */}
       <div className="grid gap-8 min-[72rem]:grid-cols-[minmax(0,62rem)_22.5rem] min-[72rem]:grid-rows-[auto_1fr] min-[72rem]:gap-x-10">
         <TodaySales sales={data} next={next} draftCount={data.draftCount} scanning={scanning} />

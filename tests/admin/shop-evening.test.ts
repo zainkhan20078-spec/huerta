@@ -54,7 +54,7 @@ describe("one shop's evening", () => {
   it("each record can be taken back, in a sentence that says what becomes of the sums", () => {
     const ask = evening().steps.flatMap((s) => s.notes.map((n) => [nbsp(n.figure), n.detail, n.undo?.kind, nbsp(n.undo?.question ?? null), n.undo?.text, n.undo?.verb, n.undo?.ids]));
     expect(ask).toEqual([
-      ["3,000 kg", "20:24, escrito a mano", "waste", "¿Anular 3,000 kg de Plátano?", "Vuelven al stock de Tienda 3, salvo que se haya contado después.", "Anular merma", [uuid(1)]],
+      ["3,000 kg", "20:24, escrito a mano", "waste", "¿Anular 3,000 kg de Plátano?", "Vuelven al stock de Tienda 3. Si después se ha contado este producto, vale lo contado.", "Anular merma", [uuid(1)]],
       ["592,40 €", "21:03", "total", "¿Anular el total de 592,40 €?", "El día se queda sin datos de ventas hasta que se apunte otro.", "Anular total", [uuid(3)]],
       ["290,85 €", "21:08", "cash", "¿Anular el recuento de 290,85 €?", "El dinero de ese día se queda sin contar.", "Anular recuento", [uuid(4)]],
     ]);

@@ -41,6 +41,14 @@ export function wasteQuestion(amount: number, { row, caseSize }: StockContext): 
 }
 
 /**
+ * Whether the tablet asks "¿Seguro?" before it stores waste: the question above, and also kilos typed above one crate,
+ * whatever there is (30 typed for 3). The server marks nothing for the second: the tablet alone asks it.
+ */
+export function asksAboutWaste(grams: number, entry: TillEventPayload<"waste">["entry"], stock: StockContext): boolean {
+  return (entry === "typed" && grams > stock.caseSize) || wasteQuestion(grams, stock) !== null;
+}
+
+/**
  * "¿Seguro?" for a count (private.count_is_odd). Where a scale sells, only more than can be there is
  * odd: "Nada" is an honest answer. With the till on and the stock known: off by more than one crate
  * and more than half. With the till on and not known: also "Nada" although two crates or more can be left.

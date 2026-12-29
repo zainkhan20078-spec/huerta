@@ -7,7 +7,9 @@ import { cn } from "@/lib/cn";
 import { AFTER_LAST_SALE, stepWord, wasteWord, type Evening, type StepState } from "@/lib/closing/status";
 import type { ClosingDay } from "@/lib/closing/types";
 import { STEP_WORDS } from "@/lib/closing/words";
+import type { WasteLine } from "@/lib/closing/waste";
 import { useFeatures } from "@/lib/features/client";
+import { WasteList } from "../waste/WasteList";
 import { cashDoor } from "./cash/door";
 import type { ClosingPart } from "./closing-step";
 import { RowGroup } from "./frame";
@@ -85,12 +87,14 @@ export interface ClosingListProps {
   /** The till's own waste screen, while the closing has none; null where it cannot be opened. */
   onWaste: (() => void) | null;
   onMoney: (() => void) | null;
+  /** What that day has thrown away, under the row "Merma". */
+  thrown: { lines: readonly WasteLine[]; nameOf: (productId: string) => string; actor: "staff" | "owner" };
   /** Above the rows: other days, notices. */
   children?: ReactNode;
 }
 
 /** The left side of "Cerrar tienda": what there is to do before the door shuts, and after the last sale. */
-export function ClosingList({ day, evening, current, lit, onOpen, onWaste, onMoney, children }: ClosingListProps) {
+export function ClosingList({ day, evening, current, lit, onOpen, onWaste, onMoney, thrown, children }: ClosingListProps) {
   const on = useFeatures();
   const step = (s: StepState) => (
     <Row
@@ -117,6 +121,11 @@ export function ClosingList({ day, evening, current, lit, onOpen, onWaste, onMon
       {(waste || before.length > 0 || packaged) && (
         <RowGroup title="Antes de cerrar la puerta">
           {waste && <Row title="Merma" what="Lo que se tira" english="What is thrown away" figure={wasteWord(day)} lit={lit === "waste"} onPress={openWaste} />}
+          {waste && thrown.lines.length > 0 && (
+            <div className="px-4 py-2">
+              <WasteList {...thrown} />
+            </div>
+          )}
           {before.map(step)}
           {packaged && <Row title={packaged.title} what={packaged.what} figure={packaged.figure(day)} lit={lit === "packaged"} onPress={onOpen ? () => onOpen("packaged") : undefined} />}
         </RowGroup>

@@ -23,8 +23,8 @@ const CELL = "h-9 px-2 first:pl-4 last:pr-4";
  * "Las tiendas": each shop's day on one row, under it what its figures do not say, and the keys. A tap on the row
  * opens that shop's evening, where it could be read.
  */
-export function ShopEvenings({ table, evenings = [] }: { table: EveningTable; evenings?: readonly ShopEvening[] }) {
-  const [opened, setOpened] = useState<number | null>(null);
+export function ShopEvenings({ table, evenings = [], open = null }: { table: EveningTable; evenings?: readonly ShopEvening[]; open?: number | null }) {
+  const [opened, setOpened] = useState<number | null>(open);
   const evening = evenings.find((e) => e.shopId === opened);
   const router = useRouter();
   const mark = useMutation(markShopNotOpened);

@@ -94,7 +94,7 @@ function wasteNotes(c: ShopClosing, { nameOf, shopName }: EveningOptions): Eveni
       detail: [hourOf(w.at, c.day), ...(w.entry === null ? [] : [HOW[w.entry]])].join(", "),
       mark: w.voided_at === null ? markOf(w) : null,
       undone: w.voided_at === null ? null : `Anulada: ${hourOf(w.voided_at, c.day)}`,
-      undo: { kind: "waste", ids: [w.event_id], question: `¿Anular ${amount(w)} de ${product}?`, text: `${w.units === 1 ? "Vuelve" : "Vuelven"} al stock de ${shopName}, salvo que se haya contado después.`, verb: "Anular merma" },
+      undo: { kind: "waste", ids: [w.event_id], question: `¿Anular ${amount(w)} de ${product}?`, text: `${w.units === 1 ? "Vuelve" : "Vuelven"} al stock de ${shopName}. Si después se ha contado este producto, vale lo contado.`, verb: "Anular merma" },
     };
   });
 }

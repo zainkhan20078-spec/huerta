@@ -5,6 +5,24 @@ import type { ClosingDay, ClosingInfo } from "./types";
 
 export type WasteNote = Pick<ClosingDay["waste"][number], "event_id" | "product_id" | "grams" | "units" | "at" | "entry">;
 
+export type WasteLine = Pick<WasteNote, "product_id" | "grams" | "units" | "at"> & {
+  id: string;
+  /** Saved on this tablet, not on the server yet. */
+  waiting: boolean;
+};
+
+/** For a list a person reads: newest first, without what was taken back. */
+export function wasteLines(
+  waste: readonly (WasteNote & { voided_at?: string | null })[],
+  own: readonly { id: string; state: string }[],
+): WasteLine[] {
+  const waiting = new Set(own.filter((e) => e.state === "held" || e.state === "pending").map((e) => e.id));
+  return waste
+    .filter((n) => !n.voided_at)
+    .map(({ event_id: id, product_id, grams, units, at }) => ({ id, product_id, grams, units, at, waiting: waiting.has(id) }))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
 /**
  * Oldest first, each entry once: the poll and the outbox share its id. Taken back ones are left out.
  * `known` is false while the server has not said that day: then it is this tablet's part only.

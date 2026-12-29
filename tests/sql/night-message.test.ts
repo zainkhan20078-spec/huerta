@@ -72,8 +72,9 @@ it("waits for the last shop until 22:30, names the one that is missing, tells it
   expect(message.split("\n\n").slice(0, 2)).toEqual(["Cierre 28/12/2026", "Tienda 1     20,00 €\nTienda 2     10,00 €\nTienda 3         s/d  sin cerrar\nTotal 1 y 2  30,00 €"]);
   // A step is named once it is built.
   expect(message.includes("Falta en Tienda 3: el total de la balanza.")).toBe(!(FEATURES.scale_sales as { pending?: true }).pending);
-  // The products as released, and of Tienda 3 no zero anywhere.
-  expect(message).toMatch(/Naranja\nShop 1 .*10,000 kg +20,00 €\nShop 2 .*\nShop 3 +s\/d +s\/d/);
+  // Decision 74: Tienda 3, whose sales by product nobody wrote down, is in no product block; and no zero of it anywhere.
+  expect(message).toMatch(/Naranja\nShop 1 .*10,000 kg +20,00 €\nShop 2 .*\nTotal Shop 1 y Shop 2/);
+  expect(message).not.toMatch(/\nShop 3 +s\/d/);
   expect(message).toContain("Shop 3\nSin datos de ventas por producto.");
   // (The zeros left are Tiendas 1 and 2's margin: their fruit has no cost here.)
   expect(message.split("\n").filter((l) => /(Shop|Tienda) 3/.test(l) && /(^|\s)0,00/.test(l))).toEqual([]);

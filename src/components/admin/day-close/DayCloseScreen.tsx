@@ -42,6 +42,8 @@ export interface DayCloseScreenProps {
   switchedOn?: readonly FeatureKey[];
   /** Each shop's evening; empty when it could not be read. */
   shopEvenings?: readonly ShopEvening[];
+  /** The shop whose evening is open on arrival (?tienda=, from Resumen). */
+  openShop?: number | null;
 }
 
 /** Without sales by product in any shop, only what came in, was binned or was counted says something. */
@@ -59,7 +61,7 @@ export function dayCloseTitle(day: string, today: string): string {
  * The day as a sum: does it add up, the day in kilos and in euros on slate, then each shop's day
  * where there is something to say of it, what needs a look, the sums by shop and every product.
  */
-export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, links, switchedOn, shopEvenings: details }: DayCloseScreenProps) {
+export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, links, switchedOn, shopEvenings: details, openShop = null }: DayCloseScreenProps) {
   const { day } = view;
   const sums = daySums(view);
   const quiet = isQuietClosedDay(view);
@@ -139,7 +141,7 @@ export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, 
             {evenings ? (
               <>
                 <div className="lg:col-start-1">
-                  <ShopEvenings table={evenings} evenings={details} />
+                  <ShopEvenings open={openShop} table={evenings} evenings={details} />
                 </div>
                 <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
                   <ReviewList items={view.review} links={links} empty={nothingToReview(view)} />
