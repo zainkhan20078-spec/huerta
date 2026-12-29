@@ -377,7 +377,14 @@ describe("agreement with the nightly report", () => {
         const report = buildNightlyReport(await loadNightlyInputs(client, day));
         const v = await loadDayClose(client, day, { openDay: day === today, now });
 
+        // GAP until F3: the message as released reads tickets only, so of a shop on its scale it says 0 where Cierre has the
+        // typed total. F3 takes these lines out, and then both say the same.
+        const typed = v.shops.map((s, i) => (s.state === "total" ? v.summary.shops[i].revenueCents : 0));
         for (const [i, total] of report.shop_totals.entries()) {
+          if (typed[i] > 0) {
+            expect([total.shop_name, total.revenue]).toEqual(["Tienda 3", 0]);
+            continue;
+          }
           expect(v.summary.shops[i], `${day} ${total.shop_name}`).toMatchObject({
             name: total.shop_name,
             revenueCents: toCents(total.revenue),
@@ -388,7 +395,7 @@ describe("agreement with the nightly report", () => {
           expectPercent(v.summary.shops[i].marginPercent, total.margin_percent);
         }
         expect(v.summary.total).toMatchObject({
-          revenueCents: toCents(report.combined.revenue),
+          revenueCents: toCents(report.combined.revenue) + typed.reduce((a, b) => a + b, 0),
           tickets: report.combined.tickets,
           marginCents: toCents(report.combined.gross_margin_eur),
         });

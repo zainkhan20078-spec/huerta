@@ -75,13 +75,14 @@ export function withOwnFloat(info: ClosingInfo, known: ClosingDay, own: readonly
 
   const from = count?.day ?? float.day;
   if (from === null) return known;
-  const mine = movedBetween(moves.filter((m) => !seen.has(m.id)), from, day);
-  // What the server has moved already stays, unless the count is of a later day than its own.
-  const theirs = from === float.day ? (float.moved ?? movedBetween(moves.filter((m) => seen.has(m.id)), from, day)) : movedBetween(moves.filter((m) => seen.has(m.id)), from, day);
+  const theirs = movedBetween(moves.filter((m) => seen.has(m.id)), from, day);
+  // A line of ours may take back one of theirs: what ours change is the difference.
+  const mine = sumEur([movedBetween(moves, from, day), -theirs]);
+  const before = from === float.day ? (float.moved ?? theirs) : theirs;
   const left = count ? count.payload.float_left : float.amount === null ? null : sumEur([float.amount, -(float.moved ?? 0)]);
   return {
     ...known,
-    float: { ...floatFrom(left, sumEur([theirs, mine])), day: from, after_cash: count ? null : float.after_cash, counted_before: float.counted_before || count !== undefined },
+    float: { ...floatFrom(left, sumEur([before, mine])), day: from, after_cash: count ? null : float.after_cash, counted_before: float.counted_before || count !== undefined },
   };
 }
 
