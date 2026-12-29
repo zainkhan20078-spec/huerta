@@ -49,7 +49,7 @@ const WORDS: Record<BotLocale, NightWords> = {
     unknown: "s/d",
     noSales: "sin datos de ventas",
     total: (names) => (names === null ? "Total" : `Total ${names}`),
-    fits: "cuadra",
+    fits: "el dinero cuadra",
     short: (e) => `faltan ${e}`,
     over: (e) => `sobran ${e}`,
     noBizum: "falta el Bizum",
@@ -107,7 +107,7 @@ function moneyText(cents: number | null, locale: BotLocale): string {
   return cents === null ? WORDS[locale].unknown : fmtEur(cents / 100, locale);
 }
 
-/** "cuadra, −0,35", "faltan 7,40 €"; null where the drawer is not counted. */
+/** "el dinero cuadra, −0,35", "faltan 7,40 €"; null where the drawer is not counted. */
 function cashText(cash: ToldShop["cash"], locale: BotLocale): string | null {
   const L = WORDS[locale];
   if (cash === null) return null;

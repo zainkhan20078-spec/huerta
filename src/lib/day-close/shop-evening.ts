@@ -186,7 +186,7 @@ export function shopEvening(closing: ShopClosing, options: EveningOptions): Shop
     name: options.shopName,
     day,
     closed: closedSentence(closing),
-    steps: [...waste, ...evening.steps.map((s): EveningStep => ({ id: s.id, title: STEP_WORDS[s.id].title, figure: s.figure, word: stepWord(s), key: key(s), ...(s.id === "scale_sales" ? { extra: productsKey } : {}), notes: NOTES[s.id](closing, options) })), ...packaged],
+    steps: [...waste, ...evening.steps.map((s): EveningStep => ({ id: s.id, title: STEP_WORDS[s.id].title, figure: s.figure === "cuadra" ? "el dinero cuadra" : s.figure, word: stepWord(s), key: key(s), ...(s.id === "scale_sales" ? { extra: productsKey } : {}), notes: NOTES[s.id](closing, options) })), ...packaged],
     drawer: on("cash_count") ? { cash: closing.cash, movements: closing.movements, float: closing.float, counts: options.versions, history: options.history } : null,
   };
 }

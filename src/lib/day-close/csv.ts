@@ -123,7 +123,9 @@ export function dayCloseCsv(view: DayCloseView, rows: readonly DayCloseProduct[]
     ...view.shops.flatMap((_, i) => {
       const figures = tableTotals(view, rows, { ...filter, scope: i }).figures;
       const known = knownOfRows(view.shops, rows, i);
-      const out = cells(figures, unit, kinds, rows.reduce((acc, p) => acc + crates(p, i), 0), known);
+      // Where the screen says "s/d" for a shop's stock, what is known of some of its products is not its total.
+      const held = unit === "unit" ? view.units?.shops[i] : view.kilos.shops[i];
+      const out = cells(figures, unit, kinds, rows.reduce((acc, p) => acc + crates(p, i), 0), held?.unknownStock ? { ...known, opening: "unknown", closing: "unknown" } : known);
       if (rest[i]) out[money] = csvEur(figures.revenueCents + rest[i]);
       return out;
     }),

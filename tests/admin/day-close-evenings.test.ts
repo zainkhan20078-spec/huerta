@@ -160,6 +160,26 @@ describe("a scale day with its products typed in (test 17)", () => {
     expect(lines(view)?.[2]).toBe("apuntado producto a producto");
     expect(daySums(view)[1].result.value).toBe("2.149,90");
   });
+
+  // Its kilos are in the table and nobody knows its stock: of it "cuadra" is said of the money alone.
+  it.each([["ok", "No se sabe el stock de la 3. El dinero de la 3 cuadra."], ["over", "No se sabe el stock de la 3."]])("never says the kilos fit where the stock is unknown (drawer %s)", (status, said) => {
+    const raw = eveningRaw();
+    const view = eveningView({
+      days: [eveningShopDay(1), eveningShopDay(2), eveningShopDay(3, EVENING_DAY, { state: "detail", sells_on: "scale", tickets: null, booking_id: "b" })],
+      tillOff: [3],
+      products_sold: [{ product_id: raw.stock[2].product_id, product_name: "Naranja", category_bracket: "Fruta", sold_by: "weight", shop_id: 3, grams_sold: 3_000, units_sold: null, revenue: 592.4, till_grams: null, till_units: null, till_revenue: null, cost_eur: null, gross_margin_eur: null, lines_without_cost: 1, cost_known_revenue: null }],
+      currency: { shops: [{ shop_id: 3, gap_before: null, gap_on_day: true }], since: raw.currency.since },
+    });
+    // The verdict reads of a drawer only whether it fits.
+    const drawer = [null, null, { status }] as unknown as DayCloseView["drawer"];
+    const { text } = dayVerdict({ ...view, drawer }, "");
+    expect(text).toContain("Los kilos cuadran al gramo en las tiendas 1 y 2, según lo registrado.");
+    expect(text).toContain(said);
+    // Nor does the file add up a stock for it from the products that have one.
+    const [head, ...body] = dayCloseCsv(view, view.products, NO_FILTER).replace(/^\uFEFF/, "").trim().split(/\r?\n/).map((l) => l.split(";").map((cell) => cell.replace(/^"|"$/g, "")));
+    for (const name of ["Stock inicial", "Stock final"]) expect(body.at(-1)![head.indexOf(`Tienda 3 · ${name}`)], name).toBe("");
+    expect(text.includes("El dinero")).toBe(status === "ok");
+  });
 });
 
 describe("the download (tests 15 and 16)", () => {

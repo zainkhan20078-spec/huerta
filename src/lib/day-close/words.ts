@@ -148,7 +148,10 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   const hidden = shops.filter((s, i) => s.verdict !== "unchecked" && s.record.sells_on !== "scale" && view.kilos.shops[i].unknownStock > 0);
   const restarted = hidden.filter((s) => s.restarted);
   const unknown = hidden.filter((s) => !s.restarted);
-  const balanced = shops.filter((s) => s.verdict === "balanced" && s.state !== "closed" && s.state !== "not_yet" && !hidden.includes(s));
+  // Once the products of its scale are typed in, such a shop has kilos in the table and still no stock: "cuadra" is not
+  // said of it. It is how it sells, so that alone is no warning. Of its money, the drawer can say that it fits.
+  const typed = shops.filter((s, i) => s.verdict !== "unchecked" && s.record.sells_on === "scale" && s.state === "detail" && view.kilos.shops[i].unknownStock > 0);
+  const balanced = shops.filter((s) => s.verdict === "balanced" && s.state !== "closed" && s.state !== "not_yet" && !hidden.includes(s) && !typed.includes(s));
   const closed = shops.filter((s) => s.state === "closed");
   const parts = differenceSentences(view);
   const differs = parts.length > 0;
@@ -160,10 +163,10 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   const sound = balanced.filter((s) => !below.includes(s));
   if (sound.length > 0) {
     // The short form stands for every shop: not while one's stock is unknown.
-    const everyOpenShop = sound.length === shops.length - closed.length && !differs && hidden.length === 0;
+    const everyOpenShop = sound.length === shops.length - closed.length && !differs && hidden.length === 0 && typed.length === 0;
     const verb = sound.length === 1 ? "cuadra" : "cuadran";
     // Beside a shop that sells on its scale: "los kilos", which its money is not.
-    const some = scale.length > 0 ? `Los kilos cuadran al gramo en ${shopsObject(named(sound))}` : `${theShops(named(sound))} ${verb} al gramo`;
+    const some = scale.length > 0 || typed.length > 0 ? `Los kilos cuadran al gramo en ${shopsObject(named(sound))}` : `${theShops(named(sound))} ${verb} al gramo`;
     parts.push(everyOpenShop ? "Cuadra al gramo, según lo registrado." : `${some}, según lo registrado.`);
   }
   if (below.length > 0) {
@@ -177,8 +180,11 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   else if (waiting.length > 0) parts.push(`${theOthers(named(waiting))} todavía no ${waiting.length === 1 ? "ha" : "han"} vendido nada.`);
 
   if (closed.length > 0) parts.push(...(closed.length === shops.length ? [closedSentence(closed)] : closedParts(closed)));
-  if (unknown.length === shops.length) parts.push("No se sabe el stock de ninguna tienda.");
-  else if (unknown.length > 0) parts.push(`No se sabe el stock de ${parts.length > 0 ? shortShops(named(unknown)) : shopsObject(named(unknown))}.`);
+  const noStock = shops.filter((s) => unknown.includes(s) || typed.includes(s));
+  if (noStock.length === shops.length) parts.push("No se sabe el stock de ninguna tienda.");
+  else if (noStock.length > 0) parts.push(`No se sabe el stock de ${parts.length > 0 ? shortShops(named(noStock)) : shopsObject(named(noStock))}.`);
+  const paid = typed.filter((s) => view.drawer?.[shops.indexOf(s)]?.status === "ok");
+  if (paid.length > 0) parts.push(`El dinero de ${shortShops(named(paid))} cuadra.`);
   if (restarted.length > 0) {
     const stock = parts.length > 0 ? shortShops(named(restarted)) : shopsObject(named(restarted));
     parts.push(`El stock de ${stock} se cuenta desde ${view.openDay ? "hoy" : "ese día"}.`);

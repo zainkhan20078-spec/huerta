@@ -67,7 +67,7 @@ export function DrawerDay({ shopId, cash, monthLink = true, correct = true }: { 
                 </dl>
               )}
               {cash.difference !== null ? (
-                <p className={cn("mt-1 font-bold", verdict(cash.difference).amber && "text-warn")}>{verdict(cash.difference).text}</p>
+                <p className={cn("mt-1 font-bold", verdict(cash.difference).amber && "text-warn")}>{verdict(cash.difference).text.replace(/^Cuadra/, "El dinero cuadra")}</p>
               ) : (
                 <>
                   <p>Contado: {formatEur(cash.counted)}</p>

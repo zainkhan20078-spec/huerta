@@ -1,3 +1,4 @@
+import { shortDay } from "@/lib/closing/closing-day";
 import "server-only";
 import { z } from "zod";
 import { oddCountWords } from "@/lib/closing/count-words";
@@ -81,8 +82,8 @@ export async function loadOddLines(client: ServiceClient, read: AdviceInputs, ov
     .sort((a, b) => a.shop.localeCompare(b.shop, "es") || a.product.localeCompare(b.product, "es"));
 }
 
-/** "Tienda 2, Tomate Daniela: han contado 0,000 kg y debía haber 40,000 kg." */
-export const oddSentence = (line: OddCountLine) => `${line.shop}, ${line.product}: ${line.words}`;
+/** "Tienda 2, Tomate Daniela, el domingo 27: han contado 0,000 kg y debía haber 40,000 kg." The day, because it is read on a later one. */
+export const oddSentence = (line: OddCountLine) => `${line.shop}, ${line.product}, el ${shortDay(line.day)}: ${line.words}`;
 
 export async function withCounts(client: ServiceClient, read: AdviceInputs, view: PurchaseView, overrides: readonly FeatureOverride[]): Promise<PurchaseView> {
   const oddCounts = (await loadOddLines(client, read, overrides)).map((line) => {

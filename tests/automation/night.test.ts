@@ -20,7 +20,7 @@ describe("the first lines", () => {
     const n = night({ 1: { waste: 1240 }, 2: { counted: 0 }, 3: { waste: 3000 } });
     expect(head(n)).toBe(
       [
-        "Tienda 1    812,40 €  cuadra, −0,35\nTienda 2    745,10 €  sobran 2,10 €\nTienda 3    592,40 €  faltan 7,40 €\nTotal     2.149,90 €",
+        "Tienda 1    812,40 €  el dinero cuadra, −0,35\nTienda 2    745,10 €  sobran 2,10 €\nTienda 3    592,40 €  faltan 7,40 €\nTotal     2.149,90 €",
         "Tienda 3: sin datos de ventas por producto.",
         "Para mirar\nMerma: Tienda 1, 1,240 kg. Tienda 3, 3,000 kg.\nFalta en Tienda 2: contar qué queda.\nFalta en Tienda 3: contar qué queda.",
       ].join("\n\n"),
@@ -180,7 +180,7 @@ describe("what 04:30 adds", () => {
 
   it("a night whose message failed is told whole, with the shop that did not close", () => {
     expect(said([row("nightly-report", DAY, { error: "SEND_FAILED", told: toldOf(night()) }, "error")], { [DAY]: night({ 3: NOTHING }) }).lines).toEqual([
-      "Tienda 1: 812,40 €, cuadra, −0,35.", "Tienda 2: 745,10 €, sobran 2,10 €.", "Tienda 3: sin cerrar, sin datos de ventas.",
+      "Tienda 1: 812,40 €, el dinero cuadra, −0,35.", "Tienda 2: 745,10 €, sobran 2,10 €.", "Tienda 3: sin cerrar, sin datos de ventas.",
     ]);
   });
 
