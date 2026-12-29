@@ -280,13 +280,14 @@ $$;
 
 -- -----------------------------------------------------------------------------
 -- Tienda 3 charges on its own scales: no tickets, and their total typed at closing on the last eight evenings. On one of
--- them nobody did. The tests of an update load this file into a schema that cannot take a total yet: then there is none.
+-- them nobody did: the last opening day at least four days back. A holiday has none and misses none. The tests of an update load this file into a schema that cannot take a total yet: then there is none.
 -- -----------------------------------------------------------------------------
 do $$
 declare
   v_today date := (now() at time zone 'Europe/Madrid')::date;
-  v_totals numeric[] := array[566.20, 540.10, 575.00, 498.75, null, 701.15, 655.30, 612.40]; -- eight days ago to yesterday
+  v_totals numeric[] := array[566.20, 540.10, 575.00, 498.75, 548.60, 701.15, 655.30, 612.40]; -- eight days ago to yesterday
   v_day date;
+  v_forgotten date;
   v_closed_at timestamptz;
   v_id uuid;
 begin
@@ -296,9 +297,11 @@ begin
   if exists (select 1 from public.scale_bookings b where b.shop_id = 3) then
     return;
   end if;
+  v_forgotten := (select max(g.day)::date from generate_series(v_today - 8, v_today - 4, interval '1 day') as g (day)
+                   where not private.shop_closed_on(3::smallint, g.day::date));
   for v_n in 1 .. 8 loop
-    continue when v_totals[v_n] is null;
     v_day := v_today - 9 + v_n;
+    continue when v_day = v_forgotten or private.shop_closed_on(3::smallint, v_day);
     v_closed_at := (v_day + time '21:12') at time zone 'Europe/Madrid';
     v_id := format('f1000000-0000-4000-8000-00000000000%s', v_n)::uuid;
     perform public.submit_till_event(jsonb_build_object(

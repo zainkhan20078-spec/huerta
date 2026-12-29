@@ -18,7 +18,7 @@ const rowOf = (c: StockCase): StockRow => ({
 
 const emptyDay = (day: string): ClosingDay => ({
   day, state: "missing", finished_at: null, count_list: null, to_count: 0, counted: [], waste: [], booking: null,
-  float: { amount: null, day: null, after_cash: null, counted_before: false },
+  float: { amount: null, day: null, after_cash: null, moved: null, counted_before: false },
   cash: { status: "none", cash_in: 0, cash_out: 0 }, movements: [], tickets: { count: 0, total: 0, bizum: 0 },
 });
 

@@ -7,7 +7,7 @@ import { DayCountsSchema } from "@/lib/closing/types";
 import { InventorySnapshotSchema } from "@/lib/pos/schemas";
 import { addDays } from "@/lib/time";
 import { CASE_SIZE, COUNT_CASES, type CountCase } from "../fixtures/question-cases";
-import { createProduct, createTestDb, EVERY_DAY, expectRpcError, madridInstant, rows, setNow, setOpeningDays, setTills, stockGrams, value } from "./helpers";
+import { createProduct, createTestDb, EVERY_DAY, expectRpcError, madridInstant, refusal, rows, setNow, setOpeningDays, setTills, stockGrams, submitEntry, value } from "./helpers";
 
 /**
  * Migration 20261230200000: shelf counts from a tablet's queue, and what the owner sees of them. Shop 1 sells at
@@ -138,6 +138,28 @@ describe("what the owner sees", () => {
     expect(await stockGrams(db, 1, lemon)).toBe(20_000);
     expect(await counts(day(-8), day(-2))).not.toEqual([]);
     await expectRpcError(counts(day(-31), DAY), "INVALID_PAYLOAD");
+  });
+
+  it("a count id used for a second count is refused, and never answered as if it had been stored", async () => {
+    const fig = await product();
+    await post(1, fig, 30_000, day(-2), "08:00");
+    const id = randomUUID();
+    const again = (grams: number) => submitEntry(db, "counts", 1, DAY, { context: "closing", items: [{ id, product_id: fig, counted_at: "2026-12-28T19:44:00Z", grams }] });
+    await again(20_000);
+    expect(await refusal(again(9_000))).toBe("EVENT_ID_CONFLICT");
+    expect(await stockGrams(db, 1, fig)).toBe(20_000);
+  });
+
+  it("is not dated before the days its writer may still write for", async () => {
+    const plum = await product();
+    await post(1, plum, 30_000, day(-25), "08:00");
+    const old = (n: number, actor: "staff" | "owner") =>
+      at(day(n), "12:00").then((counted_at) => submitEntry(db, "counts", 1, DAY, { context: "anytime", items: [{ id: randomUUID(), product_id: plum, counted_at, grams: 7_000 }] }, { actor }));
+    expect(await refusal(old(-20, "staff"))).toBe("ENTRY_DAY_NOT_ALLOWED");
+    expect(await stockGrams(db, 1, plum)).toBe(30_000);
+    await old(-1, "staff");
+    await old(-20, "owner");
+    expect(await stockGrams(db, 1, plum)).toBe(7_000);
   });
 
   it("two answers of one evening are taken back together, once", async () => {

@@ -57,6 +57,22 @@ const shopDay = async (shop: number, d: string): Promise<ShopDay> => (await shop
 const sell = async (shop: number, product: string, d: string, grams: number, price = 2) =>
   recordSale(db, { shopId: shop, soldAt: await madridInstant(db, d, "12:00"), items: [{ product_id: product, grams_sold: grams, price_per_kg: price }] });
 
+it("a shop without a single ticket does not read everybody else's: this is in each poll of a tablet", async () => {
+  await db.exec(`
+    set session_replication_role = replica;
+    insert into public.sales (id, shop_id, total_amount, payment_method, created_at) select gen_random_uuid(), 1 + n % 2, 1, 'cash', now() - n * interval '1 hour' from generate_series(1, 4000) n;
+    set session_replication_role = origin;
+    analyze public.sales`);
+  const read = () => value<number>(db, "(select (seq_tup_read + coalesce(idx_tup_fetch, 0))::int from pg_stat_xact_user_tables where relname = 'sales')");
+  // In one transaction: between two of them PostgreSQL may put its counters back to zero.
+  await db.exec("begin");
+  const before = await read();
+  await db.query("select * from private.shop_days($1::date, $1::date)", [today]);
+  const rowsRead = (await read()) - before;
+  await db.exec("commit");
+  expect(rowsRead).toBeLessThan(100);
+});
+
 describe("the states of a shop's day", () => {
   it("tells a closed day, a day with detail, a total and a day nobody recorded apart, and never writes 0 for what is missing", async () => {
     const p = await createProduct(db, { name: "Manzana", pricePerKg: 2 });

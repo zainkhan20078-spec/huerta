@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ago, approveTransfer, broken, count, delivery, forgetRestarts, lockShops, move, parts, poll, product, publish, requestTransfer, restart, sale, stock, story, voidCount, voidWaste, waste, type Connection } from "../pg/actors";
+import { ago, approveTransfer, bookTotal, broken, cleanShops, count, daysAgo, delivery, entry, lockShops, move, notOpened, parts, poll, product, publish, requestTransfer, restart, sale, stock, story, till, voidCount, voidCounts, voidTotal, voidWaste, waste, type Connection } from "../pg/actors";
 import { expectPgError, setupTestDb } from "./helpers";
 
 /**
@@ -13,7 +13,7 @@ const connection = (): Connection => db();
 let tomato: string;
 
 beforeEach(async () => {
-  await forgetRestarts(connection());
+  await cleanShops(connection());
   tomato = await product(connection(), `Tomate ${randomUUID()}`);
   await publish(connection(), [await delivery(connection(), tomato, [1, 1, 1, 1, 1])]);
 });
@@ -74,11 +74,46 @@ describe("each writer of the ledger, in both orders", () => {
     expect(await broken(connection())).toEqual([]);
   });
 
+  it("the entries of the lock tests say here what their second one is told there", async () => {
+    const [evening, before] = [daysAgo(1), daysAgo(2)];
+    const refused = (sent: Promise<unknown>) => sent.then(() => "stored", (err: { message: string }) => err.message);
+    const { event_id: first } = await bookTotal(connection(), 3, before, 100, { cleared: false });
+    expect(await refused(bookTotal(connection(), 3, before, 700))).toBe("ANSWER_NEEDED");
+    const { event_id: corrected } = await bookTotal(connection(), 3, before, 150, { cleared: false, replaces: first });
+    const next = await bookTotal(connection(), 3, evening, 400, { deducts: true });
+    expect(next.result).toMatchObject({ takings: 250 });
+    expect(await refused(bookTotal(connection(), 3, before, 450, { cleared: false, replaces: corrected }))).toBe("SCALE_TOTAL_IN_USE");
+    expect(await refused(notOpened(connection(), 3, evening))).toBe("DAY_HAS_TICKETS");
+    await voidTotal(connection(), next.event_id);
+    await notOpened(connection(), 3, evening);
+    await bookTotal(connection(), 3, evening, 400, { deducts: true });
+    const { event_id: cancels } = await entry(connection(), "cash_movement", 3, evening, { direction: "out", reason: "supplier", amount: 60 });
+    for (const cash_out of [0, 0]) expect((await entry(connection(), "cash_movement", 3, evening, { cancels })).result).toMatchObject({ cash_out });
+    for (const isFirst of [true, false]) expect((await entry(connection(), "day_finish", 3, evening, {})).result).toEqual({ first: isFirst });
+    expect((await till(connection(), 3)).closing).not.toBeNull();
+
+    await publish(connection(), [await delivery(connection(), tomato, [2])]);
+    const counts = [randomUUID(), randomUUID()];
+    await count(connection(), 1, tomato, 20_000, ago(5), counts[0]);
+    await count(connection(), 2, tomato, 4_000, ago(5), counts[1]);
+    await voidCounts(connection(), [counts[1], counts[0], counts[0]]);
+    await approveTransfer(connection(), await requestTransfer(connection(), 2, 1, tomato));
+    expect([await stock(connection(), 1, tomato), await stock(connection(), 2, tomato)]).toEqual([60_000, 0]);
+    expect(await broken(connection())).toEqual([]);
+  });
+
   it("the check itself notices a count that no longer stands and a stock that is off", async () => {
     await count(connection(), 1, tomato, 20_000, ago(5));
     await db().exec("begin; set local session_replication_role = replica");
     await db().query("insert into public.inventory_ledger (shop_id, product_id, grams_delta, movement_type, reference_id, happened_at) values (1, $1, -100, 'sale', gen_random_uuid(), $2)", [tomato, ago(60)]);
     expect((await broken(connection())).map((b) => (b as { what: string }).what).sort()).toEqual(["count", "level"]);
+    await db().exec("rollback");
+    // And a total that takes off one that is not there, on a day marked as "no abrió".
+    const { event_id } = await bookTotal(connection(), 3, daysAgo(1), 400);
+    await db().exec("begin; set local session_replication_role = replica");
+    await db().query("update public.scale_reports set deducts_day = $2 where booking_id = $1", [event_id, daysAgo(3)]);
+    await db().query("insert into public.shop_closed_days (shop_id, day) values (3, $1)", [daysAgo(1)]);
+    expect((await broken(connection())).map((b) => (b as { what: string }).what).sort()).toEqual(["mark", "total"]);
     await db().exec("rollback");
   });
 

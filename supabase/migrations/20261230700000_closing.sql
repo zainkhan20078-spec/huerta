@@ -10,8 +10,8 @@
 comment on table public.shop_closings is
   'How far each shop''s closing got. finished_at: when the shop closed ("Terminar", or the last step still missing); finish_received_at: when that arrived.';
 
--- The latest time of that evening stands. A Bizum added the next morning does not move it; a day finished for the first time
--- on a later one has that time.
+-- The latest time of that evening stands, in whatever order they arrive. A Bizum added the next morning does not move it; a
+-- day finished only on a later one has the first of those times.
 create or replace function private.apply_day_finish(p_event public.till_events)
 returns jsonb
 language plpgsql
@@ -20,22 +20,28 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_before timestamptz := (select c.finished_at from public.shop_closings c where c.shop_id = p_event.shop_id and c.day = p_event.day);
+  v_at timestamptz := p_event.occurred_at;
+  v_over timestamptz := private.start_of_business(p_event.day + 1);
+  v_before timestamptz;
 begin
-  insert into public.shop_closings as c (shop_id, day, finished_at, finish_received_at)
-  values (p_event.shop_id, p_event.day, p_event.occurred_at, p_event.received_at)
-  on conflict (shop_id, day) do update
-     set finished_at = excluded.finished_at, finish_received_at = excluded.finish_received_at
-   where c.finished_at is null
-      or (excluded.finished_at > c.finished_at and excluded.finished_at < private.start_of_business(c.day + 1));
+  -- One after the other: of two that arrive together only one is the first, and the message of the night goes out once.
+  insert into public.shop_closings (shop_id, day) values (p_event.shop_id, p_event.day) on conflict do nothing;
+  select c.finished_at into v_before from public.shop_closings c where c.shop_id = p_event.shop_id and c.day = p_event.day for update;
+  if v_before is null
+     or (v_at < v_over and (v_before >= v_over or v_at > v_before))
+     or (v_before >= v_over and v_at < v_before) then
+    update public.shop_closings c set finished_at = v_at, finish_received_at = p_event.received_at where c.shop_id = p_event.shop_id and c.day = p_event.day;
+  end if;
   return jsonb_build_object('first', v_before is null);
 end;
 $$;
 
--- The change that should be in the drawer when a day begins: what the last count of the day before left.
---   amount          null: that day was not counted, or nobody said what was left
+-- The change that should be in the drawer when a day begins: what the last count of the day before left, and what was put
+-- in or taken out since then, on days off.
+--   amount          null: that day was not counted, nobody said what was left, or more was taken out than there was
 --   day             the day it should come from; null before the first count ever
 --   after_cash      cash taken after that count, so also in the drawer
+--   moved           what was put in (or, below zero, taken out) since that day; amount has it already
 --   counted_before  false only before the first count ever
 create or replace function private.opening_float(p_shop_id smallint, p_day date)
 returns jsonb
@@ -47,14 +53,19 @@ as $$
 declare
   v_day date;
   k public.cash_counts;
+  v_moved numeric;
 begin
-  if not exists (select 1 from public.cash_counts x where x.shop_id = p_shop_id and x.day < p_day) then
-    return '{"amount": null, "day": null, "after_cash": null, "counted_before": false}'::jsonb;
+  if not exists (select 1 from public.cash_counts x where x.shop_id = p_shop_id and x.day < p_day and x.voided_at is null) then
+    return '{"amount": null, "day": null, "after_cash": null, "moved": null, "counted_before": false}'::jsonb;
   end if;
   v_day := private.drawer_day_before(p_shop_id, p_day);
   k := private.standing_cash_count(p_shop_id, v_day);
+  if k.float_left is not null then
+    v_moved := (select coalesce(sum(case m.direction when 'in' then m.amount else -m.amount end), 0)
+                  from private.standing_cash_movements(p_shop_id, v_day + 1, p_day - 1) m);
+  end if;
   return jsonb_build_object(
-    'amount', k.float_left, 'day', v_day,
+    'amount', case when k.float_left + v_moved >= 0 then k.float_left + v_moved end, 'moved', v_moved, 'day', v_day,
     'after_cash', case when k.id is not null then (
       select coalesce(sum(s.total_amount), 0) from public.sales s
        where s.shop_id = p_shop_id and s.payment_method = 'cash' and s.created_at > k.counted_at
