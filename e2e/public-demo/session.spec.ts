@@ -33,10 +33,10 @@ async function openTill(page: Page, shop: number): Promise<void> {
   await expect(productButton(page, "Naranja")).toBeVisible({ timeout: 45_000 });
 }
 
-async function openOwnersArea(page: Page): Promise<void> {
+async function openOwnersArea(page: Page, within?: number): Promise<void> {
   await page.goto("/login?next=/admin");
   await enterPin(page, "1234");
-  await expect(page.getByRole("heading", { name: /^Traspasos pendientes/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Traspasos pendientes/ })).toBeVisible({ timeout: within });
 }
 
 /** The last day of trade before today adds up (today has no sales until the shops open; two holidays may come together). */
@@ -224,7 +224,9 @@ test("visitors who leave a page before it is complete do no harm", async ({ page
       get(new URL(screen, baseURL), { headers: { cookie }, agent: false }, (answer) => answer.once("data", () => answer.destroy()).once("close", resolve)).once("error", reject);
     });
   await Promise.all(Array.from({ length: 8 }, () => ["/admin", "/admin/unloading", "/admin/cierre", "/admin/compra"].map(leaveEarly)).flat());
-  await openOwnersArea(page);
+  // The server finishes what was asked for before it answers the next: after the tests above, 32 abandoned pages take 15
+  // to 25 s on a desktop computer. That it gets through them matters here, not how soon.
+  await openOwnersArea(page, 60_000);
 });
 
 test("no server has logged an error or kept anything on disk", () => {

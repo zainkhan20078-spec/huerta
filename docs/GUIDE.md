@@ -138,7 +138,8 @@ One tablet in each shop. The top of its screen is always the same:
 | **1 venta sin enviar: revisar** (1 sale not sent, look at it), a red key | The server has refused a sale. | Tap it: it says why. **Reintentar** tries again. **Descartar**, tapped twice, gives the sale up. Ask the manager first. |
 
 A phone has no room for these words. It shows nothing while all is well, and otherwise an icon with
-the number of sales.
+the number of sales. It shows the weight once a scale is connected (or the demo's simulator runs);
+before that, the key **Conectar balanza** is what says there is none.
 
 ### Venta (sell)
 
