@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ScaleSalesPayloadSchema } from "@/lib/closing/events";
 import { knowsProducts } from "@/lib/closing/questions";
+import { productsAtStake } from "@/lib/closing/scale-words";
 import {
   checkScale,
   draftOf,
@@ -163,5 +164,15 @@ describe("what the screen opens with", () => {
     const form = draftOf(booked, before, codes, byId);
     expect(form.scales[0]).toMatchObject({ articles: "2", grams: "14,000", amount: "32,00", discounts: "2,00", noProduct: "" });
     expect(form.scales[0].rows.slice(0, 2).map((r) => [r.code, r.product, r.qty, r.amount, r.name, r.operations])).toEqual([["12", TOMATO.id, "10,000", "20,00", "TOMATE", 3], ["57", "-", "1", "3,00", undefined, undefined]]);
+  });
+});
+
+describe("before a total with products is changed", () => {
+  it("says how many go, and what to do", () => {
+    expect(productsAtStake(38)).toBe("Este total tiene 38 productos apuntados. Si lo cambias, hay que guardarlos otra vez en Cierre, donde siguen rellenos.");
+    expect(productsAtStake(1)).toBe("Este total tiene 1 producto apuntado. Si lo cambias, hay que guardarlo otra vez en Cierre, donde sigue relleno.");
+    expect(productsAtStake(0)).toBeNull();
+    // Without a network nobody can be asked how many.
+    expect(productsAtStake(null)).toBe("Si este total tiene productos apuntados y lo cambias, hay que guardarlos otra vez en Cierre.");
   });
 });

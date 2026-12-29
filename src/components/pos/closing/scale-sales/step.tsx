@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { countScaleProducts } from "@/app/admin/cierre/productos/actions";
 import { InEnglish } from "@/components/demo/InEnglish";
 import { NumberPad } from "@/components/pos/pad/NumberPad";
 import { Button } from "@/components/ui/Button";
@@ -24,7 +25,7 @@ import {
   type ScaleInfo,
   type ScaleSales,
 } from "@/lib/closing/scale-sales";
-import { dayOf, padText, scaleName, UNUSED } from "@/lib/closing/scale-words";
+import { dayOf, padText, productsAtStake, scaleName, UNUSED } from "@/lib/closing/scale-words";
 import type { ClosingDay, ClosingInfo } from "@/lib/closing/types";
 import { draftKey, getBrowserDrafts } from "@/lib/offline/drafts";
 import { formatEur } from "@/lib/money";
@@ -76,6 +77,29 @@ function example({ info, day }: StepContext): ScaleDraft {
   return { scales, confirmed: false, ...(day.booking ? { replaces: day.booking.id } : {}), said: {} };
 }
 
+/**
+ * The products that changing this total would take with it, for the owner: staff are refused such a change by the
+ * server. Undefined until answered, null where it cannot be asked.
+ */
+function useProductsAtStake(bookingId: string | null): string | null {
+  const [asked, setAsked] = useState<{ id: string; count: number | null } | null>(null);
+  useEffect(() => {
+    if (bookingId === null) return;
+    let gone = false;
+    const answer = (count: number | null) => {
+      if (!gone) setAsked({ id: bookingId, count });
+    };
+    countScaleProducts({ booking_id: bookingId }).then(
+      (result) => answer(result.ok ? result.data : null),
+      () => answer(null),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [bookingId]);
+  return asked !== null && asked.id === bookingId ? productsAtStake(asked.count) : null;
+}
+
 function ScaleSalesStep({ day, info, actor, draft, saveDraft, correcting, submit, onDone }: ClosingStepProps<ScaleDraft>) {
   const { shop, clock, outbox } = useTill();
   const [active, setActive] = useState<number | null>(null);
@@ -87,6 +111,7 @@ function ScaleSalesStep({ day, info, actor, draft, saveDraft, correcting, submit
   const known = withOwnTotals(withDay(info, day), own.map((e) => e.event));
   const facts = scaleFacts(known, day.day);
   const booking = day.booking;
+  const atStake = useProductsAtStake(actor === "owner" && booking !== null ? booking.id : null);
 
   const refused = correcting?.event.kind === "scale_sales" ? correcting.event.payload : null;
   const filled: ScaleDraft | null =
@@ -164,6 +189,7 @@ function ScaleSalesStep({ day, info, actor, draft, saveDraft, correcting, submit
                   Antes: {e.takings === null ? "apuntado" : formatEur(e.takings)}, a las {formatTimeMadrid(e.made_at)}.
                 </p>
               ))}
+              {atStake && !inside && <p className="font-semibold text-warn-ink">{atStake}</p>}
               {locked && !inside && <p className="text-ink-muted">Se guardó el {shortDay(savedOn)}. Para cambiarlo, habla con el encargado.</p>}
             </div>
           </ActColumn>
@@ -213,6 +239,12 @@ function ScaleSalesStep({ day, info, actor, draft, saveDraft, correcting, submit
 
   const list = (
     <>
+      {atStake && form.replaces !== undefined && (
+        <div role="status" className="flex flex-col items-start gap-2 text-lg">
+          <p className="font-semibold text-warn-ink">{atStake}</p>
+          <Button onClick={() => saveDraft(null)}>Dejarlo como está</Button>
+        </div>
+      )}
       <RowGroup title="Total cobrado, ya con descuentos">
         {shown.map((r) => {
           const cents = readTotal(r.text);

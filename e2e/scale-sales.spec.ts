@@ -236,6 +236,21 @@ test("the owner adds the products of one evening in Cierre: by keyboard, pasted,
   await expect(owner.getByRole("textbox", { name: "Peso en kg, código 201" })).toBeFocused();
   await eachSize(owner, "F-05-again");
 
+  // Changing that total on the tablet: the owner is told first, and can go back.
+  await owner.goto(`/pos/3?cerrar=${day}&paso=ventas`);
+  const atStake = owner.getByText("Este total tiene 40 productos apuntados.", { exact: false });
+  await expect(atStake).toBeVisible();
+  await eachSize(owner, "F-07-before-changing");
+  await owner.getByRole("button", { name: "Cambiar", exact: true }).click();
+  const back = owner.getByRole("button", { name: "Dejarlo como está" });
+  await expect(atStake).toBeVisible();
+  await expect(back).toBeVisible();
+  await eachSize(owner, "F-08-changing");
+  await back.click();
+  await expect(owner.getByRole("button", { name: "Cambiar", exact: true })).toBeVisible();
+  await owner.goto(`/admin/cierre/productos?tienda=3&dia=${day}`);
+  await expect(owner.getByText("Este día ya tiene productos.", { exact: false })).toBeVisible();
+
   // Saved again over itself, then the total is put right: the lines went with the old one and are offered again.
   await owner.getByRole("button", { name: "Guardar productos" }).click();
   await owner.getByRole("dialog").getByRole("button", { name: "Guardar productos" }).click();
