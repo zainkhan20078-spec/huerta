@@ -12,6 +12,11 @@ const picture = async (page: Page, name: string, full = false) => {
 };
 
 const sum = (page: Page) => page.getByRole("complementary");
+/** The first product of the list, whatever the day's figures are. */
+async function firstRow(page: Page) {
+  const row = page.getByRole("table", { name: "Cajas que comprar de cada producto" }).getByRole("row").filter({ has: page.getByRole("button") }).first();
+  return { row, name: (await row.getByRole("button").innerText()).trim() };
+}
 const stepperValue = (scope: Locator, name: string) => scope.getByRole("group", { name: `Cajas de ${name}` }).getByRole("textbox");
 
 async function open(page: Page) {
@@ -29,9 +34,9 @@ async function open(page: Page) {
 
 test("at the desk: his number stands, the order is kept, the budget says how it stands", async ({ owner }) => {
   await open(owner);
-  const row = owner.getByRole("row").filter({ hasText: "Tomate Daniela" });
+  const { row, name } = await firstRow(owner);
   await row.click();
-  const field = stepperValue(sum(owner), "Tomate Daniela");
+  const field = stepperValue(sum(owner), name);
   const before = Number(await field.inputValue());
   await sum(owner).getByRole("button", { name: "Sumar 1" }).click();
   await sum(owner).getByRole("button", { name: "Sumar 1" }).click();
@@ -43,7 +48,7 @@ test("at the desk: his number stands, the order is kept, the budget says how it 
 
   await owner.reload();
   await row.click();
-  await expect(stepperValue(sum(owner), "Tomate Daniela")).toHaveValue(String(before + 2));
+  await expect(stepperValue(sum(owner), name)).toHaveValue(String(before + 2));
 
   // A product that was not on the list.
   await owner.getByRole("searchbox", { name: "Buscar producto" }).fill("a");
@@ -126,9 +131,10 @@ test("at the market: a tick needs no signal; a changed number waits in sight and
 
 test("the usual order by hand, and back to the average", async ({ owner }) => {
   await open(owner);
-  await owner.getByRole("row").filter({ hasText: "Tomate Daniela" }).click();
-  await sum(owner).getByRole("button", { name: /^Cambiar un \S+ normal de Tomate Daniela$/ }).click();
-  const dialog = owner.getByRole("dialog", { name: /normal: Tomate Daniela$/ });
+  const { row, name } = await firstRow(owner);
+  await row.click();
+  await sum(owner).getByRole("button", { name: new RegExp(`^Cambiar un \\S+ normal de ${name}$`) }).click();
+  const dialog = owner.getByRole("dialog", { name: new RegExp(`normal: ${name}$`) });
   await picture(owner, "desk-1280-usual");
   const field = dialog.getByRole("textbox");
   const before = Number(await field.inputValue());
@@ -138,5 +144,11 @@ test("the usual order by hand, and back to the average", async ({ owner }) => {
   await expect(sum(owner).getByText(new RegExp(`normal: ${before + 1} cajas?$`))).toBeVisible();
   await sum(owner).getByRole("button", { name: /^Cambiar un/ }).click();
   await dialog.getByRole("button", { name: "Usar la media" }).click();
+  await expect(dialog).toBeHidden();
+  // Back to the figure it had: the other specs share this database.
+  await sum(owner).getByRole("button", { name: /^Cambiar un/ }).click();
+  await field.fill(String(before));
+  await field.press("Enter");
+  await dialog.getByRole("button", { name: "Listo" }).click();
   await expect(dialog).toBeHidden();
 });

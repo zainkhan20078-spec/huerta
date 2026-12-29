@@ -100,7 +100,10 @@ export function MarketList({
   caption,
   head,
   keys,
+  waiting,
 }: {
+  /** Changes not yet on the server. */
+  waiting: boolean;
   today: string;
   caption: string;
   /** Under the header, always in sight: the money and what became of his changes. */
@@ -167,7 +170,7 @@ export function MarketList({
         </div>
         {total > 0 && <Progress bought={bought} total={total} />}
         {head}
-        {order?.writing && <p className="mt-1 text-sm text-ink-muted">{savedSentence(order.updatedAt) ?? "\u00a0"}</p>}
+        {order?.writing && !waiting && <p className="mt-1 text-sm text-ink-muted">{savedSentence(order.updatedAt) ?? "\u00a0"}</p>}
       </header>
       <div className="flex flex-col gap-3 px-4 py-3">
         <InEnglish>{english}</InEnglish>

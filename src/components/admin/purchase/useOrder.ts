@@ -155,18 +155,19 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
   const change = useCallback(
     (next: Queue, ids: readonly string[]) => {
       put(day, next);
-      setTouched((before) => new Set([...before, ...ids]));
+      if (ids.length > 0) setTouched((before) => new Set([...before, ...ids]));
       setSave((now) => (now.kind === "offline" || now.kind === "session" ? now : { kind: "saving" }));
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => void send(), DEBOUNCE_MS);
     },
     [day, send],
   );
-  const writeLines = useCallback((lines: OrderLine[]) => change(addLines(get(day), lines), lines.map((l) => l.product_id)), [change, day]);
+  /** `touched`: a row he changed himself stays on the list; keeping the whole order puts none on it. */
+  const writeLines = useCallback((lines: OrderLine[], touched = false) => change(addLines(get(day), lines), touched ? lines.map((l) => l.product_id) : []), [change, day]);
   const write = useCallback(
     (productId: string, crates: number | null) => {
       const calculated = view.rows.find((r) => r.id === productId)?.own?.calculated ?? null;
-      writeLines([{ product_id: productId, crates, calculated, written_at: new Date().toISOString() }]);
+      writeLines([{ product_id: productId, crates, calculated, written_at: new Date().toISOString() }], true);
     },
     [view, writeLines],
   );

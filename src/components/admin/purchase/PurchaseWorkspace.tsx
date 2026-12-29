@@ -135,7 +135,7 @@ export function PurchaseWorkspace({
                 <span className="flex min-h-6 flex-wrap items-center gap-x-3">
                   {whose !== null && <span className="font-semibold text-ink">{whose}</span>}
                   {changed !== null && <span className="rounded-tag bg-warn-soft px-2 font-semibold text-warn-ink">{changed}</span>}
-                  <span className="text-sm">{ordered.pending > 0 ? "Guardando" : savedSentence(order.updatedAt)}</span>
+                  <span className="text-sm">{ordered.pending === 0 ? savedSentence(order.updatedAt) : ordered.save.kind === "saving" || ordered.save.kind === "idle" ? "Guardando" : null}</span>
                 </span>
               )}
             </p>
@@ -207,6 +207,7 @@ export function PurchaseWorkspace({
         english={english}
         today={today}
         caption={caption}
+        waiting={ordered.pending > 0}
         head={
           order && (
             <>

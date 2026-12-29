@@ -37,7 +37,8 @@ export function PurchaseTable({ view, groups, changeTotal, selected, onSelect }:
   // His order or its money on: the usual figure gets a column of its own.
   const two = view.order !== undefined;
   // Beside the sum panel there is no room for the stock and the euros both: the panel has the stock.
-  const stockHidden = money ? "lg:max-[80rem]:hidden" : "";
+  // Taken to no width and not out of the table, or the category rows would keep its place.
+  const stockHidden = money ? "lg:max-[80rem]:invisible lg:max-[80rem]:w-0 lg:max-[80rem]:overflow-hidden lg:max-[80rem]:px-0! lg:max-[80rem]:whitespace-nowrap" : "";
   return (
     <table className="num w-full table-fixed border-separate border-spacing-0 rounded-card border border-line bg-surface">
       <caption className="sr-only">Cajas que comprar de cada producto</caption>

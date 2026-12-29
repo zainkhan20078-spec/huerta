@@ -1,6 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PurchaseOrderChangesSchema, PurchaseOrderSchema, type PurchaseOrder } from "@/lib/buying";
+import { orderDay, PURCHASE_ORDER_COLUMNS } from "@/lib/public-demo/order-day";
 import { byOurClock, OrderRequestSchema, type OrderRequest } from "@/lib/purchase/order-api";
 import { addBudget, addLines, EMPTY, overlay, pendingCount, queuedDays, readQueue, requestOf, settled, writeQueue, type Queue } from "@/lib/purchase/save-queue";
 import { createProduct, createTestDb, madridInstant, setNow, value } from "../sql/helpers";
@@ -164,4 +165,15 @@ describe("two devices over random histories", () => {
       }
     }
   }, 120_000);
+});
+
+describe("the public demo's order", () => {
+  it("is the same budget for a day on every server, and loads", async () => {
+    await reset();
+    const made = orderDay({ marketDay: DAY, at: "2026-12-28T20:00:00.000Z" });
+    expect(made).toEqual(orderDay({ marketDay: DAY, at: "2026-12-28T20:00:00.000Z" }));
+    const [day, budget, set, at] = made.purchase_orders[0];
+    await db.query(`insert into public.purchase_orders (${PURCHASE_ORDER_COLUMNS.purchase_orders}) values ($1, $2, $3, $4)`, [day, budget, set, at]);
+    expect(Number(budget)).toBeGreaterThanOrEqual(500);
+  });
 });

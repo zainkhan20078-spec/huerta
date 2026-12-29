@@ -22,9 +22,7 @@ export function ProductSum({ row, view, title, onWrite }: { row: PurchaseRow; vi
               {row.name}
             </h2>
           )}
-          {order?.writing ? (
-            <UsualLine row={row} view={view} />
-          ) : (
+          {!order?.writing && (
             <p className="text-sm text-ink-muted">
               {row.usualCrates === null ? "Sin pedido habitual" : `Un ${WEEKDAY_NAMES_ES[weekdayOf(view.day)]} normal: ${formatCount(row.usualCrates, CRATE_WORDS)}`}
             </p>
@@ -39,6 +37,11 @@ export function ProductSum({ row, view, title, onWrite }: { row: PurchaseRow; vi
         )}
       </div>
       {order && <OwnSum row={row} view={view} onWrite={onWrite ?? (() => {})} />}
+      {order?.writing && (
+        <div className="border-b border-line px-5 py-1">
+          <UsualLine row={row} view={view} />
+        </div>
+      )}
       <table className={cn("w-full border-collapse", shown.length === 0 && "hidden")}>
         <caption className="sr-only">Cómo sale la cifra de {row.name}</caption>
         <tbody>
