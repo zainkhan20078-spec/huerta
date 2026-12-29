@@ -1,3 +1,4 @@
+import type { ClosingOverview } from "@/lib/closing/types";
 import type { Unit } from "@/lib/quantity";
 import type { ShopDay, ShopDayState } from "@/lib/shop-day";
 import type { ReviewItem } from "./review";
@@ -199,6 +200,8 @@ export interface MoneyGap {
 
 export interface DayCloseView {
   day: string;
+  /** Each shop's evening (rpc closing_overview), where the page asked for it and it could be read. */
+  closings?: ClosingOverview["shops"];
   /** The day is today: a shop without a sale has sold nothing yet, it is not missing data. */
   openDay: boolean;
   shops: DayCloseShop[];

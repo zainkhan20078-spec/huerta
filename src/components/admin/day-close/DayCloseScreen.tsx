@@ -7,6 +7,7 @@ import { keepTogether } from "@/lib/admin/figures";
 import { seenOf } from "@/lib/day-close/changed";
 import { YESTERDAY_UNTIL_HOUR } from "@/lib/day-close/day";
 import { shopEvenings } from "@/lib/day-close/evening";
+import type { ShopEvening } from "@/lib/day-close/shop-evening";
 import { dayShopTable } from "@/lib/day-close/shop-table";
 import type { DayCloseProduct, DayCloseView } from "@/lib/day-close/types";
 import type { FeatureKey } from "@/lib/features/registry";
@@ -39,6 +40,8 @@ export interface DayCloseScreenProps {
   links: ReviewLinks;
   /** The switches that add a column to "Las tiendas". */
   switchedOn?: readonly FeatureKey[];
+  /** Each shop's evening; empty when it could not be read. */
+  shopEvenings?: readonly ShopEvening[];
 }
 
 /** Without sales by product in any shop, only what came in, was binned or was counted says something. */
@@ -56,7 +59,7 @@ export function dayCloseTitle(day: string, today: string): string {
  * The day as a sum: does it add up, the day in kilos and in euros on slate, then each shop's day
  * where there is something to say of it, what needs a look, the sums by shop and every product.
  */
-export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, links, switchedOn }: DayCloseScreenProps) {
+export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, links, switchedOn, shopEvenings: details }: DayCloseScreenProps) {
   const { day } = view;
   const sums = daySums(view);
   const quiet = isQuietClosedDay(view);
@@ -136,7 +139,7 @@ export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, 
             {evenings ? (
               <>
                 <div className="lg:col-start-1">
-                  <ShopEvenings table={evenings} />
+                  <ShopEvenings table={evenings} evenings={details} />
                 </div>
                 <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
                   <ReviewList items={view.review} links={links} empty={nothingToReview(view)} />
@@ -150,7 +153,7 @@ export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, 
               </>
             )}
           </div>
-          <ProductLedger view={{ ...view, products: listed(view) }} />
+          <ProductLedger view={{ ...view, closings: undefined, products: listed(view) }} />
         </>
       )}
     </>
