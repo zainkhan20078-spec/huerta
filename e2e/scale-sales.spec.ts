@@ -18,6 +18,11 @@ test.beforeAll(async ({ browser }) => {
   corner = await cobrarCorner(till);
   await till.context().close();
   tablet = await tabletOf(browser, 3);
+  // A ticket of today in Tienda 3 (day-close.spec.ts makes one) rightly keeps the step from the staff. Said at once, in place of a
+  // minute of waiting for a key that will not come.
+  const today = await tablet.request.get("/api/pos/inventory?v=2&shop=3");
+  const { closing } = (await today.json()) as { closing?: { days: Array<{ tickets: { count: number } }> } };
+  expect(closing?.days[1]?.tickets.count ?? 0, "this spec needs a demo database no other spec has sold in: npm run test:e2e").toBe(0);
 });
 test.afterAll(() => tablet.context().close());
 
