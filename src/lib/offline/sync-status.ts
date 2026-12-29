@@ -1,4 +1,5 @@
-import { formatCount } from "@/lib/money";
+import { formatCount, formatInt } from "@/lib/money";
+import type { OutboxSnapshot } from "./outbox";
 import type { FlushResult, SaleQueueSnapshot } from "./sale-queue";
 
 /**
@@ -8,15 +9,23 @@ import type { FlushResult, SaleQueueSnapshot } from "./sale-queue";
  */
 
 const SALE_WORDS = { one: "venta", other: "ventas" } as const;
+/** Sales and entries together. */
+const THING_WORDS = { one: "cosa", other: "cosas" } as const;
+/** An entry the server has failed on this often is no longer "on its way". */
+const STUCK_AFTER = 2;
 
 export interface QueuePill {
   tone: "ok" | "warn" | "error";
   /** The whole text to show, counts included. */
   label: string;
+  /** Below 1280 px, where the whole text finds no room beside the keys. It is read aloud in full all the same. */
+  short?: string;
+  /** Under the label. */
+  hint?: string;
   /** Sales waiting (or refused), when there are any. */
   count: number | null;
-  /** What tapping the pill does. */
-  action: "none" | "failed" | "login";
+  /** What tapping the pill does: `failed` the refused sales, `pending` "Por enviar". */
+  action: "none" | "failed" | "pending" | "login";
   syncing: boolean;
 }
 
@@ -33,6 +42,9 @@ export function queuePill(s: SaleQueueSnapshot, browserOnline: boolean): QueuePi
   if (s.failedCount > 0) {
     return { tone: "error", label: `${formatCount(s.failedCount, SALE_WORDS)} sin enviar: revisar`, count: s.failedCount, action: "failed", syncing: false };
   }
+  if (s.stuckCount > 0 && browserOnline && !s.offline) {
+    return { tone: "warn", label: `${formatCount(s.stuckCount, SALE_WORDS)} sin enviar: revisar`, count: s.stuckCount, action: "pending", syncing: false };
+  }
   if (s.pendingCount > 0) {
     if (onHold(s, browserOnline)) {
       return { tone: "warn", label: `Sin conexión: ${formatCount(s.pendingCount, SALE_WORDS)} por enviar`, count: s.pendingCount, action: "none", syncing: false };
@@ -41,6 +53,40 @@ export function queuePill(s: SaleQueueSnapshot, browserOnline: boolean): QueuePi
   }
   if (!browserOnline || s.offline) return { tone: "warn", label: "Sin conexión, nada pendiente", count: null, action: "none", syncing: false };
   return { tone: "ok", label: "En línea y al día", count: null, action: "none", syncing: false };
+}
+
+/**
+ * The status of the whole tablet: sales and entries, the worst first. While only sales wait it is queuePill(),
+ * word for word.
+ */
+export function tillPill(sales: SaleQueueSnapshot, entries: Pick<OutboxSnapshot, "entries" | "unreadable" | "offline" | "authError" | "nextRetryAt" | "sending">, browserOnline: boolean): QueuePill {
+  const here = entries.entries.filter((e) => e.state !== "delivered");
+  if (here.length + entries.unreadable === 0) return queuePill(sales, browserOnline);
+
+  const waiting = here.filter((e) => e.state === "held" || e.state === "pending");
+  const things = sales.pendingCount + sales.failedCount + here.length;
+  if (sales.authError || entries.authError) {
+    return { tone: "error", label: `Sesión caducada: ${formatCount(things, THING_WORDS)} por enviar`, short: `Sesión caducada: ${formatInt(things)}`, count: things, action: "login", syncing: false };
+  }
+  const refused = here.filter((e) => e.state === "refused").length;
+  if (refused > 0) {
+    const count = refused + sales.failedCount;
+    return { tone: "error", label: `${formatCount(count, THING_WORDS)} sin guardar: revisar`, short: `${formatInt(count)} sin guardar: revisar`, count, action: "pending", syncing: false };
+  }
+  // Refused sales are red, and stay so whatever the entries do.
+  if (sales.failedCount > 0) return { ...queuePill(sales, browserOnline), action: "pending" };
+  const questions = here.filter((e) => e.state === "question").length;
+  if (questions > 0) {
+    return { tone: "warn", label: questions === 1 ? "Falta una respuesta" : `Faltan ${formatInt(questions)} respuestas`, count: questions, action: "pending", syncing: false };
+  }
+  const offline = !browserOnline || sales.offline || entries.offline;
+  if (offline) {
+    const count = sales.pendingCount + waiting.length;
+    return { tone: "warn", label: `Sin conexión: ${formatCount(count, THING_WORDS)} por enviar`, hint: "No cierres esta pantalla.", count, action: "pending", syncing: false };
+  }
+  const stuck = sales.stuckCount + waiting.filter((e) => e.attempts >= STUCK_AFTER).length + entries.unreadable;
+  if (stuck > 0) return { tone: "warn", label: `${formatCount(stuck, THING_WORDS)} sin enviar: revisar`, count: stuck, action: "pending", syncing: false };
+  return { tone: "ok", label: "Enviando", count: waiting.length, action: "none", syncing: true };
 }
 
 /** Under "Cobrado": what became of the sale just charged. The network matters only to one that waits, and then this agrees with the pill. */

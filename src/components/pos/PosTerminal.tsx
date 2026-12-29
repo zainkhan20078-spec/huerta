@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 import { Notice } from "@/components/ui/Notice";
-import { Toast, TOAST_MS, type ToastLine } from "@/components/ui/Toast";
+import { Toast, TOAST_MS, UNDO_MS, type ToastLine } from "@/components/ui/Toast";
 import { useCheckout } from "@/hooks/useCheckout";
 import { STAYS_OFFLINE } from "@/hooks/useLeaveTill";
 import { useLiveCatalog } from "@/hooks/useLiveCatalog";
@@ -17,13 +17,13 @@ import { FeaturesProvider, useTillFeatures } from "@/lib/features/client";
 import type { FeatureKey } from "@/lib/features/registry";
 import { isOn, paymentMethodsOn } from "@/lib/features/resolve";
 import { withoutOffers } from "@/lib/features/till";
+import { getBrowserOutbox, type Entry } from "@/lib/offline/outbox";
 import { chargedText } from "@/lib/offline/sync-status";
 import { randomUuid } from "@/lib/pos/device";
-import type { SpoilageResponse } from "@/lib/pos/schemas";
-import { spoilageLedgerEvent, spoilageRecordedMessage, type SpoilageTarget } from "@/lib/pos/spoilage-client";
+import { mendOf } from "@/lib/pos/pending-words";
 import { EMPTY_TICKET, MAX_TICKET_LINES, ticketReducer, ticketTotal } from "@/lib/pos/ticket";
 import type { TillPoll } from "@/lib/pos/till-poll";
-import { checkScaleWeight, checkWeighing, isScaleUnavailable, type WeighingCheck } from "@/lib/pos/weighing";
+import { checkWeighing, type WeighingCheck } from "@/lib/pos/weighing";
 import { Weighing } from "@/lib/pos/weighing-guard";
 import type { Shop } from "@/lib/shops";
 import { PosTopBar, type PosTab } from "./PosTopBar";
@@ -32,12 +32,12 @@ import type { SaleTab } from "./sale-tabs";
 import { ScaleSettingsModal } from "./ScaleSettingsModal";
 import { ScaleSimulatorPanel, ShortScreenWeights } from "./ScaleSimulatorPanel";
 import { displayShopName } from "./shop-display-name";
-import { SpoilageConfirmModal } from "./SpoilageConfirmModal";
+import { ClockNotice } from "./pending/ClockNotice";
 import { StockHub } from "./StockHub";
 import { TicketPanel } from "./TicketPanel";
 import { TillProvider } from "./till-context";
 import { TillOff } from "./TillOff";
-import { TypedWeightModal } from "./TypedWeightModal";
+import { WasteSheet } from "./waste/WasteSheet";
 
 export interface PosTerminalProps {
   shopId: ShopId;
@@ -85,8 +85,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   const [ticket, dispatch] = useReducer(ticketReducer, EMPTY_TICKET);
   const [payment, setPayment] = useState<PaymentMethod>("cash");
   const [settingsOpen, setSettingsOpen] = useState(false);
-  /** A merma waiting for a typed weight (no live scale). */
-  const [typedFor, setTypedFor] = useState<Product | null>(null);
+
   const [notice, showNotice, clearNotice] = useTransient<TapNotice>(3_500);
   const [toast, showToast, clearToast] = useTransient<ToastLine>(TOAST_MS);
   const sayStays = useCallback(() => showToast({ offline: STAYS_OFFLINE }), [showToast]);
@@ -96,11 +95,11 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   useEffect(() => scale.subscribe(() => weighing.observe(scale.getSnapshot().grams)), [scale, weighing]);
   const lines = ticket.lines;
   const lineCount = lines.length;
-  const { confirm: confirmSpoilage } = spoilage;
+  const { open: openWaste } = spoilage;
   const { clearError: clearCheckoutError } = checkout;
 
   // The owner's switches ("Funciones"): a change waits for the ticket or merma in progress.
-  const features = useTillFeatures(catalog.features, lineCount > 0 || checkout.checkingOut || spoilage.target !== null || typedFor !== null);
+  const features = useTillFeatures(catalog.features, lineCount > 0 || checkout.checkingOut || spoilage.target !== null);
   const on = (key: FeatureKey) => isOn(features, key, shopId);
   const tillOn = on("till");
   const wasteOn = on("waste");
@@ -122,27 +121,20 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   const handleProductTap = useCallback(
     (product: Product, again = false) => {
       unlockAudio();
-      // The weight at this instant: later readings never change the line or the merma.
-      const reading = scale.getSnapshot();
-      // The one place a weight is accepted: a simulated one only with the simulator switched on.
-      const allowed = { simulator: simulatorOn };
-      const check = spoilageActive ? checkScaleWeight(reading, allowed) : checkWeighing(reading, product.current_retail_price_per_kg, allowed);
+      // Waste needs no scale: the sheet takes its weight, or it is typed.
+      if (spoilageActive) {
+        clearNotice();
+        openWaste(product);
+        return;
+      }
+      // The weight at this instant: later readings never change the line. A simulated one only with the simulator switched on.
+      const check = checkWeighing(scale.getSnapshot(), product.current_retail_price_per_kg, { simulator: simulatorOn });
       if (!check.ok) {
-        // A merma may be typed in kilos when no live scale is there; a sale never.
-        if (spoilageActive && isScaleUnavailable(check)) {
-          clearNotice();
-          setTypedFor(product);
-          return;
-        }
         playErrorTone();
         showNotice(weighingNotice(check));
         return;
       }
       clearNotice();
-      if (spoilageActive) {
-        confirmSpoilage(product, check.grams);
-        return;
-      }
       if (!tillOn) return;
       if (lineCount >= MAX_TICKET_LINES) {
         playErrorTone();
@@ -162,7 +154,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
       flashProduct(product.id);
       clearCheckoutError();
     },
-    [scale, weighing, spoilageActive, tillOn, simulatorOn, confirmSpoilage, lines, lineCount, showNotice, clearNotice, flashProduct, clearCheckoutError],
+    [scale, weighing, spoilageActive, tillOn, simulatorOn, openWaste, lines, lineCount, showNotice, clearNotice, flashProduct, clearCheckoutError],
   );
   // "Añadir otra vez" goes with its line: once charged, emptied or removed there is nothing to repeat.
   const repeated = notice?.again?.id;
@@ -182,12 +174,24 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
     spoilage.toggle();
   };
 
-  const handleSpoilageRecorded = (result: SpoilageResponse, target: SpoilageTarget) => {
-    // Local stock now; the Realtime INSERT with the same ledger id is then skipped.
-    catalog.applyLedger(spoilageLedgerEvent({ shop_id: shopId, product_id: target.product.id, grams: target.grams }, result));
-    playAddChime();
-    showToast(spoilageRecordedMessage(target, result));
+  const undoWaste = async (id: string) => {
+    const undone = await getBrowserOutbox().forShop(shopId).undo(id);
+    showToast(undone ? "Deshecho: no se ha apuntado." : "Ya está guardado. El encargado puede anularlo.");
+  };
+
+  const handleWasteStored = (id: string, text: string, held: boolean) => {
+    const line = `Apuntado: ${text}`;
+    if (held) showToast({ text: line, key: { label: "Deshacer", onPress: () => void undoWaste(id) } }, UNDO_MS);
+    else showToast(line);
     spoilage.finish();
+  };
+
+  /** A refused waste entry is put right in the sheet, while its product is still on sale. */
+  const wayToCorrect = (entry: Entry) => {
+    const { event } = entry;
+    if (event.kind !== "waste" || event.shop_id !== shopId || !wasteOn || mendOf(entry) !== "correct") return undefined;
+    const product = products.find((p) => p.id === event.payload.product_id);
+    return product && (() => openWaste(product, entry));
   };
 
   // Around every screen, also the one of a till that is off: what waits on the tablet is sent from there too.
@@ -211,7 +215,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
 
   return inTill(
     // Under 600 px high the page scrolls: a fixed frame would leave no room for the products.
-    <div className={cn("flex min-h-dvh flex-col bg-canvas text-ink tall:h-dvh tall:overflow-hidden", TICKET_SIZE)}>
+    <div data-till className={cn("flex min-h-dvh flex-col bg-canvas text-ink tall:h-dvh tall:overflow-hidden", TICKET_SIZE)}>
       <PosTopBar
         shopId={shopId}
         shopName={displayShopName(shops, shopId)}
@@ -226,7 +230,10 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         catalogError={catalog.syncError}
         neverLoaded={initialLoadFailed && catalog.lastSyncAt === null}
         onStay={sayStays}
+        onCorrect={wayToCorrect}
       />
+      {/* A visitor's clock is his own affair. */}
+      {!demo && <ClockNotice className="mx-3 mt-3 max-sm:mx-1 max-sm:mt-1" />}
       {/* Nothing is weighed on "Otras tiendas": only the real shop's warning stays there. */}
       <ScaleSimulatorPanel controller={scale} demo={demo} controls={shownTab === "venta"} />
       {/* On the product screen the merma banner says it (SaleView). */}
@@ -300,28 +307,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
 
       {settingsOpen && <ScaleSettingsModal controller={scale} onClose={() => setSettingsOpen(false)} />}
 
-      {typedFor && (
-        <TypedWeightModal
-          product={typedFor}
-          onClose={() => setTypedFor(null)}
-          onConfirm={(grams) => {
-            setTypedFor(null);
-            confirmSpoilage(typedFor, grams, true);
-          }}
-        />
-      )}
-
-      {spoilage.target && (
-        <SpoilageConfirmModal
-          key={spoilage.target.eventId}
-          target={spoilage.target}
-          shopId={shopId}
-          shops={shops}
-          online={queue.online}
-          onClose={spoilage.cancel}
-          onRecorded={handleSpoilageRecorded}
-        />
-      )}
+      {spoilage.target && <WasteSheet key={spoilage.target.id} target={spoilage.target} simulator={simulatorOn} onClose={spoilage.cancel} onStored={handleWasteStored} />}
 
       {/* The sale draws its toast inside the ticket panel; the merma of a till that is off and "Otras tiendas" have no ticket. */}
       {!(tillOn && shownTab === "venta") && <Toast text={toast} onDismiss={clearToast} placement="bottom" />}

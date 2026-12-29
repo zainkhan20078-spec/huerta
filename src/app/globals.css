@@ -155,6 +155,11 @@ body {
   touch-action: manipulation;
 }
 
+/* The till is never pulled down to reload: what waits on the tablet needs this page. */
+html:has([data-till]) {
+  overscroll-behavior: contain;
+}
+
 button,
 [role="button"],
 [role="tab"],

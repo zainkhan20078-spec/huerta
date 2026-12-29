@@ -34,8 +34,29 @@ function saleTotal(s: FailedSale): number {
   return sumEur(s.request.items.map(saleItemTotal));
 }
 
+type FailedSalesQueue = Pick<SaleQueueApi, "listFailed" | "retryFailed" | "discardFailed">;
+
 /** Sales the server rejected for good, kept on this device: retry or discard each one. Mount it only while open. */
-export function FailedSalesModal({ queue, onClose }: { queue: Pick<SaleQueueApi, "listFailed" | "retryFailed" | "discardFailed">; onClose: () => void }) {
+export function FailedSalesModal({ queue, onClose }: { queue: FailedSalesQueue; onClose: () => void }) {
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Ventas sin enviar"
+      size="lg"
+      footer={
+        <Button fullWidth size="lg" icon={<X className="size-6" aria-hidden />} onClick={onClose}>
+          Cerrar
+        </Button>
+      }
+    >
+      <FailedSalesList queue={queue} />
+    </Modal>
+  );
+}
+
+/** The list alone: "Por enviar" shows it among the rest. */
+export function FailedSalesList({ queue }: { queue: FailedSalesQueue }) {
   const { listFailed, retryFailed, discardFailed } = queue;
   const [sales, setSales] = useState<FailedSale[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -90,55 +111,43 @@ export function FailedSalesModal({ queue, onClose }: { queue: Pick<SaleQueueApi,
   };
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      title="Ventas sin enviar"
-      size="lg"
-      footer={
-        <Button fullWidth size="lg" icon={<X className="size-6" aria-hidden />} onClick={onClose}>
-          Cerrar
-        </Button>
-      }
-    >
-      <div className="flex flex-col gap-4">
-        <p className="text-ink-muted">El servidor rechazó estas ventas. Están guardadas en este dispositivo: reinténtalas o avisa al encargado.</p>
-        {loadFailed && <Notice tone="error">No se pudieron leer las ventas guardadas en este dispositivo.</Notice>}
-        {error && <ErrorNotice error={error} />}
-        {report && <Notice tone={report.tone}>{report.text}</Notice>}
-        {sales === null && !loadFailed && <Spinner label="Cargando ventas…" />}
-        {sales?.length === 0 && <Notice tone="success">No hay ventas pendientes de revisar.</Notice>}
-        <ul className="flex flex-col gap-3">
-          {sales?.map((s) => (
-            <li key={s.sale_id} className="flex flex-col gap-3 rounded-card border border-line p-4">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="text-lg font-bold">
-                  <span className="num">{formatDateMadrid(s.request.sold_at)}</span> a las <span className="num">{formatTimeMadrid(s.request.sold_at)}</span>
-                </p>
-                <p className="num cartel text-2xl">{formatEur(saleTotal(s))}</p>
-              </div>
-              <p className="flex flex-wrap gap-x-4 text-sm text-ink-muted">
-                <span className="num">{formatCount(s.request.items.length, { one: "línea", other: "líneas" })}</span> <span>{PAYMENT_METHOD_LABELS[s.request.payment_method]}</span>
+    <div className="flex flex-col gap-4">
+      <p className="text-ink-muted">El servidor rechazó estas ventas. Están guardadas en este dispositivo: reinténtalas o avisa al encargado.</p>
+      {loadFailed && <Notice tone="error">No se pudieron leer las ventas guardadas en este dispositivo.</Notice>}
+      {error && <ErrorNotice error={error} />}
+      {report && <Notice tone={report.tone}>{report.text}</Notice>}
+      {sales === null && !loadFailed && <Spinner label="Cargando ventas…" />}
+      {sales?.length === 0 && <Notice tone="success">No hay ventas pendientes de revisar.</Notice>}
+      <ul className="flex flex-col gap-3">
+        {sales?.map((s) => (
+          <li key={s.sale_id} className="flex flex-col gap-3 rounded-card border border-line p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-lg font-bold">
+                <span className="num">{formatDateMadrid(s.request.sold_at)}</span> a las <span className="num">{formatTimeMadrid(s.request.sold_at)}</span>
               </p>
-              {/* The server's code stays in its log; here only the words. */}
-              <p className="font-semibold text-alert-ink">{s.error_message}</p>
-              <div className="grid grid-cols-2 gap-3">
-                <Button variant="primary" icon={<RotateCcw className="size-5" aria-hidden />} loading={busyId === s.sale_id && retry.pending} disabled={busyId !== null} onClick={() => void onRetry(s.sale_id)}>
-                  Reintentar
-                </Button>
-                <Button
-                  variant={confirmDiscard === s.sale_id ? "danger" : "secondary"}
-                  loading={busyId === s.sale_id && discard.pending}
-                  disabled={busyId !== null}
-                  onClick={() => void onDiscard(s.sale_id)}
-                >
-                  {confirmDiscard === s.sale_id ? "Confirmar descarte" : "Descartar"}
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </Modal>
+              <p className="num cartel text-2xl">{formatEur(saleTotal(s))}</p>
+            </div>
+            <p className="flex flex-wrap gap-x-4 text-sm text-ink-muted">
+              <span className="num">{formatCount(s.request.items.length, { one: "línea", other: "líneas" })}</span> <span>{PAYMENT_METHOD_LABELS[s.request.payment_method]}</span>
+            </p>
+            {/* The server's code stays in its log; here only the words. */}
+            <p className="font-semibold text-alert-ink">{s.error_message}</p>
+            <div className="grid grid-cols-2 gap-3">
+              <Button variant="primary" icon={<RotateCcw className="size-5" aria-hidden />} loading={busyId === s.sale_id && retry.pending} disabled={busyId !== null} onClick={() => void onRetry(s.sale_id)}>
+                Reintentar
+              </Button>
+              <Button
+                variant={confirmDiscard === s.sale_id ? "danger" : "secondary"}
+                loading={busyId === s.sale_id && discard.pending}
+                disabled={busyId !== null}
+                onClick={() => void onDiscard(s.sale_id)}
+              >
+                {confirmDiscard === s.sale_id ? "Confirmar descarte" : "Descartar"}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

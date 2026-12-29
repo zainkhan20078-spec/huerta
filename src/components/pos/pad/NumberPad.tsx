@@ -104,7 +104,8 @@ export function NumberPad({ value, onChange, kind, max, plus, next, onEnter, cor
       playErrorTone();
       onRefused?.(refused);
     }
-    if (text === latest.current) return;
+    // Delete with nothing typed is said all the same: the form may be showing a figure of its own, from the scale.
+    if (text === latest.current && !(key === "del" && text === "")) return;
     latest.current = text;
     onChange(text);
   };

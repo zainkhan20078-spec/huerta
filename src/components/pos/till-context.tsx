@@ -89,6 +89,15 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
     [applyLedger, refresh],
   );
 
+  // With the network gone the page cannot be loaded again: the browser asks before it is closed or reloaded.
+  const mustStay = outbox.unsent > 0 && (!sales.online || sales.offline || outbox.status.offline);
+  useEffect(() => {
+    if (!mustStay) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [mustStay]);
+
   const till = useMemo(
     (): Till => ({
       shop: { id: shopId, name: shopName },
