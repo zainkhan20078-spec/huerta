@@ -32,10 +32,14 @@ export function forgottenNight(events: readonly DemoEvent[], current: string): s
 
 const iso = (day: string, hour: number, minute: number): string => new Date(madridTime(day, hour * 60 + minute)).toISOString();
 
-/** One day's drawers. `typed`: the demo has no sales of that day, so the count carries the takings. */
-function drawers(rows: EveningRows, day: string, takings: readonly DayTakings[], typed: boolean): void {
+/**
+ * One day's drawers. `typed`: the demo has no sales of that day, so the count carries the takings. `first`: no
+ * evening before it, so the opening money was typed; after that it is what was left.
+ */
+function drawers(rows: EveningRows, day: string, takings: readonly DayTakings[], typed: boolean, first = false): void {
   for (const { shop, cents, card, bizum } of takings) {
-    const made = cashDay({ shop, day, takings: cents, card, bizum, typed, noon: iso(day, 12, 10), evening: iso(day, 21, 0) });
+    const byTickets = !typed && shop !== SCALE_SHOP;
+    const made = cashDay({ shop, day, takings: cents, card, bizum, typed, filled: !first, byTickets, noon: iso(day, 12, 10), evening: iso(day, 21, 0) });
     rows.cash_movements.push(...made.cash_movements);
     rows.cash_counts.push(...made.cash_counts);
   }
@@ -66,6 +70,7 @@ export function eveningRows(day: string, takings: readonly DayTakings[], forgott
 export function earlierDrawers(events: readonly DemoEvent[], shops: ReadonlyArray<{ id: number }>, current: string, first: string): EveningRows {
   const rows = emptyEvenings();
   const month = addDays(`${current.slice(0, 7)}-01`, -1).slice(0, 7);
+  let counted = false;
   for (let day = `${month}-01`; day < first; day = addDays(day, 1)) {
     if (isClosed(events, day)) continue;
     const takings = shops.map(({ id: shop }) => {
@@ -73,7 +78,8 @@ export function earlierDrawers(events: readonly DemoEvent[], shops: ReadonlyArra
       const cents = 65_000 + 5 * dice(6_000);
       return { shop, cents, card: Math.round(cents * 0.45) + dice(2_000), bizum: 1_500 + dice(2_000) };
     });
-    drawers(rows, day, takings, true);
+    drawers(rows, day, takings, true, !counted);
+    counted = true;
   }
   return rows;
 }

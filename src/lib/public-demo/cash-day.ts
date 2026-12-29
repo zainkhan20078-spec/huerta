@@ -15,10 +15,10 @@ import { dayId } from "./scale-day";
 
 export const CASH_COLUMNS = {
   cash_movements: "id, shop_id, day, direction, reason, amount, occurred_at",
-  cash_counts: "id, shop_id, day, counted_at, made_at, received_at, opening_float, card_total, bizum_total, typed_takings, counted, float_left",
+  cash_counts: "id, shop_id, day, counted_at, made_at, received_at, opening_float, card_total, bizum_total, typed_takings, counted, float_left, opening_filled, bizum_by_tickets",
 } as const;
 
-export type CashDayRows = Record<keyof typeof CASH_COLUMNS, (string | number | null)[][]>;
+export type CashDayRows = Record<keyof typeof CASH_COLUMNS, (string | number | boolean | null)[][]>;
 
 const FLOAT = 10_000;
 const SUPPLIER = 6_000;
@@ -32,6 +32,10 @@ export interface CashDayFacts {
   bizum: number;
   /** The shop's tickets or total of that day are not loaded: the count carries the takings. */
   typed?: boolean;
+  /** Nobody typed the opening money: it is what the evening before left. */
+  filled?: boolean;
+  /** "Bizum: según los tickets": no figure is stored, the sum adds the tickets up. */
+  byTickets?: boolean;
   /** ISO times of the payment (12:10) and of the count (21:00). */
   noon: string;
   evening: string;
@@ -48,7 +52,7 @@ function missed(shop: number, day: string): boolean {
   return [first, first + 9].includes(Number(day.slice(8, 10)));
 }
 
-export function cashDay({ shop, day, takings, card, bizum, typed, noon, evening }: CashDayFacts): CashDayRows {
+export function cashDay({ shop, day, takings, card, bizum, typed, filled = false, byTickets = false, noon, evening }: CashDayFacts): CashDayRows {
   const paid = [dayId(`${day} supplier ${shop}`), shop, day, "out", "supplier", SUPPLIER / 100, noon];
   if (missed(shop, day)) return { cash_movements: [paid], cash_counts: [] };
   const dice = diceFor(`${day} drawer ${shop}`);
@@ -56,6 +60,6 @@ export function cashDay({ shop, day, takings, card, bizum, typed, noon, evening 
   const counted = Math.max(0, FLOAT + takings - card - bizum - SUPPLIER + off);
   return {
     cash_movements: [paid],
-    cash_counts: [[dayId(`${day} count ${shop}`), shop, day, evening, noon, evening, FLOAT / 100, card / 100, bizum / 100, typed ? takings / 100 : null, counted / 100, FLOAT / 100]],
+    cash_counts: [[dayId(`${day} count ${shop}`), shop, day, evening, noon, evening, filled ? null : FLOAT / 100, card / 100, byTickets ? null : bizum / 100, typed ? takings / 100 : null, counted / 100, FLOAT / 100, filled, byTickets]],
   };
 }
