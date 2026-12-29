@@ -28,6 +28,7 @@ const DraftEditSchema = z.object({
   shopPrice: z.number().finite().nullable().optional(),
   untouched: z.boolean().optional(),
   offerSet: z.boolean().optional(),
+  followShop: z.boolean().optional(),
 });
 const DraftEditsSchema = z.record(z.string().max(64), DraftEditSchema);
 

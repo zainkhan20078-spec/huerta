@@ -72,7 +72,7 @@ test("a manual item priced with the markup presets reaches the open till without
  * Two owner tabs over the real `publish_invoice_lines`: one still shows the old price of a waiting line while the other
  * changes it. Publishing from the first must leave that line a draft, say both prices, and keep the direct price.
  * The line is a scanned one (the demo's canned factura): it follows the shops' price. A line added by hand keeps the
- * price stored with it.
+ * price stored with it (the test after this one).
  */
 const spanish = (price: number) => price.toFixed(2).replace(".", ",");
 
@@ -129,4 +129,58 @@ test("a price changed in a second tab is not overwritten by publishing in the fi
   await publishAll(owner);
   await expect(drafts).toHaveCount(0);
   expect(findProduct(await inventory(till), name)?.current_retail_price_per_kg).toBe(Number(direct.replace(",", ".")));
+});
+
+/** A line added by hand keeps the price stored with it: skipped, it must not write that price later. */
+const BY_HAND = "Producto E2E a mano";
+
+async function addByHand(owner: Page): Promise<void> {
+  await owner.getByRole("button", { name: "Añadir a mano" }).click();
+  const form = owner.getByRole("dialog", { name: "Añadir producto a mano" });
+  await form.getByLabel("Producto", { exact: true }).fill(BY_HAND);
+  await form.getByLabel("Coste proveedor", { exact: true }).fill("2,00");
+  await form.getByLabel("Peso total", { exact: true }).fill("10");
+  await form.getByRole("group", { name: "Cajas para Tienda 1" }).getByRole("button", { name: "Sumar 1" }).click();
+  await form.getByRole("button", { name: "Añadir", exact: true }).click();
+  await expect(form).toBeHidden();
+}
+
+async function changePrice(owner: Page, name: string, typed: string): Promise<void> {
+  await owner.getByRole("button", { name: "Cambiar un precio" }).click();
+  const chooser = owner.getByRole("dialog", { name: "Cambiar un precio" });
+  await chooser.getByLabel("Producto", { exact: true }).fill(name);
+  await chooser.getByRole("button", { name: new RegExp(`^${name}`) }).first().click();
+  const dialog = owner.getByRole("dialog", { name, exact: true });
+  await dialog.getByLabel("Precio de venta (€/kg)", { exact: true }).fill(typed);
+  await dialog.getByRole("button", { name: `Cambiar a ${typed} €/kg` }).click();
+  await expect(dialog).toBeHidden();
+}
+
+test("a skipped line added by hand takes the shop's price, and publishing again does not overwrite it", async ({ till, owner }) => {
+  await openTill(till);
+  const before = findProduct(await inventory(till), BY_HAND);
+  const [stale, direct] = before?.current_retail_price_per_kg === 3 ? ["3,10", "2,80"] : ["3,00", "2,70"];
+  const price = () => inventory(till).then((all) => findProduct(all, BY_HAND)?.current_retail_price_per_kg);
+
+  await openUnloading(owner);
+  const drafts = owner.getByRole("article", { name: BY_HAND, exact: true });
+  if (before === null) {
+    await addByHand(owner);
+    await publishAll(owner);
+  }
+  await changePrice(owner, BY_HAND, stale);
+  await addByHand(owner);
+  await expect(drafts.getByLabel(/^Precio/)).toHaveValue(stale);
+
+  const second = await owner.context().newPage();
+  await openUnloading(second);
+  await changePrice(second, BY_HAND, direct);
+  await second.close();
+
+  await publishAll(owner);
+  await expect(owner.getByText(`${BY_HAND}: el precio cambió de ${stale} a ${direct} €/kg.`, { exact: true })).toBeVisible();
+  await expect(drafts.getByLabel(/^Precio/)).toHaveValue(direct);
+  await publishAll(owner);
+  await expect(drafts).toHaveCount(0);
+  expect(await price()).toBe(Number(direct.replace(",", ".")));
 });

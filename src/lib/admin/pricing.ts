@@ -234,7 +234,8 @@ export function pricingGrossMargin(state: PricingState): number | null {
 /** "27 % de la venta", the one way the row, the sum and the dialogs say it. */
 export function shareWords(state: PricingState): string | null {
   const margin = pricingGrossMargin(state);
-  return margin === null ? null : `${minus(formatPercentWhole(margin))} de la venta`;
+  // Below cost, lossSentence() says it.
+  return margin === null || lossSentence(state) !== null ? null : `${minus(formatPercentWhole(margin))} de la venta`;
 }
 
 /** "Pierdes 0,42 € por kilo.": the price is below what the product costs. */

@@ -339,6 +339,11 @@ describe("what release 1 shows", () => {
     pg = await demoAt("2027-03-10T12:00:00Z");
   }, 300_000);
 
+  it("dates its prices before the history it shows, not at the hour of the build", async () => {
+    expect(await scalar(pg, "(select count(*)::int from public.product_prices)")).toBeGreaterThan(0);
+    expect(await scalar(pg, "(select count(*)::int from public.product_prices where valid_from >= timestamptz '2027-02-01')")).toBe(0);
+  });
+
   it("has a kiwi 18 % dearer in the waiting delivery, one crate of it left from nine days ago, and nuts at 10 %", async () => {
     const kiwi = await rows(
       pg,

@@ -168,6 +168,8 @@ export class DemoShop {
     const leftAt = `${left}T07:00:00Z`;
     await pg.query("update public.invoices set invoice_date = $1::date, created_at = $2, updated_at = $2, invoice_number = $3 where id in (select invoice_id from public.invoice_lines where status = 'published' and crates_left > 0)", [left, leftAt, `${left.slice(0, 4)}/${invoiceNumberOn(left)}`]);
     await pg.query("update public.invoice_lines set created_at = $1, updated_at = $1, published_at = $1 where status = 'published' and crates_left > 0", [leftAt]);
+    // The prices were written when the shop was built: they are older than the history it shows.
+    await pg.query("update public.product_prices set valid_from = $1", [`${from}T07:00:00Z`]);
     await pg.query("update public.invoices set invoice_date = $1::date, created_at = $2, updated_at = $2, invoice_number = $3 where status = 'draft'", [day, morning, `${day.slice(0, 4)}/${invoiceNumberOn(day)}`]);
     await pg.query("update public.invoice_lines set created_at = $1, updated_at = $1 where status = 'draft'", [morning]);
     await pg.query("update public.unloading_events set created_at = $1 where posted_to_ledger_at is null", [morning]);

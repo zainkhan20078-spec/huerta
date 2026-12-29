@@ -23,7 +23,7 @@ export function useDraftPriceEdits(drafts: readonly DraftLineDto[]) {
     const id = draft.line.invoice_line_id;
     const before = edits[id];
     const priced = tapped.price === true || (before !== undefined && !before.untouched && draft.pricing.price !== null);
-    const saw = { shopPrice: shopPriceOf(draft.line), untouched: !priced, offerSet: tapped.offer === true || before?.offerSet === true };
+    const saw = { shopPrice: shopPriceOf(draft.line), untouched: !priced, offerSet: tapped.offer === true || before?.offerSet === true, ...(!priced && before?.followShop ? { followShop: true } : {}) };
     draftEditsStore.set(id, toDraftEdit(pricing, isPromo, now, tapped.iva ?? before?.iva, saw), now);
   };
   const find = (id: string) => resolved.find((r) => r.line.invoice_line_id === id);

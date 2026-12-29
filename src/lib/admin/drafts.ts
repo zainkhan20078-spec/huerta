@@ -222,6 +222,8 @@ export interface DraftEdit {
   untouched?: boolean;
   /** OFERTA was tapped. */
   offerSet?: boolean;
+  /** Publishing skipped the line because the price had changed: the shops' price stands until he types one. */
+  followShop?: boolean;
 }
 
 export interface ResolvedDraft {
@@ -243,6 +245,10 @@ export interface ResolvedDraft {
  */
 export function resolveDraft(line: DraftLineDto, edit: DraftEdit | undefined, keepPrice: boolean): ResolvedDraft {
   const iva = edit?.iva ?? draftRate(line);
+  const shop = shopPriceOf(line);
+  if (edit?.followShop && shop !== null) {
+    return { line, pricing: keptPrice(line.cost_per_kg, iva, shop), isPromo: edit.isPromo, edited: true, rateAnswered: edit.iva !== undefined };
+  }
   if (edit) {
     // A price saved against another shop price is stale: publishing it would undo the newer one.
     const stale = edit.shopPrice !== undefined && edit.source === "price" && edit.shopPrice !== shopPriceOf(line);

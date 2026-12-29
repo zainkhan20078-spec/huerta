@@ -59,6 +59,14 @@ describe("a saved edit and a price changed meanwhile (2)", () => {
     expect(resolveDraft(moved, edit, true)).toMatchObject({ isPromo: true, pricing: { price: 2.99 } });
   });
 
+  it("drops the typed price of a skipped line, scanned or added by hand, for the shop's", () => {
+    const typed = { ...moved, invoice_source: "manual" as const, markup_percent: 36.44, final_retail_price_per_kg: 3.65 };
+    const skipped = { cost: 2.56, markupInput: "", priceInput: "", source: "price" as const, isPromo: false, offerSet: true, untouched: true, followShop: true, updatedAt: 1 };
+    for (const waiting of [typed, moved]) for (const keep of [true, false]) expect(resolveDraft(waiting, skipped, keep).pricing.price).toBe(2.99);
+    // It goes on following the shops, should the price change once more.
+    expect(resolveDraft({ ...typed, product_current_price_per_kg: 2.8 }, skipped, true).pricing.price).toBe(2.8);
+  });
+
   it("keeps a margin he chose", () => {
     const edit = toDraftEdit(setMarkup(initPricing(2.56, 4), "50"), false, 1, undefined, { shopPrice: 3.65 });
     expect(resolveDraft(moved, edit, true).pricing.markup).toBe(50);
@@ -99,7 +107,8 @@ describe("what can be saved and what it says (7, 9, 10)", () => {
 
   it("says the share of the sale with a real minus, the same everywhere", () => {
     expect(shareWords(keptPrice(2.56, 4, 3.65))).toBe("27 % de la venta");
-    expect(shareWords(keptPrice(2, 4, 1.25))).toBe("−67 % de la venta");
+    // Below cost "Pierdes … por kilo." says it; a negative share of the sale says nothing more.
+    expect(shareWords(keptPrice(2, 4, 1.25))).toBeNull();
     expect(setPrice(initPricing(2, 4), "1,25").markupInput).toBe("−40,19");
     expect(setMarkup(initPricing(2, 4), "−40,19").markup).toBe(-40.19);
   });

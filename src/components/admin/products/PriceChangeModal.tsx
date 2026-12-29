@@ -9,7 +9,7 @@ import { Notice } from "@/components/ui/Notice";
 import { useMutation } from "@/hooks/useMutation";
 import { eur, keepTogether } from "@/lib/admin/figures";
 import { costSum, dayWords, milli } from "@/lib/admin/last-purchase";
-import { canSavePrice, keptPrice, lossSentence, shareWords, type PricingState } from "@/lib/admin/pricing";
+import { canSavePrice, keptPrice, shareWords, type PricingState } from "@/lib/admin/pricing";
 import { bigChangeSentence, bigPriceChanges, changedMessage, reachSentence, SIGN_SENTENCE } from "@/lib/closing/price-words";
 import { useFeature, useFeatures } from "@/lib/features/client";
 import { formatPriceNumber, toCents } from "@/lib/money";
@@ -71,7 +71,7 @@ function ChangeForm({ product, shops, waiting, onBack, onClose, onDone }: Omit<P
   const ready = valid && (moved || promo !== product.is_promo);
   const [big] = moved ? bigPriceChanges([{ name: product.name, from: current, to: price }]) : [];
   const today = madridToday();
-  const share = lossSentence(pricing) === null ? shareWords(pricing) : null;
+  const share = shareWords(pricing);
   // A second Enter before the dialog has redrawn must not save twice.
   const saving = useRef(false);
   const sum = cost !== null && product.iva_percent !== null ? costSum(cost, product.iva_percent, null) : null;
