@@ -209,6 +209,8 @@ export class DemoShop {
     await shop.load(earlierDrawers(events, shops, day, addDays(day, -history)));
     await shop.load(standingWords(products, { first: addDays(day, -history), current: day, confirmed: openingDayBefore(events, day, 2), marketDay }));
     await shop.catchUp();
+    // What the last evenings came to, written as the shop would have: loaded without its triggers.
+    await pg.query("select private.begin_drawer_histories($1::date, $2::date)", [addDays(day, -3), day]);
     await pg.exec("analyze public.sales, public.sale_items, public.inventory_ledger, public.invoice_lines");
     return shop;
   }
@@ -324,7 +326,10 @@ export class DemoShop {
     try {
       const body = JSON.stringify(change.args);
       const url = new URL(`http://demo.invalid/rest/v1/rpc/${change.rpc}`);
-      return await handleRest(this.db, { method: "POST", segments: ["rpc", change.rpc], url, headers: new Headers(), readBody: () => Promise.resolve(body), role: "service_role" });
+      const response = await handleRest(this.db, { method: "POST", segments: ["rpc", change.rpc], url, headers: new Headers(), readBody: () => Promise.resolve(body), role: "service_role" });
+      // What the shop does at the end of a transaction: this one stays open.
+      await this.pg.exec("set constraints all immediate; set constraints all deferred");
+      return response;
     } finally {
       this.keep = false;
       await this.pg.exec("select set_config('demo.now', '', true), set_config('demo.seed', '', true)");

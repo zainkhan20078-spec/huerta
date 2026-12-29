@@ -118,6 +118,14 @@ export async function silentTablet(db: Connection, shop: number, productId: stri
   await call(db, "public.record_sale($1::smallint, 'cash', $2::jsonb, gen_random_uuid(), now() - interval '1 hour', 'B')", [shop, JSON.stringify([{ product_id: productId, grams_sold: 1000, price_per_kg: 2 }])]);
 }
 
+/** A payment out of the drawer: it takes no lock of the stock. */
+export const paidOut = (db: Connection, shop: number, amount: number) => entry(db, "cash_movement", shop, daysAgo(0), { direction: "out", reason: "supplier", amount }, "staff");
+/** What is written of today's drawer, oldest first, and what it comes to now. */
+export const verdicts = async (db: Connection, shop: number) => ({
+  written: (await db.query<{ v: string }>("select status || ' ' || coalesce(difference, 0) as v from public.cash_verdicts where shop_id = $1 and day = $2::date order by id", [shop, daysAgo(0)])).rows.map((r) => r.v),
+  now: await call<string>(db, "(select (r ->> 'status') || ' ' || coalesce((r ->> 'difference')::numeric(12, 2), 0) from private.cash_result($1::smallint, $2::date) r)", [shop, daysAgo(0)]),
+});
+
 export async function requestTransfer(db: Connection, from: number, to: number, productId: string): Promise<string> {
   return (await call<{ transfer: { id: string } }>(db, "public.request_stock_transfer($1::smallint, $2::smallint, $3::uuid, 1)", [from, to, productId])).transfer.id;
 }
@@ -202,7 +210,7 @@ export async function story(db: Connection, shop: number, productId: string): Pr
  * come later, and so does an evening's total for the ones around it. Products are new in each case.
  */
 export async function cleanShops(db: Connection): Promise<void> {
-  for (const table of ["scale_prices_set", "purchase_order_lines", "purchase_orders", "till_devices", "shop_stock_restarts", "shop_closed_days", "scale_codes", "scale_report_rows", "scale_reports", "scale_bookings", "shop_closings", "cash_counts", "cash_movements", "till_events"]) await db.query(`delete from public.${table}`);
+  for (const table of ["cash_verdicts", "scale_prices_set", "purchase_order_lines", "purchase_orders", "till_devices", "shop_stock_restarts", "shop_closed_days", "scale_codes", "scale_report_rows", "scale_reports", "scale_bookings", "shop_closings", "cash_counts", "cash_movements", "till_events"]) await db.query(`delete from public.${table}`);
 }
 
 export async function stock(db: Connection, shop: number, productId: string): Promise<number> {

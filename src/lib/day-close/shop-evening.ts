@@ -55,7 +55,7 @@ export interface ShopEvening {
   closed: string;
   steps: EveningStep[];
   /** For DrawerDay (G). `counts`: every time it was counted, from cash_days(). */
-  drawer: (Pick<ShopClosing, "cash" | "movements" | "float"> & { counts?: CashDay["counts"] }) | null;
+  drawer: (Pick<ShopClosing, "cash" | "movements" | "float"> & { counts?: CashDay["counts"]; history?: CashDay["history"] }) | null;
 }
 
 export interface EveningOptions {
@@ -66,6 +66,8 @@ export interface EveningOptions {
   on: (key: FeatureKey) => boolean;
   /** This shop's drawer counts of the day, every version. */
   versions?: CashDay["counts"];
+  /** What its drawer came to, one after the other. */
+  history?: CashDay["history"];
   /** day_counts() of the day, every shop's. */
   counts?: readonly DayCount[];
 }
@@ -182,7 +184,7 @@ export function shopEvening(closing: ShopClosing, options: EveningOptions): Shop
     day,
     closed: closedSentence(closing),
     steps: [...waste, ...evening.steps.map((s): EveningStep => ({ id: s.id, title: s.id === "counts" ? "Recuento" : STEP_WORDS[s.id].title, figure: s.figure, word: stepWord(s), key: key(s), ...(s.id === "scale_sales" ? { extra: productsKey } : {}), notes: NOTES[s.id](closing, options) }))],
-    drawer: on("cash_count") ? { cash: closing.cash, movements: closing.movements, float: closing.float, counts: options.versions } : null,
+    drawer: on("cash_count") ? { cash: closing.cash, movements: closing.movements, float: closing.float, counts: options.versions, history: options.history } : null,
   };
 }
 

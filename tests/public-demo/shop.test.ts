@@ -183,7 +183,8 @@ describe("visitors", () => {
     const writing = await sql<{ name: string }>(shop, "select distinct p.proname as name from pg_proc p where p.pronamespace = 'public'::regnamespace and p.provolatile = 'v' and p.prorettype <> 'trigger'::regtype order by 1");
     // They write nothing a visitor should see again: sign-in, the scheduled messages, the bot. The two snapshots only lock.
     // till_seen is for a shop with two tablets: in the demo no tablet calls it.
-    const others = ["begin_pin_attempt", "claim_webhook_event", "finish_cron_run", "inventory_snapshot", "mark_pin_attempt_succeeded", "till_seen", "till_snapshot", "try_start_cron_run"];
+    // Whoever looks at a drawer, or asks what a count would come to, leaves at most a line of its history; a name from before is no visitor's.
+    const others = ["begin_pin_attempt", "cash_days", "claim_till_name", "claim_webhook_event", "finish_cron_run", "inventory_snapshot", "mark_pin_attempt_succeeded", "note_cash_preview", "till_seen", "till_snapshot", "try_start_cron_run"];
     expect(writing.map((f) => f.name)).toEqual([...VISITOR_RPCS, ...others].sort());
   });
 

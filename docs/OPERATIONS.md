@@ -80,7 +80,7 @@ Change the value in Vercel (Production), then redeploy. What else each one needs
 
 | Secret | Also do |
 | --- | --- |
-| `AUTH_SECRET` | Nothing; every device signs in again (§4). |
+| `AUTH_SECRET` | Nothing; every device signs in again (§4), and each tablet gets a new name: the drawer asks once whether "the other tablet" was used. Answer no. |
 | `OWNER_PIN`, `STAFF_PIN` | Tell the staff. Existing sessions stay until `AUTH_SECRET` changes. |
 | `CRON_SECRET` | Nothing (Vercel sends the new one). |
 | `INTERNAL_API_SECRET` | Update the n8n credential. |

@@ -12,12 +12,13 @@ const PUBLIC_TABLES = [
   "feature_settings", "feature_setting_changes", "shop_closed_days", "shop_weekly_closings", "shop_stock_restarts", "manual_item_requests",
   "stock_counts", "stock_levels", "product_prices", "shop_closings", "till_events", "scale_bookings", "scale_reports", "scale_report_rows",
   "scale_codes", "scale_prices_set", "scale_list_start", "purchase_orders", "purchase_order_lines", "cash_counts", "cash_movements", "till_devices",
+  "cash_verdicts", "till_names",
 ];
 /** Every function in `public`, i.e. the whole RPC surface PostgREST exposes. */
 const PUBLIC_RPCS = [
-  "answer_silent_tablet", "approve_stock_transfer", "begin_pin_attempt", "buying_inputs", "cash_days", "claim_webhook_event", "close_leftover_line", "close_leftover_lines", "closing_info", "closing_overview", "create_manual_item", "create_manual_item_once", "daily_costed_sales", "daily_price_mismatches", "daily_shop_sales", "daily_spoilage", "day_close", "day_counts",
+  "answer_silent_tablet", "approve_stock_transfer", "begin_pin_attempt", "buying_inputs", "cash_days", "claim_till_name", "claim_webhook_event", "close_leftover_line", "close_leftover_lines", "closing_info", "closing_overview", "create_manual_item", "create_manual_item_once", "daily_costed_sales", "daily_price_mismatches", "daily_shop_sales", "daily_spoilage", "day_close", "day_counts",
   "delete_unloading_event", "feature_settings_snapshot", "finish_cron_run", "forecast_inputs", "ingest_parsed_invoice", "inventory_snapshot",
-  "mark_pin_attempt_succeeded", "mark_shop_not_opened", "preview_cash_count", "price_book", "product_day_sales", "product_stock", "publish_invoice_lines", "record_sale", "record_spoilage", "record_unloading_event",
+  "mark_pin_attempt_succeeded", "mark_shop_not_opened", "note_cash_preview", "preview_cash_count", "price_book", "product_day_sales", "product_stock", "publish_invoice_lines", "record_sale", "record_spoilage", "record_unloading_event",
   "reject_stock_transfer", "report_sales_by_product_shop", "request_stock_transfer", "restart_shop_stock", "save_purchase_order", "scale_price_status", "set_draft_sold_by", "set_feature_settings", "set_min_units", "set_product_price", "set_shop_closed_weekdays", "set_usual_order",
   "shop_day_sales", "stock_currency", "stock_history", "submit_till_event", "till_seen", "till_snapshot", "try_start_cron_run", "void_cash_count", "void_scale_booking", "void_spoilage", "void_stock_counts",
 ];
@@ -151,6 +152,7 @@ describe("RLS for the PIN-derived realtime JWT (role authenticated)", () => {
     for (const t of [
       "invoice_lines", "invoices", "suppliers", "sales", "sale_items", "unloading_events", "auth_pin_attempts", "cron_runs",
       "stock_counts", "stock_levels", "product_prices", "till_events", "shop_closings", "scale_bookings", "scale_reports", "scale_report_rows",
+      "cash_counts", "cash_verdicts", "till_names",
     ]) {
       await expectPgError(
         asRole(db(), "authenticated", STAFF, (tx) => tx.query(`select * from public.${t}`)),

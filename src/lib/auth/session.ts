@@ -66,7 +66,7 @@ export async function getTrustedDevice(): Promise<TrustedDevice | null> {
 }
 
 /** (Re)issues the trusted-device cookie for 180 days. Logout keeps it: it grants no access by itself. */
-export async function setTrustedDeviceCookie(device: { deviceId: string; scope: DeviceScope }): Promise<void> {
+export async function setTrustedDeviceCookie(device: { deviceId: string; scope: DeviceScope; name?: string }): Promise<void> {
   const { token, maxAge } = await signDeviceToken(device, getAuthSecret());
   const jar = await cookies();
   jar.set(DEVICE_COOKIE, token, {

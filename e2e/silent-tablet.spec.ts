@@ -1,5 +1,5 @@
 import { expect, test } from "./support/fixtures";
-import { DEAF_MS, expectOneLook, openClosing, pictures, pressGreen, SIZES, tabletOf, typeAmount } from "./support/closing";
+import { DEAF_MS, expectOneLook, openClosing, pictures, pressGreen, silentTablet, SIZES, tabletOf, typeAmount } from "./support/closing";
 import type { Page } from "@playwright/test";
 
 /** Another tablet of the shop sold today and does not answer: one question, on the tablet and in the shop's evening (decision 81). */
@@ -21,16 +21,7 @@ const look = async (page: Page, name: string) => {
 test("the drawer asks about the tablet that does not answer, and one answer brings the result", async ({ browser, owner }) => {
   test.setTimeout(150_000);
   const page = await tabletOf(browser, 2);
-  // A tablet that sold twenty minutes ago, said that it had sent everything, and was switched off.
-  const stored = await page.evaluate(async () => {
-    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
-    const poll = (await (await fetch("/api/pos/inventory?v=2&shop=2")).json()) as { products: { id: string }[] };
-    const sale = { sale_id: crypto.randomUUID(), shop_id: 2, payment_method: "cash", items: [{ product_id: poll.products[0].id, grams_sold: 1000, price_per_kg: 2 }], sold_at: ago(20), sent_at: ago(0), device_id: "pos-gone" };
-    const sold = await fetch("/api/pos/sales", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(sale) });
-    const seen = await fetch(`/api/pos/inventory?v=2&shop=2&device=pos-gone&as_of=${encodeURIComponent(ago(10))}&waiting=`);
-    return [sold.status, seen.status];
-  });
-  expect(stored).toEqual([200, 200]);
+  await silentTablet(browser, 2);
   await page.reload();
   await openClosing(page);
   await key(page, /^Contar el dinero/);

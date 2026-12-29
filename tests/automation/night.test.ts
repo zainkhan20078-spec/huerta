@@ -193,6 +193,24 @@ describe("what 04:30 adds", () => {
     expect(daysToTell([row("nightly-report", "2026-12-27", null, "error")], TODAY)).toEqual([]);
   });
 
+  it("a shortage that is gone since is said once: with the message, or the next morning if it went after it (decision 98)", () => {
+    const was = (cents: number, more: object = {}) => ({ at: at("21:00"), status: "short" as const, difference: cents / 100, missing: [], previous_day: null, preview: false, cause: "count", detail: {}, by_owner: false, ...more });
+    const history = [was(-5_000), was(0, { at: at("21:20"), status: "unknown", difference: null, cause: "correction" })];
+    const hidden = night({ 2: { bizum: false, history } });
+    expect(head(hidden)).toContain("Para mirar\nTienda 2: a las 21:00 faltaban 50,00 €, y ahora no sale. Está en Cierre.");
+    expect(nightHead(hidden, { locale: "en", style: "plain" }).join("\n")).toContain("short at 21:00, and it no longer shows. See Cierre.");
+    const night1 = row("nightly-report", DAY, JSON.parse(JSON.stringify({ told: toldOf(hidden) })));
+    expect(said([night1], { [DAY]: hidden }).lines).toEqual([]);
+    // It stood when the message went.
+    const stood = row("nightly-report", DAY, { told: toldOf(night({ 2: { drawer: -5_000, history: history.slice(0, 1) } })) });
+    const first = said([stood], { [DAY]: hidden });
+    expect(first.lines).toEqual(["Tienda 2, ahora: 745,10 €, falta el Bizum. A las 21:00 faltaban 50,00 €, y ahora no sale. Está en Cierre."]);
+    expect(said([stood, row("morning-forecast", TODAY, { told: first.told })], { [DAY]: hidden }, "2026-12-30", TODAY).lines).toEqual([]);
+    expect(clean(lateClosingText(night({ 2: { bizum: false, history } }), 2, plain))).toContain("A las 21:00 faltaban 50,00 €, y ahora no sale. Está en Cierre.");
+    // Still there, his own doing, or only shown before saving: nothing.
+    for (const h of [history.slice(0, 1), [history[0], { ...history[1], by_owner: true }], [{ ...history[0], preview: true }]]) expect(head(night({ 2: { history: h } }))).not.toContain("faltaban");
+  });
+
   it("looks back seven days and no further", () => {
     const told = { told: toldOf(night()) };
     const rows = ["2026-12-28", "2026-12-22", "2026-12-21"].map((d) => row("nightly-report", d, told));
