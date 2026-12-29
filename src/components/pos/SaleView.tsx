@@ -6,8 +6,9 @@ import { InEnglish } from "@/components/demo/InEnglish";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import type { Product, ShopId } from "@/lib/contracts";
-import type { InventoryGrams } from "@/lib/pos/catalog";
+import type { InventoryGrams, NotCurrentStock } from "@/lib/pos/catalog";
 import { ProductGrid } from "./ProductGrid";
+import { useTill } from "./till-context";
 import { SaleTabBar } from "./SaleTabBar";
 import { initialOf, LONG_LIST, productsFor, type SaleTab } from "./sale-tabs";
 
@@ -22,6 +23,7 @@ export interface TapNotice {
 export interface SaleViewProps {
   products: readonly Product[];
   inventory: InventoryGrams;
+  notCurrent: NotCurrentStock;
   shopId: ShopId;
   category: SaleTab;
   onCategoryChange: (category: SaleTab) => void;
@@ -51,7 +53,8 @@ function emptyText(products: number, neverLoaded: boolean): string {
 }
 
 /** The "Venta" screen beside the ticket: category tabs, merma banner and the product grid. */
-export function SaleView({ products, inventory, shopId, category, onCategoryChange, popular, spoilageActive, onExitSpoilage, tillOff = false, notice, flashProductId, onSelect, onAddAgain, lead, neverLoaded = false }: SaleViewProps) {
+export function SaleView({ products, inventory, notCurrent, shopId, category, onCategoryChange, popular, spoilageActive, onExitSpoilage, tillOff = false, notice, flashProductId, onSelect, onAddAgain, lead, neverLoaded = false }: SaleViewProps) {
+  const today = useTill().clock.day();
   const visible = useMemo(() => productsFor(category, products, popular), [category, products, popular]);
   // "Más vendidos" is short and ordered by sales; only long lists by name offer the jump.
   const letters = useMemo(() => (category !== "top" && visible.length > LONG_LIST ? [...new Set(visible.map((p) => initialOf(p.name)))] : null), [category, visible]);
@@ -120,7 +123,7 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
         {visible.length === 0 ? (
           <p className="py-4 text-lg text-ink-muted">{emptyText(products.length, neverLoaded)}</p>
         ) : (
-          <ProductGrid products={visible} inventory={inventory} shopId={shopId} flashProductId={flashProductId} onSelect={onSelect} />
+          <ProductGrid products={visible} inventory={inventory} notCurrent={notCurrent} today={today} shopId={shopId} flashProductId={flashProductId} onSelect={onSelect} />
         )}
       </div>
     </main>
