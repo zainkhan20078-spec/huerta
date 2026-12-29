@@ -3,7 +3,7 @@ import Link from "next/link";
 import { KeyLink } from "@/components/admin/KeyLink";
 import { ScreenHead } from "@/components/admin/ScreenHead";
 import { SlateSum } from "@/components/admin/sum/SlateSum";
-import { buttonClass } from "@/components/ui/Button";
+import { segmentClass, segmentGroupClass } from "@/components/ui/SegmentedControl";
 import type { CashMonth, MonthRow } from "@/lib/admin/cash-month";
 import type { Sum, SumSign } from "@/lib/admin/sum";
 import { eurSigned } from "@/lib/closing/cash-words";
@@ -90,9 +90,9 @@ export function CashMonthScreen({ month, thisMonth, shop, shops, figures, days: 
         }
         wideKeys={
           shops.length < 2 ? undefined : (
-            <nav aria-label="Tienda" className="flex flex-wrap gap-2">
+            <nav aria-label="Tienda" className={segmentGroupClass({})}>
               {shops.map((s) => (
-                <Link key={s.id} href={cashMonthHref(s.id, month)} aria-current={s.id === shop.id ? "page" : undefined} className={cn(buttonClass({ variant: "secondary", size: "lg" }), s.id === shop.id && "border-ink! bg-ink! text-white!")}>
+                <Link key={s.id} href={cashMonthHref(s.id, month)} aria-current={s.id === shop.id ? "page" : undefined} className={segmentClass({ selected: s.id === shop.id })}>
                   {s.name}
                 </Link>
               ))}
