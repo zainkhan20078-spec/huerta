@@ -56,7 +56,7 @@ export default async function Home() {
               <b className="font-semibold text-ink">Caja, stock y compra de tres fruterías en Zaragoza.</b>
             </p>
             <p lang="en">
-              <b className="font-semibold text-ink">In English:</b> a till, stock and buying app for three fruit shops. Sell something, close the day, then buy for tomorrow.
+              <b className="font-semibold text-ink">In English:</b> a till, stock and buying app for three fruit shops. Sell something, see the day add up, then buy for tomorrow.
             </p>
           </div>
         )}
@@ -84,7 +84,11 @@ export default async function Home() {
               {label && <Image src={label.src} alt="" width={1200} height={900} unoptimized loading="eager" fetchPriority="high" className={CRATE_PICTURE} />}
               <span className={label ? cn(CRATE_CARD, "bottom-3 sm:max-lg:flex-col sm:max-lg:items-start lg:bottom-4") : cn(CRATE_PLAIN_CARD, "sm:max-lg:flex-col sm:max-lg:items-start sm:max-lg:justify-center")}>
                 <b className={cn("cartel", CRATE_CARD_NAME, label ? "sm:text-4xl" : "lg:text-4xl")}>{name}</b>
-                {!demo && !isOn(overrides, "till", shop.id) && <small className="shrink-0 text-sm font-semibold text-ink-muted">Vende en la balanza</small>}
+                {!isOn(overrides, "till", shop.id) && (
+                  <small lang={demo ? "en" : undefined} className="shrink-0 text-sm font-semibold text-ink-muted">
+                    {demo ? "Sells on its own scale" : "Vende en la balanza"}
+                  </small>
+                )}
               </span>
             </Link>
           );

@@ -1,7 +1,7 @@
 import { buildCsv, csvEur, csvInt, csvQuantity, type CsvCell } from "@/lib/csv";
 import { unitLabel, type Unit } from "@/lib/quantity";
 import type { DayCloseProduct, DayCloseView, Figures } from "./types";
-import { hasActivity, knownOf, knownOfRows, otherKindWord, tableTotals, type Known, type Shown, type TableFilter } from "./view";
+import { hasActivity, isFiltered, knownOf, knownOfRows, maskFigures, otherKindWord, sumFigures, tableTotals, type Known, type Shown, type TableFilter } from "./view";
 
 /**
  * The day-close download: one row per product shown on screen, each shop's columns and the
@@ -54,8 +54,10 @@ const unknownStock = (view: DayCloseView, p: DayCloseProduct) =>
 
 export function dayCloseCsv(view: DayCloseView, rows: readonly DayCloseProduct[], filter: TableFilter): string {
   const kinds = view.otherKinds;
-  const left = view.shops.filter((s) => !s.salesKnown).map((s) => s.name);
-  const scopes = [...view.shops.map((s) => s.name), left.length > 0 ? `Total (sin ${left.join(", ")})` : "Total"];
+  // The total adds exactly the shops the screen's sum adds, and its head names the others.
+  const counted = view.shops.flatMap((_, i) => (view.kilos.total !== null && !view.kilos.leftOut.includes(i) ? [i] : []));
+  const left = view.shops.filter((s, i) => (counted.length > 0 ? !counted.includes(i) : !s.salesKnown)).map((s) => s.name);
+  const scopes = [...view.shops.map((s) => s.name), left.length > 0 && left.length < view.shops.length ? `Total (sin ${left.join(", ")})` : "Total"];
   const header: CsvCell[] = [
     "Producto",
     "Categoría",
@@ -63,40 +65,62 @@ export function dayCloseCsv(view: DayCloseView, rows: readonly DayCloseProduct[]
     ...scopes.flatMap((name) => columns(kinds).map((column) => `${name} · ${column}`)),
     "Tiendas sin stock conocido",
   ];
-  const body = rows.map((p): CsvCell[] => [
-    p.name,
-    p.category,
-    unitLabel(p.unit),
-    ...p.shops.flatMap((f, i) => cells(f, p.unit, kinds, crates(p, i), knownOf(view.shops, p, i))),
-    ...cells(p.total, p.unit, kinds, allCrates(p), knownOf(view.shops, p, "all")),
-    unknownStock(view, p).join(", "),
-  ]);
-  // Totals as the table shows them (unfiltered, the margin is the nightly report's). Every
-  // product is in the same unit; a second unit would need a TOTAL row of its own.
+  /** One product's figures of the shops added up, what is known of them, and their crates. */
+  const together = (p: DayCloseProduct): [Figures, Known, number] =>
+    counted.length === 0
+      ? [p.total, knownOf(view.shops, p, "all"), allCrates(p)]
+      : [sumFigures(counted.map((i) => maskFigures(p.shops[i], { sales: true, ...p.stock[i] }))), { sales: "full", opening: "full", closing: "full" }, counted.reduce((acc, i) => acc + crates(p, i), 0)];
+  const body = rows.map((p): CsvCell[] => {
+    const [figures, known, boxes] = together(p);
+    return [
+      p.name,
+      p.category,
+      unitLabel(p.unit),
+      ...p.shops.flatMap((f, i) => cells(f, p.unit, kinds, crates(p, i), knownOf(view.shops, p, i))),
+      ...cells(figures, p.unit, kinds, boxes, known),
+      unknownStock(view, p).join(", "),
+    ];
+  });
+  // Every product is in the same unit; a second unit would need a TOTAL row of its own.
   const unit = rows[0]?.unit ?? "g";
+  // A scale's total has no products: it is in no row, only in the money of its shop.
+  const scale = view.summary.shops.map((s, i) => (isFiltered(filter) || view.shops[i].salesKnown ? 0 : s.scaleCents));
+  const money = columns(kinds).indexOf("Ventas (€)");
+  const scaleRow: CsvCell[][] = scale.every((cents) => cents === 0)
+    ? []
+    : [
+        [
+          "Balanza, sin detalle por producto",
+          null,
+          null,
+          ...scopes.flatMap((_, scope) => columns(kinds).map((_, column) => (column === money && scale[scope] ? csvEur(scale[scope]) : null))),
+          null,
+        ],
+      ];
+  // Totals as the table shows them (unfiltered, the margin is the nightly report's).
+  const totalOfRows = (list: readonly number[]) => {
+    const figures = list.map((i) => maskFigures(tableTotals(view, rows, { ...filter, scope: i }).figures, { sales: true, opening: true, closing: true }));
+    return sumFigures(figures);
+  };
+  const [allFigures, allKnown, allBoxes]: [Figures, Known, number] =
+    counted.length === 0 || counted.length === view.shops.length
+      ? [tableTotals(view, rows, { ...filter, scope: "all" }).figures, knownOfRows(view.shops, rows, "all"), rows.reduce((acc, p) => acc + allCrates(p), 0)]
+      : [totalOfRows(counted), { sales: "full", opening: "full", closing: "full" }, rows.reduce((acc, p) => acc + counted.reduce((n, i) => n + crates(p, i), 0), 0)];
   const total: CsvCell[] = [
     "TOTAL",
     null,
     unitLabel(unit),
-    ...view.shops.flatMap((_, i) =>
-      cells(
-        tableTotals(view, rows, { ...filter, scope: i }).figures,
-        unit,
-        kinds,
-        rows.reduce((acc, p) => acc + crates(p, i), 0),
-        knownOfRows(view.shops, rows, i),
-      ),
-    ),
-    ...cells(
-      tableTotals(view, rows, { ...filter, scope: "all" }).figures,
-      unit,
-      kinds,
-      rows.reduce((acc, p) => acc + allCrates(p), 0),
-      knownOfRows(view.shops, rows, "all"),
-    ),
+    ...view.shops.flatMap((_, i) => {
+      const figures = tableTotals(view, rows, { ...filter, scope: i }).figures;
+      const known = knownOfRows(view.shops, rows, i);
+      const out = cells(figures, unit, kinds, rows.reduce((acc, p) => acc + crates(p, i), 0), known);
+      if (scale[i]) out[money] = csvEur(figures.revenueCents + scale[i]);
+      return out;
+    }),
+    ...cells(allFigures, unit, kinds, allBoxes, allKnown),
     null,
   ];
-  return buildCsv([header, ...body, total]);
+  return buildCsv([header, ...body, ...scaleRow, total]);
 }
 
 /** e.g. "cierre-2026-12-28.csv", "…-filtrado.csv" when rows were left out. */

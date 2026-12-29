@@ -50,7 +50,8 @@ describe("feature registry", () => {
   });
 
   it("uses every group and no name twice", () => {
-    expect(new Set(FEATURE_KEYS.map((k) => FEATURES[k].group))).toEqual(new Set(FEATURE_GROUPS.map((g) => g.id)));
+    // Those nobody has finished yet, too: the menu leaves out a group that has nothing to show.
+    expect(new Set(Object.values(FEATURES).map((f) => f.group))).toEqual(new Set(FEATURE_GROUPS.map((g) => g.id)));
     expect(new Set(FEATURE_KEYS.map((k) => FEATURES[k].name)).size).toBe(FEATURE_KEYS.length);
   });
 
@@ -64,8 +65,8 @@ describe("feature registry", () => {
     }
   });
 
-  it("keeps existing behaviour by default, except the till and the scale simulator", () => {
-    expect(FEATURE_KEYS.filter((k) => !FEATURES[k].defaultOn)).toEqual(["till", "scale_simulator"]);
+  it("keeps existing behaviour by default, except the till, the scale simulator and counting the drawer", () => {
+    expect(FEATURE_KEYS.filter((k) => !FEATURES[k].defaultOn)).toEqual(["till", "scale_simulator", "cash_count"]);
     // Unreadable switches must never stop a sale.
     expect(FEATURE_KEYS.filter((k) => FEATURES[k].onWhenUnknown)).toEqual(["till"]);
     expect(FEATURES.scale_simulator.onWarning).toMatch(/pesos inventados/);

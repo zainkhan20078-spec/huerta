@@ -12,7 +12,7 @@ import type { DayCloseView } from "@/lib/day-close/types";
 import { daySums, dayVerdict, isQuietClosedDay, smallPrint } from "@/lib/day-close/words";
 import { NO_FILTER, sortProducts, tableTotals } from "@/lib/day-close/view";
 import { normalizeShops } from "@/lib/shops";
-import { A, B, raw, sale, stock } from "../support/day-close-view";
+import { A, B, raw, sale, stock, typedTotal } from "../support/day-close-view";
 
 /** What /admin/cierre says and shows: the verdict, the sums on slate, the shop table and the ledger. */
 
@@ -46,7 +46,8 @@ const onlyTotal: Partial<DayCloseRaw> = {
   sales: complete.sales?.filter((s) => s.shop_id !== 3),
   daily: complete.daily?.filter((s) => s.shop_id !== 3),
   payments: complete.payments?.filter((s) => s.shop_id !== 3),
-  day_totals: [{ shop_id: 3, cash: 2.5, card: 3, bizum: 0.5 }],
+  days: [typedTotal(3, DAY, 6)],
+  typesTotals: [3],
   currency: { shops: [{ shop_id: 3, gap_before: null, gap_on_day: true }], since: [{ shop_id: 3, product_id: B, day: "2027-01-01" }] },
   transfer_records: [
     { shop_id: 1, product_id: B, in_grams: 2_000, out_grams: 0 },
@@ -95,13 +96,14 @@ describe("the verdict", () => {
   });
 
   it("does not judge a shop without sales per product, and says which", () => {
-    expect(dayVerdict(build(onlyTotal), "")).toEqual({ tone: "warn", text: "Las tiendas 1 y 2 cuadran al gramo, según lo registrado. La 3 no se puede comprobar." });
+    // A shop on its scale is no fault: its money is in its row, and no check is claimed for it.
+    expect(dayVerdict(build(onlyTotal), "")).toEqual({ tone: "none", text: "Los kilos cuadran al gramo en las tiendas 1 y 2, según lo registrado." });
     const named = normalizeShops([
       { id: 1, name: "Delicias" },
       { id: 2, name: "Actur" },
       { id: 3, name: "Centro" },
     ]);
-    expect(dayVerdict(build(onlyTotal, false, named), "").text).toBe("Delicias y Actur cuadran al gramo, según lo registrado. Centro no se puede comprobar.");
+    expect(dayVerdict(build(onlyTotal, false, named), "").text).toBe("Los kilos cuadran al gramo en Delicias y Actur, según lo registrado.");
   });
 
   it("names the difference and where it is", () => {
@@ -115,7 +117,7 @@ describe("the verdict", () => {
   });
 
   it("waits for a shop that has not sold yet today, without calling it a problem", () => {
-    const morning: Partial<DayCloseRaw> = { ...onlyTotal, day_totals: [], transfer_records: [], received_records: [], stock: complete.stock?.filter((s) => s.shop_id !== 3) };
+    const morning: Partial<DayCloseRaw> = { ...onlyTotal, days: [], transfer_records: [], received_records: [], stock: complete.stock?.filter((s) => s.shop_id !== 3) };
     expect(dayVerdict(build(morning, true), "10:15")).toEqual({
       tone: "ok",
       text: "Las tiendas 1 y 2 cuadran al gramo, según lo registrado. La 3 todavía no ha vendido nada. Datos hasta las 10:15.",
@@ -145,17 +147,19 @@ describe("the sums on slate", () => {
   it("say which shops they cover, and count the money of a shop that gave only its total", () => {
     const [kilos, euros] = daySums(build(onlyTotal));
     expect(kilos.terms.map((t) => `${t.sign}${t.label} ${t.value}`)).toEqual(["Había en 1 y 2 5,900", "+Entró –", "+Traspasos 2,000", "−Vendido 1,500", "−Merma 0,300"]);
-    expect(euros.terms[0].label).toBe("Efectivo en las 3");
+    expect(euros.terms.map((t) => `${t.sign}${t.label} ${t.value}`)).toEqual(["Efectivo en 1 y 2 2,00", "+Tarjeta 1,00", "+Bizum –", "+Balanza de la 3 6,00"]);
     expect(euros.result).toEqual({ label: "Ventas", value: "9,00", unit: "€" });
     expect(daySums(build())[0].terms.map((t) => t.label)).toEqual(["Había al abrir", "Entró", "Vendido", "Merma"]);
   });
 
   it("call a shop by its name, also one that starts like «Las 3»", () => {
-    const onlyLasFuentes = build({ ...without(1, 2, 3), day_totals: [{ shop_id: 3, cash: 2.5, card: 3, bizum: 0.5 }] }, false, NAMED);
-    expect(daySums(onlyLasFuentes).at(-1)?.terms[0].label).toBe("Efectivo en Las Fuentes");
+    const onlyLasFuentes = build({ ...without(1, 2, 3), days: [typedTotal(3, DAY, 6)] }, false, NAMED);
+    // With no ticket anywhere the money is by shop, and the result names those without any.
+    expect(daySums(onlyLasFuentes).at(-1)?.terms.map((t) => `${t.label} ${t.value}`)).toEqual(["Delicias s/d", "San José s/d", "Las Fuentes 6,00"]);
+    expect(daySums(onlyLasFuentes).at(-1)?.result.label).toBe("Ventas, sin Delicias y San José");
     expect([build(), build(onlyTotal), build(without(1, 2), false, NAMED)].map((view) => scopeLabel(view).long)).toEqual(["Las 3 tiendas", "Tiendas 1 y 2", "Las Fuentes"]);
     // Nobody has tickets or a margin: each shop says so, and the label names none.
-    expect(dayShopTable(onlyLasFuentes)[1].rows.map((r) => r.label.replaceAll("\u00a0", " "))).toEqual(["Efectivo", "Tarjeta", "Bizum", "Ventas", "Margen", "Margen, %", "Tickets"]);
+    expect(dayShopTable(onlyLasFuentes)[1].rows.map((r) => r.label.replaceAll("\u00a0", " "))).toEqual(["Efectivo", "Tarjeta", "Bizum", "Balanza", "Ventas", "Margen", "Margen, %", "Tickets"]);
   });
 
   it("leaves out what nobody can work out", () => {

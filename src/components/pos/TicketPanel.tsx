@@ -132,7 +132,7 @@ export function TicketPanel({ lines, total, payment, onPaymentChange, onRemove, 
         {toast}
       </div>
 
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto compact:hidden">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain compact:hidden">
         {empty && paid === null && (
           <div className="px-4 py-3">
             <p className="text-lg text-ink-muted">Pon el producto en la balanza y toca su tarjeta.</p>

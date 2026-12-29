@@ -16,7 +16,7 @@ import { log } from "../log";
  * the shop without it at its next load or poll.
  *
  * About fifty sales or fifteen scanned invoices fit: in the cookie, and in the time a server may
- * take to apply them while others wait. After that the oldest sales and waste entries are
+ * take to apply them while others wait. After that the oldest sales, waste entries and counts are
  * forgotten first; when there are none left, the visitor is asked to start again.
  */
 
@@ -43,11 +43,37 @@ export const VISITOR_RPCS = [
   "set_product_price",
   "close_leftover_line",
   "close_leftover_lines",
+  "void_stock_counts",
+  "void_scale_booking",
+  "void_cash_count",
+  "answer_silent_tablet",
 ] as const;
 export type VisitorRpc = (typeof VISITOR_RPCS)[number];
 
 /** Nothing later depends on them. */
 const FORGOTTEN_FIRST: ReadonlySet<VisitorRpc> = new Set(["record_sale", "record_spoilage"]);
+
+/** Of a tablet's entries. The others are the steps of an evening, or money. */
+const TillEntrySchema = z.object({ kind: z.string(), shop_id: z.number(), day: z.string() });
+
+/**
+ * The oldest change that may be forgotten; -1 when there is none. Sales and waste, and counts of an
+ * evening that is not finished: the counts of a finished one are its step. Its waste goes last, when
+ * nothing else is left.
+ */
+function oldestForgettable(all: readonly Change[]): number {
+  // The newest one stays.
+  const changes = all.slice(0, -1);
+  const entries = changes.map((c) => (c.rpc === "submit_till_event" ? TillEntrySchema.safeParse(c.args.p_event).data : undefined));
+  const evening = (e: z.infer<typeof TillEntrySchema>) => `${e.shop_id} ${e.day}`;
+  const finished = new Set(all.flatMap((c) => (c.rpc === "submit_till_event" ? [TillEntrySchema.safeParse(c.args.p_event).data] : [])).flatMap((e) => (e?.kind === "day_finish" ? [evening(e)] : [])));
+  const first = changes.findIndex((c, i) => {
+    const entry = entries[i];
+    if (entry === undefined) return FORGOTTEN_FIRST.has(c.rpc);
+    return (entry.kind === "waste" || entry.kind === "counts") && !finished.has(evening(entry));
+  });
+  return first >= 0 ? first : entries.findIndex((e) => e?.kind === "waste");
+}
 
 export interface Change {
   rpc: VisitorRpc;
@@ -107,15 +133,15 @@ export class VisitorCodec {
 
   /**
    * `changes` with the newest one kept, and as many of the oldest sales and waste entries
-   * forgotten as it takes to fit. null when even that is not enough.
+   * forgotten as it takes to fit (oldestForgettable). null when even that is not enough.
    */
   fit(changes: readonly Change[]): { changes: Change[]; text: string } | null {
     const kept = [...changes];
     for (;;) {
       const text = costOf(kept) <= MAX_COST ? this.encode(kept) : null;
       if (text !== null) return { changes: kept, text };
-      const oldest = kept.findIndex((c) => FORGOTTEN_FIRST.has(c.rpc));
-      if (oldest < 0 || oldest === kept.length - 1) return null;
+      const oldest = oldestForgettable(kept);
+      if (oldest < 0) return null;
       kept.splice(oldest, 1);
     }
   }

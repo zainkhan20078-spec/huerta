@@ -5,7 +5,9 @@ import type { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { InventoryRowSchema } from "@/lib/contracts";
-import { applyMigrations, createTestDb, migrationFiles, one, readSql, ROOT, rows, setupTestDb, SQL_FILES, value } from "./helpers";
+import { ShopDaysSchema } from "@/lib/shop-day";
+import { addDays, madridToday } from "@/lib/time";
+import { applyMigrations, createTestDb, migrationFiles, one, readSql, ROOT, rows, setNow, setupTestDb, SQL_FILES, value } from "./helpers";
 
 const db = setupTestDb({ seed: true });
 
@@ -54,6 +56,13 @@ describe("migration", () => {
       "supabase/migrations/20261229000400_invoice_units.sql",
       "supabase/migrations/20261229000500_till_events.sql",
       "supabase/migrations/20261229000600_waste_entries.sql",
+      "supabase/migrations/20261230000000_stock_rule.sql",
+      "supabase/migrations/20261230200000_shelf_counts.sql",
+      "supabase/migrations/20261230300000_scale_totals.sql",
+      "supabase/migrations/20261230400000_cash.sql",
+      "supabase/migrations/20261230700000_closing.sql",
+      "supabase/migrations/20261230800000_weighed_reports.sql",
+      "supabase/migrations/20261230900000_day_close_counts.sql",
     ]);
   });
 
@@ -124,9 +133,42 @@ describe("demo seed", () => {
               bool_and(created_at > now() - interval '8 days' and created_at < now()) as recent
          from public.sales`,
     );
-    expect(sales).toEqual({ n: 42, days: 7, recent: true });
+    expect(sales).toEqual({ n: 28, days: 7, recent: true });
     expect(await value<number>(db(), "(select count(*)::int from public.v_shop_live_inventory where remaining_grams < 0)")).toBe(0);
     expect(await value<number>(db(), "(select count(*)::int from public.sale_items where cost_per_kg_snapshot is null)")).toBe(0);
+  });
+
+  it("Tienda 3 charges on its scales: no tickets, a typed total for each of the last eight evenings but one, and none of them late", async () => {
+    // On a day of its own: four days before some days is Christmas.
+    const own = await createTestDb({ clock: true, seed: true });
+    try {
+      await own.exec(readSql(SQL_FILES.seed)); // loaded again, it adds nothing
+      const today = madridToday(new Date(await value<string>(own, "now()::text")));
+      const days = ShopDaysSchema.parse(await value(own, "public.shop_day_sales($1::date, $2::date)", [addDays(today, -8), addDays(today, -1)]));
+      expect(days.filter((d) => d.shop_id === 3).map((d) => [d.state, d.revenue, d.tickets])).toEqual([
+        ["total", 566.2, null], ["total", 540.1, null], ["total", 575, null], ["total", 498.75, null],
+        ["missing", null, null],
+        ["total", 701.15, null], ["total", 655.3, null], ["total", 612.4, null],
+      ]);
+      expect(await one(own, "select count(*)::int as n, bool_or(late) as late, bool_or(doubtful) as doubtful from public.till_events")).toEqual({ n: 7, late: false, doubtful: false });
+      // The drawer is counted in the demo, in all three; a new installation starts without it.
+      expect(await rows(own, "select shop_id, enabled from public.feature_settings where key = 'cash_count' order by 1")).toEqual([1, 2, 3].map((shop_id) => ({ shop_id, enabled: true })));
+    } finally {
+      await own.close();
+    }
+  });
+
+  it("the evening nobody typed in Tienda 3 is an opening day, and a holiday has no total: that is no gap", async () => {
+    const own = await createTestDb({ clock: true });
+    try {
+      // Four days before 29 December is Christmas.
+      await setNow(own, "2026-12-29T09:00:00Z");
+      await own.exec(readSql(SQL_FILES.seed));
+      const days = ShopDaysSchema.parse(await value(own, "public.shop_day_sales('2026-12-21', '2026-12-28')")).filter((d) => d.shop_id === 3);
+      expect(days.map((d) => [d.day.slice(8), d.state])).toEqual([["21", "total"], ["22", "total"], ["23", "total"], ["24", "missing"], ["25", "closed"], ["26", "total"], ["27", "total"], ["28", "total"]]);
+    } finally {
+      await own.close();
+    }
   });
 
   it("gives every product a picture that is in public/demo/products", async () => {
@@ -167,7 +209,7 @@ describe("demo seed", () => {
   it("uses fixed ids that satisfy the app's Zod UUID validation", async () => {
     const ids = await rows<{ id: string }>(
       db(),
-      "select id::text from public.products union all select id::text from public.suppliers union all select id::text from public.sales union all select id::text from public.stock_transfers",
+      "select id::text from public.products union all select id::text from public.suppliers union all select id::text from public.sales union all select id::text from public.stock_transfers union all select event_id::text from public.till_events",
     );
     expect(ids.length).toBeGreaterThan(60);
     for (const { id } of ids) expect(z.uuid().safeParse(id).success, id).toBe(true);

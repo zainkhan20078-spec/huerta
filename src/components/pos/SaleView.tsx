@@ -6,8 +6,9 @@ import { InEnglish } from "@/components/demo/InEnglish";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import type { Product, ShopId } from "@/lib/contracts";
-import type { InventoryGrams } from "@/lib/pos/catalog";
+import type { InventoryGrams, NotCurrentStock } from "@/lib/pos/catalog";
 import { ProductGrid } from "./ProductGrid";
+import { useTill } from "./till-context";
 import { SaleTabBar } from "./SaleTabBar";
 import { initialOf, LONG_LIST, productsFor, type SaleTab } from "./sale-tabs";
 
@@ -22,6 +23,7 @@ export interface TapNotice {
 export interface SaleViewProps {
   products: readonly Product[];
   inventory: InventoryGrams;
+  notCurrent: NotCurrentStock;
   shopId: ShopId;
   category: SaleTab;
   onCategoryChange: (category: SaleTab) => void;
@@ -51,7 +53,8 @@ function emptyText(products: number, neverLoaded: boolean): string {
 }
 
 /** The "Venta" screen beside the ticket: category tabs, merma banner and the product grid. */
-export function SaleView({ products, inventory, shopId, category, onCategoryChange, popular, spoilageActive, onExitSpoilage, tillOff = false, notice, flashProductId, onSelect, onAddAgain, lead, neverLoaded = false }: SaleViewProps) {
+export function SaleView({ products, inventory, notCurrent, shopId, category, onCategoryChange, popular, spoilageActive, onExitSpoilage, tillOff = false, notice, flashProductId, onSelect, onAddAgain, lead, neverLoaded = false }: SaleViewProps) {
+  const today = useTill().clock.day();
   const visible = useMemo(() => productsFor(category, products, popular), [category, products, popular]);
   // "Más vendidos" is short and ordered by sales; only long lists by name offer the jump.
   const letters = useMemo(() => (category !== "top" && visible.length > LONG_LIST ? [...new Set(visible.map((p) => initialOf(p.name)))] : null), [category, visible]);
@@ -103,9 +106,9 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
         <div role="status" className="flex items-center gap-3 rounded-card border-2 border-alert bg-alert-soft py-1 pr-1 pl-4 text-alert-ink">
           <Trash2 className="size-7 shrink-0" aria-hidden />
           <p className="min-w-0 flex-1 text-xl font-semibold max-sm:text-base">
-            {tillOff ? "La caja está apagada en esta tablet: aquí no se vende. Merma: toca el producto y pesa o escribe los kilos." : "Modo merma: pesa y toca el producto"}
+            {tillOff ? "La caja está apagada en esta tablet: aquí no se vende. Merma: toca lo que vas a tirar." : "Merma: toca lo que vas a tirar."}
             <InEnglish as="span" inherit className="block">
-              {tillOff ? "No sales on this tablet. Waste: weigh, tap the product." : "Waste: weigh, then tap the product."}
+              {tillOff ? "No sales on this tablet. Waste: tap what you throw away." : "Waste: tap what you throw away."}
             </InEnglish>
           </p>
           {onExitSpoilage && (
@@ -116,11 +119,11 @@ export function SaleView({ products, inventory, shopId, category, onCategoryChan
         </div>
       )}
       {/* The margin and padding leave room for the tiles' focus ring and edge. */}
-      <div ref={gridBox} className="-m-1 min-h-0 flex-1 overflow-y-auto p-1 short:flex-none short:overflow-visible">
+      <div ref={gridBox} className="-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 short:flex-none short:overflow-visible">
         {visible.length === 0 ? (
           <p className="py-4 text-lg text-ink-muted">{emptyText(products.length, neverLoaded)}</p>
         ) : (
-          <ProductGrid products={visible} inventory={inventory} shopId={shopId} flashProductId={flashProductId} onSelect={onSelect} />
+          <ProductGrid products={visible} inventory={inventory} notCurrent={notCurrent} today={today} shopId={shopId} flashProductId={flashProductId} onSelect={onSelect} />
         )}
       </div>
     </main>

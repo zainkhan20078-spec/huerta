@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadDayClose } from "@/lib/day-close/data";
-import type { DayCloseView } from "@/lib/day-close/types";
 import { loadPosInventory } from "@/lib/pos/queries";
 import type { DemoShop } from "@/lib/public-demo/engine";
 import { isClosed, tradeUpTo, type DemoShopData, type TradeRows } from "@/lib/public-demo/trade";
@@ -55,8 +54,10 @@ interface Waiting {
   least: number;
 }
 
-const total = (stock: ReadonlyMap<string, number>) => [...stock.values()].reduce((a, b) => a + b, 0);
-const exact = (stock: ReadonlyMap<string, number>) => JSON.stringify([...stock].filter(([, grams]) => grams !== 0).sort());
+/** Tienda 3 sells on its own scale: its ledger only gathers from the start of the history, and no screen says it is stock. */
+const kept = (stock: ReadonlyMap<string, number>) => [...stock].filter(([key]) => !key.startsWith("3 "));
+const total = (stock: ReadonlyMap<string, number>) => kept(stock).reduce((a, [, grams]) => a + grams, 0);
+const exact = (stock: ReadonlyMap<string, number>) => JSON.stringify(kept(stock).filter(([, grams]) => grams !== 0).sort());
 
 /** The week behind `current` and that day itself, as they are made on `current`, and the requests that wait. */
 function madeOn(current: string): { days: Map<string, DayMade>; waiting: Waiting[] } {
@@ -162,11 +163,21 @@ const clientOf = (browser: Browser, shop: DemoShop) => browser.client(shop) as u
  * the crates of the delivery that waits to be priced. The engine has one such delivery, always dated on
  * the current day, so it is only ever in that day's list. It is no stock until it is priced.
  */
-async function closeOf(browser: Browser, shop: DemoShop, day: string, now: number): Promise<Omit<DayCloseView, "openDay" | "unpublished">> {
-  const { openDay, unpublished, products, review, ...view } = await loadDayClose(clientOf(browser, shop), day, { openDay: day === madridToday(new Date(now)), now: new Date(now) });
+async function closeOf(browser: Browser, shop: DemoShop, day: string, now: number) {
+  const { openDay, unpublished, products, review, shops, ...view } = await loadDayClose(clientOf(browser, shop), day, { openDay: day === madridToday(new Date(now)), now: new Date(now) });
   void [openDay, unpublished];
-  return { ...view, review: review.filter((r) => r.kind !== "unpublished"), products: products.map((p) => ({ ...p, unpublishedCrates: [] })) };
+  // The demo's shops begin a week before today, whatever today is. No screen says that date: only whether the day is before it.
+  const known = shops.map(({ record: { first_record, ...record }, ...s }) => ({ ...s, record, before_the_first: first_record === null || day < first_record }));
+  return { ...view, shops: known, review: review.filter((r) => r.kind !== "unpublished"), products: products.map((p) => ({ ...p, unpublishedCrates: [] })) };
 }
+
+type Closing = Awaited<ReturnType<typeof closeOf>>;
+/** What no evening changes: the products, the kilos and the two shops with a till. Tienda 3's total comes with the next day. */
+const ofTheDay = ({ products, kilos, shops }: Closing) => ({
+  products: products.map(({ id, name, shops: cells, stock }) => ({ id, name, shops: cells.slice(0, 2), stock: stock.slice(0, 2) })).filter((p) => p.shops.some((s) => s.opening || s.received || s.transferIn || s.closing || s.sold)),
+  kilos: kilos.shops.slice(0, 2),
+  shops: shops.slice(0, 2),
+});
 
 /** Ends of seasons and of the year, days before holidays, and an ordinary Tuesday. */
 const SAMPLE = ["2026-12-31", "2027-01-30", "2027-03-09", "2027-06-30", "2027-10-11"];
@@ -177,12 +188,17 @@ describe("a visitor", () => {
     const evening = await open(() => clock);
     const nobody = new Browser();
     const closed = await closeOf(nobody, evening, day, clock);
-    expect(closed.checks).toMatchObject({ verdict: "balanced", rowsWithDifference: 0 });
-    expect(closed.shops.map((s) => s.state)).toEqual(["detail", "detail", "detail"]);
+    expect(closed.checks).toMatchObject({ verdict: "unchecked", rowsWithDifference: 0 });
+    expect(closed.shops.map((s) => s.state)).toEqual(["detail", "detail", "missing"]);
     clock = at(day, "23:50");
     expect(await closeOf(nobody, evening, day, clock)).toEqual(closed);
+    let written: Closing | undefined;
     for (const later of [at(nextOpen(day), "09:05"), at(nextOpen(day), "13:30"), at(addDays(day, WEEK), "20:00")]) {
-      expect(await closeOf(nobody, await open(later), day, later)).toEqual(closed);
+      const read = await closeOf(nobody, await open(later), day, later);
+      expect(ofTheDay(read)).toEqual(ofTheDay(closed));
+      expect(read.shops[2].state).toBe("total");
+      // Once the evening is written it stays as it is.
+      expect(read.shops).toEqual((written ??= read).shops);
     }
   });
 
@@ -201,9 +217,9 @@ describe("a visitor", () => {
     for (const { id } of [...waiting, transfer]) await read(db.rpc("approve_stock_transfer", { transfer_id: id }));
 
     const mine = await closeOf(ana, shop, day, evening);
-    expect(mine.checks).toMatchObject({ verdict: "balanced", rowsWithDifference: 0 });
+    expect(mine.checks).toMatchObject({ verdict: "unchecked", rowsWithDifference: 0 });
     expect(mine).not.toEqual(await closeOf(new Browser(), shop, day, evening));
-    for (const later of [at(nextOpen(day), "09:05"), at(nextOpen(day), "20:29")]) expect(await closeOf(ana, await open(later), day, later)).toEqual(mine);
+    for (const later of [at(nextOpen(day), "09:05"), at(nextOpen(day), "20:29")]) expect(ofTheDay(await closeOf(ana, await open(later), day, later))).toEqual(ofTheDay(mine));
   });
 
   it.each(SAMPLE)("can approve both requests when the shops open on %s, at midday, just before they close and at night", async (day) => {
@@ -257,14 +273,14 @@ describe("a product whose season is over", () => {
     const till = await loadPosInventory(client, { role: "owner" } as never, new Date(now));
     const buying = await loadPurchase(client, addDays(today, 1), new Date(now));
     const close = await loadDayClose(client, today);
-    const shown = [...till.products.map((p) => p.id), ...till.inventory.map((r) => r.product_id), ...till.transfers.map((t) => t.product_id), ...buying.rows.map((r) => r.id), ...close.products.map((p) => p.id)];
+    const shown = [...till.products.map((p) => p.id), ...till.inventory.map((r) => r.product_id), ...till.transfers.map((t) => t.product_id), ...buying.rows.map((r) => r.id), ...close.products.filter((p) => p.shops.slice(0, 2).some((s) => s.opening || s.received || s.transferIn || s.closing || s.sold)).map((p) => p.id)];
     expect(shown.length).toBeGreaterThan(400);
     expect(gone.filter((p) => shown.includes(p.id)).map((p) => p.name)).toEqual([]);
 
     const past = await loadDayClose(client, lastDay);
     const sold = (id: string) => past.products.find((p) => p.id === id)?.shops.reduce((sum, s) => sum + s.sold, 0) ?? 0;
     for (const p of gone) expect([p.name, sold(p.id) > 0]).toEqual([p.name, true]);
-    // Nothing of it is left, in any shop.
-    for (const p of gone) expect([p.name, past.products.find((x) => x.id === p.id)?.shops.map((s) => s.closing)]).toEqual([p.name, [0, 0, 0]]);
+    // Nothing of it is left, in any shop with a till.
+    for (const p of gone) expect([p.name, past.products.find((x) => x.id === p.id)?.shops.slice(0, 2).map((s) => s.closing)]).toEqual([p.name, [0, 0]]);
   });
 });

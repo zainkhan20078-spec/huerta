@@ -41,7 +41,8 @@ describe("Funciones", () => {
   });
 
   it("heads the switches with the shops they are for, and never puts one for all under a shop's name", () => {
-    const [till, , buying] = screen().split("<section ").slice(1);
+    // With every till on nothing is folded away.
+    const [till, , , buying] = screen({ overrides: [1, 2, 3].map((shop_id) => ({ key: "till" as const, shop_id, enabled: true })) as FeatureMenu["overrides"] }).split("<section ").slice(1);
     const heads = (group: string) => [...group.matchAll(/<div aria-hidden="true" class="h-9[^>]*>(.*?)<\/div>/g)].map((m) => m[1].replace(/<[^>]+>/g, "|").replace(/\|+/g, "|"));
     expect(heads(till)).toEqual(["|Tienda 1|Tienda 2|Tienda 3|", "|Las 3 tiendas|"]);
     expect(till.indexOf("Las 3 tiendas")).toBeGreaterThan(till.indexOf('id="feature-scale_simulator"'));

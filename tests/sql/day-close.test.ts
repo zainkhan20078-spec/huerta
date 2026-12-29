@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { loadDayClose } from "@/lib/day-close/data";
 import type { DayCloseProduct, DayCloseView } from "@/lib/day-close/types";
 import { loadNightlyInputs } from "@/lib/reports/nightly-data";
+import { loadNight } from "@/lib/reports/night-data";
 import { buildNightlyReport } from "@/lib/reports/nightly-report";
 import { roundHalfUp, toCents } from "@/lib/money";
 import { addDays, madridToday } from "@/lib/time";
@@ -377,7 +378,15 @@ describe("agreement with the nightly report", () => {
         const report = buildNightlyReport(await loadNightlyInputs(client, day));
         const v = await loadDayClose(client, day, { openDay: day === today, now });
 
+        // Every shop's money, a scale's total too: in the lines above the products (closing_overview and shop_day_sales).
+        const night = await loadNight(client, day, []);
+        const known = (i: number) => v.summary.shops[i].moneyKnown && v.shops[i].state !== "not_yet";
+        expect(night.shops.map((shop) => shop.told.money), day).toEqual(v.shops.map((_, i) => (known(i) ? v.summary.shops[i].revenueCents : null)));
+        expect(night.shops.every((shop) => shop.told.money !== 0), day).toBe(true);
+        const onScale = v.shops.map((shop) => shop.state === "total");
         for (const [i, total] of report.shop_totals.entries()) {
+          // Its products and tickets are not known: the blocks below say "sin datos" for it.
+          if (onScale[i]) continue;
           expect(v.summary.shops[i], `${day} ${total.shop_name}`).toMatchObject({
             name: total.shop_name,
             revenueCents: toCents(total.revenue),
@@ -388,7 +397,7 @@ describe("agreement with the nightly report", () => {
           expectPercent(v.summary.shops[i].marginPercent, total.margin_percent);
         }
         expect(v.summary.total).toMatchObject({
-          revenueCents: toCents(report.combined.revenue),
+          revenueCents: toCents(report.combined.revenue) + onScale.reduce((sum, yes, i) => sum + (yes ? v.summary.shops[i].revenueCents : 0), 0),
           tickets: report.combined.tickets,
           marginCents: toCents(report.combined.gross_margin_eur),
         });
@@ -408,8 +417,8 @@ describe("agreement with the nightly report", () => {
           report.price_mismatches.flatMap((s) => s.items.map((i) => [i.product_name, toCents(i.sold_price_per_kg), toCents(i.list_price_per_kg), i.lines])),
         );
         // The demo seed posts its delivery "today" and its sales before: still no unexplained gap.
-        // Shop 3 has no sales today, only merma: it cannot be checked, which is not a difference.
-        expect(v.checks, day).toMatchObject({ verdict: day === today ? "unchecked" : "balanced", rowsWithDifference: 0 });
+        // Shop 3 charges on its scale, so there are no sales per product to check it against: that is not a difference.
+        expect(v.checks, day).toMatchObject({ verdict: "unchecked", rowsWithDifference: 0 });
       }
     } finally {
       await seeded.close();

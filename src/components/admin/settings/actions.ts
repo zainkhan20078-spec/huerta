@@ -23,6 +23,8 @@ export async function saveClosingDays(input: ClosingDaysInput): Promise<ActionRe
     const { shops } = parseInput(ClosingDaysInputSchema, input);
     const db = getServiceClient();
     for (const shop of shops) await callRpc(db, "set_shop_closed_weekdays", { p_shop_id: shop.shop_id, p_weekdays: shop.weekdays }, z.unknown());
+    // Resumen asks for them until they are set.
+    revalidatePath("/admin");
     revalidatePath("/admin/compra");
     revalidatePath("/admin/cierre");
     return { saved: shops.length };

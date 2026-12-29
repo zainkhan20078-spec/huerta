@@ -1,0 +1,131 @@
+"use client";
+
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { LiveCatalog } from "@/hooks/useLiveCatalog";
+import { useOutbox } from "@/hooks/useOutbox";
+import type { SaleQueueApi } from "@/hooks/useSaleQueue";
+import type { ClosingInfo } from "@/lib/closing/types";
+import type { Product, ShopId } from "@/lib/contracts";
+import { chargedSince, type Charged } from "@/lib/offline/charged";
+import { getBrowserOutbox, type Entry, type Outbox } from "@/lib/offline/outbox";
+import { getBrowserSaleQueue } from "@/lib/offline/sale-queue";
+import { TillClock } from "@/lib/offline/till-clock";
+import { stockRowOf } from "@/lib/pos/catalog";
+import { SpoilageResponseSchema, type LedgerEvent } from "@/lib/pos/schemas";
+import { spoilageLedgerEvent } from "@/lib/pos/spoilage-client";
+import { lessWaiting } from "@/lib/pos/waiting-stock";
+import type { ScaleController } from "@/lib/scale/controller";
+import type { StockRow } from "@/lib/stock";
+
+/** Everything a screen inside the till may use: const { outbox, clock, shop } = useTill(); */
+export interface Till {
+  shop: { id: ShopId; name: string };
+  products: readonly Product[];
+  scale: ScaleController;
+  /** What time and which business day it is, also on a tablet whose clock is wrong. */
+  clock: TillClock;
+  outbox: Outbox;
+  /** The shop's evening as the last poll had it: null until the server has said. */
+  closing: ClosingInfo | null;
+  /** When the poll that brought `closing` was sent (tablet's clock, as chargedSince); null while there is none. */
+  polledAt: number | null;
+  /** The stock less what waits on this tablet: for "¿Seguro?", never for a screen. */
+  rowOf(productId: string): StockRow | undefined;
+  sales: SaleQueueApi;
+  /** This tablet's own sales since `time` (its own clock), sent or not, also after a reload. */
+  chargedSince(time: Date): Charged;
+  /** A poll that starts now. */
+  refresh(): Promise<void>;
+  /** Sends the sales and the entries, then polls. true = nothing waits. */
+  settle(): Promise<boolean>;
+}
+
+const TillContext = createContext<Till | null>(null);
+
+export function useTill(): Till {
+  const till = useContext(TillContext);
+  if (till === null) throw new Error("useTill() works inside the till only");
+  return till;
+}
+
+export interface TillProviderProps {
+  shopId: ShopId;
+  shopName: string;
+  products: readonly Product[];
+  scale: ScaleController;
+  catalog: LiveCatalog;
+  sales: SaleQueueApi;
+  /** The server's time when it drew the page. */
+  serverTime: string | undefined;
+  children: ReactNode;
+}
+
+/** A stock row older than this may have been taken back by a count: then only the poll knows. */
+const FRESH_MS = 60_000;
+
+/** The ledger row of a waste entry that has just arrived, if it can be taken off the stock at once. */
+function ledgerRowOf({ event, result }: Entry): LedgerEvent | null {
+  const answer = SpoilageResponseSchema.safeParse(result);
+  if (!answer.success || event.kind !== "waste" || event.payload.grams === undefined || Date.now() - Date.parse(event.occurred_at) > FRESH_MS) return null;
+  return spoilageLedgerEvent({ shop_id: event.shop_id, product_id: event.payload.product_id, grams: event.payload.grams }, answer.data);
+}
+
+export function TillProvider({ shopId, shopName, products, scale, catalog, sales, serverTime, children }: TillProviderProps) {
+  const outbox = useOutbox(shopId);
+  const [clock] = useState(() => {
+    const clock = typeof window === "undefined" ? new TillClock() : getBrowserOutbox().clock;
+    clock.observe(serverTime);
+    return clock;
+  });
+  const { applyLedger, refresh, closing, polledAt, inventory, notCurrent } = catalog;
+
+  useEffect(
+    () =>
+      getBrowserOutbox().listen({
+        delivered: (entry) => {
+          const row = ledgerRowOf(entry);
+          if (row) applyLedger(row);
+        },
+        pollWanted: () => void refresh(),
+      }),
+    [applyLedger, refresh],
+  );
+
+  // With the network gone the page cannot be loaded again: the browser asks before it is closed or reloaded.
+  const mustStay = outbox.unsent > 0 && (!sales.online || sales.offline || outbox.status.offline);
+  useEffect(() => {
+    if (!mustStay) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [mustStay]);
+
+  const till = useMemo(
+    (): Till => ({
+      shop: { id: shopId, name: shopName },
+      products,
+      scale,
+      clock,
+      outbox,
+      closing,
+      polledAt,
+      rowOf: (productId) => {
+        const row = stockRowOf({ inventory, notCurrent }, shopId, productId);
+        return row && lessWaiting(row, { sales: getBrowserSaleQueue().unsentSales(), entries: outbox.all() });
+      },
+      sales,
+      chargedSince: (time) => chargedSince(shopId, time, getBrowserSaleQueue().unsentSales()),
+      refresh,
+      settle: async () => {
+        const entries = getBrowserOutbox();
+        await entries.releaseHeld();
+        await getBrowserSaleQueue().flush({ force: true });
+        await entries.run("force");
+        await refresh();
+        return entries.unsent() === 0;
+      },
+    }),
+    [shopId, shopName, products, scale, clock, outbox, closing, polledAt, inventory, notCurrent, sales, refresh],
+  );
+  return <TillContext value={till}>{children}</TillContext>;
+}

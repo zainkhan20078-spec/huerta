@@ -54,8 +54,8 @@ test("Tienda 1 asks Tienda 3 for a crate, the owner approves it and the crate's 
   await expect(owner.getByRole("region", { name: /^Traspasos/ }).getByText("Aprobado").first()).toBeVisible();
   expect((await today.boundingBox())!.y).toBe(headingTop);
 
-  expect(await serverStock(till, 3, product)).toBe(before.shop3 - transfer.grams_amount);
-  expect(await serverStock(till, 1, product)).toBe(before.shop1 + transfer.grams_amount);
+  expect(await serverStock(till, 3, product)).toBe(before.shop3 - transfer.grams_amount!);
+  expect(await serverStock(till, 1, product)).toBe(before.shop1 + transfer.grams_amount!);
   await expect(requestRow).toContainText("Aprobado", { timeout: TILL_SYNC_TIMEOUT });
 });
 
@@ -83,10 +83,10 @@ test("an approval whose answer never arrives is not told as a failure, and press
   const transfers = owner.getByRole("region", { name: /^Traspasos/ });
   await expect(transfers.getByText("No se sabe si el traspaso se ha resuelto")).toBeVisible();
   await expect(transfers.getByText("No se ha podido resolver el traspaso")).toHaveCount(0);
-  expect(await serverStock(till, 1, product)).toBe(before + transfer.grams_amount);
+  expect(await serverStock(till, 1, product)).toBe(before + transfer.grams_amount!);
 
   await card.getByRole("button", { name: "Aprobar" }).click();
   await expect(transfers.getByText(/^Ese traspaso ya estaba aprobado/)).toBeVisible();
   await expect(card).toBeHidden();
-  expect(await serverStock(till, 1, product)).toBe(before + transfer.grams_amount);
+  expect(await serverStock(till, 1, product)).toBe(before + transfer.grams_amount!);
 });

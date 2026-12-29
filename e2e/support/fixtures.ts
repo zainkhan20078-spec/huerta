@@ -1,5 +1,6 @@
 import path from "node:path";
 import { test as base, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { shiftClock } from "./clock";
 
 /**
  * The suite's `test`: every spec imports it from here instead of @playwright/test.
@@ -40,7 +41,25 @@ async function pageAs(browser: Browser, role: Role, use: (page: Page) => Promise
   expect(problems(), PROBLEMS).toEqual([]);
 }
 
-export const test = base.extend<{ till: Page; owner: Page }>({
+/** 0 by day; at night what playwright.config.ts moved the server and the runner by (./clock.js). */
+const CLOCK_MS = Number(process.env.E2E_CLOCK_MS ?? 0);
+
+export const test = base.extend<{ till: Page; owner: Page }, object>({
+  // Every browser context of a spec, its own ones too, reads the same clock as the server.
+  browser: [
+    async ({ browser }, use) => {
+      if (CLOCK_MS !== 0) {
+        const plain = browser.newContext.bind(browser);
+        browser.newContext = async (options) => {
+          const context = await plain(options);
+          await context.addInitScript(shiftClock, CLOCK_MS);
+          return context;
+        };
+      }
+      await use(browser);
+    },
+    { scope: "worker" },
+  ],
   context: async ({ context }, use) => {
     const problems = watchPageProblems(context);
     await use(context);

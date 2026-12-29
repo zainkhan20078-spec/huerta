@@ -2,36 +2,41 @@
 
 import { useCallback, useState } from "react";
 import type { Product } from "@/lib/contracts";
+import type { Entry } from "@/lib/offline/outbox";
 import { randomUuid } from "@/lib/pos/device";
-import type { SpoilageTarget } from "@/lib/pos/spoilage-client";
+
+/** The waste sheet that is open. The entry's id is made with it, so that two taps on its green key store one entry. */
+export interface WasteTarget {
+  id: string;
+  product: Product;
+  /** An entry the server refused, to be put right: it keeps its id. */
+  correcting?: Entry;
+}
 
 export interface SpoilageMode {
-  /** Merma mode is on: a product tap opens the merma confirmation instead of adding a ticket line. */
+  /** Merma mode is on: a product tap opens the waste sheet instead of adding a ticket line. */
   active: boolean;
-  /** The merma waiting for confirmation (the dialog is open), or null. */
-  target: SpoilageTarget | null;
+  target: WasteTarget | null;
   toggle: () => void;
-  /** A product was tapped in merma mode with a valid weight (or one was typed): open the confirmation. */
-  confirm: (product: Product, grams: number, typed?: boolean) => void;
-  /** Close the confirmation and stay in merma mode. */
+  open: (product: Product, correcting?: Entry) => void;
+  /** Close the sheet and stay in merma mode. */
   cancel: () => void;
-  /** The merma was stored: close the confirmation and go back to selling. */
+  /** The entry is stored: close the sheet and go back to selling. */
   finish: () => void;
 }
 
-/** The till's "Merma" switch and the merma waiting for confirmation. */
+/** The till's "Merma" key and the waste sheet. */
 export function useSpoilageMode(): SpoilageMode {
   const [active, setActive] = useState(false);
-  const [target, setTarget] = useState<SpoilageTarget | null>(null);
+  const [target, setTarget] = useState<WasteTarget | null>(null);
 
   const toggle = useCallback(() => setActive((on) => !on), []);
-  // One event id per confirmation: retries from the dialog reuse it, so the server never counts it twice.
-  const confirm = useCallback((product: Product, grams: number, typed?: boolean) => setTarget({ eventId: randomUuid(), product, grams, typed }), []);
+  const open = useCallback((product: Product, correcting?: Entry) => setTarget({ id: correcting?.id ?? randomUuid(), product, correcting }), []);
   const cancel = useCallback(() => setTarget(null), []);
   const finish = useCallback(() => {
     setTarget(null);
     setActive(false);
   }, []);
 
-  return { active, target, toggle, confirm, cancel, finish };
+  return { active, target, toggle, open, cancel, finish };
 }

@@ -47,7 +47,7 @@ async function restoreDefaults(owner: Page): Promise<void> {
 
 /** The poll that tells the open till its till is switched off. */
 async function toldTillIsOff(response: Response): Promise<boolean> {
-  if (!response.url().endsWith("/api/pos/inventory")) return false;
+  if (new URL(response.url()).pathname !== "/api/pos/inventory") return false;
   const { features = [] } = (await response.json()) as { features?: Array<{ key: string; shop_id: number | null; enabled: boolean }> };
   return features.some((f) => f.key === "till" && f.shop_id === 1 && !f.enabled);
 }
@@ -99,13 +99,14 @@ test("every till off: the open ticket is finished, waste and stock keep working,
     await showAllProducts(till);
     const lechuga = await serverStock(till, 1, "Lechuga");
     await productButton(till, "Lechuga").click();
-    const typed = till.getByRole("dialog", { name: "Peso de Lechuga" });
-    await typed.getByLabel("Peso en kilos").fill("0,350");
-    await typed.getByRole("button", { name: "Continuar" }).click();
-    const confirmation = till.getByRole("dialog", { name: "Registrar merma" });
-    await confirmation.getByRole("button", { name: "Registrar merma" }).click();
-    await expect(confirmation).toBeHidden();
-    await expect.poll(() => serverStock(till, 1, "Lechuga")).toBe(lechuga - 350);
+    const sheet = till.getByRole("dialog", { name: "Se tira: Lechuga" });
+    for (const key of ["0", "coma", "3", "5"]) await sheet.getByRole("button", { name: key, exact: true }).click();
+    // The green key hears nothing for the sheet's first 400 ms, and no finger types this fast.
+    await till.waitForTimeout(450);
+    await sheet.getByRole("button", { name: "Apuntar 0,350 kg de Lechuga" }).click();
+    await expect(sheet).toBeHidden();
+    // It is held ten seconds for "Deshacer".
+    await expect.poll(() => serverStock(till, 1, "Lechuga"), { timeout: 20_000 }).toBe(lechuga - 350);
 
     // Stock of the other shops and transfers.
     await till.getByRole("radio", { name: "Otras tiendas" }).click();

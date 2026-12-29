@@ -127,6 +127,12 @@
 @custom-variant short (@media (height < 37.5rem));
 @custom-variant tall (@media (height >= 37.5rem));
 @custom-variant low (@media (height <= 30rem));
+/* Four rows of the number pad instead of five. */
+@custom-variant low-pad {
+  @media (width < 40rem), (height < 45rem) {
+    @slot;
+  }
+}
 @custom-variant roomy (@media (width >= 40rem) and (height >= 37.5rem));
 
 /* The cartel voice: condensed, heavy figures, like a price card or a crate stencil. */
@@ -153,6 +159,11 @@ body {
   -webkit-tap-highlight-color: transparent;
   /* Touch terminals: no double-tap zoom delay, no accidental text selection on taps. */
   touch-action: manipulation;
+}
+
+/* The till is never pulled down to reload: what waits on the tablet needs this page. */
+html:has([data-till]) {
+  overscroll-behavior: contain;
 }
 
 button,

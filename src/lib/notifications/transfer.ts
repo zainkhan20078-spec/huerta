@@ -8,8 +8,8 @@ import { ConfigError } from "@/lib/env";
 import { featureOn } from "@/lib/features/server";
 import { log } from "@/lib/log";
 import { crateGramsOrNull } from "@/lib/crates";
-import { gramsToCrates } from "@/lib/money";
 import { shopName } from "@/lib/shops";
+import { ProductStockSchema, shownProductStock, type ShownStock } from "@/lib/stock";
 import { DbError, readRows } from "@/lib/supabase/read";
 import { getServiceClient, type ServiceClient } from "@/lib/supabase/server";
 import { loadShopsOrLabels } from "@/lib/supabase/shops";
@@ -63,7 +63,6 @@ const TransferRowSchema = z
   })
   .nullable();
 const ProductRowSchema = z.object({ name: z.string(), default_crate_weight_grams: DbInt });
-const StockRowSchema = z.object({ remaining_grams: DbInt.nullable() }).nullable();
 
 const NotificationUpdateSchema = z.object({
   notified_at: z.iso.datetime({ offset: true }),
@@ -73,15 +72,14 @@ const NotificationUpdateSchema = z.object({
 
 type LoadResult = { ok: true; view: TransferRequestView } | { ok: false; reason: "not_found" | "not_pending" };
 
-/** Source stock is context only: a failed read is logged and shown as unknown. */
-async function loadSourceStockGrams(client: ServiceClient, shopId: number, productId: string): Promise<number | null> {
+/** Source stock is context only: a failed read is logged and shown as "sin datos". */
+async function loadSourceStock(client: ServiceClient, shopId: number, productId: string): Promise<ShownStock> {
   try {
-    const query = client.from("v_shop_live_inventory").select("remaining_grams").eq("shop_id", shopId).eq("product_id", productId).maybeSingle();
-    // No view row: nothing ever moved for this product in that shop.
-    return readRows("v_shop_live_inventory", StockRowSchema, await query)?.remaining_grams ?? 0;
+    const res = await client.rpc("product_stock", { p_shop_id: shopId, p_product_id: productId });
+    return shownProductStock(readRows("product_stock", ProductStockSchema, res));
   } catch (err) {
     log.warn("notifications.transfer.stock_unavailable", { shop_id: shopId }, err);
-    return null;
+    return { kind: "unknown" };
   }
 }
 
@@ -96,13 +94,12 @@ export async function loadTransferRequestView(client: ServiceClient, transferId:
   if (t === null) return { ok: false, reason: "not_found" };
   if (t.status !== "pending") return { ok: false, reason: "not_pending" };
 
-  const [productRes, shops, stockGrams] = await Promise.all([
+  const [productRes, shops, sourceStock] = await Promise.all([
     client.from("products").select("name, default_crate_weight_grams").eq("id", t.product_id).maybeSingle(),
     loadShopsOrLabels(client, "notifications"),
-    loadSourceStockGrams(client, t.from_shop_id, t.product_id),
+    loadSourceStock(client, t.from_shop_id, t.product_id),
   ]);
   const product = readRows("products", ProductRowSchema, productRes);
-  const crate = crateGramsOrNull(product.default_crate_weight_grams);
 
   return {
     ok: true,
@@ -113,8 +110,8 @@ export async function loadTransferRequestView(client: ServiceClient, transferId:
       productName: product.name,
       crates: t.crates_requested,
       grams: t.grams_amount,
-      sourceStockGrams: stockGrams,
-      sourceStockCrates: stockGrams === null || crate === null ? null : gramsToCrates(Math.max(0, stockGrams), crate),
+      sourceStock,
+      crateGrams: crateGramsOrNull(product.default_crate_weight_grams),
       requestedBy: t.requested_by,
     },
   };

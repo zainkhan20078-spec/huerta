@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { OPEN_PUBLISHED_WINDOW_DAYS } from "@/lib/admin/drafts";
-import { DailySalesRowSchema, mapDailySalesRows, mapTransferRows, TransferRowSchema } from "@/lib/admin/dashboard-data";
+import { mapTransferRows, TransferRowSchema } from "@/lib/admin/dashboard-data";
 import { DraftRowSchema, mapDraftRow, openPublishedLines, openPublishedSince } from "@/lib/admin/query-parsers";
+import { ShopDaySchema } from "@/lib/shop-day";
 import { uuid } from "./fixtures";
 
 describe("draft row parsing", () => {
@@ -83,20 +84,16 @@ describe("draft row parsing", () => {
   });
 });
 
-describe("sales and transfer rows", () => {
-  it("drops shops outside 1..3, coerces numerics, ignores line_items (not shown to the owner) and keeps a margin nobody knows apart from 0 €", () => {
-    const rows = z.array(DailySalesRowSchema).parse([
-      { day: "2026-12-16", shop_id: 1, tickets: 10, line_items: 25, revenue: "123.45", avg_basket: 12.35, gross_margin_eur: null },
-      { day: "2026-12-16", shop_id: 4, tickets: 1, line_items: 1, revenue: 1, avg_basket: 1, gross_margin_eur: 1 },
-    ]);
-    expect(mapDailySalesRows(rows)).toEqual([{ day: "2026-12-16", shop_id: 1, tickets: 10, revenue: 123.45, avg_basket: 12.35, gross_margin_eur: null }]);
-  });
-
-  it("rejects database values that are not numbers instead of reading them as 0", () => {
-    const row = { day: "2026-12-16", shop_id: 1, tickets: 10, revenue: 1, avg_basket: 1, gross_margin_eur: 1 };
-    expect(DailySalesRowSchema.safeParse({ ...row, revenue: null }).success).toBe(false);
-    expect(DailySalesRowSchema.safeParse({ ...row, tickets: "" }).success).toBe(false);
-    expect(DailySalesRowSchema.safeParse({ ...row, tickets: 1.5 }).success).toBe(false);
+describe("shop-day and transfer rows", () => {
+  it("reads a day nobody recorded as unknown, never as 0, and rejects a figure that is no number", () => {
+    const row = {
+      shop_id: 3, day: "2026-12-16", state: "missing", opening: "open", today: false, first_record: null, part_day: false, sells_on: "scale",
+      revenue: null, tickets: null, booking_id: null, covers_from: null, covers_to: null, scale_unused: false, lines: 0,
+      gross_margin_eur: null, margin: null, cost_known_revenue: null, lines_without_cost: 0,
+    };
+    expect(ShopDaySchema.parse(row)).toMatchObject({ revenue: null, tickets: null, gross_margin_eur: null });
+    expect(ShopDaySchema.safeParse({ ...row, revenue: "" }).success).toBe(false);
+    expect(ShopDaySchema.safeParse({ ...row, tickets: 1.5 }).success).toBe(false);
   });
 
   it("maps transfers with product names and what was decided", () => {

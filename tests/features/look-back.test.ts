@@ -62,7 +62,7 @@ describe("requireFeatureAt", () => {
 
 describe("features agreed and not built", () => {
   const PENDING: readonly FeatureKey[] = [
-    "scale_sales", "cash_count", "scale_price_list", "shelf_count", "packaged_goods", "buy_order", "buy_budget",
+    "close_shop", "scale_sales", "cash_count", "scale_price_list", "shelf_count", "packaged_goods", "buy_order", "buy_budget",
   ];
 
   it("have their switch, stay out of the owner's menu and are off until somebody finishes them", () => {
@@ -80,6 +80,8 @@ describe("features agreed and not built", () => {
       expect(FEATURES[key].requires ?? [], key).not.toContain("till");
     }
     // What each shop does at closing is switched shop by shop.
-    expect(PENDING.filter((key) => FEATURES[key].perShop)).toEqual(["scale_sales", "cash_count", "scale_price_list", "shelf_count"]);
+    expect(PENDING.filter((key) => FEATURES[key].perShop)).toEqual(["close_shop", "scale_sales", "cash_count", "scale_price_list", "shelf_count"]);
+    // Without "Cerrar tienda" none of its steps is offered; waste and the scale's prices do not need it.
+    expect(PENDING.filter((key) => FEATURES[key].requires?.includes("close_shop"))).toEqual(["scale_sales", "cash_count", "shelf_count"]);
   });
 });

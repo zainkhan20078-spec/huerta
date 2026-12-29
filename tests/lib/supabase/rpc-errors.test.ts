@@ -56,7 +56,7 @@ describe("RPC error table", () => {
     for (const code of RPC_ERROR_CODES) {
       const entry = RPC_ERRORS[code];
       // 503 = "keep it and try again": only for an entry this database is too old to know.
-      expect(code === "UNKNOWN_EVENT" ? [503] : [404, 409, 422], code).toContain(entry.status);
+      expect(code === "UNKNOWN_EVENT" ? [503] : [403, 404, 409, 422], code).toContain(entry.status);
       expect(entry.message.length, code).toBeGreaterThan(10);
       expect(entry.message, code).toMatch(/\.$/);
     }

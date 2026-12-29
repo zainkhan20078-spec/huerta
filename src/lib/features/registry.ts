@@ -20,6 +20,7 @@ import type { PaymentMethod } from "@/lib/contracts";
 
 export const FEATURE_GROUPS = [
   { id: "caja", label: "Caja" },
+  { id: "cerrar", label: "Cerrar tienda" },
   { id: "stock", label: "Stock" },
   { id: "compras", label: "Compras" },
   { id: "informes", label: "Cierre e informes" },
@@ -168,24 +169,35 @@ const definitions = {
     perShop: false,
     affectsTills: true,
   },
-  scale_sales: {
-    name: "Ventas de la balanza",
-    description: "Al cerrar, apunta el total de cada balanza de una tienda que no cobra en la tablet.",
-    group: "caja",
+  close_shop: {
+    name: "Cerrar tienda",
+    description: "Los pasos del cierre; el informe sale con la última tienda, como tarde a las 22:30.",
+    offWarning: "Apagado en todas las tiendas, el informe de la noche sale a las 21:30.",
+    group: "cerrar",
+    neededAs: { name: "«Cerrar tienda»", off: "apagada" },
     defaultOn: true,
     perShop: true,
     affectsTills: true,
-    pending: true,
+  },
+  scale_sales: {
+    name: "Ventas de la balanza",
+    description: "Al cerrar, apunta el total de cada balanza de una tienda que no cobra en la tablet.",
+    offWarning: "Los días sin total quedan sin datos de ventas, y el dinero de esa tienda sin comprobar.",
+    group: "cerrar",
+    requires: ["close_shop"],
+    defaultOn: true,
+    perShop: true,
+    affectsTills: true,
   },
   cash_count: {
     name: "Contar el dinero",
-    description: "Al cerrar, cuenta el dinero de la caja y dice si cuadra.",
-    group: "caja",
-    // What staff must be told about it is a question for the labour adviser first.
+    description: "Al cerrar se cuenta el dinero y se ve si cuadra.",
+    group: "cerrar",
+    requires: ["close_shop"],
+    onWarning: "Antes de contar el dinero con empleados, pregunta a tu asesor laboral qué hay que decirles.",
     defaultOn: false,
     perShop: true,
     affectsTills: true,
-    pending: true,
   },
   scale_price_list: {
     name: "Precios nuevos para la balanza",
@@ -206,7 +218,7 @@ const definitions = {
   },
   sales_sync: {
     name: "Guardar y enviar las ventas",
-    description: "Guarda cada venta en la tablet y la envía cuando hay conexión.",
+    description: "Guarda en la tablet cada venta y cada apunte, y los envía cuando hay conexión.",
     group: "caja",
     defaultOn: true,
     perShop: false,
@@ -243,7 +255,8 @@ const definitions = {
   shelf_count: {
     name: "Qué queda",
     description: "Al cerrar, cuenta unos pocos productos y corrige el stock.",
-    group: "stock",
+    group: "cerrar",
+    requires: ["close_shop"],
     defaultOn: true,
     perShop: true,
     affectsTills: true,
@@ -349,8 +362,8 @@ const definitions = {
     perShop: false,
   },
   nightly_report: {
-    name: "Informe de cierre (21:30)",
-    description: "Envía cada noche las ventas, el margen, la merma y lo que queda.",
+    name: "Informe de cierre",
+    description: "Envía ventas, margen y merma al cerrar la última tienda, como tarde a las 22:30.",
     group: "informes",
     defaultOn: true,
     perShop: false,

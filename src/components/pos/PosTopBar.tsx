@@ -1,20 +1,27 @@
 "use client";
 
-import { House, ShoppingCart, Store, Trash2 } from "lucide-react";
+import { DoorClosed, House, ShoppingCart, Store, Trash2 } from "lucide-react";
 import { InEnglish } from "@/components/demo/InEnglish";
+import { Button } from "@/components/ui/Button";
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { SegmentedControl, type SegmentOption } from "@/components/ui/SegmentedControl";
 import { useLeaveTill } from "@/hooks/useLeaveTill";
+import { usePhone } from "@/hooks/usePhone";
+import { useScaleStatus } from "@/hooks/useSerialScale";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import type { RequestError } from "@/lib/client/request";
 import type { ShopId } from "@/lib/contracts";
+import type { Entry } from "@/lib/offline/outbox";
 import { useFeature } from "@/lib/features/client";
 import type { ScaleController } from "@/lib/scale/controller";
-import { ScaleControls } from "./ScaleControls";
+import { cashDoor } from "./closing/cash/door";
+import { pricesDoor } from "./prices/door";
+import { ScaleControls, scaleParts } from "./ScaleControls";
 import { SyncStatus } from "./SyncStatus";
 import { WeightDisplay } from "./WeightDisplay";
 
-export type PosTab = "venta" | "stock";
+/** "cerrar" is "Cerrar tienda", which has a header of its own. */
+export type PosTab = "venta" | "stock" | "precios" | "cerrar";
 
 /** The screen keys: "Merma" is the selling screen in waste mode, so only one key is ever lit. */
 type ScreenKey = PosTab | "merma";
@@ -24,12 +31,16 @@ const SCREENS: SegmentOption<ScreenKey>[] = [
   { value: "venta", label: "Venta", icon: <ShoppingCart className="size-6 max-sm:hidden low:hidden" aria-hidden /> },
   { value: "stock", label: "Otras tiendas", icon: <Store className="size-6 max-sm:hidden low:hidden" aria-hidden /> },
   { value: "merma", label: "Merma", icon: <Trash2 className="size-6 max-sm:hidden low:hidden" aria-hidden />, tone: "danger" },
+  { value: "cerrar", label: "Cerrar tienda" },
 ];
 
+/** Below 1280 px the keys drop their icons, not their words, so that one row holds them all. */
+const DOOR = "shrink-0 max-xl:px-3 max-xl:[&>svg]:hidden";
 
 /**
  * Row 1: "Caja Tienda 1" (with the demo tag in the public demo), the live weight and the
- * scale controls. Row 2: Venta, Otras tiendas and Merma, and the one status that matters.
+ * scale controls. Row 2: Venta, Otras tiendas and Merma, "Dinero" and "Cerrar tienda", and the one status that
+ * matters. On phones "Cerrar tienda" is the last part of the chooser, and "Dinero" a row of its list.
  */
 export function PosTopBar({
   shopId,
@@ -45,6 +56,9 @@ export function PosTopBar({
   catalogError,
   neverLoaded,
   onStay,
+  onCorrect,
+  onMoney,
+  onCloseShop,
 }: {
   shopId: ShopId;
   shopName: string;
@@ -61,17 +75,38 @@ export function PosTopBar({
   neverLoaded: boolean;
   /** A way out of the till was tapped without a network. */
   onStay: () => void;
+  /** The way to a refused entry's own form, if this till has it. */
+  onCorrect: (entry: Entry) => (() => void) | undefined;
+  /** "Dinero"; null while it is off or not built. */
+  onMoney: (() => void) | null;
+  /** "Cerrar tienda"; null while it is off. */
+  onCloseShop: (() => void) | null;
 }) {
   const leave = useLeaveTill(onStay);
   const till = useFeature("till");
+  const { weight } = scaleParts(till, useScaleStatus(scale));
   const otherShopStock = useFeature("other_shop_stock");
   const waste = useFeature("waste");
-  const [venta, stock, merma] = SCREENS;
+  const phone = usePhone();
+  const prices = useFeature("scale_price_list");
+  const [venta, stock, merma, cerrar] = SCREENS;
+  const precios: SegmentOption<ScreenKey>[] =
+    pricesDoor !== null && prices && !till ? [{ value: "precios", label: pricesDoor.label, icon: <pricesDoor.Icon className="size-6 max-xl:hidden low:hidden" aria-hidden /> }] : [];
   // With the till off the product screen is the merma, so it comes first and stays selected.
-  const keys = [...(till ? [venta] : waste ? [merma] : []), ...(otherShopStock ? [stock] : []), ...(till && waste ? [merma] : [])];
-  const screen: ScreenKey = tab === "stock" ? "stock" : spoilageActive || !till ? "merma" : "venta";
+  const keys = [
+    ...(till ? [venta] : waste ? [merma] : []),
+    ...(otherShopStock ? [stock] : []),
+    ...(till && waste ? [merma] : []),
+    ...precios,
+    ...(phone && onCloseShop ? [cerrar] : []),
+  ];
+  const screen: ScreenKey = tab === "stock" || tab === "precios" ? tab : spoilageActive || !till ? "merma" : "venta";
   // "Merma" turns the mode on (a second tap turns it off); any other key leaves it.
   const choose = (key: ScreenKey) => {
+    if (key === "cerrar") {
+      onCloseShop?.();
+      return;
+    }
     if (key === "merma") {
       onTabChange("venta");
       if (till) onToggleSpoilage();
@@ -101,7 +136,7 @@ export function PosTopBar({
           )}
         </div>
         {/* From sm up the keys drop to a second line rather than over the weight. */}
-        <WeightDisplay controller={scale} className="flex-1 sm:min-w-fit" />
+        {weight ? <WeightDisplay controller={scale} className="flex-1 sm:min-w-fit" /> : <div className="flex-1" />}
         {/* The two keys, last of the one row when low. */}
         <div className="contents low:order-last low:flex low:gap-2">
           <ScaleControls controller={scale} onOpenSettings={onOpenScaleSettings} demo={demo} />
@@ -127,7 +162,17 @@ export function PosTopBar({
           options={keys}
           className="max-sm:min-w-0 max-sm:flex-1 max-sm:*:flex-1 max-sm:*:px-1 max-sm:*:text-base max-sm:*:leading-tight low:min-w-0 low:*:px-2.5 low:*:text-base low:*:leading-tight"
         />
-        <SyncStatus queue={queue} shopId={shopId} catalogError={catalogError} neverLoaded={neverLoaded} onStay={onStay} />
+        {!phone && onMoney && cashDoor && (
+          <Button size="lg" icon={<cashDoor.Icon className="size-6" aria-hidden />} onClick={onMoney} className={DOOR}>
+            {cashDoor.label}
+          </Button>
+        )}
+        {!phone && onCloseShop && (
+          <Button size="lg" icon={<DoorClosed className="size-6" aria-hidden />} onClick={onCloseShop} className={DOOR}>
+            Cerrar tienda
+          </Button>
+        )}
+        <SyncStatus queue={queue} shopId={shopId} catalogError={catalogError} neverLoaded={neverLoaded} onStay={onStay} onCorrect={onCorrect} />
       </div>
     </header>
   );

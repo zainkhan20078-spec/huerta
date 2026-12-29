@@ -10,13 +10,14 @@ import type { Tone } from "@/components/ui/tones";
 import type { Product, ShopId, StockTransfer, TransferStatus } from "@/lib/contracts";
 import { useFeature } from "@/lib/features/client";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
-import { stockGrams, type InventoryGrams } from "@/lib/pos/catalog";
+import { shownStockOf, type InventoryGrams, type NotCurrentStock } from "@/lib/pos/catalog";
 import type { CatalogMode } from "@/lib/pos/live-catalog-store";
 import { shopName, type Shop } from "@/lib/shops";
 import { formatTimeMadrid } from "@/lib/time";
 import { SaleTabBar } from "./SaleTabBar";
 import { productsFor, searchProducts, type SaleTab } from "./sale-tabs";
 import { StockTable } from "./StockTable";
+import { useTill } from "./till-context";
 import { TransferRequestModal, type TransferTarget } from "./TransferRequestModal";
 
 const STATUS_BADGE: Record<TransferStatus, { label: string; tone: Tone; Icon: LucideIcon }> = {
@@ -77,6 +78,7 @@ export function StockHub({
   products,
   popular,
   inventory,
+  notCurrent,
   transfers,
   shopId,
   shops,
@@ -87,6 +89,7 @@ export function StockHub({
   /** Ids for "Más vendidos", as on the till. */
   popular: readonly string[];
   inventory: InventoryGrams;
+  notCurrent: NotCurrentStock;
   transfers: readonly StockTransfer[];
   shopId: ShopId;
   shops: readonly Shop[];
@@ -105,6 +108,7 @@ export function StockHub({
   const visible = useMemo(() => (searching ? searchProducts(products, query) : productsFor(shownCategory, products, popular)), [searching, products, query, shownCategory, popular]);
   const productNames = useMemo(() => new Map(products.map((p) => [p.id, p.name])), [products]);
   const here = shopName(shops, shopId);
+  const today = useTill().clock.day();
 
   return (
     <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 short:flex-none short:overflow-visible">
@@ -140,7 +144,7 @@ export function StockHub({
 
       <InEnglish>Stock in the three shops. Tap another shop’s figure to ask for crates.</InEnglish>
 
-      <StockTable products={visible} inventory={inventory} shopId={shopId} shops={shops} onRequestTransfer={(product, fromShopId) => setTransferTarget({ product, fromShopId })} empty={searching ? "Ningún producto con ese nombre." : "No hay productos en esta categoría."} />
+      <StockTable products={visible} inventory={inventory} notCurrent={notCurrent} today={today} shopId={shopId} shops={shops} onRequestTransfer={(product, fromShopId) => setTransferTarget({ product, fromShopId })} empty={searching ? "Ningún producto con ese nombre." : "No hay productos en esta categoría."} />
 
       {transfersOn && (
         <>
@@ -171,7 +175,8 @@ export function StockHub({
           target={transferTarget}
           toShopId={shopId}
           shops={shops}
-          availableGrams={stockGrams(inventory, transferTarget.fromShopId, transferTarget.product.id)}
+          available={shownStockOf({ inventory, notCurrent }, transferTarget.fromShopId, transferTarget.product.id)}
+          today={today}
           onClose={() => setTransferTarget(null)}
           onDone={(message) => {
             setTransferTarget(null);

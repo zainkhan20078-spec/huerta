@@ -16,6 +16,8 @@ import { useFeature } from "@/lib/features/client";
 import { CRATE_WORDS, formatCount, formatCratesCount, formatKg, formatStockKg, gramsToCrates } from "@/lib/money";
 import { submitTransferRequest, transferRequestedMessage } from "@/lib/pos/transfer-client";
 import { shopName, type Shop } from "@/lib/shops";
+import { stockLabel, type ShownStock } from "@/lib/stock";
+import { countedDay, countedFigure } from "./stock-words";
 
 export interface TransferTarget {
   product: Product;
@@ -33,14 +35,17 @@ export function TransferRequestModal({
   target,
   toShopId,
   shops,
-  availableGrams,
+  available,
+  today,
   onClose,
   onDone,
 }: {
   target: TransferTarget;
   toShopId: ShopId;
   shops: readonly Shop[];
-  availableGrams: number;
+  /** The stock of the shop that gives, as shownStockOf() has it. */
+  available: ShownStock;
+  today: string;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -54,7 +59,9 @@ export function TransferRequestModal({
   const fromName = shopName(shops, fromShopId);
   // A shop with a till cannot give more than it has: the database refuses the approval.
   const fromHasTill = useFeature("till", fromShopId);
-  const tooMany = crate !== null && crates * crate > availableGrams;
+  // Only stock that is known can be shown in kilos, or be too little.
+  const knownGrams = available.kind === "current" ? available.quantity.amount : null;
+  const tooMany = crate !== null && knownGrams !== null && crates * crate > knownGrams;
 
   const submit = async () => {
     const outcome = await send.run({ from_shop_id: fromShopId, to_shop_id: toShopId, product_id: product.id, crates_requested: crates });
@@ -91,14 +98,20 @@ export function TransferRequestModal({
           <p className="text-2xl font-bold">{product.name}</p>
           <p className="text-ink-muted">
             Disponible en {fromName}:{" "}
-            {crate === null ? (
-              <span className="num font-bold text-ink">{formatKg(availableGrams)}</span>
+            {knownGrams === null ? (
+              <span className="num font-bold text-ink">
+                {/* Weighed, and the crate weight is a mistake: the kilos as they were counted. */}
+                {available.kind === "counted" && crate === null && available.quantity.amount > 0 ? `${countedFigure(available)}, contado ${countedDay(available.at, today)}` : stockLabel(available, crate ?? 0, today)}
+              </span>
+            ) : crate === null ? (
+              <span className="num font-bold text-ink">{formatKg(knownGrams)}</span>
             ) : (
               <>
-                <span className="num font-bold text-ink">{formatCratesCount(gramsToCrates(availableGrams, crate))}</span> (<span className="num">{formatKg(availableGrams)}</span>)
+                <span className="num font-bold text-ink">{formatCratesCount(gramsToCrates(knownGrams, crate))}</span> (<span className="num">{formatKg(knownGrams)}</span>)
               </>
             )}
           </p>
+          {knownGrams === null && <p className="text-ink-muted">Puede haber cambiado. El encargado decidirá.</p>}
         </div>
 
         {crate === null ? (
@@ -126,7 +139,7 @@ export function TransferRequestModal({
 
         {!asked && unalerted === null && tooMany && (
           <Notice tone="warn">
-            Pides más de lo que tiene {fromName} (<span className="num">{formatKg(availableGrams)}</span>).{" "}
+            Pides más de lo que tiene {fromName} (<span className="num">{formatKg(knownGrams)}</span>).{" "}
             {fromHasTill ? "El encargado no podrá aprobarlo." : "El encargado decidirá."}
           </Notice>
         )}

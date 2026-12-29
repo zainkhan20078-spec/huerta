@@ -254,8 +254,9 @@ describe("shops whose figures are not known", () => {
   it("reads a shop with its till off as unknown, not as 0 €, and names the shops the total adds up", () => {
     const message = text({ ...noShop3, unknownShops: [3] });
     expect(message).toContain("Shop 3\nSin caja: no se sabe lo que vendió.");
-    expect(message).toMatch(/\nShop 3 +s\/d +s\/d\n/);
-    expect(message).not.toMatch(/Shop 3 +0,000 kg/);
+    // Decision 74: it is in no product block, and nothing it holds is "Sin vender".
+    expect(message).not.toMatch(/\nShop 3 +(s\/d|0,000 kg)/);
+    expect(message).toMatch(/Sin vender \(Shop 1 y Shop 2\) +20,000 kg/);
     expect(message).toContain("Total Shop 1 y Shop 2");
     expect(message).not.toContain("Total 3 tiendas");
   });

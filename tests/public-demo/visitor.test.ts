@@ -100,3 +100,41 @@ describe("a visitor's cookie", () => {
     expect(changes.at(-1)!.at).toBe(at(40));
   });
 });
+
+describe("a visitor who notes a lot of waste and many counts", () => {
+  const till = (n: number, kind: string, day: string, shop = 3): Change => ({
+    rpc: "submit_till_event",
+    at: at(n),
+    args: { p_event: { event_id: crypto.randomUUID(), kind, shop_id: shop, day, occurred_at: new Date(at(n)).toISOString(), payload: { product_id: PRODUCTS[roll(PRODUCTS.length)], grams: 350, entry: "typed" } } },
+  });
+  const fill = (start: Change[], next: (n: number) => Change, from: number, to: number) => {
+    let changes = start;
+    for (let n = from; n < to; n++) {
+      const fitted = codec.fit([...changes, next(n)]);
+      expect([n, fitted !== null]).toEqual([n, true]);
+      changes = fitted!.changes;
+    }
+    return changes;
+  };
+  const kinds = (changes: Change[]) => changes.map((c) => (c.args.p_event as { kind: string } | undefined)?.kind);
+
+  it("is never full: the oldest waste and counts of an open day are forgotten, and sales go on", () => {
+    const changes = fill([], (n) => till(n, n % 2 ? "waste" : "counts", "2027-01-05"), 1, 250);
+    expect(codec.fit([...changes, sale(250)])).not.toBeNull();
+    expect(changes.at(-1)!.at).toBe(at(249));
+  });
+
+  it("keeps the counts of an evening he has finished", () => {
+    const counts = till(1, "counts", "2027-01-05");
+    const finish = till(2, "day_finish", "2027-01-05");
+    const changes = fill([counts, finish], (n) => till(n, "waste", "2027-01-06"), 3, 250);
+    expect(changes.slice(0, 2)).toEqual([counts, finish]);
+  });
+
+  it("forgets the waste of a finished evening only when there is nothing else, and never its counts", () => {
+    const start = [till(1, "counts", "2027-01-05"), till(2, "day_finish", "2027-01-05")];
+    const changes = fill(start, (n) => till(n, "waste", "2027-01-05"), 3, 250);
+    expect(changes.slice(0, 2)).toEqual(start);
+    expect(kinds(fill(changes, sale, 250, 300)).filter((k) => k === "counts")).toHaveLength(1);
+  });
+});

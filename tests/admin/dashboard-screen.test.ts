@@ -9,195 +9,310 @@ import {
   buildDashboardDays,
   dayMeasures,
   daySum,
+  firstRecord,
   marginPercentOf,
+  missingDay,
   todayNotes,
   todaySentence,
   todayState,
+  togetherHead,
   weekTable,
-  type DashboardInputs,
+  type DashboardDto,
   type DashboardSales,
+  type TransferDto,
+  type WeekMeasure,
 } from "@/lib/admin/dashboard";
-import type { DailyShopSalesDto, DashboardDto, TransferDto } from "@/lib/admin/dashboard";
-import type { ShopId } from "@/lib/contracts";
 import { normalizeShops } from "@/lib/shops";
+import type { ShopDay } from "@/lib/shop-day";
 
-/** §S7, the owner's "Resumen": what is known of each day, and how it is said. */
+/**
+ * §S7, the owner's "Resumen", with the week W of the specification: two shops on their till (812,40 and
+ * 745,10) and a third that sells on its scale and types its total (592,40). Missing is never zero, and
+ * whatever a sum leaves out it names.
+ */
 
 vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("@/app/admin/actions", () => ({ approveTransfer: vi.fn(), rejectTransfer: vi.fn() }));
 
+/** Monday; Sunday 27 and Christmas are closed days. */
 const TODAY = "2026-12-28";
+const DATES = ["2026-12-28", "2026-12-27", "2026-12-26", "2026-12-25", "2026-12-24", "2026-12-23", "2026-12-22", "2026-12-21"];
+const SHUT = ["2026-12-27", "2026-12-25"];
 const SHOPS = normalizeShops([1, 2, 3].map((id) => ({ id, name: `Tienda ${id}` })));
-const row = (day: string, shop_id: ShopId, tickets: number, revenue: number, gross_margin_eur: number | null = 0): DailyShopSalesDto => ({ day, shop_id, tickets, revenue, avg_basket: 0, gross_margin_eur });
-const three = (day: string, factor = 1) => [row(day, 1, 10 * factor, 100.1 * factor, 30.03 * factor), row(day, 2, 5 * factor, 49.95 * factor, 10 * factor), row(day, 3, 4 * factor, 40 * factor, 20 * factor)];
-/** Every day but Christmas. */
-const WEEK = ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-26", "2026-12-27"].flatMap((d) => three(d));
 
-function sales(over: Partial<DashboardInputs> = {}): DashboardSales {
-  const shops = over.shops ?? SHOPS;
-  const rows = over.sales ?? [...three(TODAY), ...WEEK];
-  const inputs: DashboardInputs = {
-    today: TODAY,
-    shops,
-    sales: rows,
-    // Unless a test says otherwise, every line has a cost.
-    costed: rows.map((r) => ({ day: r.day, shop_id: r.shop_id, cost_known_revenue: r.gross_margin_eur === null ? 0 : r.revenue, margin: r.gross_margin_eur ?? 0, lines_without_cost: 0 })),
-    closures: new Map([["2026-12-25", "Navidad"]]),
-    closingDays: SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: [] })),
-    ...over,
+function shopDay(shop_id: number, day: string, over: Partial<ShopDay> = {}): ShopDay {
+  return {
+    shop_id, day, state: "missing", opening: "open", today: day === TODAY, first_record: "2026-12-01", part_day: false, sells_on: "till",
+    revenue: null, tickets: null, booking_id: null, covers_from: null, covers_to: null, scale_unused: false, lines: 0,
+    gross_margin_eur: null, margin: null, cost_known_revenue: null, lines_without_cost: 0, ...over,
   };
-  return { today: inputs.today, asOf: "2026-12-28T12:42:00.000Z", shops, days: buildDashboardDays(inputs) };
 }
+const till = (shop: number, day: string, revenue: number, tickets: number, margin: number | null, over: Partial<ShopDay> = {}) =>
+  shopDay(shop, day, { state: "detail", revenue, tickets, gross_margin_eur: margin, margin, cost_known_revenue: margin === null ? null : revenue, ...over });
+const total = (day: string, revenue: number | null = 592.4, over: Partial<ShopDay> = {}) =>
+  shopDay(3, day, { state: "total", sells_on: "scale", revenue, booking_id: "b", covers_from: day, covers_to: day, ...over });
+const scale = (day: string, over: Partial<ShopDay> = {}) => shopDay(3, day, { sells_on: "scale", ...over });
+const shut = (shop: number, day: string, over: Partial<ShopDay> = {}) => shopDay(shop, day, { state: "closed", opening: "closed", ...over });
+const unsold = (shop: number, day: string, over: Partial<ShopDay> = {}) => shopDay(shop, day, { state: "not_yet", revenue: 0, tickets: 0, gross_margin_eur: 0, margin: 0, cost_known_revenue: 0, ...over });
+
+function week(): ShopDay[] {
+  return DATES.flatMap((day) =>
+    SHUT.includes(day)
+      ? [1, 2, 3].map((shop) => shut(shop, day, { sells_on: shop === 3 ? "scale" : "till" }))
+      : [till(1, day, 812.4, 80, 243.72), till(2, day, 745.1, 74, 223.53), total(day)],
+  );
+}
+
+interface Over {
+  /** Rows that replace those of week W, by shop and day. */
+  days?: readonly ShopDay[];
+  today?: string;
+  typesTotals?: readonly number[];
+  closures?: ReadonlyMap<string, string>;
+  rows?: readonly ShopDay[];
+}
+
+function sales({ days = [], today = TODAY, typesTotals = [3], closures = new Map([["2026-12-25", "Navidad"]]), rows = week() }: Over = {}): DashboardSales {
+  const merged = rows.map((r) => days.find((d) => d.shop_id === r.shop_id && d.day === r.day) ?? r);
+  return {
+    today,
+    asOf: "2026-12-28T13:30:00.000Z",
+    shops: SHOPS,
+    typesTotals,
+    days: buildDashboardDays({ today, shops: SHOPS, days: merged, closures, closingDays: SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: [0] })) }),
+  };
+}
+
 const spoken = (m: { label: string; cells: string[]; total: string }) => [m.label, ...m.cells, m.total].join(" | ");
+const terms = (view: DashboardSales) => daySum(view, view.days[0]).terms.map((t) => `${t.sign}${t.label} ${t.value}`);
+const sum = (view: DashboardSales) => daySum(view, view.days[0]).result;
+const row = (view: DashboardSales, day: string, by: WeekMeasure = "revenue") => {
+  const r = weekTable(view, by).rows.find((w) => w.day === day);
+  return r === undefined ? undefined : r.closed ?? [...r.cells, r.total, r.beside].join(" | ");
+};
+const notes = (view: DashboardSales, by: WeekMeasure = "revenue") => weekTable(view, by).notes;
+const TOTAL_ONLY = "De la Tienda 3 solo se sabe el total: los tickets y el margen no la cuentan.";
+
+describe("a week with one shop on its scale (test 1)", () => {
+  it("adds today's money of all three, and tickets and margin of the two that have them", () => {
+    const view = sales();
+    expect(terms(view)).toEqual(["Tienda 1 812,40", "+Tienda 2 745,10", "+Tienda 3 592,40"]);
+    expect(sum(view)).toEqual({ label: "Hoy", value: "2.149,90", unit: "€" });
+    expect(dayMeasures(view, view.days[0]).slice(0, 4).map(spoken)).toEqual([
+      "Tickets | 80 | 74 | s/d | 154",
+      "Ticket medio, € | 10,16 | 10,07 | s/d | 10,11",
+      "Margen, € | 243,72 | 223,53 | s/d | 467,25",
+      "Margen, % | 30 | 30 | s/d | 30",
+    ]);
+    expect(togetherHead(view)).toBe("Total");
+  });
+
+  it("says under the week, in each of its views and only there, what the scale's total does not tell", () => {
+    const view = sales();
+    for (const by of ["revenue", "margin", "tickets"] as const) expect(notes(view, by)).toEqual([TOTAL_ONLY]);
+    expect(todayNotes(view, dayMeasures(view, view.days[0]))).toEqual([]);
+    expect(row(view, TODAY)).toBe("812,40 | 745,10 | 592,40 | 2.149,90 | 467,25");
+    expect(row(view, TODAY, "tickets")).toBe("80 | 74 | s/d | 154 | 10,11");
+    expect(row(view, "2026-12-27")).toBe("Cerrado por descanso semanal");
+    expect(weekTable(view, "revenue").totalHead).toBe("Total");
+  });
+});
+
+describe("today still running (test 2)", () => {
+  const running = (typesTotals: readonly number[] = [3]) => sales({ days: [till(1, TODAY, 449.36, 72, 166.61), till(2, TODAY, 446.03, 67, 164.61), scale(TODAY)], typesTotals });
+
+  it("says when the scale's money comes, and names it out of the sum", () => {
+    const view = running();
+    expect(terms(view)).toEqual(["Tienda 1 449,36", "+Tienda 2 446,03", "+Tienda 3 total al cerrar"]);
+    expect(daySum(view, view.days[0]).terms[2].words).toBe(true);
+    expect(sum(view)).toEqual({ label: "Hoy, sin la 3", value: "895,39", unit: "€" });
+    // Every column of the last line adds the same two shops, last week's too.
+    expect(togetherHead(view)).toBe("Total 1 y 2");
+    expect(dayMeasures(view, view.days[0]).at(-1)).toMatchObject({ cells: ["812,40", "745,10", "592,40"], total: "1.557,50" });
+    expect(todaySentence(view)).toBe("Hasta las 14:30.");
+    expect(row(view, TODAY)).toBe("449,36 | 446,03 | total al cerrar | 895,39 | 331,22");
+    expect(row(view, TODAY, "margin")).toBe("166,61 | 164,61 | s/d | 331,22 | 37");
+    expect(notes(view)).toEqual([TOTAL_ONLY]);
+  });
+
+  it("promises no total while totals are not typed, and says the shop has no data", () => {
+    const view = running([]);
+    expect(terms(view)[2]).toBe("+Tienda 3 s/d");
+    expect(sum(view).label).toBe("Hoy, sin la 3");
+    expect(todaySentence(view)).toBe("Hasta las 14:30. La Tienda 3 vende en la balanza: no hay datos de sus ventas.");
+    expect(JSON.stringify([weekTable(view, "revenue"), view.days.map((d) => dayMeasures(view, d))])).not.toContain("al cerrar");
+  });
+});
+
+describe("before anything is sold", () => {
+  const morning = (days: ShopDay[], typesTotals: readonly number[] = [3]) => sales({ days, typesTotals });
+
+  it("has no sum and no 'no sales' claim when no shop has a till (test 3)", () => {
+    const off = (day: string) => [1, 2, 3].map((shop) => shopDay(shop, day, { sells_on: "scale" }));
+    const view = sales({ rows: DATES.flatMap(off), typesTotals: [1, 2, 3] });
+    expect(todayState(view).kind).toBe("not_yet");
+    expect(todaySentence(view)).toBe("Las 3 tiendas venden en la balanza: su total se apunta al cerrar.");
+  });
+
+  it("speaks of the tills only, and of the scale beside them", () => {
+    const view = morning([unsold(1, TODAY), unsold(2, TODAY), scale(TODAY)]);
+    expect(todaySentence(view)).toBe("Todavía no hay ventas hoy en las tiendas 1 y 2. La Tienda 3 vende en la balanza: su total se apunta al cerrar.");
+    expect(beforeFirstSale(view).map(spoken)).toEqual(["El lunes pasado, € | 812,40 | 745,10 | 592,40 | 2.149,90", "Ayer, domingo, € | – | – | – | –"]);
+  });
+
+  it("adds up the same shops in both columns, and says which", () => {
+    const view = morning([unsold(1, TODAY), unsold(2, TODAY), scale(TODAY), scale("2026-12-21")]);
+    expect(togetherHead(view)).toBe("Total 1 y 2");
+    expect(beforeFirstSale(view).map((m) => m.total)).toEqual(["1.557,50", "–"]);
+  });
+
+  it("keeps the released sentence with every till on", () => {
+    const view = morning([unsold(1, TODAY), unsold(2, TODAY), unsold(3, TODAY)], []);
+    expect(todaySentence(view)).toBe("Todavía no hay ventas hoy.");
+  });
+
+  it("claims no zero once a till without a ticket is missing data", () => {
+    const view = morning([shopDay(1, TODAY), shopDay(2, TODAY), shopDay(3, TODAY)], []);
+    expect(todaySentence(view)).toBe("Hoy no hay ningún ticket: no hay datos de ventas.");
+  });
+});
+
+describe("a day nobody typed (test 4)", () => {
+  const view = sales({ days: [scale("2026-12-26")] });
+
+  it("is s/d, is left out by name and has its key", () => {
+    expect(row(view, "2026-12-26")).toBe("812,40 | 745,10 | s/d | 1.557,50 | 467,25");
+    expect(notes(view)).toContain("Sin datos de ventas (s/d): Tienda 3 el sábado 26. El total de ese día no la cuenta.");
+    expect(missingDay(view)).toBe("2026-12-26");
+  });
+
+  it("lists every shop and day", () => {
+    const more = sales({ days: [scale("2026-12-26"), scale("2026-12-22"), shopDay(2, "2026-12-24")] });
+    expect(notes(more)).toContain("Sin datos de ventas (s/d): Tienda 3 el sábado 26 y el martes 22; Tienda 2 el jueves 24. Esos totales no las cuentan.");
+    expect(missingDay(more)).toBe("2026-12-26");
+  });
+
+  it("is said of a shop that has nothing all week in one sentence", () => {
+    const none = sales({ days: DATES.filter((d) => !SHUT.includes(d)).map((d) => (d === TODAY ? shopDay(2, d, { state: "missing" }) : shopDay(2, d))) });
+    expect(notes(none)).toContain("La Tienda 2 no tiene datos de ventas estos días.");
+    expect(weekTable(none, "revenue").totalHead).toBe("Total 1 y 3");
+  });
+
+  it("asks nothing where the owner has not said whether the shop opens", () => {
+    const unset = sales({ days: [shopDay(2, "2026-12-26", { opening: "unset" })] });
+    expect(notes(unset)).toContain("No se sabe si la Tienda 2 abrió el sábado 26.");
+    expect(missingDay(unset)).toBeNull();
+    // A shop on its scale still gets the key: somebody has to type it.
+    expect(missingDay(sales({ days: [scale("2026-12-26", { opening: "unset" })] }))).toBe("2026-12-26");
+  });
+});
+
+describe("a shop that rests (test 5)", () => {
+  const view = sales({ days: [shut(2, TODAY)] });
+
+  it("is a dash on the slate and 'cerrada' in the week, with no note and no key", () => {
+    expect(terms(view)[1]).toBe("+Tienda 2 –");
+    expect(sum(view)).toEqual({ label: "Hoy", value: "1.404,80", unit: "€" });
+    expect(averageOf(view.days[0].shops)).toBe(1_016);
+    for (const by of ["revenue", "margin", "tickets"] as const) expect(row(view, TODAY, by)?.split(" | ")[1]).toBe("cerrada");
+    expect(notes(view)).toEqual([TOTAL_ONLY]);
+    expect(missingDay(view)).toBeNull();
+  });
+});
+
+describe("two days typed together (test 6)", () => {
+  const sunday = shut(3, "2026-12-27", { sells_on: "scale" });
+  const saturday = total("2026-12-26", null, { covers_to: TODAY });
+  const view = sales({ days: [total(TODAY, 1204.8, { covers_from: "2026-12-26" }), sunday, saturday] });
+
+  it("has its money once, on the last day", () => {
+    expect(row(view, TODAY)).toBe("812,40 | 745,10 | 1.204,80 | 2.762,30 | 467,25");
+    expect(row(view, "2026-12-26")).toBe("812,40 | 745,10 | con el 28 | 1.557,50 | 467,25");
+    expect(row(view, "2026-12-27")).toBe("Cerrado por descanso semanal");
+    expect(notes(view)).toContain("El total de la Tienda 3 del lunes 28 es de dos días, con el sábado 26.");
+    expect(notes(view).join(" ")).not.toContain("Sin datos");
+    expect(missingDay(view)).toBeNull();
+  });
+});
+
+describe("a till off for part of the day (test 7)", () => {
+  it("keeps its figures and says that sales are missing", () => {
+    const view = sales({ days: [till(1, TODAY, 812.4, 80, 243.72, { part_day: true })] });
+    expect(terms(view)[0]).toBe("Tienda 1 812,40");
+    expect(notes(view)).toContain("El lunes 28 la caja de la 1 estuvo apagada parte del día: faltan ventas.");
+  });
+});
+
+describe("the first days (test 8)", () => {
+  const since = (first_record: string | null) => sales({ rows: week().map((r) => ({ ...r, first_record })) });
+
+  it("starts the week at the first record", () => {
+    expect(weekTable(since("2026-12-26"), "revenue").rows.map((r) => r.label)).toEqual(["Hoy", "Domingo 27", "Sábado 26"]);
+    expect(weekTable(since(TODAY), "revenue").rows).toEqual([]);
+    expect(firstRecord(since(null))).toBeNull();
+  });
+
+  it("asks for no day before it", () => {
+    const view = sales({ rows: week().map((r) => ({ ...r, first_record: "2026-12-28" })), days: [scale("2026-12-26", { first_record: TODAY })] });
+    expect(missingDay(view)).toBeNull();
+  });
+});
+
+describe("a till without a ticket at closing time (test 9)", () => {
+  it("is nothing sold at 21:29 and unknown at 21:31", () => {
+    const before = sales({ days: [unsold(2, TODAY)] });
+    expect([terms(before)[1], sum(before).label]).toEqual(["+Tienda 2 –", "Hoy"]);
+    const after = sales({ days: [shopDay(2, TODAY)] });
+    expect([terms(after)[1], sum(after).label, sum(after).value]).toEqual(["+Tienda 2 s/d", "Hoy, sin la 2", "1.404,80"]);
+    expect(notes(after)).toContain("Sin datos de ventas (s/d): Tienda 2 hoy. El total de ese día no la cuenta.");
+  });
+});
+
+describe("a scale that was not used (test 10)", () => {
+  it("is a real zero", () => {
+    const view = sales({ days: [total(TODAY, 0, { scale_unused: true, tickets: 0, gross_margin_eur: 0, margin: 0, cost_known_revenue: 0 })] });
+    expect(terms(view)[2]).toBe("+Tienda 3 –");
+    expect(sum(view)).toEqual({ label: "Hoy", value: "1.557,50", unit: "€" });
+  });
+});
 
 describe("margin %", () => {
   // 5 kg at 2 €/kg costing 1 €/kg (4.78 € with IVA and recargo) and 5 kg of a product without a cost.
-  const view = () => sales({ sales: [row(TODAY, 1, 2, 20, 4.78)], costed: [{ day: TODAY, shop_id: 1, cost_known_revenue: 10, margin: 4.775, lines_without_cost: 1 }] });
+  const view = () => sales({ days: [till(1, TODAY, 20, 2, 4.78, { cost_known_revenue: 10, margin: 4.775, lines_without_cost: 1 }), shut(2, TODAY), shut(3, TODAY)] });
 
-  it("is over the sales with a known cost, as in the day close and the message", () => {
+  it("is over the sales with a known cost, and says how many lines it leaves out", () => {
     expect(marginPercentOf(view().days[0].shops)).toBe(48);
     expect(weekTable(view(), "margin").rows[0].beside).toBe("48");
-  });
-
-  it("says how many lines it leaves out", () => {
     expect(todayNotes(view(), dayMeasures(view(), view().days[0]))).toContain("El margen no cuenta 1 línea sin coste.");
-    expect(weekTable(view(), "margin").notes).toContain("El margen no cuenta 1 línea sin coste.");
-    expect(weekTable(view(), "tickets").notes).not.toContain("El margen no cuenta 1 línea sin coste.");
+    expect(notes(view(), "margin")).toContain("El margen no cuenta 1 línea sin coste.");
+    expect(notes(view(), "tickets")).not.toContain("El margen no cuenta 1 línea sin coste.");
   });
 
   it("is unknown, not 0 %, when nothing sold has a cost", () => {
-    const none = sales({ sales: [row(TODAY, 1, 1, 10, null)], costed: [{ day: TODAY, shop_id: 1, cost_known_revenue: 0, margin: 0, lines_without_cost: 1 }] });
+    const none = sales({ days: [till(1, TODAY, 10, 1, null, { lines_without_cost: 1 }), shut(2, TODAY), shut(3, TODAY)] });
     expect(marginPercentOf(none.days[0].shops)).toBeNull();
+    expect(notes(none, "margin")).toContain("«s/d» es sin datos: el total solo suma las tiendas que los tienen.");
   });
 });
 
-describe("the days", () => {
-  it("are today and the seven before it, newest first, each with every shop", () => {
-    const { days } = sales({ sales: [...three(TODAY), row("2026-12-01", 1, 99, 999)] });
-    expect(days.map((d) => d.day)).toEqual(["2026-12-28", "2026-12-27", "2026-12-26", "2026-12-25", "2026-12-24", "2026-12-23", "2026-12-22", "2026-12-21"]);
-    expect(days.every((d) => d.shops.length === 3)).toBe(true);
-  });
-
-  it("tell a day nobody recorded from one on which nothing was sold", () => {
-    const { days } = sales({ sales: three("2026-12-26"), closingDays: SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: s.id === 2 ? [0] : [] })) });
-    // Today has only begun; Sunday was shop 2's day off; nobody knows what the others sold.
-    expect(days[0].shops.map((f) => f.tickets)).toEqual([0, 0, 0]);
-    expect(days[1].shops.map((f) => f.tickets)).toEqual([null, 0, null]);
-    expect(days[3]).toMatchObject({ closed: "Navidad", shops: [{ tickets: 0 }, { tickets: 0 }, { tickets: 0 }] });
-  });
-
-  it("have no margin without a single cost, which is not a margin of 0 €", () => {
-    const { days } = sales({ sales: [row(TODAY, 1, 2, 20, null)] });
-    expect(days[0].shops[0]).toMatchObject({ revenueCents: 2_000, tickets: 2, marginCents: null });
-    expect(marginPercentOf([days[0].shops[0]])).toBeNull();
-  });
-});
-
-describe("a shop whose till is off", () => {
-  const today = (over: Partial<DashboardInputs> = {}) => sales({ sales: [...three(TODAY).slice(0, 2), ...WEEK], ...over }).days[0];
-
-  it("is unknown today, never 0", () => {
-    expect(today({ tillOff: [3] }).shops[2]).toMatchObject({ revenueCents: null, tickets: null });
-    // With its till on it has simply not sold yet.
-    expect(today().shops[2]).toMatchObject({ revenueCents: 0, tickets: 0 });
-  });
-
-  it("is nothing sold on a day the owner said it did not open", () => {
-    expect(today({ tillOff: [3], notOpened: [{ day: TODAY, shop_id: 3 }] }).shops[2]).toMatchObject({ revenueCents: 0, tickets: 0 });
-  });
-
-  it("is a closed day when every shop is off or did not open, weekly day or marked", () => {
-    const off = SHOPS.map((s) => ({ id: s.id, name: s.name, weekdays: [1] }));
-    expect(sales({ sales: WEEK, closingDays: off }).days[0].closed).toBe("Cierre semanal");
-    const marked = sales({ sales: WEEK, notOpened: [1, 2, 3].map((shop_id) => ({ day: TODAY, shop_id })) });
-    expect(todaySentence(marked)).toContain("Hoy no abrió ninguna tienda.");
-    expect(weekTable(marked, "revenue").rows[0].closed).toBe("No abrió ninguna tienda");
-  });
-});
-
-describe("the shops together", () => {
-  it("get their average ticket and margin from the sums, never an average of averages", () => {
-    const [today] = sales().days;
-    // 190.05 € in 19 tickets; 60.03 € of margin.
-    expect([averageOf(today.shops), marginPercentOf(today.shops)]).toEqual([1_000, 32]);
-    expect([averageOf([]), marginPercentOf([{ revenueCents: 0, tickets: 0, marginCents: 0, costedCents: 0, costedMargin: 0, linesWithoutCost: 0 }])]).toEqual([null, 0]);
-  });
-
-  it("leave out of an average the shop that gives only its total", () => {
-    const view = sales({ sales: three(TODAY).slice(0, 2), totals: [{ day: TODAY, shop_id: 3, revenue: 500 }] });
-    expect(dayMeasures(view, view.days[0]).slice(0, 4).map(spoken)).toEqual(["Tickets | 10 | 5 | s/d | 15", "Ticket medio, € | 10,01 | 9,99 | s/d | 10,00", "Margen, € | 30,03 | 10,00 | s/d | 40,03", "Margen, % | 30 | 20 | s/d | 27"]);
-    // Its money is known, and in the sum.
-    expect(daySum(view, view.days[0]).result.value).toBe("650,05");
-    expect(todayNotes(view, dayMeasures(view, view.days[0])).join(" ")).toContain("«s/d» es sin datos");
-  });
-});
-
-describe("today", () => {
-  it("is the sum of the shops, beside the same weekday last week", () => {
-    const view = sales();
-    expect(todaySentence(view)).toBe("Hasta las 13:42.");
-    const { terms, result } = daySum(view, view.days[0]);
-    expect(terms.map((t) => `${t.sign}${t.label} ${t.value}`)).toEqual(["Tienda 1 100,10", "+Tienda 2 49,95", "+Tienda 3 40,00"]);
-    expect(result).toEqual({ label: "Hoy", value: "190,05", unit: "€" });
-    expect(dayMeasures(view, view.days[0]).at(-1)).toEqual({ label: "Lunes pasado, todo el día, €", cells: ["100,10", "49,95", "40,00"], total: "190,05" });
-  });
-
-  it("shows a dash, not a zero, for a shop that has not sold yet", () => {
-    const view = sales({ sales: [...three(TODAY).slice(0, 2), ...WEEK] });
-    expect(daySum(view, view.days[0]).terms[2].value).toBe("–");
-    expect(dayMeasures(view, view.days[0]).map((m) => m.cells[2])).toEqual(["–", "–", "–", "–", "40,00"]);
-  });
-
-  it("before the first sale compares nothing with a sum of zeros: last week and yesterday", () => {
-    const view = sales({ sales: WEEK });
-    expect(todayState(view)).toEqual({ kind: "not_yet" });
-    expect(todaySentence(view)).toBe("Todavía no hay ventas hoy.");
-    expect(beforeFirstSale(view).map(spoken)).toEqual(["El lunes pasado, € | 100,10 | 49,95 | 40,00 | 190,05", "Ayer, domingo, € | 100,10 | 49,95 | 40,00 | 190,05"]);
-  });
-
-  it("on a closed day says why and shows the last day of trade", () => {
-    const view = sales({ today: "2026-12-25", sales: WEEK });
+describe("a closed day", () => {
+  it("says why and shows the last day of trade", () => {
+    const view = sales({ today: "2026-12-25", rows: DATES.slice(3).flatMap((day) => (day === "2026-12-25" ? [1, 2, 3].map((s) => shut(s, day)) : [till(1, day, 812.4, 80, 243.72), till(2, day, 745.1, 74, 223.53), total(day)])) });
     expect(todaySentence(view)).toBe("Cerrado hoy por Navidad. El último día de venta fue el jueves 24 de diciembre.");
     const state = todayState(view);
     if (state.kind !== "closed" || state.last === null) throw new Error("expected a closed day");
     expect(daySum(view, state.last).result.label).toBe("Jueves 24");
-    // Last week's Friday is no comparison for a Thursday.
-    expect(dayMeasures(view, state.last).map((m) => m.label)).toEqual(["Tickets", "Ticket medio, €", "Margen, €", "Margen, %"]);
-  });
-
-  it("explains a dash that comes from a holiday", () => {
-    const view = sales({ closures: new Map([["2026-12-21", "San Valero (Zaragoza)"]]), sales: three(TODAY) });
-    expect(todayNotes(view, dayMeasures(view, view.days[0]))[0]).toBe("El lunes pasado se cerró por San Valero.");
-  });
-});
-
-describe("the week", () => {
-  it("lists seven days in each measure, with the figure that explains it", () => {
-    const view = sales();
-    const table = weekTable(view, "revenue");
-    expect(table.rows.map((r) => r.label)).toEqual(["Hoy", "Domingo 27", "Sábado 26", "Viernes 25", "Jueves 24", "Miércoles 23", "Martes 22"]);
-    expect(table.rows[1]).toMatchObject({ short: "Dom 27", cells: ["100,10", "49,95", "40,00"], total: "190,05", beside: "60,03" });
-    expect(table.rows[3].closed).toBe("Cerrado por Navidad");
-    expect([weekTable(view, "margin").besideHead, weekTable(view, "margin").rows[1].beside]).toEqual(["Margen, %", "32"]);
-    expect([weekTable(view, "tickets").besideHead, weekTable(view, "tickets").rows[1].total, weekTable(view, "tickets").rows[1].beside]).toEqual(["Ticket medio, €", "19", "10,00"]);
-    expect(table.notes).toEqual([]);
-  });
-
-  it("names the shops its totals add up when one gives no tickets all week", () => {
-    const days = [TODAY, "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-26", "2026-12-27"];
-    const view = sales({ sales: days.flatMap((d) => three(d).slice(0, 2)), totals: days.map((day) => ({ day, shop_id: 3, revenue: 500 })) });
-    expect([weekTable(view, "revenue").totalHead, weekTable(view, "tickets").totalHead]).toEqual(["Las 3", "1 y 2"]);
-    expect(weekTable(view, "tickets").notes).toHaveLength(1);
   });
 });
 
 describe("the screen", () => {
   const mismatch = (i: number) => ({ shop_id: 2, product_id: `p${i}`, product_name: `Producto ${i}`, sold_price_per_kg: 1.59, list_price_per_kg: 1.79, lines: 5 });
-  const html = (over: Partial<DashboardDto> = {}, props: { priceMismatches?: boolean; nothingWaits?: boolean; next?: { dayClose: string | null; buying: string | null }; view?: DashboardSales } = {}) => {
+  const DAY_CLOSE = { dayClose: "/admin/cierre", buying: "/admin/compra" };
+  const html = (over: Partial<DashboardDto> = {}, props: { view?: DashboardSales; showMismatches?: boolean; nothingWaits?: boolean; next?: { dayClose: string | null; buying: string | null }; scanning?: boolean } = {}) => {
     const view = props.view ?? sales();
-    const data: DashboardDto = { today: view.today, asOf: view.asOf, shops: [...view.shops], days: [...view.days], priceMismatches: [], draftCount: 5, ...over };
+    const data: DashboardDto = { ...view, shops: [...view.shops], days: [...view.days], typesTotals: [...view.typesTotals], closingDaysUnset: false, priceMismatches: [], draftCount: 5, ...over };
     return renderToStaticMarkup(
-      createElement(DashboardScreen, { data, showMismatches: props.priceMismatches ?? true, nothingWaits: props.nothingWaits ?? true, next: props.next ?? { dayClose: "/admin/cierre", buying: "/admin/compra" } }),
+      createElement(DashboardScreen, { data, showMismatches: props.showMismatches ?? true, nothingWaits: props.nothingWaits ?? true, scanning: props.scanning ?? true, next: props.next ?? DAY_CLOSE }),
     );
   };
   const text = (page: string) => page.replace(/<[^>]+>/g, "\n").replaceAll("\u00a0", " ");
@@ -207,20 +322,51 @@ describe("the screen", () => {
     expect(html({}, { nothingWaits: false })).not.toContain("traspasos");
   });
 
-  it("counts the prices to look at in rows, and shows ten before the rest", () => {
+  it("counts the prices to look at, and speaks only of the tablets where a shop has no till", () => {
     const page = html({ priceMismatches: Array.from({ length: 13 }, (_, i) => mismatch(i)) });
     expect(text(page)).toMatch(/Precios distintos hoy\s+13\s/);
-    expect(text(page)).toContain("5 ventas a 1,59 €/kg. En la lista, a 1,79.");
     expect(text(page)).toContain("Ver los otros 3");
-    expect(html({}, { priceMismatches: false })).not.toContain("Precios distintos");
-    expect(html({}, { view: sales({ sales: WEEK }) })).toContain("Sin ventas que comparar todavía.");
+    expect(text(html())).toContain("En las tablets todo se ha cobrado al precio de lista.");
+    const tills = sales({ days: [till(3, TODAY, 100, 4, 20)], typesTotals: [] });
+    expect(text(html({}, { view: tills }))).toContain("Todo se ha cobrado al precio de lista.");
+    expect(html({}, { view: sales({ rows: DATES.flatMap((d) => [1, 2, 3].map((s) => shopDay(s, d, { sells_on: "scale" }))) }) })).not.toContain("Precios distintos");
+    expect(html({}, { showMismatches: false })).not.toContain("Precios distintos");
   });
 
   it("offers the evening's steps only while their screens are switched on", () => {
     expect(html()).toContain('href="/admin/cierre"');
     const none = html({}, { next: { dayClose: null, buying: null } });
     expect(none).not.toContain("Al cerrar las tiendas");
-    expect(html({}, { next: { dayClose: null, buying: "/admin/compra" } })).toContain("Compra para mañana");
+  });
+
+  it("has a key for the day that is missing while the day close is on", () => {
+    const view = sales({ days: [scale("2026-12-26")] });
+    expect(html({}, { view })).toContain('href="/admin/cierre?dia=2026-12-26"');
+    expect(text(html({}, { view }))).toContain("Cierre del sábado 26");
+    expect(html({}, { view, next: { dayClose: null, buying: null } })).not.toContain("dia=2026-12-26");
+  });
+
+  it("asks for the closing days while they are not set", () => {
+    expect(html()).not.toContain("Días de cierre");
+    const page = html({ closingDaysUnset: true });
+    expect(page).toContain('href="/admin/ajustes#cierre-semanal"');
+    expect(text(page)).toContain("Di qué días cierra cada tienda");
+  });
+
+  it("has one sentence and one key, and no s/d, on the first day", () => {
+    const view = sales({ rows: DATES.flatMap((d) => [1, 2, 3].map((s) => shopDay(s, d, { first_record: null, opening: "unset" }))) });
+    const drafts = text(html({}, { view }));
+    expect(drafts).toContain("Hay 5 productos por publicar. Al publicarlos entran en las tiendas.");
+    expect(drafts).toContain("Publicar los precios");
+    const nothing = text(html({ draftCount: 0 }, { view }));
+    expect(nothing).toContain("Todavía no hay nada apuntado. Empieza por la factura de hoy: de ella salen los productos, las cajas y los precios.");
+    expect(nothing).toContain("Escanear la factura de hoy");
+    expect(text(html({ draftCount: 0 }, { view, scanning: false }))).toContain("Añadir mercancía a mano");
+    for (const page of [drafts, nothing]) {
+      expect(page).not.toContain("s/d");
+      expect(page).not.toContain("Últimos 7 días");
+      expect(page).not.toContain("Cierre del día");
+    }
   });
 
   it("repeats no unit in the cells of its tables", () => {

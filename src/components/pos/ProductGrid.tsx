@@ -6,10 +6,13 @@ import { NAME_BELOW_PHOTO, ProductTile } from "@/components/product/ProductTile"
 import { cn } from "@/lib/cn";
 import { crateGramsOrNull } from "@/lib/crates";
 import type { Product, ShopId } from "@/lib/contracts";
+import { useFeature } from "@/lib/features/client";
 import { isSafeImageSrc } from "@/lib/images";
 import { formatCratesCount, formatPricePerKg, gramsToCrates } from "@/lib/money";
-import { stockGrams, stockLevel, type InventoryGrams } from "@/lib/pos/catalog";
+import { shownStockOf, stockLevel, type InventoryGrams, type NotCurrentStock } from "@/lib/pos/catalog";
+import { NO_STOCK_DATA, type ShownStock } from "@/lib/stock";
 import { initialOf } from "./sale-tabs";
+import { countedDay, countedFigure, countedOut } from "./stock-words";
 
 const ADDED_MARKER = (
   <span className="inline-flex size-10 items-center justify-center rounded-full bg-primary text-on-primary">
@@ -20,27 +23,54 @@ const ADDED_MARKER = (
 /** The name under a photo: one size for all, on two lines of the same 32 px when it needs them. */
 const NAME_UNDER_PHOTO = "text-base leading-4 low:text-sm";
 
+/** What a tile says of its stock: the words on it, what is read out after the price, and whether it is grey. */
+interface TileStock {
+  text: string | null;
+  spoken: string | null;
+  out: boolean;
+}
+
+/** Where the till is off the tile says nothing: the scale sells without a record. */
+const NO_STOCK: TileStock = { text: null, spoken: null, out: false };
+
+function tileStock(stock: ShownStock, crateGrams: number, today: string): TileStock {
+  // A crate weight stored by mistake counts nothing in crates: only "Sin stock" is said.
+  const crate = crateGramsOrNull(crateGrams);
+  const said = (text: string, out = false): TileStock => ({ text, spoken: text, out });
+  if (stock.kind === "unknown") return said(NO_STOCK_DATA);
+  if (stock.kind === "counted") {
+    if (countedOut(stock)) return said("Sin stock", true);
+    // "Nada", and goods have come in since: how much is there now nobody has said.
+    return said(stock.quantity.amount <= 0 ? NO_STOCK_DATA : `${countedDay(stock.at, today)}: ${countedFigure(stock)}`);
+  }
+  const grams = stock.quantity.amount;
+  const level = stockLevel(grams, crate ?? 0);
+  const out = level === "out";
+  const crates = crate === null ? null : formatCratesCount(gramsToCrates(grams, crate));
+  // The tile says the stock only under one crate; grey already marks a product that ran out.
+  // Under 0,05 crates the count would read "0 cajas": say there is little instead.
+  const text = level === "ok" ? null : out ? "Sin stock" : crate !== null && gramsToCrates(grams, crate) < 0.05 ? "Queda poco" : crates;
+  return { text, spoken: text ?? crates, out };
+}
+
 /** One product button. Memoised: a realtime stock change re-renders only the cards whose stock changed. */
 const ProductCard = memo(function ProductCard({
   product,
-  stock,
+  stockText,
+  stockSpoken,
+  out,
   flashing,
   onSelect,
 }: {
   product: Product;
-  stock: number;
+  /** Strings and a yes/no, so that the memo holds. */
+  stockText: string | null;
+  stockSpoken: string | null;
+  out: boolean;
   flashing: boolean;
   onSelect: (product: Product) => void;
 }) {
   const price = product.current_retail_price_per_kg;
-  // A crate weight stored by mistake counts nothing in crates: only "Sin stock" is said.
-  const crate = crateGramsOrNull(product.default_crate_weight_grams);
-  const level = stockLevel(stock, crate ?? 0);
-  const out = level === "out";
-  const crates = crate === null ? null : formatCratesCount(gramsToCrates(stock, crate));
-  // The tile says the stock only under one crate; grey already marks a product that ran out.
-  // Under 0,05 crates the count would read "0 cajas": say there is little instead.
-  const stockText = level === "ok" ? null : out ? "Sin stock" : crate !== null && gramsToCrates(stock, crate) < 0.05 ? "Queda poco" : crates;
   const photo = NAME_BELOW_PHOTO && isSafeImageSrc(product.image_url);
   // Read out in the order drawn (WCAG 2.5.3): a photo card starts at its price card, a card
   // without a photo at the name above it. Then the stock, and the crates where no line shows them.
@@ -52,7 +82,7 @@ const ProductCard = memo(function ProductCard({
       type="button"
       data-initial={initialOf(product.name)}
       onClick={() => onSelect(product)}
-      aria-label={[...drawn, stockText ?? crates].filter(Boolean).join(", ")}
+      aria-label={[...drawn, stockSpoken].filter(Boolean).join(", ")}
       className={cn(
         "flex min-h-16 flex-col overflow-hidden rounded-card border bg-surface text-left shadow-key transition-transform duration-75 active:scale-[0.98] active:shadow-none",
         flashing ? "border-primary ring-4 ring-primary" : "border-line",
@@ -92,21 +122,28 @@ const ProductCard = memo(function ProductCard({
 export const ProductGrid = memo(function ProductGrid({
   products,
   inventory,
+  notCurrent,
+  today,
   shopId,
   flashProductId,
   onSelect,
 }: {
   products: readonly Product[];
   inventory: InventoryGrams;
+  notCurrent: NotCurrentStock;
+  /** The shop's day, for "ayer" (till clock). */
+  today: string;
   shopId: ShopId;
   flashProductId: string | null;
   onSelect: (product: Product) => void;
 }) {
+  const tillOn = useFeature("till", shopId);
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 pb-3 max-sm:grid-cols-2 max-sm:gap-2 low:grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] low:gap-2">
-      {products.map((p) => (
-        <ProductCard key={p.id} product={p} stock={stockGrams(inventory, shopId, p.id)} flashing={flashProductId === p.id} onSelect={onSelect} />
-      ))}
+      {products.map((p) => {
+        const stock = tillOn ? tileStock(shownStockOf({ inventory, notCurrent }, shopId, p.id), p.default_crate_weight_grams, today) : NO_STOCK;
+        return <ProductCard key={p.id} product={p} stockText={stock.text} stockSpoken={stock.spoken} out={stock.out} flashing={flashProductId === p.id} onSelect={onSelect} />;
+      })}
     </div>
   );
 });

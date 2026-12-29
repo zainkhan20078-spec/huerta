@@ -117,13 +117,13 @@ describe("the first screens", () => {
     const [shops, switches] = [await loadShopsOrLabels(createDemoClient(), "launcher"), await loadFeatureOverrides()];
     expect(isShopOpen()).toBe(false);
     expect(shops.map((s) => s.name)).toEqual(["Tienda 1", "Tienda 2", "Tienda 3"]);
-    expect(([1, 2, 3] as const).map((shop) => isOn(switches, "till", shop))).toEqual([true, true, true]);
+    expect(([1, 2, 3] as const).map((shop) => isOn(switches, "till", shop))).toEqual([true, true, false]);
 
     await openDemoShop();
     expect(isShopOpen()).toBe(true);
     expect(await loadShops(createDemoClient())).toEqual(shops);
     expect(await loadFeatureOverrides()).toEqual(switches);
-    expect(switches).toHaveLength(6); // the till and the simulated scale in each shop
+    expect(switches).toHaveLength(9); // the till, the simulated scale and the drawer's count of each shop
   });
 });
 

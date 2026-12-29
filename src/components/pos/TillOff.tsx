@@ -20,9 +20,9 @@ export function TillOff({ shopId, shopName, queue, onStay }: { shopId: ShopId; s
     <main className="flex min-h-dvh flex-col items-start gap-4 bg-canvas px-4 py-6 lg:px-6 lg:py-8">
       <h1 className="text-2xl font-bold lg:text-3xl">Tablet de {shopName} apagada</h1>
       <p className="max-w-[40rem] text-lg text-ink-muted">
-        El encargado ha apagado la venta, la merma y el stock en esta tablet. Las ventas ya cobradas se siguen enviando.
+        El encargado ha apagado la venta, la merma y el stock en esta tablet. Lo ya cobrado y lo ya apuntado se siguen enviando.
       </p>
-      <InEnglish className="-mt-2">Selling, waste and stock are switched off on this tablet. Sales already charged are still sent.</InEnglish>
+      <InEnglish className="-mt-2">Selling, waste and stock are switched off on this tablet. What was already charged or noted is still sent.</InEnglish>
       {/* Its own row: the alarm's key would otherwise drift to the far right. */}
       <div className="flex">
         <SyncStatus queue={queue} shopId={shopId} onStay={onStay} />

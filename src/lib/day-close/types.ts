@@ -1,5 +1,6 @@
+import type { CashDay, ClosingOverview } from "@/lib/closing/types";
 import type { Unit } from "@/lib/quantity";
-import type { ShopDayState } from "@/lib/shop-day";
+import type { ShopDay, ShopDayState } from "@/lib/shop-day";
 import type { ReviewItem } from "./review";
 
 /**
@@ -113,6 +114,14 @@ export interface ShopSummary {
   /** null when no sale line had a known cost. */
   marginPercent: number | null;
   linesWithoutCost: number;
+  /** False: what the shop took is not known (or not all of it): "s/d", and it is in no sum. */
+  moneyKnown: boolean;
+  /** False: a scale's total without tickets says nothing of cash, card or Bizum. */
+  splitKnown: boolean;
+  /** False: the scale does not say how many tickets. */
+  ticketsKnown: boolean;
+  /** Of the takings, what a scale gave: no payment method says it. */
+  scaleCents: number;
   cashCents: number;
   cardCents: number;
   bizumCents: number;
@@ -157,6 +166,10 @@ export interface DayCloseShop {
   restarted: boolean;
   /** Its till was off for part of this day: its sales are not complete. */
   partDay: boolean;
+  /** The shop's day as shop_day_sales() knows it. */
+  record: ShopDay;
+  /** "Ventas de la balanza" is on there: its total is typed when it closes. */
+  typesTotals: boolean;
 }
 
 /** A shop whose stock is not known now, and what would put it right (rule R2). */
@@ -187,6 +200,8 @@ export interface MoneyGap {
 
 export interface DayCloseView {
   day: string;
+  /** Each shop's evening (rpc closing_overview), where the page asked for it and it could be read. */
+  closings?: ClosingOverview["shops"];
   /** The day is today: a shop without a sale has sold nothing yet, it is not missing data. */
   openDay: boolean;
   shops: DayCloseShop[];
@@ -197,6 +212,8 @@ export interface DayCloseView {
   offList: OffListSale[];
   unpublished: UnpublishedDelivery[];
   /** Tickets that reached the server after the closing report's time; laterDay = after midnight. */
+  /** When the night's message read its figures, "21:50"; null: none went out, so none left anything out. */
+  reportTime?: string | null;
   lateSales: { tickets: number; totalCents: number; laterDayTickets: number; shopIndexes: number[] };
   checks: {
     /** Unbalanced when any shop with sales data is; else unchecked when a shop lacks it. */
@@ -217,4 +234,6 @@ export interface DayCloseView {
   kilos: { shops: KiloSum[]; total: KiloSum | null; leftOut: number[] };
   /** Every exception, worst first (./review.ts). */
   review: ReviewItem[];
+  /** Each shop's drawer that evening, in the order of `shops`; null where it is not counted. Absent: no shop counts. */
+  drawer?: (CashDay | null)[];
 }

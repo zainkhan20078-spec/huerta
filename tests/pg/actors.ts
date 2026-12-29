@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { addDays, madridToday } from "@/lib/time";
 
 /**
  * Everything that writes the stock ledger, as one call each, and what must be true afterwards.
@@ -30,6 +31,34 @@ export const count = (db: Connection, shop: number, product: string, grams: numb
   call(db, "private.post_count($1::uuid, $1::uuid, $2::smallint, $3::uuid, $4::timestamptz, null, $5::bigint, null, null, false)", [id, shop, product, at, grams]);
 
 export const voidCount = (db: Connection, id: string) => call(db, "private.void_count($1::uuid)", [id]);
+
+/** Takes several counts back together, whatever their shops. */
+export const voidCounts = (db: Connection, ids: readonly string[]) => call(db, "public.void_stock_counts($1::uuid[])", [ids]);
+
+/** A Madrid day, so many days ago. */
+export const daysAgo = (n: number) => addDays(madridToday(), -n);
+
+/** One entry of a tablet's queue, made now. */
+export const entry = (db: Connection, kind: string, shop: number, day: string, payload: object, actor: "staff" | "owner" = "owner", id: string = randomUUID()) =>
+  call<{ event_id: string; duplicate: boolean; result: Record<string, unknown> }>(db, "public.submit_till_event($1::jsonb)", [
+    JSON.stringify({ event_id: id, kind, shop_id: shop, day, occurred_at: ago(0), actor, payload }),
+  ]);
+
+/** The total of a shop's one scale on an evening, with every question answered but "replace" and "not_reset". */
+export const bookTotal = (db: Connection, shop: number, day: string, printed_total: number, o: { cleared?: boolean; deducts?: boolean; replaces?: string } = {}) =>
+  entry(db, "scale_sales", shop, day, {
+    day_from: day,
+    scales: [{ scale_no: 1, printed_total, was_reset: o.cleared ?? true, ...(o.deducts === undefined ? {} : { deducts: o.deducts }) }],
+    ...(o.replaces ? { replaces: o.replaces } : {}),
+    answers: { skipped_day: "only_today", includes_previous: "only_today", much_higher: "yes", much_lower: "yes", repeat: "yes_today", scale_missing: "gone", mixed: "different_sales", later_total: "includes_this" },
+  });
+export const voidTotal = (db: Connection, id: string) => call(db, "public.void_scale_booking($1::uuid)", [id]);
+
+/** "No abrió". */
+export const notOpened = (db: Connection, shop: number, day: string) => call(db, "public.mark_shop_not_opened($1::smallint, $2::date, true)", [shop, day]);
+
+/** A tablet's poll with the closing of its shop. */
+export const till = (db: Connection, shop: number) => call<{ closing: object | null }>(db, "public.till_snapshot($1::smallint)", [shop]);
 
 /** "Empezar de cero": every product of the shop to nothing, now. */
 export const restart = (db: Connection, shop: number) => call(db, "public.restart_shop_stock($1::smallint)", [shop]);
@@ -75,7 +104,10 @@ export async function requestTransfer(db: Connection, from: number, to: number, 
 }
 export const approveTransfer = (db: Connection, id: string) => call(db, "public.approve_stock_transfer($1::uuid)", [id]);
 
-/** Every count that stands says what was counted, and the kept stock is the sum of the ledger. */
+/**
+ * Every count that stands says what was counted, the kept stock is the sum of the ledger, every total of a scale that
+ * stands has its money, and no day with one is marked as "no abrió".
+ */
 export async function broken(db: Connection): Promise<unknown[]> {
   const counts = await db.query(
     `select 'count' as what, c.id::text as id from public.stock_counts c
@@ -88,7 +120,13 @@ export async function broken(db: Connection): Promise<unknown[]> {
              and (l.happened_at < c.counted_at or (l.happened_at = c.counted_at and (k.id is null or k.seq <= c.seq))))`,
   );
   const levels = await db.query("select 'level' as what, shop_id, product_id from private.stock_levels_check()");
-  return [...counts.rows, ...levels.rows];
+  const totals = await db.query(
+    `select 'total' as what, b.shop_id, b.day_to::text as day from public.scale_bookings b join public.scale_reports r on r.booking_id = b.id and not r.unused
+      where b.replaced_at is null and coalesce(private.report_takings(b.shop_id, r.scale_no, r.printed_total, r.deducts_day), -1) < 0
+     union all
+     select 'mark', d.shop_id, d.day::text from public.shop_closed_days d join public.scale_bookings b on b.shop_id = d.shop_id and b.replaced_at is null and d.day in (b.day_from, b.day_to)`,
+  );
+  return [...counts.rows, ...levels.rows, ...totals.rows];
 }
 
 /** What the stock of a product in a shop is made of, by who wrote it. takenBack: rows that undo another one. */
@@ -128,8 +166,13 @@ export async function story(db: Connection, shop: number, productId: string): Pr
   return `\n${rows.map((r) => r.line).join("\n")}\n`;
 }
 
-/** Every case starts in shops nobody has restarted: a restart holds for its whole shop, also for goods that come later. */
-export const forgetRestarts = (db: Connection) => db.query("delete from public.shop_stock_restarts");
+/**
+ * Every case starts in shops nobody has restarted or closed yet: a restart holds for its whole shop, also for goods that
+ * come later, and so does an evening's total for the ones around it. Products are new in each case.
+ */
+export async function cleanShops(db: Connection): Promise<void> {
+  for (const table of ["shop_stock_restarts", "shop_closed_days", "scale_reports", "scale_bookings", "shop_closings", "cash_counts", "cash_movements", "till_events"]) await db.query(`delete from public.${table}`);
+}
 
 export async function stock(db: Connection, shop: number, productId: string): Promise<number> {
   return (await db.query<{ g: number }>("select coalesce(sum(grams_delta), 0)::int as g from public.inventory_ledger where shop_id = $1 and product_id = $2", [shop, productId])).rows[0].g;

@@ -1,5 +1,6 @@
 import type { BotLocale } from "@/lib/env";
 import { formatCratesCount, formatStockKg, gramsToCrates } from "@/lib/money";
+import { countedWhen, NO_STOCK_DATA, quartersText, stockLabel, type ShownStock } from "@/lib/stock";
 import type { TransferShortfall } from "@/lib/supabase/rpc-errors";
 import { crateWord, fmtCrates, fmtKg, styleKit, type MessageStyle } from "./format";
 
@@ -32,10 +33,10 @@ export interface TransferRequestView {
   crates: number;
   /** stock_transfers.grams_amount */
   grams: number;
-  /** Current stock of the product in the source shop; null when unknown. */
-  sourceStockGrams: number | null;
-  /** One-decimal crate estimate of sourceStockGrams (money.gramsToCrates); null when unknown. */
-  sourceStockCrates: number | null;
+  /** The stock of the product in the source shop, by the database's rule (rpc product_stock). */
+  sourceStock: ShownStock;
+  /** Grams of a crate; null when the stored weight is a mistake. */
+  crateGrams: number | null;
   requestedBy: string | null;
 }
 
@@ -54,20 +55,43 @@ export function transferRequestHeadline(locale: BotLocale, v: Pick<TransferReque
     : `${v.toShopName} requests ${v.crates} ${crateWord(v.crates, locale)} of ${v.productName} from ${v.fromShopName}`;
 }
 
-function stockContext(locale: BotLocale, v: TransferRequestView): string {
-  const approx = `≈ ${fmtKg(v.grams, locale)}`;
-  if (v.sourceStockGrams === null) {
-    return locale === "es" ? `${approx} · Stock en ${v.fromShopName}: desconocido` : `${approx} · ${v.fromShopName} stock: unknown`;
-  }
-  const kg = fmtKg(Math.max(0, v.sourceStockGrams), locale);
-  // No crates for a product whose stored crate weight is a mistake.
-  const stock = v.sourceStockCrates === null ? kg : `${fmtCrates(v.sourceStockCrates, locale)} ${locale === "es" ? "cajas" : "crates"} (${kg})`;
-  return locale === "es" ? `${approx} · Stock en ${v.fromShopName}: ${stock}` : `${approx} · ${v.fromShopName} stock: ${stock}`;
+type CountedStock = Extract<ShownStock, { kind: "counted" }>;
+
+/** The last count with its day: lib/stock's words in Spanish, the same facts in English. */
+function countedText(locale: BotLocale, stock: CountedStock, crateGrams: number | null): string {
+  const { amount } = stock.quantity;
+  // Without a crate weight, what was weighed stays in kilos.
+  const weighed = crateGrams === null && stock.quarters === null && amount > 0;
+  if (locale === "es" && !weighed) return stockLabel(stock, crateGrams ?? 0);
+  const day = countedWhen(stock.at);
+  const when =
+    locale === "es" ? day : day === "contado hoy" ? "counted today" : day === "contado ayer" ? "counted yesterday" : `counted on ${day.slice(-5)}`;
+  const more = !stock.arrivedSince ? "" : locale === "es" ? ", y ha llegado más" : ", and more has arrived";
+  let counted = fmtKg(amount, locale);
+  if (amount === 0) counted = "nothing";
+  else if (stock.quarters !== null) counted = quartersText(stock.quarters).replace(/cajas?$/, stock.quarters <= 4 ? "crate" : "crates");
+  else if (!weighed && crateGrams !== null) counted = `${fmtCrates(gramsToCrates(amount, crateGrams), locale)} crates`;
+  return `${counted}, ${when}${more}`;
 }
 
+function sourceStockText(locale: BotLocale, { sourceStock, crateGrams }: TransferRequestView): string {
+  if (sourceStock.kind === "unknown") return locale === "es" ? NO_STOCK_DATA : "no data";
+  if (sourceStock.kind === "counted") return countedText(locale, sourceStock, crateGrams);
+  const grams = Math.max(0, sourceStock.quantity.amount);
+  const kg = fmtKg(grams, locale);
+  // No crates for a product whose stored crate weight is a mistake.
+  return crateGrams === null ? kg : `${fmtCrates(gramsToCrates(grams, crateGrams), locale)} ${locale === "es" ? "cajas" : "crates"} (${kg})`;
+}
+
+function stockContext(locale: BotLocale, v: TransferRequestView): string {
+  const stock = sourceStockText(locale, v);
+  return `≈ ${fmtKg(v.grams, locale)} · ${locale === "es" ? `Stock en ${v.fromShopName}` : `${v.fromShopName} stock`}: ${stock}`;
+}
+
+/** Only known stock can be too little. */
 function shortageWarning(locale: BotLocale, v: TransferRequestView): string | null {
-  if (v.sourceStockGrams === null || v.sourceStockGrams >= v.grams) return null;
-  const have = fmtKg(Math.max(0, v.sourceStockGrams), locale);
+  if (v.sourceStock.kind !== "current" || v.sourceStock.quantity.amount >= v.grams) return null;
+  const have = fmtKg(Math.max(0, v.sourceStock.quantity.amount), locale);
   return locale === "es"
     ? `Atención: ${v.fromShopName} solo tiene ${have} registrados.`
     : `Warning: ${v.fromShopName} only has ${have} on record.`;
@@ -247,8 +271,8 @@ export function resultLine(locale: BotLocale, kind: ResultLineKind): string {
 /** Reply to free-text messages the owner sends to the Telegram bot. */
 export function telegramHelpText(locale: BotLocale): string {
   return locale === "es"
-    ? "Hola. Los avisos de traspaso llegan aquí con los botones ✅ Aprobar y ❌ Rechazar. El cierre se envía a las 21:30 y la previsión de compras a las 04:30."
-    : "Hi. Transfer requests arrive here with the ✅ Aprobar and ❌ Rechazar buttons. The closing report is sent at 21:30 and the buying advice at 04:30.";
+    ? "Hola. Los avisos de traspaso llegan aquí con los botones ✅ Aprobar y ❌ Rechazar. El cierre se envía entre las 21:30 y las 22:30, cuando cierra la última tienda, y la previsión de compras a las 04:30."
+    : "Hi. Transfer requests arrive here with the ✅ Aprobar and ❌ Rechazar buttons. The closing report is sent between 21:30 and 22:30, when the last shop closes, and the buying advice at 04:30.";
 }
 
 export function whatsappHelpText(locale: BotLocale): string {

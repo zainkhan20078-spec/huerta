@@ -21,8 +21,6 @@ import { paymentMethodsOn, type FeatureChange } from "@/lib/features/resolve";
 import { featureOn, loadFeatureMenu, loadFeatureOverrides } from "@/lib/features/server";
 import { SaleQueue } from "@/lib/offline/sale-queue";
 import { MemorySaleStore } from "@/lib/offline/sale-store";
-import { TYPED_WEIGHT_NOTE } from "@/lib/pos/spoilage-client";
-import { parseTypedWeight } from "@/lib/pos/weighing";
 import { BASE_URL, demoFetch, setupDemoEnv, type DemoEnv } from "../demo/helpers";
 import { asOwner, asStaff, resetRequest } from "../support/session";
 
@@ -513,12 +511,10 @@ describe("every till switched off, from start to finish", () => {
     expect(await shopsInPoll()).toEqual([1, 2, 3]);
 
     // A merma with a typed weight.
-    const typed = parseTypedWeight("0,350");
-    expect(typed).toEqual({ ok: true, grams: 350 });
-    expect((await writeOff(350, TYPED_WEIGHT_NOTE)).status).toBe(201);
+    expect((await writeOff(350, "Peso escrito a mano")).status).toBe(201);
     expect((await rows("select grams_delta, note from public.inventory_ledger where movement_type = 'spoilage' order by id desc limit 1"))[0]).toEqual({
       grams_delta: -350,
-      note: TYPED_WEIGHT_NOTE,
+      note: "Peso escrito a mano",
     });
 
     // A transfer, asked for by the tablet and approved by the owner.

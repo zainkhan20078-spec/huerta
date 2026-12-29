@@ -1,8 +1,12 @@
-import { sold, todayState } from "@/lib/admin/dashboard";
-import type { DashboardDto } from "@/lib/admin/dashboard";
+import { CalendarDays, Truck } from "lucide-react";
+import { firstRecord, sold, todayState, type DashboardDto } from "@/lib/admin/dashboard";
+import { CLOSING_DAYS_HREF } from "@/lib/closing-days";
+import type { ClosingLines } from "@/lib/day-close/closing-lines";
+import { formatCount } from "@/lib/money";
+import { DeskLink } from "./DeskLink";
 import { PriceMismatches } from "./PriceMismatches";
+import { ShopClosings } from "./ShopClosings";
 import { TodaySales, type NextSteps } from "./TodaySales";
-import { UnloadingLink } from "./UnloadingLink";
 import { WeekSales } from "./WeekSales";
 
 /**
@@ -10,18 +14,35 @@ import { WeekSales } from "./WeekSales";
  * first): today's sales as a sum, what else needs a look beside it, and the week.
  * `showMismatches`: they are switched on in "Funciones". `nothingWaits`: said last, below the tables.
  */
-export function DashboardScreen({ data, showMismatches, nothingWaits, next }: { data: DashboardDto; showMismatches: boolean; nothingWaits: boolean; next: NextSteps }) {
+export function DashboardScreen({ data, showMismatches, nothingWaits, scanning, next, closings }: { closings?: ClosingLines | null; data: DashboardDto; showMismatches: boolean; nothingWaits: boolean; scanning: boolean; next: NextSteps }) {
+  const first = firstRecord(data);
+  const tills = data.days[0].shops.filter((d) => d.sells_on === "till").length;
   return (
     <div className="flex flex-col gap-8">
+      {closings && <ShopClosings closings={closings} />}
       {/* From 1152 px what else needs a look stands beside the day and the week, however long it is. */}
       <div className="grid gap-8 min-[72rem]:grid-cols-[minmax(0,62rem)_22.5rem] min-[72rem]:grid-rows-[auto_1fr] min-[72rem]:gap-x-10">
-        <TodaySales sales={data} next={next} />
+        <TodaySales sales={data} next={next} draftCount={data.draftCount} scanning={scanning} />
         <div className="grid content-start gap-8 md:max-[71.99rem]:grid-cols-2 md:max-[71.99rem]:gap-x-10 min-[72rem]:row-span-2">
-          <UnloadingLink draftCount={data.draftCount} />
-          {showMismatches && todayState(data).kind !== "closed" && <PriceMismatches mismatches={data.priceMismatches} shops={data.shops} sold={sold(data.days[0])} />}
+          {/* On the first day its key is the screen's only one, under the title. */}
+          {first !== null && (
+            <DeskLink
+              href="/admin/unloading"
+              icon={<Truck className="size-7 shrink-0" aria-hidden />}
+              title="Descarga y precios"
+              lines={[data.draftCount === 0 ? "Nada pendiente de publicar" : `${formatCount(data.draftCount, { one: "producto pendiente", other: "productos pendientes" })} de publicar`]}
+            />
+          )}
+          {data.closingDaysUnset && (
+            <DeskLink href={CLOSING_DAYS_HREF} icon={<CalendarDays className="size-7 shrink-0" aria-hidden />} title="Días de cierre" lines={["Di qué días cierra cada tienda"]} />
+          )}
+          {/* With no till on there is no price to have charged otherwise. */}
+          {showMismatches && first !== null && tills > 0 && todayState(data).kind !== "closed" && (
+            <PriceMismatches mismatches={data.priceMismatches} shops={data.shops} sold={sold(data.days[0])} everyShop={tills === data.shops.length} />
+          )}
         </div>
         <div className="max-w-[62rem]">
-          <WeekSales sales={data} />
+          <WeekSales sales={data} dayClose={next.dayClose} />
         </div>
       </div>
       {nothingWaits && <p className="text-ink-muted">No hay traspasos pendientes.</p>}

@@ -1,12 +1,15 @@
 import "server-only";
 import { z } from "zod";
 import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
-import { PaymentMethodSchema } from "@/lib/contracts";
-import type { FeatureOverride } from "@/lib/features/resolve";
+import { loadDrawers } from "@/lib/admin/cash-data";
+import { PaymentMethodSchema, SHOP_IDS, type ShopId } from "@/lib/contracts";
+import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { loadFeatureOverrides } from "@/lib/features/server";
 import { CostedRowsSchema, type NightlyDailyRow, type NightlySalesRow, type NightlySpoilageRow } from "@/lib/reports/nightly-data";
 import { PriceMismatchRowsSchema } from "@/lib/reports/price-mismatch";
+import { nightMessageTime } from "@/lib/reports/night-data";
 import type { Shop } from "@/lib/shops";
+import { ProductDaysSchema, ShopDaysSchema } from "@/lib/shop-day";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { loadShops } from "@/lib/supabase/shops";
@@ -48,7 +51,9 @@ const DailyRow: z.ZodType<NightlyDailyRow> = z.object({
 
 const SpoilageRow: z.ZodType<NightlySpoilageRow> = z.object({ shop_id: DbInt, product_id: DbId, product_name: z.string(), grams: DbInt });
 
-const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays" | "current" | "tillOff" | "partDays" | "notOpened">> = z.object({
+const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays" | "current" | "tillOff" | "partDays" | "notOpened" | "typesTotals">> = z.object({
+  days: ShopDaysSchema,
+  products_sold: ProductDaysSchema,
   sales: z.array(SalesRow),
   daily: z.array(DailyRow),
   costed: CostedRowsSchema,
@@ -86,11 +91,12 @@ export interface LoadDayCloseOptions extends DayCloseOptions {
 }
 
 /** The rows behind one day, and the shops they are about. */
-export async function readDayClose(client: ServiceClient, day: string, { overrides, now = new Date() }: LoadDayCloseOptions = {}): Promise<{ shops: Shop[]; raw: DayCloseRaw }> {
+export async function readDayClose(client: ServiceClient, day: string, { overrides, now = new Date() }: LoadDayCloseOptions = {}): Promise<{ shops: Shop[]; raw: DayCloseRaw; reportTime: string | null }> {
   const today = madridToday(now);
   const switches = overrides ?? (await loadFeatureOverrides(client));
+  const reportTime = await nightMessageTime(client, day);
   const [raw, currency, current, closingDays, shops, notOpened, partDays] = await Promise.all([
-    callRpc(client, "day_close", { p_day: day, p_report_time: REPORT_TIME }, DayCloseSchema),
+    callRpc(client, "day_close", { p_day: day, p_report_time: reportTime ?? REPORT_TIME }, DayCloseSchema),
     loadStockCurrency(client, day),
     day === today ? undefined : loadStockCurrency(client, today),
     loadClosingDays(client),
@@ -99,6 +105,7 @@ export async function readDayClose(client: ServiceClient, day: string, { overrid
     loadPartDays(client, switches),
   ]);
   return {
+    reportTime,
     shops,
     raw: {
       ...raw,
@@ -106,6 +113,7 @@ export async function readDayClose(client: ServiceClient, day: string, { overrid
       current: current && { day: today, currency: current },
       closingDays,
       tillOff: tillOffShops(switches),
+      typesTotals: SHOP_IDS.filter((shop) => isOn(switches, "scale_sales", shop)),
       partDays,
       notOpened: notOpened.map((n) => n.shop_id),
       spoilage: raw.spoilage.filter((r) => r.grams > 0),
@@ -114,6 +122,9 @@ export async function readDayClose(client: ServiceClient, day: string, { overrid
 }
 
 export async function loadDayClose(client: ServiceClient, day: string, options: LoadDayCloseOptions = {}): Promise<DayCloseView> {
-  const { shops, raw } = await readDayClose(client, day, options);
-  return buildDayClose(day, shops, raw, options);
+  const switches = options.overrides ?? (await loadFeatureOverrides(client));
+  const { shops, raw, reportTime } = await readDayClose(client, day, { ...options, overrides: switches });
+  const view = { ...buildDayClose(day, shops, raw, options), reportTime };
+  if (!isOn(switches, "cash_count")) return view;
+  return { ...view, drawer: await loadDrawers(client, day, view.shops.map((s) => ({ id: s.id, counts: isOn(switches, "cash_count", s.id as ShopId) }))) };
 }

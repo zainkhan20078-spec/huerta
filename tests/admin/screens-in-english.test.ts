@@ -23,12 +23,12 @@ afterEach(() => vi.unstubAllEnvs());
 
 const english = (screen: ReactElement) => [...renderToStaticMarkup(screen).matchAll(/<p lang="en"[^>]*>(.*?)<\/p>/g)].map((m) => m[1].replaceAll("&#x27;", "'"));
 const purchase = (view = purchaseView()) => createElement(PurchaseWorkspace, { view, problem: null, demo: true });
-const sales = { today: "2026-12-28", asOf: "2026-12-28T12:00:00Z", shops: SHOPS, days: buildDashboardDays({ today: "2026-12-28", shops: SHOPS, sales: [], costed: [], closures: new Map(), closingDays: [] }), priceMismatches: [], draftCount: 0 };
+const sales = { today: "2026-12-28", asOf: "2026-12-28T12:00:00Z", shops: SHOPS, days: buildDashboardDays({ today: "2026-12-28", shops: SHOPS, days: [], closures: new Map(), closingDays: [] }), typesTotals: [] };
 const settings = createElement(FeatureSettings, { menu: { overrides: [], revision: 0, changes: [] } as FeatureMenu, shops: SHOPS, thisDevice: null, today: "2026-12-28" });
 
 describe("the owner's screens in the public demo", () => {
   it.each<[string, ReactElement, string[]]>([
-    ["Resumen", createElement(TodaySales, { sales, next: { dayClose: null, buying: null } }), [SCREENS_IN_ENGLISH.dashboard]],
+    ["Resumen", createElement(TodaySales, { sales, next: { dayClose: null, buying: null }, draftCount: 0, scanning: true }), [SCREENS_IN_ENGLISH.dashboard]],
     ["Resumen, loading", createElement(DashboardLoading), [SCREENS_IN_ENGLISH.dashboard]],
     ["Descarga, loading", createElement(UnloadingLoading), [SCREENS_IN_ENGLISH.unloading]],
     ["Cierre, loading", createElement(DayCloseLoading), [SCREENS_IN_ENGLISH.dayClose]],

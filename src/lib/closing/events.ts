@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AnsweredEurSchema, EurSchema, GramsSchema, PricePerKgSchema, ShopIdSchema, UnitsSchema, UuidSchema } from "@/lib/contracts";
 import type { FeatureKey } from "@/lib/features/registry";
+import { ShownSchema } from "./types";
 
 /**
  * Everything a tablet queues, except sales: waste, counts, scale totals, the drawer, prices put
@@ -13,7 +14,8 @@ import type { FeatureKey } from "@/lib/features/registry";
  */
 
 const DaySchema = z.iso.date();
-const InstantSchema = z.iso.datetime({ offset: true });
+/** The format alone allows any number of decimals. */
+const InstantSchema = z.iso.datetime({ offset: true }).max(40);
 
 /** Exactly one of grams and units, by how the product is sold. */
 const oneQuantity = (v: { grams?: number; units?: number }) => (v.grams === undefined) !== (v.units === undefined);
@@ -91,6 +93,11 @@ export const ScaleSchema = z.union([
     was_reset: z.boolean(),
     /** Answers `not_reset`: the total of the last closing is still inside and is taken off. */
     deducts: z.boolean().optional(),
+    /**
+     * With `deducts`: the day of the total the person was shown (Question `not_reset`, data.day). A total of a later day may have
+     * arrived meanwhile: without this the server cannot tell that the answer was about another one.
+     */
+    deducts_day: DaySchema.optional(),
     products: ScaleProductsSchema.optional(),
   }),
 ]);
@@ -105,32 +112,55 @@ export const ScaleSalesPayloadSchema = z.object({
   answers: z
     .object({
       skipped_day: z.literal("only_today").optional(),
-      includes_previous: z.enum(["only_today", "both_days"]).optional(),
+      /** "Sí, hoy y ayer" is no answer of its own: the scale then `deducts`, or day_from moves. */
+      includes_previous: z.literal("only_today").optional(),
       repeat: z.literal("yes_today").optional(),
       much_higher: z.literal("yes").optional(),
+      much_lower: z.literal("yes").optional(),
       scale_missing: z.literal("gone").optional(),
       unexplained: z.literal("accept").optional(),
       mixed: z.literal("different_sales").optional(),
+      /** For an evening typed after a later one: whether that later paper holds this total too, or was cleared before it. */
+      later_total: z.enum(["includes_this", "only_its_own"]).optional(),
     })
     .optional(),
 });
 
 export const CashCountPayloadSchema = z.object({
-  /** Each one must be there: an amount, or null for "No lo sé". */
+  /** Each one must be there: an amount, or null for "No lo sé" and for the two answers that are no number. */
   opening_float: AnsweredEurSchema,
+  /** Filled in, not typed: it follows the count of the evening before. opening_float is null. */
+  opening_filled: z.literal(true).optional(),
+  /** "Según los tickets": the server adds them up at every look. bizum_total is null. */
+  bizum_by_tickets: z.literal(true).optional(),
+  /** Another version of that count, with the same money counted: the Bizum is added. counted_at is then that count's. */
+  corrects: UuidSchema.optional(),
+  /** Another tablet did not answer: was it used after its last word? And when that was said. */
+  others_used: z.boolean().optional(),
+  others_at: InstantSchema.optional(),
+  /** When the card's total and the Bizum were typed: what was paid that way later is not in them. */
+  card_at: InstantSchema.optional(),
+  bizum_at: InstantSchema.optional(),
+  /** The first pile: cash taken between it and counted_at may be in the count or not. */
+  counting_from: InstantSchema.optional(),
   card_total: AnsweredEurSchema,
   bizum_total: AnsweredEurSchema,
   float_left: AnsweredEurSchema,
   counted: EurSchema,
+  /**
+   * When the money was counted: the last key of "Contado". Sales after it are not in the sum. A version made
+   * later, with the Bizum that was missing, repeats it.
+   */
+  counted_at: InstantSchema,
   /** Only in a shop with neither till nor scale totals. */
   typed_takings: EurSchema.optional(),
   /** The sum as the person saw it. */
-  shown: z.record(z.string(), z.unknown()).optional(),
+  shown: ShownSchema.optional(),
 });
 
 export const CASH_REASONS = {
-  out: ["supplier", "expense", "withdrawal", "owed"],
-  in: ["change_added", "debt_paid", "other"],
+  out: ["supplier", "expense", "withdrawal", "other"],
+  in: ["change_added", "other"],
 } as const;
 
 export const CashMovementPayloadSchema = z.union([
@@ -153,7 +183,8 @@ export const ShownPriceSchema = z
 
 export const PricesSetPayloadSchema = z.object({ prices: z.array(ShownPriceSchema).min(1).max(1000) });
 
-export const DayFinishPayloadSchema = z.object({ waste_done: z.boolean() });
+/** The shop has closed. The tablet sends it behind the entry that fills the last gap, or at "Terminar". */
+export const DayFinishPayloadSchema = z.object({});
 
 const envelope = {
   event_id: UuidSchema,
@@ -164,11 +195,17 @@ const envelope = {
   device_id: z.string().trim().min(1).max(64).optional(),
 };
 
+/** What a tablet says of itself: everything it made before `as_of` (the shop's time) is on the server, except what it still has of `days`. */
+export const WaitingSchema = z.object({ as_of: InstantSchema, days: z.array(DaySchema).max(60) });
+export type Waiting = z.infer<typeof WaitingSchema>;
+
 /** Known only when sending, so never stored and never part of what a retry must repeat. */
 const attempt = {
   sent_at: InstantSchema,
   /** Sales still waiting on this tablet: with any, the drawer gets no verdict. */
   unsent_sales: z.number().int().min(0).max(100_000),
+  /** With a count: besides itself. The route tells the database (rpc till_seen). */
+  waiting: WaitingSchema.optional(),
 };
 
 const wasteEvent = z.object({ ...envelope, kind: z.literal("waste"), payload: WastePayloadSchema });
@@ -205,13 +242,15 @@ export const TillEventRequestSchema = z.discriminatedUnion("kind", [
 ]);
 export type TillEventRequest = z.infer<typeof TillEventRequestSchema>;
 
+/** Body of POST /api/pos/cash-preview: the count as it would be sent. The answer is a CashResult, and nothing is stored. */
+export const CashPreviewRequestSchema = cashCountEvent.extend(attempt);
+
 /**
- * The switch an entry belongs to; null = "Terminar", which has none. For the route:
- *   const feature = eventFeature(event);
- *   if (feature) await requireFeatureAt(feature, event.shop_id, occurredAt);
+ * The switch an entry belongs to. For the route:
+ *   await requireFeatureAt(eventFeature(event), event.shop_id, occurredAt);
  * with the time put right (correctedTime), so what was noted before the switch went off arrives.
  */
-export function eventFeature(event: Pick<TillEvent, "kind" | "payload">): FeatureKey | null {
+export function eventFeature(event: Pick<TillEvent, "kind" | "payload">): FeatureKey {
   switch (event.kind) {
     case "waste":
       return "waste";
@@ -226,7 +265,7 @@ export function eventFeature(event: Pick<TillEvent, "kind" | "payload">): Featur
     case "prices_set":
       return "scale_price_list";
     case "day_finish":
-      return null;
+      return "close_shop";
   }
 }
 
@@ -246,6 +285,8 @@ export const QUESTION_IDS = [
   "scale_missing",
   "includes_previous",
   "much_higher",
+  "much_lower",
+  "later_total",
 ] as const;
 export type QuestionId = (typeof QUESTION_IDS)[number];
 

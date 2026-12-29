@@ -14,6 +14,8 @@ export interface SeenShop {
   tickets: number;
   grams: number;
   cents: number;
+  /** The shop's total of the day had been typed. */
+  typed?: boolean;
 }
 
 export interface SeenDay {
@@ -33,6 +35,7 @@ export function seenOf(view: DayCloseView, now: Date): SeenDay {
       tickets: view.summary.shops[i].tickets,
       grams: view.products.reduce((acc, p) => acc + p.shops[i].sold, 0),
       cents: view.summary.shops[i].revenueCents,
+      ...(s.state === "total" && view.summary.shops[i].moneyKnown ? { typed: true } : {}),
     })),
   };
 }
@@ -49,10 +52,17 @@ export function changeSentence(before: SeenDay | null, now: SeenDay): string | n
     const old = before.shops.find((s) => s.name === shop.name);
     return old !== undefined && shop.tickets > old.tickets ? [{ name: shop.name, tickets: shop.tickets - old.tickets, grams: shop.grams - old.grams, cents: shop.cents - old.cents }] : [];
   });
-  if (more.length === 0) return null;
+  // A scale's total that had not been typed when he looked.
+  const totals = now.shops.filter((shop) => shop.typed && before.shops.some((s) => s.name === shop.name && !s.typed));
+  if (more.length === 0 && totals.length === 0) return null;
   const add = (pick: (s: SeenShop) => number) => more.reduce((acc, s) => acc + pick(s), 0);
   const tickets = add((s) => s.tickets);
   const seenDay = madridToday(new Date(before.at));
   const since = `${seenDay === madridToday(new Date(now.at)) ? "" : `el ${formatLongDayEs(seenDay)} a `}las ${formatTimeMadrid(before.at)}`;
-  return `Ha cambiado desde ${since}: ${tickets === 1 ? "ha llegado" : "han llegado"} ${formatCount(tickets, { one: "venta", other: "ventas" })} de ${shopsObject(more.map((s) => s.name))} (${kg(add((s) => s.grams))} kg, ${eur(add((s) => s.cents))} €).`;
+  const sales =
+    more.length === 0
+      ? []
+      : [`${tickets === 1 ? "ha llegado" : "han llegado"} ${formatCount(tickets, { one: "venta", other: "ventas" })} de ${shopsObject(more.map((s) => s.name))} (${kg(add((s) => s.grams))} kg, ${eur(add((s) => s.cents))} €)`];
+  const typed = totals.map((s) => `ha llegado el total de ${shopsObject([s.name])}, ${eur(s.cents)} €`);
+  return `Ha cambiado desde ${since}: ${[...sales, ...typed].join("; ")}.`;
 }

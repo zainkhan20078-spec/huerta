@@ -29,21 +29,21 @@ const stockOf = { [`1:${BAD.id}`]: 2_000, [`2:${BAD.id}`]: 5_000 };
 
 describe("a bad stored crate weight", () => {
   it("leaves the till's tile without a crate count", () => {
-    const html = renderToStaticMarkup(createElement(ProductGrid, { products: [BAD], inventory: stockOf, shopId: 1, flashProductId: null, onSelect: () => {} }));
+    const html = renderToStaticMarkup(createElement(ProductGrid, { products: [BAD], inventory: stockOf, notCurrent: {}, today: "2027-02-01", shopId: 1, flashProductId: null, onSelect: () => {} }));
     expect(html).toContain('aria-label="Mora, 8,00');
     expect(html).not.toMatch(/caja|2\.000|Queda/);
   });
 
   it("shows the other shops' stock in kilos, not crates", () => {
     const shops = normalizeShops([]);
-    const html = renderToStaticMarkup(createElement(StockTable, { products: [BAD], inventory: stockOf, shopId: 1, shops, onRequestTransfer: () => {}, empty: "" }));
+    const html = renderToStaticMarkup(createElement(StockTable, { products: [BAD], inventory: stockOf, notCurrent: {}, today: "2027-02-01", shopId: 1, shops, onRequestTransfer: () => {}, empty: "" }));
     expect(html).toContain("2,000 kg");
     expect(html).toContain("5,000 kg");
     expect(html).not.toMatch(/2\.000,0|5\.000,0| cajas disponibles/);
   });
 
   it("asks for no crates of it, and says why", () => {
-    const props = { target: { product: BAD, fromShopId: 2 as const }, toShopId: 1 as const, shops: normalizeShops([]), availableGrams: 5_000, onClose: () => {}, onDone: () => {} };
+    const props = { target: { product: BAD, fromShopId: 2 as const }, toShopId: 1 as const, shops: normalizeShops([]), available: { kind: "current" as const, quantity: { amount: 5_000, unit: "g" as const } }, today: "2027-02-01", onClose: () => {}, onDone: () => {} };
     const html = renderToStaticMarkup(createElement(TransferRequestModal, props));
     expect(html).toContain("El peso por caja de Mora está mal (0,001 kg)");
     expect(html).not.toContain("Cajas a pedir");
