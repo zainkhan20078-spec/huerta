@@ -68,7 +68,7 @@ describe("catalogue", () => {
   it("writes product names in one way: only the first word and proper names have a capital", async () => {
     // Places, varieties and brands. Everything else describes: "Pimiento rojo", "Uva blanca", "Tomate pera".
     const proper = "Agria Barbastro Blanquilla Bruselas Canarias Cantalupo Conferencia Daniela Embún Empeltre Ercolina Fuentes Fuji Gala Golden Granny Largueta Marcona Medjool Padrón Perona Persimon Piel Raf Reineta Rocha Rosa Royal Sapo Smith".split(" ");
-    const wrong = (await rows<{ name: string }>(pg, "select name from public.products order by name"))
+    const wrong = (await rows<{ name: string }>(pg, "select name from public.products where sold_by = 'weight' order by name"))
       .map(({ name }) => name)
       .filter((name) => {
         const [first, ...rest] = name.split(" ");
@@ -82,7 +82,7 @@ describe("catalogue", () => {
     const bought = await rows<{ supplier: string; categories: string[] }>(
       pg,
       `select s.name as supplier, array_agg(distinct p.category_bracket::text order by p.category_bracket::text) as categories
-         from public.invoice_lines l join public.suppliers s on s.id = l.supplier_id join public.products p on p.id = l.product_id group by s.name order by s.name`,
+         from public.invoice_lines l join public.suppliers s on s.id = l.supplier_id join public.products p on p.id = l.product_id where l.sold_by = 'weight' group by s.name order by s.name`,
     );
     expect(bought).toEqual([
       { supplier: "Frutas Valdecierzo S.L.", categories: ["Fruta"] },
@@ -102,7 +102,7 @@ describe("catalogue", () => {
   });
 
   it("has a few strong sellers and a long tail, and the usual order for most products", async () => {
-    const sold = await rows<{ g: number }>(pg, "select sum(grams_sold)::int as g from public.sale_items group by product_id order by 1 desc");
+    const sold = await rows<{ g: number }>(pg, "select sum(grams_sold)::int as g from public.sale_items where grams_sold is not null group by product_id order by 1 desc");
     const total = sold.reduce((a, r) => a + r.g, 0);
     const top = sold.slice(0, 12).reduce((a, r) => a + r.g, 0);
     expect(top / total).toBeGreaterThan(0.3);
@@ -115,7 +115,7 @@ describe("catalogue", () => {
   it("gives a product a picture only when its file is there", async () => {
     const slugs = ["brocoli", "platano-de-canarias", "pimiento-de-padron", "judia-de-embun", "nispero", "no-such-product"];
     const shop = await Shop.open(new Uint8Array((await buildShop(process.cwd(), slugs)).folder), "s", () => Date.parse("2027-03-10T12:00:00Z"), 0);
-    const paths = await rows<{ name: string; image_url: string }>(shop, "select name, image_url from public.products where image_url is not null order by name");
+    const paths = await rows<{ name: string; image_url: string }>(shop, "select name, image_url from public.products where image_url is not null and sold_by = 'weight' order by name");
     await shop.close();
     expect(paths).toEqual(
       [
@@ -127,10 +127,10 @@ describe("catalogue", () => {
       ].map(([name, slug]) => ({ name, image_url: `/demo/products/${slug}.webp` })),
     );
     // The files of this checkout: each belongs to a product.
-    // Those of the packaged goods wait for their rows (packaged-goods.ts).
+    // Those of the packaged goods get their rows when the demo opens (packaged-goods.ts).
     const waiting = new Set(PACKAGED_GOODS.map((g) => packagedPicture(g.name).split("/").pop()));
     const files = existsSync("public/demo/products") ? readdirSync("public/demo/products").filter((f) => f.endsWith(".webp") && !waiting.has(f)).length : 0;
-    expect(await scalar<number>(pg, "(select count(image_url)::int from public.products)")).toBe(files);
+    expect(await scalar<number>(pg, "(select count(image_url)::int from public.products where sold_by = 'weight')")).toBe(files);
   });
 
   it("stays well inside the API's 1000-row answers", async () => {
@@ -227,16 +227,18 @@ describe("several weeks of trade", () => {
          select ${DAY("e.created_at")} as day, e.shop_id, l.product_id,
                 (e.confirmed_crates::bigint * l.total_weight_grams / l.crates_bought) as grams
            from public.unloading_events e join public.invoice_lines l on l.id = e.invoice_line_id
-          where e.posted_to_ledger_at is not null
+          where e.posted_to_ledger_at is not null and l.sold_by = 'weight'
+         union all select ${DAY("b.made_at")}, b.shop_id, r.product_id, -r.grams
+           from public.scale_report_rows r join public.scale_reports p on p.id = r.report_id join public.scale_bookings b on b.id = p.booking_id where r.grams is not null
          union all select ${DAY("s.created_at")}, s.shop_id, i.product_id, -i.grams_sold
-           from public.sale_items i join public.sales s on s.id = i.sale_id
+           from public.sale_items i join public.sales s on s.id = i.sale_id where i.grams_sold is not null
          union all select ${DAY("t.resolved_at")}, t.to_shop_id, t.product_id, t.grams_amount from public.stock_transfers t where t.status = 'approved'
          union all select ${DAY("t.resolved_at")}, t.from_shop_id, t.product_id, -t.grams_amount from public.stock_transfers t where t.status = 'approved'
          union all select ${DAY("w.created_at")}, w.shop_id, w.product_id, w.grams_delta from public.inventory_ledger w where w.movement_type = 'spoilage'
        ),
        expected as (select day, shop_id, product_id, sum(grams) as grams from moves group by 1, 2, 3),
        -- Counted: what the shops had the evening before the history begins.
-       ledger as (select ${DAY("created_at")} as day, shop_id, product_id, sum(grams_delta) as grams from public.inventory_ledger where movement_type <> 'count' group by 1, 2, 3)
+       ledger as (select ${DAY("created_at")} as day, shop_id, product_id, sum(grams_delta) as grams from public.inventory_ledger where movement_type <> 'count' and grams_delta is not null group by 1, 2, 3)
        select * from expected e full join ledger l using (day, shop_id, product_id) where e.grams is distinct from l.grams limit 5`,
     );
     expect(wrong).toEqual([]);
@@ -262,7 +264,7 @@ describe("several weeks of trade", () => {
                 coalesce(sum(l.grams_delta) filter (where l.grams_delta > 0), 0) as came_in,
                 coalesce(-sum(l.grams_delta) filter (where l.movement_type = 'spoilage'), 0) as waste,
                 bool_or(l.movement_type = 'sale') as sold
-           from public.inventory_ledger l group by 1, 2, 3
+           from public.inventory_ledger l where l.grams_delta is not null group by 1, 2, 3
        ),
        closing as (
          select *, sum(change) over (partition by shop_id, product_id order by day) as closing from per
@@ -346,8 +348,11 @@ describe("what release 1 shows", () => {
   it("dates its prices before the history it shows, not at the hour of the build", async () => {
     expect(await scalar(pg, "(select count(*)::int from public.product_prices)")).toBeGreaterThan(0);
     expect(await scalar(pg, "(select count(*)::int from public.product_prices where valid_from >= timestamptz '2027-02-01' and source <> 'publish')")).toBe(0);
-    // But for the four on Tienda 3's list, each with the price it had and the one published this morning.
-    expect(await scalar(pg, "(select count(*)::int from public.product_prices where valid_from >= timestamptz '2027-02-01')")).toBe(8);
+    // But for the four on Tienda 3's list, each with the price it had and the one published this morning, and the two of
+    // the potato on each day whose paper was typed in (scale-products-day.ts).
+    const since = "valid_from >= timestamptz '2027-02-01' and product_id <> (select id from public.products where name = 'Patata')";
+    // And the cola's, of this morning.
+    expect(await scalar(pg, `(select count(*)::int from public.product_prices where ${since})`)).toBe(9);
   });
 
   it("has a kiwi 18 % dearer in the waiting delivery, one crate of it left from nine days ago, and nuts at 10 %", async () => {
@@ -364,7 +369,7 @@ describe("what release 1 shows", () => {
     // 2,56 after 2,17: 18 % more. The price on the shelf is the one before.
     expect(Math.round((2.56 / 2.17 - 1) * 100)).toBe(18);
     expect(await scalar(pg, "(select current_retail_price_per_kg::float8 from public.products where name = 'Kiwi')")).toBe(3.65);
-    expect((await rows<{ name: string }>(pg, "select name from public.products where iva_percent <> 4 order by name")).map((p) => p.name)).toEqual(["Almendra Largueta tostada", "Avellana tostada", "Pistacho tostado"]);
+    expect((await rows<{ name: string }>(pg, "select name from public.products where iva_percent <> 4 and sold_by = 'weight' order by name")).map((p) => p.name)).toEqual(["Almendra Largueta tostada", "Avellana tostada", "Pistacho tostado"]);
     expect(await scalar(pg, "(select count(*)::int from public.invoice_lines l join public.products p on p.id = l.product_id where l.iva_percent <> p.iva_percent)")).toBe(0);
   });
 });

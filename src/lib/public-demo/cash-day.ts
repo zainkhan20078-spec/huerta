@@ -36,6 +36,8 @@ export interface CashDayFacts {
   filled?: boolean;
   /** "Bizum: según los tickets": no figure is stored, the sum adds the tickets up. */
   byTickets?: boolean;
+  /** Somebody first counted this much too little, in cents, saw "Faltan" and counted again: at `at` the drawer fits. */
+  slip?: { cents: number; at: string };
   /** ISO times of the payment (12:10) and of the count (21:00). */
   noon: string;
   evening: string;
@@ -44,22 +46,25 @@ export interface CashDayFacts {
 /** Whole days since 1 January 2026: whose turn it is to be short. */
 const dayNo = (day: string) => Math.round((Date.parse(day) - Date.parse("2026-01-01")) / 86_400_000);
 
+export const shortByTurn = (shop: number, day: string): boolean => dayNo(day) % 3 === shop - 1;
+
 /** Two days of the month, the same all month. */
-function missed(shop: number, day: string): boolean {
+export function missed(shop: number, day: string): boolean {
   if (shop !== 2) return false;
   const dice = diceFor(`${day.slice(0, 7)} uncounted ${shop}`);
   const first = 2 + dice(12);
   return [first, first + 9].includes(Number(day.slice(8, 10)));
 }
 
-export function cashDay({ shop, day, takings, card, bizum, typed, filled = false, byTickets = false, noon, evening }: CashDayFacts): CashDayRows {
+export function cashDay({ shop, day, takings, card, bizum, typed, filled = false, byTickets = false, slip, noon, evening }: CashDayFacts): CashDayRows {
   const paid = [dayId(`${day} supplier ${shop}`), shop, day, "out", "supplier", SUPPLIER / 100, noon];
   if (missed(shop, day)) return { cash_movements: [paid], cash_counts: [] };
   const dice = diceFor(`${day} drawer ${shop}`);
-  const off = dayNo(day) % 3 === shop - 1 ? -(300 + 5 * dice(181)) : 5 * dice(61);
+  const off = slip ? 0 : shortByTurn(shop, day) ? -(300 + 5 * dice(181)) : 5 * dice(61);
   const counted = Math.max(0, FLOAT + takings - card - bizum - SUPPLIER + off);
+  const version = (name: string, cash: number, made: string, received: string) => [dayId(`${day} ${name} ${shop}`), shop, day, evening, made, received, filled ? null : FLOAT / 100, card / 100, byTickets ? null : bizum / 100, typed ? takings / 100 : null, cash / 100, FLOAT / 100, filled, byTickets];
   return {
     cash_movements: [paid],
-    cash_counts: [[dayId(`${day} count ${shop}`), shop, day, evening, noon, evening, filled ? null : FLOAT / 100, card / 100, byTickets ? null : bizum / 100, typed ? takings / 100 : null, counted / 100, FLOAT / 100, filled, byTickets]],
+    cash_counts: slip ? [version("count", counted - slip.cents, noon, evening), version("count again", counted, slip.at, slip.at)] : [version("count", counted, noon, evening)],
   };
 }

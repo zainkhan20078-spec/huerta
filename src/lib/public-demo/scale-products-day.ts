@@ -6,10 +6,8 @@ import { dayId } from "./scale-day";
  * paper typed: there, these rows stand instead of scaleDay()'s, and the takings are what the lines add up to. One
  * product is charged `wasCents` a kilo where the facts say so: the price of before, which Cierre then names.
  *
- * To join it: in trade.ts, on such a day, give it what the day's tickets would have charged, one line per product
- * (`listCents` = what that comes to at the published price), and `opensAt` = 06:00 of the day. Load the rows with
- * triggers off and before stock_levels is filled. For "Tomate Daniela", "Naranja" and "Aguacate" use the codes of
- * price-list-day.ts (12, 15, 31), for the others their place in the alphabet from 101.
+ * trade.ts gives it what the day's tickets would have charged, one line a product, and the packaged goods of the day; the
+ * engine loads the rows with triggers off, and the codes apart (scaleCodes, once for every day).
  *
  * For the guide: "A shop that sells on its own scale has a total in money and no sales per product, unless the
  * manager adds them. In Cierre, on that shop's evening, «Añadir productos» takes the lines of the scale's print-out

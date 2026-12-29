@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { approveTransfer } from "@/app/admin/actions";
 import { changeFeatureSwitches } from "@/app/admin/ajustes/actions";
 import { changePrice, closeLeftovers, confirmUnloading, createManualItem, publishDrafts } from "@/app/admin/unloading/actions";
@@ -147,6 +147,10 @@ describe("a visitor", () => {
   });
 
   it("sells, asks for crates and approves them, publishes prices and sets the shop up, and nobody else sees it", async () => {
+    // The clock stands still: a server that has just started holds the same invented customers, not one more.
+    vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
+    startNewServer();
     await asManager();
     const before = await stock();
     // What Tienda 1 has most of: it can give a crate away, whatever time it is.
@@ -257,6 +261,7 @@ describe("what a visitor scans", () => {
     const { data } = await createDemoClient().from("products").select("name, default_crate_weight_grams, category_bracket");
     const crates = new Map(data!.map((p) => [p.name, p]));
     const sells: Record<string, string[]> = { "Frutas Valdecierzo S.L.": ["Fruta"], "Hortalizas Riomolinar S.A.": ["Hortaliza", "Verdura"], "Secos y Legumbres Peñazafrán S.L.": ["Frutos Secos", "Otros"] };
+    // Packaged goods are not on this invoice: they have no crates to weigh.
     const seen = new Set<string>();
     for (let size = 0; size < 6; size++) {
       const [invoice] = await scan(file(size));

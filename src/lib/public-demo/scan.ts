@@ -49,7 +49,8 @@ export async function publicDemoStructuredOutput(request: DemoAiRequest): Promis
 
   const db = getServiceClient();
   const [productRows, supplierRow] = await Promise.all([
-    db.from("products").select("name, category_bracket, current_retail_price_per_kg, default_crate_weight_grams, iva_percent").eq("is_active", true),
+    // By weight: the canned paper has crates and kilos, and no packaged goods.
+    db.from("products").select("name, category_bracket, current_retail_price_per_kg, default_crate_weight_grams, iva_percent").eq("is_active", true).eq("sold_by", "weight"),
     db.from("suppliers").select("id, name, tax_id").eq("name", supplierName).single(),
   ]);
   const products = new Map(
