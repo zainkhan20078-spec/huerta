@@ -28,13 +28,13 @@ export const SHOP_TABLET_KEY = "huerta.shop-tablet";
 export const SHOP_TABLET_MS = 30 * 24 * HOUR_MS;
 
 /**
- * Until when a copy opens. The owner's list on a tablet that staff use lives no longer than his session: switching the
- * network off shows nobody more than they would see with it.
+ * Until when a copy opens. What was drawn for the owner lives no longer than his session, his tills too: switching the
+ * network off shows nobody more than they would see with it. The one exception is his list on a device that is no shop's
+ * tablet: he looks at it in the afternoon and needs it at the market the next morning, when his session is over.
  */
 export function endOf(mark: PageMark, shopTablet: boolean): number {
-  if (mark.kind === "till") return mark.at + TILL_COPY_MS;
-  const end = mark.at + PURCHASE_COPY_MS;
-  return shopTablet ? Math.min(end, mark.sessionEnds) : end;
+  const end = mark.at + (mark.kind === "till" ? TILL_COPY_MS : PURCHASE_COPY_MS);
+  return mark.who === "owner" && (mark.kind === "till" || shopTablet) ? Math.min(end, mark.sessionEnds) : end;
 }
 
 /** The value of the attribute. */

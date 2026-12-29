@@ -380,7 +380,7 @@ const on = useFeature("loyalty_points");
   themselves, page and files, in Cache Storage; the worker at `/sw.js` (a route: it answers for the switch) hands it out
   only when the network does not deliver the page within 8 s. The server marks what may be kept (`CopyMark`). Nothing of
   `/api/*`, no POST and no redirect is ever stored. Only in production builds. `copyOf(drawn)` tells code that compares a
-  page's time with now that the page is an old one. Runbook: docs/OPERATIONS.md §3.
+  page's time with now that the page is an old one; `delivered-kept.ts` holds what the outbox delivered after it. Runbook: docs/OPERATIONS.md §3.
 - The offline sale queue (`src/lib/offline/`, IndexedDB) and the live catalog
   (`src/lib/pos/live-catalog-store.ts`) add their own classification on top of `ApiResult`: no answer
   means retry, 401 means sign in again, other 4xx park the sale in the failed list.

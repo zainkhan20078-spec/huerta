@@ -41,8 +41,10 @@ export type ProductTileProps =
       marker?: ReactNode;
       /** The shop has none left: the whole face turns grey (the till still sells it). */
       soldOut?: boolean;
-      /** The caller prints the name by the tile: a picture that fails must not repeat it. */
+      /** The caller prints the name by the tile: the face must not repeat it. */
       nameElsewhere?: boolean;
+      /** The picture did not come: the caller may leave the name to the face, as on a tile without a photo. */
+      onPhotoMissing?: () => void;
     })
   | (TileBase & { size: "thumb" });
 
@@ -70,7 +72,10 @@ export function ProductTile(props: ProductTileProps) {
           fill
           sizes={IMAGE_SIZES[props.size]}
           unoptimized={!isOptimizableProductImage(photo)}
-          onError={() => setFailedSrc(photo)}
+          onError={() => {
+            setFailedSrc(photo);
+            card?.onPhotoMissing?.();
+          }}
           className={cn("object-cover", soldOut && "opacity-60 grayscale")}
         />
       )}
@@ -113,7 +118,7 @@ function CardFace({
       {hasPhoto && !NAME_BELOW_PHOTO && <p className="absolute inset-x-0 top-0 truncate bg-scrim px-2.5 py-1 text-base font-semibold text-white">{name}</p>}
       {/* One left edge: without a photo the name sits just above the price card. */}
       <div className="absolute inset-x-2 bottom-2 flex flex-col items-start gap-1">
-        {!hasPhoto && !nameElsewhere && <p className={cn("cartel line-clamp-2 max-w-full hyphens-auto wrap-break-word", nameSize(name), soldOut && "text-ink-muted")}>{name}</p>}
+        {!hasPhoto && !nameElsewhere && <p className={cn("cartel line-clamp-2 max-w-full hyphens-auto wrap-break-word", nameSize(name), soldOut && "text-ink-muted")} data-face-name>{name}</p>}
         {" "}
         {tagged && <PriceCard pricePerKg={pricePerKg} promo={promo} soldOut={soldOut} />}
       </div>

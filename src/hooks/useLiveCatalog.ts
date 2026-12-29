@@ -26,7 +26,7 @@ function browserClientOrNull() {
 /** Of a page opened without a network: when its data was read, on this device's clock. */
 function copyMadeAt({ server_time }: TillPoll): number | undefined {
   const copy = copyOf(server_time);
-  return copy === null ? undefined : copy.at - copy.skew;
+  return copy?.asked;
 }
 
 export interface LiveCatalog extends LiveCatalogSnapshot {

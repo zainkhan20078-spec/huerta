@@ -263,7 +263,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
     <FeaturesProvider overrides={features} shopId={shopId}>
       <TillProvider shopId={shopId} shopName={displayShopName(shops, shopId)} products={products} scale={scale} catalog={catalog} sales={queue} serverTime={initial.server_time} ownerSession={ownerSession}>
         {screen}
-        <TillCopy shopId={shopId} on={isOn(features, "offline_pages")} staff={role === "staff"} sells={tillOn} products={catalog.products} copy={copy} />
+        <TillCopy shopId={shopId} on={isOn(features, "offline_pages")} staff={role === "staff"} sells={tillOn} catalog={catalog} copy={copy} />
       </TillProvider>
     </FeaturesProvider>
   );
@@ -282,7 +282,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
     return inTill(
       <div data-till className={cn("flex min-h-dvh flex-col bg-canvas text-ink tall:h-dvh tall:overflow-hidden", TICKET_SIZE)}>
         {!demo && <ClockNotice />}
-        <CopyLine copy={copy} lead={signedOut ? "Sesión caducada" : undefined} />
+        <CopyLine dated copy={copy} lead={signedOut ? "Sesión caducada" : undefined} />
         <ClosingShell
           key={closingStart.no}
           say={showToast}
@@ -331,7 +331,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
       {closeOn && <UnfinishedLine tillOn={tillOn} onFinish={(day) => openClosing({ day, part: null })} />}
       {/* A visitor's clock is his own affair. */}
       {!demo && <ClockNotice />}
-      <CopyLine copy={copy} lead={signedOut ? "Sesión caducada" : undefined} />
+      <CopyLine dated copy={copy} lead={signedOut ? "Sesión caducada" : undefined} />
       {/* Nothing is weighed on "Otras tiendas": only the real shop's warning stays there. */}
       <ScaleSimulatorPanel controller={scale} demo={demo} controls={shownTab === "venta"} />
       {/* On the product screen the merma banner says it (SaleView). */}

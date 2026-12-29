@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { copyOf, onOutdated, renewCopy, startWorker, stopOffline } from "@/lib/offline-pages/copy";
+import { copyOf, onOutdated, renewCopy, setKeeping, startWorker, stopOffline } from "@/lib/offline-pages/copy";
 import { WORKER_ALLOWED, type CopyMeta } from "@/lib/offline-pages/worker";
 
 /** After the page has settled, and after a change: one more may follow. */
@@ -13,12 +13,14 @@ const RETRY_MS = 30_000;
 /**
  * Keeps the device's copy of `address` as new as the page: at opening, every 5 minutes, when the network returns, and
  * when `changed` changes (prices) or something was saved (copyOutdated). `on` false: removes every copy and the worker.
+ * Returns whether copies are kept.
  */
-export function useKeepCopy(address: string, on: boolean, changed = ""): void {
+export function useKeepCopy(address: string, on: boolean, changed = ""): boolean {
   // Files keep their names in development, and an old one would be handed out for a new one.
   const keeps = on && WORKER_ALLOWED && process.env.NODE_ENV === "production";
 
   useEffect(() => {
+    setKeeping(keeps);
     if (!keeps) void stopOffline();
     else void startWorker();
   }, [keeps]);
@@ -46,6 +48,8 @@ export function useKeepCopy(address: string, on: boolean, changed = ""): void {
       window.removeEventListener("online", soon);
     };
   }, [keeps, address, changed]);
+
+  return keeps;
 }
 
 const never = () => () => undefined;

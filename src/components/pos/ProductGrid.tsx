@@ -1,7 +1,7 @@
 "use client";
 
 import { Check } from "lucide-react";
-import { memo } from "react";
+import { memo, useState } from "react";
 import { NAME_BELOW_PHOTO, ProductTile } from "@/components/product/ProductTile";
 import { cn } from "@/lib/cn";
 import { crateGramsOrNull } from "@/lib/crates";
@@ -71,7 +71,9 @@ const ProductCard = memo(function ProductCard({
   onSelect: (product: Product) => void;
 }) {
   const price = product.current_retail_price_per_kg;
-  const photo = NAME_BELOW_PHOTO && isSafeImageSrc(product.image_url);
+  // Without its picture (no network) the tile is drawn as one that never had any: the name large on its face.
+  const [missing, setMissing] = useState<string | null>(null);
+  const photo = NAME_BELOW_PHOTO && isSafeImageSrc(product.image_url) && product.image_url !== missing;
   // Read out in the order drawn (WCAG 2.5.3): a photo card starts at its price card, a card
   // without a photo at the name above it. Then the stock, and the crates where no line shows them.
   const drawn = photo
@@ -98,6 +100,7 @@ const ProductCard = memo(function ProductCard({
         marker={flashing ? ADDED_MARKER : undefined}
         soldOut={out}
         nameElsewhere={photo}
+        onPhotoMissing={() => setMissing(product.image_url)}
         // Narrow phones and low windows: a little less picture, so the rows still fit.
         className="max-[24rem]:aspect-[3/2] low:aspect-[3/2]"
       />{" "}

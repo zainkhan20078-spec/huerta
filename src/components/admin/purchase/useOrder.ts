@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { PurchaseOrder } from "@/lib/buying";
 import { requestJson } from "@/lib/client/request";
 import { log } from "@/lib/log";
-import { copyOf, copyOutdated } from "@/lib/offline-pages/copy";
+import { copyOf, copyOutdated, keepsCopies } from "@/lib/offline-pages/copy";
 import { keepOrder, keptOrder } from "@/lib/offline-pages/order-kept";
 import { applyOrder, keepLines, removeLines, type OrderData, type OrderLine, type Switches } from "@/lib/purchase/order";
 import { ORDER_URL, OrderClockSchema, OrderResponseSchema, serverOffset, type DroppedPart } from "@/lib/purchase/order-api";
@@ -167,7 +167,7 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
             }
             if (result.data.dropped) setDropped(result.data.dropped);
             if (queuedDay === day) setAnswered(result.data);
-            keepOrder(queuedDay, result.data);
+            if (keepsCopies()) keepOrder(queuedDay, result.data);
             copyOutdated();
             if (late.current && queuedDay === day && request.lines) {
               const stands = new Map(result.data.lines.map((l) => [l.product_id, l.crates]));

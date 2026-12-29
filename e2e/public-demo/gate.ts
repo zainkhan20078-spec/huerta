@@ -23,6 +23,8 @@ export const WORDS = { old: "Ajustes de la balanza", new: "Balanza, segunda vers
 export class Gate {
   mode: "open" | "shut" | "silent" = "open";
   release: 1 | 2 = 1;
+  /** The server behind it. */
+  port = Number(process.env.GATE_UPSTREAM ?? DEMO_SERVERS[0].port);
   /** Pages that get no answer though the network is there. */
   block: RegExp | null = null;
   /** "POST /api/pos/sales 200", in order. */
@@ -60,7 +62,7 @@ export class Gate {
     if (this.block?.test(path)) return void req.socket.destroy();
     if (this.release === 2 && path.includes(OLD)) return void res.writeHead(404).end();
     const upstream = request(
-      { host: "localhost", port: DEMO_SERVERS[0].port, path: path.replace(NEW, OLD), method: req.method, headers: { ...req.headers, "accept-encoding": "identity" } },
+      { host: "localhost", port: this.port, path: path.replace(NEW, OLD), method: req.method, headers: { ...req.headers, "accept-encoding": "identity" } },
       (answer) => {
         this.log.push(`${req.method} ${path.split("?")[0]} ${answer.statusCode}`);
         const headers = { ...answer.headers };

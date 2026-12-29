@@ -1,0 +1,234 @@
+import path from "node:path";
+import type { Page } from "@playwright/test";
+import { DEAF_MS, openClosing, typeAmount } from "../support/closing";
+import { expect, test } from "../support/fixtures";
+import { enterPin } from "../support/login";
+import { showAllProducts, ticket, weighAndTap } from "../support/till";
+import { Gate, GATE_URL } from "./gate";
+
+/** What an attacker found in "Abrir sin red" (specs/OFFLINE.md): each of these was wrong once. */
+
+test.use({ baseURL: GATE_URL });
+test.setTimeout(150_000);
+
+let gate: Gate;
+test.beforeEach(async () => {
+  gate = new Gate();
+  await gate.open();
+});
+test.afterEach(() => gate.close());
+
+const shots = process.env.OFFLINE_SHOTS;
+const shoot = async (page: Page, name: string) => {
+  if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) });
+};
+const line = (page: Page) => page.getByText(/^Sin red\. Datos /);
+/** The pages that open without a network, however they are stored. */
+const kept = (page: Page) =>
+  page.evaluate(async () => {
+    const found: string[] = [];
+    for (const name of await caches.keys()) for (const request of await (await caches.open(name)).keys()) if (/^\/(pos|admin)\//.test(new URL(request.url).pathname)) found.push(new URL(request.url).pathname);
+    return found.sort();
+  });
+const waitKept = (page: Page, address: string) => expect.poll(() => kept(page), { timeout: 40_000 }).toContain(address);
+const events = () => gate.count("POST /api/pos/events 200");
+
+async function openTill(page: Page, shop = 1): Promise<void> {
+  await page.goto(`/login?next=/pos/${shop}`);
+  await page.getByRole("button", { name: "Entrar con el PIN 5678" }).click();
+  await expect(page.locator("[data-till]")).toBeVisible();
+  await waitKept(page, `/pos/${shop}`);
+}
+async function openOwner(page: Page, screen: string): Promise<void> {
+  await page.goto(`/login?next=${screen}`);
+  await enterPin(page, "1234");
+  await expect(page).toHaveURL(new RegExp(`${screen}$`));
+}
+/** The page cannot be stored again, but everything else goes on: what was delivered is newer than the copy. */
+const freeze = () => {
+  gate.block = /^\/pos\/\d$/;
+};
+
+test("money noted after the copy was made is still there without a network, and counts once", async ({ page }) => {
+  await openTill(page);
+  freeze();
+  const money = page.getByRole("dialog", { name: "Dinero" });
+  const door = async () => {
+    await page.getByRole("button", { name: "Dinero", exact: true }).click();
+    await expect(money).toBeVisible();
+  };
+  await door();
+  await typeAmount(page, "60");
+  await money.getByRole("button", { name: /^Apuntar 60,00/ }).click();
+  await expect.poll(events, { timeout: 30_000 }).toBe(1);
+  await page.waitForTimeout(9_000); // a poll has it, and the tablet has forgotten it
+
+  gate.set("shut");
+  await page.reload();
+  await expect(line(page)).toBeVisible();
+  await door();
+  await expect(money.getByText("−60,00 €")).toHaveCount(1);
+  await expect(money.getByText("Hoy no se ha sacado ni metido dinero.")).toBeHidden();
+  await shoot(page, "money-kept");
+  await page.keyboard.press("Escape");
+
+  gate.block = null;
+  gate.set("open");
+  await expect(line(page)).toBeHidden({ timeout: 40_000 });
+  await door();
+  await expect(money.getByText("−60,00 €")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  // From a copy that has it already: still once.
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("huerta.copy-events") ?? '{"list":[]}').list.length), { timeout: 40_000 }).toBe(0);
+  gate.set("shut");
+  await page.reload();
+  await expect(line(page)).toBeVisible();
+  await door();
+  await expect(money.getByText("−60,00 €")).toHaveCount(1);
+  expect(events()).toBe(1);
+});
+
+test("an evening closed after the copy was made stays closed", async ({ page }) => {
+  await openTill(page);
+  freeze();
+  await openClosing(page);
+  await page.getByRole("button", { name: "Terminar", exact: true }).click();
+  await page.waitForTimeout(DEAF_MS);
+  await page.getByRole("button", { name: "Terminar así" }).click();
+  await expect(page.getByRole("heading", { name: "Tienda cerrada" })).toBeVisible();
+  await expect.poll(events, { timeout: 30_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(9_000);
+  gate.set("shut");
+  await page.reload();
+  await expect(line(page)).toBeVisible();
+  await openClosing(page);
+  await expect(page.getByRole("heading", { name: "Tienda cerrada" })).toBeVisible();
+  await shoot(page, "closed-stays-closed");
+});
+
+/** Makes what is stored `ms` older, for the page and for the worker: moves the difference between the two clocks. */
+const age = (page: Page, ms: number) =>
+  page.evaluate(async (ms) => {
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) {
+        const answer = await cache.match(request);
+        const raw = answer?.headers.get("x-huerta-copy");
+        if (!answer || !raw) continue;
+        const meta = JSON.parse(decodeURIComponent(raw)) as { skew: number };
+        const headers = { "content-type": "text/html; charset=utf-8", "x-huerta-copy": encodeURIComponent(JSON.stringify({ ...meta, skew: meta.skew + ms })) };
+        const html = (await answer.text()).replace(`"skew":${meta.skew},`, `"skew":${meta.skew + ms},`);
+        await cache.put(new Request(request.url, { headers }), new Response(html, { headers }));
+      }
+    }
+  }, ms);
+
+test("on a shop's tablet the owner's list and his tills end with his session", async ({ page, context }) => {
+  await openTill(page);
+  await openOwner(page, "/admin/compra");
+  await waitKept(page, "/admin/compra");
+  await page.goto("/pos/2");
+  await waitKept(page, "/pos/2");
+  await context.clearCookies();
+  gate.set("shut");
+  await age(page, 13 * 3_600_000);
+  for (const address of ["/pos/2", "/admin/compra"]) {
+    await page.goto(address);
+    await expect(page.getByRole("heading", { name: "Sin red", exact: true })).toBeVisible();
+    await expect(line(page)).toBeHidden();
+  }
+});
+
+test("what has ended is deleted when any page is opened: a clock set back does not bring it back", async ({ page, context }) => {
+  await openTill(page);
+  await openOwner(page, "/admin/compra");
+  await waitKept(page, "/admin/compra");
+  await context.clearCookies();
+  await age(page, 25 * 3_600_000);
+  await page.goto("/"); // with a network
+  await expect.poll(() => kept(page)).toEqual([]);
+  await age(page, -24 * 3_600_000);
+  gate.set("shut");
+  await page.goto("/admin/compra");
+  await expect(page.getByText("Esta página necesita red.")).toBeVisible();
+});
+
+test("a full device: the sale goes before the copies", async ({ page, context }) => {
+  await openTill(page);
+  await showAllProducts(page);
+  gate.release = 2; // every file is new
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Storage.overrideQuotaForOrigin", { origin: GATE_URL, quotaSize: 2_300_000 });
+  await page.evaluate(() => void window.dispatchEvent(new Event("online")));
+  await page.waitForTimeout(6_000);
+  await weighAndTap(page, "Naranja", 500);
+  await ticket(page).getByRole("button", { name: "Cobrar" }).click();
+  await expect(ticket(page).getByText(/^Cobrado /)).toBeVisible();
+  await expect.poll(() => gate.count("POST /api/pos/sales 200")).toBe(1);
+});
+
+test("no room at all: a sale deletes the copies and is stored", async ({ page, context }) => {
+  await openTill(page);
+  await showAllProducts(page);
+  await page.waitForTimeout(6_000);
+  const usage = await page.evaluate(async () => (await navigator.storage.estimate()).usage ?? 0);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Storage.overrideQuotaForOrigin", { origin: GATE_URL, quotaSize: usage });
+  gate.set("shut"); // nothing leaves: it has to be on the tablet
+  await weighAndTap(page, "Naranja", 500);
+  await ticket(page).getByRole("button", { name: "Cobrar" }).click();
+  await expect(ticket(page).getByText(/^Cobrado /)).toBeVisible();
+  expect(await kept(page)).toEqual([]);
+  gate.set("open");
+  await expect.poll(() => gate.count("POST /api/pos/sales 200"), { timeout: 40_000 }).toBe(1);
+});
+
+test("switched off, nothing of the order is written for a copy", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openOwner(page, "/admin/ajustes");
+  const card = page.getByRole("article", { name: "Abrir sin red" });
+  await card.getByRole("switch").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Apagar" }).click();
+  await expect(card.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+  await page.goto("/admin/compra");
+  const label = (await page.getByRole("checkbox").first().getAttribute("aria-label"))!.replace(": comprado", "");
+  await page.getByRole("button", { name: `Ver ${label}`, exact: true }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole("dialog").getByRole("button", { name: "Sumar 1", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Listo" }).click();
+  await expect.poll(() => gate.count("POST /api/admin/purchase-order 200")).toBe(1);
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("huerta.copy-")))).toEqual([]);
+});
+
+for (const [width, height] of [[1280, 800], [390, 844]] as const) {
+  test(`without a network the tiles have their pictures, or the name in their place (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await openTill(page);
+    const pictures = () => page.locator("[data-till] button img").evaluateAll((all) => all.filter((img) => (img as HTMLImageElement).naturalWidth > 0).length);
+    await expect.poll(pictures).toBeGreaterThan(3);
+    const shown = await pictures();
+    await page.waitForTimeout(6_000);
+    gate.set("shut");
+    await page.reload();
+    await expect(line(page)).toBeVisible();
+    await expect.poll(pictures).toBeGreaterThanOrEqual(shown);
+    await shoot(page, `till-offline-${width}`);
+
+    // A tab nobody has looked at: no tile is empty. It has its picture, or its name on its face.
+    await showAllProducts(page);
+    const tiles = page.locator("[data-till] button[data-initial]");
+    const without = tiles.filter({ has: page.locator("[data-face-name]") });
+    await expect.poll(() => without.count()).toBeGreaterThan(3);
+    await without.first().scrollIntoViewIfNeeded();
+    const inSight = () =>
+      tiles.evaluateAll((all) =>
+        all
+          .filter((tile) => tile.getBoundingClientRect().top < innerHeight && tile.getBoundingClientRect().bottom > 0)
+          .filter((tile) => (tile.querySelector("img")?.naturalWidth ?? 0) === 0 && tile.querySelector("[data-face-name]") === null)
+          .map((tile) => tile.getAttribute("aria-label")),
+      );
+    await expect.poll(inSight).toEqual([]);
+    await shoot(page, `till-no-picture-${width}`);
+  });
+}

@@ -1,6 +1,5 @@
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { shiftClock } from "../support/clock";
 import { expect, test } from "../support/fixtures";
 import { enterPin } from "../support/login";
 import { productButton, queuedSaleCount, serverStock, showAllProducts, ticket, weighAndTap } from "../support/till";
@@ -25,14 +24,14 @@ const shoot = async (page: Page, name: string) => {
 /** The addresses this browser keeps a whole page of. */
 const kept = (page: Page) =>
   page.evaluate(async () => {
-    const names = (await caches.keys()).filter((name) => name.startsWith("huerta-copy|"));
-    const whole = await Promise.all(names.map(async (name) => ((await (await caches.open(name)).match(name.split("|")[1])) ? name.split("|")[1] : null)));
-    return whole.filter((address) => address !== null).sort();
+    if (!(await caches.keys()).includes("huerta-copy")) return [];
+    const all = await (await caches.open("huerta-copy")).keys();
+    return all.map((request) => new URL(request.url)).filter((url) => !url.pathname.startsWith("/_next/")).map((url) => url.pathname + url.search).sort();
   });
 const workers = (page: Page) => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length);
 const waitKept = (page: Page, address: string) => expect.poll(() => kept(page), { timeout: 30_000 }).toContain(address);
-/** The copy's name changes whenever it is made again. */
-const copyName = (page: Page, address: string) => page.evaluate(async (a) => (await caches.keys()).find((name) => name.startsWith(`huerta-copy|${a}|`)) ?? null, address);
+/** What is known of a copy changes whenever it is made again. */
+const copyName = (page: Page, address: string) => page.evaluate(async (a) => (await (await caches.open("huerta-copy")).keys()).find((request) => new URL(request.url).pathname === a)?.headers.get("x-huerta-copy") ?? null, address);
 
 async function openTill(page: Page, shop = 1): Promise<void> {
   await page.goto(`/login?next=/pos/${shop}`);
@@ -54,7 +53,8 @@ async function openCompra(page: Page): Promise<void> {
   await waitKept(page, "/admin/compra");
 }
 
-const line = (page: Page) => page.getByText(/^Sin red\. Datos de (hoy|ayer) a las \d\d:\d\d\.$/);
+/** The till says the date, "Compra" how long ago. */
+const line = (page: Page) => page.getByText(/^Sin red\. Datos (de (hoy|ayer)|del \S+ \d+ de \S+) a las \d\d:\d\d\.$/);
 const nothingHere = (page: Page) => page.getByText("Esta página necesita red.");
 
 test("a till that restarts without a network opens, sells, and the sale arrives once", async ({ page }) => {
@@ -94,14 +94,22 @@ test("a till that restarts without a network opens, sells, and the sale arrives 
 test("prices of another day are asked about before anything is sold", async ({ page }) => {
   await openTill(page);
   gate.set("shut");
-  await page.addInitScript(shiftClock, 24 * 3_600_000);
+  // On top of the suite's own shift at night (support/clock.js), which hears only the first.
+  await page.addInitScript((ms) => {
+    const Real = Date;
+    globalThis.Date = new Proxy(Real, {
+      construct: (target, args) => Reflect.construct(target, args.length > 0 ? args : [target.now() + ms]) as object,
+      get: (target, key) => (key === "now" ? () => target.now() + ms : (Reflect.get(target, key) as unknown)),
+    });
+  }, 24 * 3_600_000);
   await page.reload();
-  const question = page.getByRole("dialog", { name: /^Precios de ayer a las / });
+  const question = page.getByRole("dialog", { name: /^Precios del \S+ \d+ de \S+ a las / });
   await expect(question).toBeVisible();
   await shoot(page, "till-yesterday");
   await question.getByRole("button", { name: "Vender con estos precios" }).click();
   await expect(question).toBeHidden();
-  await expect(line(page)).toContainText("ayer");
+  // What the tablet takes for today, for somebody to see that it is wrong.
+  await expect(page.getByText(/^En esta tablet es \S+ \d+ de \S+, \d\d:\d\d\.$/)).toBeVisible();
 });
 
 test("a session that ended without a network: the sale waits for the PIN and arrives once", async ({ page, context }) => {
@@ -116,7 +124,7 @@ test("a session that ended without a network: the sale waits for the PIN and arr
   gate.set("open");
   const expired = page.getByRole("link", { name: /^Sesión caducada: 1 venta por enviar/ });
   await expect(expired).toBeVisible({ timeout: 40_000 });
-  await expect(page.getByText(/^Sesión caducada\. Datos de hoy/)).toBeVisible();
+  await expect(page.getByText(/^Sesión caducada\. Datos del/)).toBeVisible();
   await expired.click();
   await page.getByRole("button", { name: "Entrar con el PIN 5678" }).click();
   await expect.poll(() => gate.count("POST /api/pos/sales 200"), { timeout: 40_000 }).toBe(1);

@@ -11,16 +11,24 @@
 /** An emergency brake for a release: false makes every device delete its copies and its worker at its next load. */
 export const WORKER_ALLOWED = true;
 
-/** Every stored page is a cache of its own: "huerta-copy|/pos/1|<stamp>". */
-export const COPY_PREFIX = "huerta-copy|";
-/** Header of the stored page with its CopyMeta, URI-encoded. */
+/** What the names of our caches start with. */
+export const COPY_PREFIX = "huerta-copy";
+/** The stored pages, each under its address, and the files they need, each once. */
+export const COPIES = "huerta-copy";
+/** The products' pictures that a till has shown: the first to go when there is no room. */
+export const PICTURES = "huerta-copy-pictures";
+/** Header of a stored page's request and of its answer: its CopyMeta, URI-encoded. */
 export const META_HEADER = "x-huerta-copy";
 /** The network has this long to deliver a page of which there is a copy. */
 export const PAGE_TIMEOUT_MS = 8_000;
+/** The device's storage has this long to answer before the network is asked. */
+export const STORAGE_TIMEOUT_MS = 1_000;
+/** A picture may take this long before a stored one takes its place. */
+export const PICTURE_TIMEOUT_MS = 4_000;
 /** The clock may be this much before the copy's own time; more, and it has been reset. */
 export const CLOCK_SLACK_MS = 10 * 60_000;
 
-/** What is known of a stored page. Times are the server's, in ms. */
+/** What is known of a stored page. Times are the server's, in ms, but for `asked`. */
 export interface CopyMeta {
   address: string;
   kind: "till" | "purchase";
@@ -36,12 +44,22 @@ export interface CopyMeta {
   skew: number;
   /** From then on it does not open. */
   until: number;
+  /** When it was asked for, by the device's own clock. */
+  asked: number;
+  /** How many entries this device had delivered by then (delivered-kept.ts): those are in the page. */
+  delivered: number;
+  /** The files it needs. */
+  files: string[];
 }
 
 export interface WorkerConfig {
   prefix: string;
+  copies: string;
+  pictures: string;
   header: string;
   timeoutMs: number;
+  storageMs: number;
+  pictureMs: number;
   slackMs: number;
   /** The public demo: one line of English. */
   english: boolean;
@@ -67,27 +85,36 @@ export interface WorkerScope {
 
 /* The device's own clock is all a worker has. */
 export function pageWorker(self: WorkerScope, config: WorkerConfig): void {
-  type Found = { response: Response; meta: CopyMeta; name: string; state: "open" | "old" | "clock" };
+  type Found = { meta: CopyMeta; request: Request; state: "open" | "old" | "clock" };
 
-  const names = async () => (await self.caches.keys()).filter((name) => name.startsWith(config.prefix));
-
-  const forget = async () => {
-    await Promise.all((await names()).map((name) => self.caches.delete(name)));
+  /** `instead` when it takes too long: a slow disk must not stand between a page and the network. */
+  const within = <T, E>(work: Promise<T>, ms: number, instead: E): Promise<T | E> => {
+    let timer: ReturnType<typeof setTimeout>;
+    return Promise.race([work, new Promise<E>((resolve) => (timer = setTimeout(() => resolve(instead), ms)))]).finally(() => clearTimeout(timer));
   };
 
-  /** The complete copies, newest first: one that is still being made has no page yet. */
-  const copies = async () => {
+  const store = () => self.caches.open(config.copies);
+
+  const forget = async () => {
+    for (const name of (await self.caches.keys()).filter((n) => n.startsWith(config.prefix))) {
+      // One by one first: a cache that is deleted while somebody holds it stays on the disk until he lets go.
+      const cache = await self.caches.open(name);
+      await Promise.all((await cache.keys()).map((request) => cache.delete(request)));
+      await self.caches.delete(name);
+    }
+  };
+
+  const copies = async (): Promise<Found[]> => {
+    const cache = await store();
     const found: Found[] = [];
-    for (const name of (await names()).sort().reverse()) {
-      const address = name.split("|")[1];
-      if (found.some((f) => f.meta.address === address)) continue;
-      const response = await (await self.caches.open(name)).match(address);
-      if (!response) continue;
+    for (const request of await cache.keys()) {
+      if (new URL(request.url).pathname.startsWith("/_next/")) continue;
       try {
-        const meta = JSON.parse(decodeURIComponent(response.headers.get(config.header) ?? "")) as CopyMeta;
+        const raw = request.headers.get(config.header) ?? (await cache.match(request))?.headers.get(config.header) ?? "";
+        const meta = JSON.parse(decodeURIComponent(raw)) as CopyMeta;
         const now = Date.now() + meta.skew;
         if (typeof meta.at !== "number" || typeof meta.until !== "number") continue;
-        found.push({ response, meta, name, state: now < meta.at - config.slackMs ? "clock" : now >= meta.until ? "old" : "open" });
+        found.push({ meta, request, state: now < meta.at - config.slackMs ? "clock" : now >= meta.until ? "old" : "open" });
       } catch {
         // Not written by a version this worker knows: as if it were not there.
       }
@@ -95,10 +122,18 @@ export function pageWorker(self: WorkerScope, config: WorkerConfig): void {
     return found;
   };
 
+  /** What has ended goes the first time it is seen: a clock set back afterwards finds nothing. */
+  const removeOld = async (found: readonly Found[]) => {
+    const old = found.filter((f) => f.state === "old");
+    if (old.length === 0) return;
+    const cache = await store();
+    await Promise.all(old.map((f) => cache.delete(f.request)));
+  };
+
   const text = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
   /** What stands in for the browser's own page: why, and what can be opened. */
-  const noNetwork = (address: string, found: Found[]) => {
+  const noNetwork = (address: string, found: readonly Found[]) => {
     const asked = found.find((f) => f.meta.address === address);
     const others = found.filter((f) => f.state === "open");
     const why =
@@ -106,8 +141,8 @@ export function pageWorker(self: WorkerScope, config: WorkerConfig): void {
         ? `La hora de este aparato está mal: dice ${new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid", dateStyle: "long", timeStyle: "short" })}. Ponla bien en los ajustes y toca «Reintentar».`
         : asked?.state === "old"
           ? asked.meta.kind === "till"
-            ? `Los precios guardados son del ${asked.meta.saved}. Son demasiado viejos para vender con ellos.`
-            : `La compra guardada es del ${asked.meta.saved} y ya no se abre.`
+            ? `Los precios guardados eran del ${asked.meta.saved}. Eran demasiado viejos para vender con ellos y se han borrado.`
+            : `La compra guardada era del ${asked.meta.saved} y se ha borrado.`
           : "Esta página necesita red.";
     const keys = others.map((f) => `<li><a href="${text(f.meta.address)}"><b>${text(f.meta.label)}</b><small>Datos del ${text(f.meta.saved)}</small></a></li>`).join("");
     const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sin red · Huerta</title><style>
@@ -120,10 +155,17 @@ button{margin-top:24px;border-color:#15803d;background:#15803d;color:#fff;box-sh
     return new Response(html, { status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   };
 
-  const page = async (request: Request, address: string) => {
-    const found = await copies().catch((): Found[] => []);
-    const copy = found.find((f) => f.meta.address === address && f.state === "open");
-    if (!copy) return self.fetch(request).catch(() => noNetwork(address, found));
+  const page = async (request: Request, address: string, reading: Promise<Found[]>) => {
+    const find = (found: readonly Found[]) => found.find((f) => f.meta.address === address && f.state === "open");
+    const instead = async () => {
+      // Now there is nothing better to wait for.
+      const found = await within(reading, config.timeoutMs, [] as Found[]);
+      const copy = find(found);
+      const stored = copy && (await within((await store()).match(copy.request, { ignoreVary: true }), config.timeoutMs, undefined).catch(() => undefined));
+      return stored ?? noNetwork(address, found);
+    };
+    const known = await within(reading, config.storageMs, null);
+    if (known === null || !find(known)) return self.fetch(request).catch(instead);
     // Whole or not at all: with a weak signal a page can also stop half-way.
     const patience = new AbortController();
     const timer = setTimeout(() => patience.abort(), config.timeoutMs);
@@ -133,22 +175,30 @@ button{margin-top:24px;border-color:#15803d;background:#15803d;color:#fff;box-sh
       const body = await answer.arrayBuffer();
       return new Response(body, { status: answer.status, statusText: answer.statusText, headers: answer.headers });
     } catch {
-      return copy.response;
+      return instead();
     } finally {
       clearTimeout(timer);
     }
   };
 
+  const stored = (name: string, request: Request) => self.caches.open(name).then((cache) => cache.match(request.url, { ignoreVary: true })).catch(() => undefined);
+
+  /** Their names change with their content, so a stored one is never an old one. */
+  const file = async (request: Request) => {
+    const reading = stored(config.copies, request);
+    return (await within(reading, config.storageMs, undefined)) ?? self.fetch(request).catch(async (err: unknown) => (await reading) ?? Promise.reject(err));
+  };
+
+  /** A picture is the network's while it answers. */
+  const picture = async (request: Request) => {
+    const asked = self.fetch(request);
+    const soon = await within(asked.catch(() => null), config.pictureMs, null);
+    return soon ?? (await within(stored(config.pictures, request), config.timeoutMs, undefined)) ?? asked;
+  };
+
   self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
 
-  self.addEventListener("activate", (event) =>
-    event.waitUntil(
-      (async () => {
-        await self.clients.claim();
-        await Promise.all((await copies()).filter((f) => f.state === "old").map((f) => self.caches.delete(f.name)));
-      })(),
-    ),
-  );
+  self.addEventListener("activate", (event) => event.waitUntil(Promise.all([self.clients.claim(), copies().then(removeOld)])));
 
   self.addEventListener("fetch", (event) => {
     const { request } = event;
@@ -157,16 +207,13 @@ button{margin-top:24px;border-color:#15803d;background:#15803d;color:#fff;box-sh
     // "Salir": seen here too, in case the page's own code never ran. The request itself goes its way.
     if (request.method === "POST" && url.pathname === "/api/auth/logout") return event.waitUntil(forget());
     if (request.method !== "GET" || url.pathname.startsWith("/api/")) return;
-    if (request.mode === "navigate") return event.respondWith(page(request, url.pathname + url.search));
-    // Their names change with their content, so a stored one is never an old one.
-    if (url.pathname.startsWith("/_next/static/")) {
-      event.respondWith(
-        self.caches
-          .match(request.url, { ignoreVary: true })
-          .catch(() => undefined)
-          .then((stored) => stored ?? self.fetch(request)),
-      );
+    if (request.mode === "navigate") {
+      const reading = copies().catch((): Found[] => []);
+      event.respondWith(page(request, url.pathname + url.search, reading));
+      return event.waitUntil(reading.then(removeOld).catch(() => undefined));
     }
+    if (url.pathname.startsWith("/_next/static/")) return event.respondWith(file(request));
+    if (request.destination === "image") event.respondWith(picture(request));
   });
 }
 
@@ -186,6 +233,16 @@ export function lastWorker(self: WorkerScope, config: WorkerConfig): void {
 
 /** The text of /sw.js. */
 export function workerScript(on: boolean, english: boolean): string {
-  const config: WorkerConfig = { prefix: COPY_PREFIX, header: META_HEADER, timeoutMs: PAGE_TIMEOUT_MS, slackMs: CLOCK_SLACK_MS, english };
+  const config: WorkerConfig = {
+    prefix: COPY_PREFIX,
+    copies: COPIES,
+    pictures: PICTURES,
+    header: META_HEADER,
+    timeoutMs: PAGE_TIMEOUT_MS,
+    storageMs: STORAGE_TIMEOUT_MS,
+    pictureMs: PICTURE_TIMEOUT_MS,
+    slackMs: CLOCK_SLACK_MS,
+    english,
+  };
   return `(${(on && WORKER_ALLOWED ? pageWorker : lastWorker).toString()})(self,${JSON.stringify(config)});\n`;
 }

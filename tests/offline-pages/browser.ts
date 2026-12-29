@@ -6,14 +6,24 @@ const key = (request: string | Request) => new URL(typeof request === "string" ?
 export const ORIGIN = "http://shop.test";
 
 export class FakeCache {
-  readonly items = new Map<string, Response>();
-  constructor(private readonly room: () => boolean) {}
+  readonly items = new Map<string, { request: Request; response: Response }>();
+  constructor(private readonly store: FakeCaches) {}
   async put(request: string | Request, response: Response): Promise<void> {
-    if (!this.room()) throw new DOMException("full", "QuotaExceededError");
-    this.items.set(key(request), response);
+    if ((this.store.room -= 1) < 0) throw new DOMException("full", "QuotaExceededError");
+    this.store.written.push(key(request).replace(ORIGIN, ""));
+    this.items.set(key(request), { request: typeof request === "string" ? new Request(key(request)) : request, response });
   }
   async match(request: string | Request): Promise<Response | undefined> {
-    return this.items.get(key(request))?.clone();
+    if (this.store.hangs) return new Promise(() => undefined);
+    return this.items.get(key(request))?.response.clone();
+  }
+  async keys(): Promise<Request[]> {
+    if (this.store.hangs) return new Promise(() => undefined);
+    return [...this.items.values()].map((i) => i.request);
+  }
+  async delete(request: string | Request): Promise<boolean> {
+    this.store.room += 1;
+    return this.items.delete(key(request));
   }
 }
 
@@ -21,8 +31,12 @@ export class FakeCaches {
   readonly all = new Map<string, FakeCache>();
   /** How many more things fit. */
   room = Infinity;
+  /** A disk that does not answer. */
+  hangs = false;
+  /** Every address put, in order. */
+  written: string[] = [];
   async open(name: string): Promise<FakeCache> {
-    if (!this.all.has(name)) this.all.set(name, new FakeCache(() => (this.room -= 1) >= 0));
+    if (!this.all.has(name)) this.all.set(name, new FakeCache(this));
     return this.all.get(name)!;
   }
   async keys(): Promise<string[]> {
@@ -66,7 +80,7 @@ export function fakeBrowser(server: Server) {
     const url = new URL(typeof input === "string" ? input : input.url, ORIGIN);
     return server(url.pathname + url.search, { method: init?.method ?? "GET" });
   };
-  return { caches, localStorage, navigator: { serviceWorker }, fetch, window: { localStorage } as { localStorage: Storage; __huertaCopy?: unknown } };
+  return { caches, localStorage, navigator: { serviceWorker }, fetch, window: { localStorage, location: { origin: ORIGIN } } as { localStorage: Storage; location: { origin: string }; __huertaCopy?: unknown } };
 }
 
 /** The one answer that Response cannot make. */
