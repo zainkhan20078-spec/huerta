@@ -58,7 +58,12 @@ deployment: open **Deployments**, press **⋯** on the latest one and choose **R
   at the foot of the first screen, or until you publish a new version. About 50 sales or 15 scanned
   invoices fit. After that the oldest sales and waste entries are forgotten first. When none are
   left, the app asks them to start again.
-- **The three tills on.** A manager can switch one off. From then on no invented customers buy there,
+- **Two tills and one scale shop.** Tienda 1 and 2 sell on their tablets; Tienda 3 sells on its own scale,
+  so it has a total a day and no tickets, and its tablet opens on "Cerrar tienda". Behind it stand finished
+  evenings: totals, waste, the drawers since the first of last month, one night without a total (always the
+  last opening day at least four days back, so that one day moves) and two uncounted days a month in
+  Tienda 2. An evening of the demo's own is written at 06:00 of the next morning.
+  A manager can switch a till off. From then on no invented customers buy there,
   only for that visitor.
 - **If they change something in two tabs at the same instant,** one of the two changes can be lost.
   Both tabs then show the same.

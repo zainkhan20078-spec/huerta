@@ -87,6 +87,19 @@ products that ran out. When a shop's stock cannot be known, the owner can say th
 that day, or start its stock again from zero. The day can be saved as a CSV file. It speaks for what
 was recorded; nobody counts the shelves.
 
+### Closing the shop
+
+*Cerrar tienda* is the evening on the shop's own tablet, in one list: what is thrown away, the total of a
+scale that sells on its own, and the money in the drawer, counted by notes and coins against what there
+should be. Money taken out during the day, to pay a supplier for example, is noted under *Dinero*. The owner
+reads one row per shop in *Cierre*, with the month of each drawer behind it, and the night's message goes
+when the last shop has closed, at 22:30 at the latest. A figure nobody knows gives no verdict, never a zero.
+The [user guide](docs/GUIDE.md#cerrar-tienda-close-the-shop) goes through an evening.
+
+**Not tried:** no paper of a real scale has been seen, so which number on it to type is not checked; no
+message was really sent; and counting the drawer is off until it is switched on. Ask the labour adviser
+before counting it with staff.
+
 ### Buying for tomorrow
 
 <p align="center">
@@ -110,7 +123,7 @@ never places an order.
 </p>
 
 *Funciones* switches features on and off, several of them shop by shop: the till itself, each way of
-paying, the scale, offers, waste, the other shops' stock, transfers, the buying screen and advice,
+paying, the scale, offers, closing the shop, the scale's total, counting the drawer, waste, the other shops' stock, transfers, the buying screen and advice,
 the day close, the nightly report, the messages, the invoice and crate scans, the last cost and
 left-over crates, changing one price, and keeping the price on sale. Switching off what
 a till uses asks first and says what will stop. Nothing is deleted, and switching it back on brings
@@ -477,7 +490,8 @@ e2e badges at the top show the latest result.
   `postgres_changes`) is written and unit-tested, but in the demos Realtime is off and the tills
   poll every 8 s instead.
 - **A real scale.** Only the simulator has been used. The frame parser and the scale driver are
-  covered by unit tests, not yet by hardware.
+  covered by unit tests, not yet by hardware. No paper of a scale's day total has been seen either.
+- **Closing a shop in a shop.** The evening and the drawer have only run with invented figures.
 - **Real keys for Gemini, Telegram and Twilio.** Never used. In the demos the invoice and crate
   scans return invented results, and no bot message has been sent.
 - **The shops' own installation.** Only the demo is on a server. The shops' system, with its database,

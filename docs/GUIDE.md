@@ -38,10 +38,18 @@ products, prices and sales. Nothing you do reaches a shop, and no other visitor 
    Your half kilo is in today's kilos, and what it cost in today's euros.
 5. Tap **Ver la compra de mañana** (see what to buy for tomorrow), then any product. Beside the list,
    or over it on a phone, you see the sum behind its number of crates.
-6. To undo all of it, go back to the start page and tap **Empezar de nuevo** (start again).
+6. To close a shop: on a till tap **Cerrar tienda**, then **Contar el dinero**, then **Poner un ejemplo**
+   (fill in an example) and **Ver resultado**. **Cierre** then shows it in that shop's row.
+7. **Tienda 3** sells on its own scale, so its tablet opens on **Cerrar tienda**: **Ventas de la balanza**,
+   **Poner un ejemplo**, save.
+8. To undo all of it, go back to the start page and tap **Empezar de nuevo** (start again).
 
-The demo lives on Spanish time. Between midnight and 06:00 there, **Cierre** opens on yesterday: tap **›** to
-see today.
+Behind the demo stand seven finished evenings: the totals of Tienda 3, waste, and the drawers since the first
+of last month. Tienda 2 was not counted on two days of a month, and one night in Tienda 3 has no total, on
+purpose. All figures are invented.
+
+The demo lives on Spanish time. Between midnight and 06:00 there, **Cierre** opens on yesterday, and
+**Cerrar tienda** closes yesterday: tap **›** in Cierre to see today.
 
 <p align="center">
   <img src="screenshots/01-start.jpg" width="700" alt="The start page of the demo: the question ¿Dónde trabajas hoy?, three shops drawn as fruit crates and, below them, the four keys of the manager: Cierre del día, Compra para mañana, Resumen, and Descarga y precios">
@@ -57,6 +65,7 @@ customers who buy all day, a line in English on each screen, and the key **Inici
     - [**Venta**](#venta-sell): weigh and charge
     - [**Otras tiendas**](#otras-tiendas-the-other-shops): what the three shops have, and asking one for crates
     - [**Merma**](#merma-waste): what is thrown away
+    - [**Cerrar tienda**](#cerrar-tienda-close-the-shop): waste, the scale's total, the drawer, money in and out
     - The gear: [**Ajustes de la balanza**](#ajustes-de-la-balanza-scale-settings), the scale
   - **Encargado**: the manager's screens, with the manager's PIN
     - [**Resumen**](#resumen-summary): requests that wait for an answer, and today's sales
@@ -95,7 +104,7 @@ PIN of four digits opens it.
   intentos. Espera 15 minutos.** (too many tries, wait 15 minutes). The demo never does this, because its
   PINs are public.
 - **A shop whose till is switched off** has **Vende en la balanza** (sells on its own scale) on its key.
-  The demo leaves that line out. A manager's screen that is switched off has no key here.
+  The demo says it in English: **Sells on its own scale**. A manager's screen that is switched off has no key here.
 
 ## The till
 
@@ -202,6 +211,8 @@ the number of sales.
 
 **Special cases**
 
+- **Stock that is not known** is never shown as stock. A shop that sells on its own scale has **s/d** (no
+  figure), or its last count with the day it was made, and no stock on the tiles of its own tablet.
 - **Too little stock.** Ask for more than the other shop has and it warns you: **Pides más de lo que tiene
   Tienda 2 (4,845 kg). El encargado no podrá aprobarlo.** You can still send it, but nobody can approve it.
   If that shop's till is off, its stock is not certain, and it says **El encargado decidirá** (the manager
@@ -215,30 +226,27 @@ the number of sales.
 
 **What it is for.** Writing down what is thrown away, so that the stock stays right.
 
-1. Put it on the scale.
-2. Tap **Merma**. A red band says **Modo merma: pesa y toca el producto** (waste: weigh, then tap the
+1. Tap **Merma**. A red band says **Modo merma: pesa y toca el producto** (waste: weigh, then tap the
    product).
-3. Tap the product's card.
-4. Read the weight and the product again, and tap **Registrar merma** (record the waste). The till says
-   **Merma registrada** and goes back to selling.
+2. Tap the product's card. A sheet opens: **Se tira:** and the name, with what was noted today.
+3. Give the weight: from the scale, typed in kilos, or as a part of a crate (**½ caja**).
+4. Tap **Apuntar …** with the weight and the product on it.
+5. For ten seconds **Deshacer** (undo) takes it back before it is sent.
 
 | Key | What it does |
 | --- | --- |
 | **Merma** | Starts it. A second tap leaves it. |
 | **Salir** (leave), in the red band | Back to selling, with nothing recorded. |
-| **Registrar merma** | Takes that weight off this shop's stock. Nobody is charged. |
-| **Cancelar** (cancel) | Records nothing. |
+| **Apuntar** | Takes that weight off this shop's stock. Nobody is charged. |
+| **Deshacer** | Within ten seconds: nothing is sent. |
 
 **Special cases**
 
-- **No scale.** The till asks for **Peso en kilos** (weight in kilos). Type it, for example 0,350, and tap
-  **Continuar** (continue).
-- **No Wi-Fi.** Waste needs the network: **la merma solo se puede registrar con internet.** Write it on paper
-  and enter it later.
-- **A double tap** takes the weight off once.
-- **The till is switched off.** Waste still works: the tablet opens on it.
+- **More than a crate typed in kilos** is asked about once, **¿Seguro?**, so that 350 is not taken for 350 kg.
+- **No Wi-Fi.** The entry waits on the tablet and is sent by itself, after the sales.
+- **The till is switched off.** Waste still works, from **Cerrar tienda**.
 - **Merma is switched off.** There is no key for it.
-- **A mistake** cannot be undone in the app.
+- **Later than ten seconds** the manager takes it back, in **Cierre**: tap the shop, then **Anular**.
 
 ### Ajustes de la balanza (scale settings)
 
@@ -262,6 +270,72 @@ the number of sales.
 
 **Special case.** With **Balanza conectada** switched off, the till does not look for a scale. This page
 says **Balanza apagada en Funciones** (switched off in Funciones).
+
+### Cerrar tienda (close the shop)
+
+**What it is for.** The last things of the evening, on the shop's tablet, in one list. The manager reads the
+result in [Cierre](#cierre-close-the-day).
+
+Tap **Cerrar tienda** on the till. A tablet whose till is switched off opens on it. It can be left and taken up
+again at any time; what is done stays done.
+
+| In the list | What it is | Which shops |
+| --- | --- | --- |
+| **Merma** | What is thrown away, before the door is shut. | All |
+| **Ventas de la balanza** | The total of the shop's own scale, typed from its paper. | A shop that does not charge on the tablet |
+| **Contar el dinero** | The money in the drawer against what there should be. | Where counting is switched on |
+| **Dinero** | Money taken out of the drawer or put in during the day. | The same |
+
+The green key leads to the next step. When nothing is missing, the screen says **Tienda cerrada**. **Terminar**
+(finish) closes with something missing: it asks once, **¿Terminar así?**, and **Volver** leaves everything as
+it was. A closed shop opens its steps again with **Cambiar algo** (change something).
+
+An evening lasts until **06:00** of the next morning: who closes at 00:40 closes yesterday.
+
+#### 1. Merma
+
+The entries of [Merma](#merma-waste), with the day's list in the row.
+
+#### 2. Ventas de la balanza (the scale's total)
+
+1. On the scale, print the day's total.
+2. Type **Total cobrado** (the total charged, after discounts) from the paper. Two lines on the paper are
+   added with **+**: `282,25 + 310,15`. Another scale: **Otra balanza**, or **Hoy no se usó** (not used today).
+3. Tap **Apuntar … €**.
+4. Say whether the total has been deleted on the scale. Note it on paper before you delete it.
+
+Huerta asks a question only when a figure could be wrong or could hold another day, for example when the
+total was not deleted last time. Each answer says what the day then comes to. A day with a total has money and
+no sales per product.
+
+> **No scale's paper has been seen.** Which number on it is the right one has not been checked. The first
+> night, check on the paper that it is the number you type.
+
+#### 3. Contar el dinero (count the drawer)
+
+1. Say what was there at opening, if the tablet does not know it, and the total of the card terminal and of
+   Bizum. **No lo sé** (I don't know) is an answer.
+2. Count by notes and coins, or **Escribir el total** (type the total), then **Ver resultado**.
+3. Read the sum: what there should be, what there is, and the difference, **Cuadra** (it fits), **Faltan**
+   (short) or **Sobran** (over). Up to 1,00 € either way fits.
+4. Say what stays in the drawer for tomorrow, and save.
+
+A figure nobody knows gives **no verdict**, never a zero; the screen says which one is missing. The same holds
+while something the sum rests on is still waiting to be sent or has arrived late. The drawer's day runs from
+06:00 to 06:00.
+
+> Counting the drawer is **off** in a new installation. **Ask your labour adviser** what staff have to be told
+> before you switch it on where they count.
+
+#### Dinero (money in and out)
+
+Tap **Dinero**, choose what it was, type the amount and save.
+
+| Taken out | Put in |
+| --- | --- |
+| **Proveedor** (a supplier is paid), **Gasto o devolución** (an expense or a refund), **Para el encargado** (for the manager), **Otro** | **Cambio** (change), **Otro** |
+
+A mistake is taken back from the same list. Both lines stay.
 
 ## The manager's screens
 
@@ -293,7 +367,8 @@ owner. The menu is at the top: **Resumen**, **Descarga**, **Cierre**, **Compra**
    average ticket, the margin, and what the same day of last week brought in.
 3. Under **Precios distintos hoy** (other prices today) see what was charged at another price than the
    list's.
-4. When the shops close, go on with **Cierre del día** and **Compra para mañana**.
+4. Once the first shop has closed, one line per shop says whether it has closed and whether its drawer fits.
+5. When the shops close, go on with **Cierre del día** and **Compra para mañana**.
 
 | Key | What it does |
 | --- | --- |
@@ -401,6 +476,15 @@ sold and thrown away, must be what is left.
 4. For one product, look under **Por producto** and tap it. It opens shop by shop.
 5. Tap **Ver la compra de mañana** (see what to buy for tomorrow) to go on.
 
+**Las tiendas** (the shops) has one row for each: what it took, when it closed (**Cerró**, or **sin cerrar**),
+and its drawer: **cuadra**, **faltan 7,40 €**, **sin contar** (not counted). Tap a shop for its evening: each
+step, what was thrown away and the sum of the drawer. From there the manager types a total that is missing
+(**Apuntar el total**), changes a step, or takes an entry back (**Anular**). What is taken back stays on
+record.
+
+**Dinero**, the month of a drawer: in the shop's evening tap **Ver el mes**. One line per day with its count
+and the money moved; days nobody counted are there as gaps.
+
 | Key | What it does |
 | --- | --- |
 | The arrows **‹** and **›** | The day before, and the day after. |
@@ -439,6 +523,8 @@ What **Por revisar** says most often:
   (start the stock from zero). From then on only what arrives and what is sold counts. It asks first, because
   it cannot be undone.
 - **Nobody counts the shelves.** The screen speaks for what was recorded, not for what is really there.
+- **A shop that sells on its scale** has money but no sales per product, so its kilos are not checked. The
+  line under the title names the shops whose kilos were checked.
 
 ### Compra (buy for tomorrow)
 
@@ -510,7 +596,7 @@ on again, everything is as it was.
 **Con cambios** marks what is not as it was at the start. **Cambios recientes** lists the latest changes, when
 they were made, and from which device.
 
-Twenty-two functions have a switch:
+Twenty-five functions have a switch:
 
 | Function | For | What it does | What happens when it is off |
 | --- | --- | --- | --- |
@@ -521,6 +607,9 @@ Twenty-two functions have a switch:
 | **Balanza conectada** (scale) | Each shop | Reads the weight of the scale. | The till looks for no scale. While the till is on, this one or the simulator must stay on. |
 | **Simulador de balanza** (simulator) | Each shop | An invented weight, for trying the app. Off in a shop, on in the demo. | A tablet that cannot read a scale, such as an iPad, cannot sell. |
 | **Ofertas** (offers) | All three | The mark **OFERTA** and the tab **Ofertas**. | Nothing is shown as an offer. The prices stay, and the marks come back with it. |
+| **Cerrar tienda** (close the shop) | Each shop | The steps of the evening; the night's message goes with the last shop, at 22:30 at the latest. | No key. Off in all three, the message goes at 21:30. |
+| **Ventas de la balanza** (scale total) | Each shop | The total of each scale of a shop that does not charge on the tablet. Needs **Cerrar tienda**. | A day without a total has no sales data and that shop's money is not checked. |
+| **Contar el dinero** (count the drawer) | Each shop | Counting the drawer and noting money in and out. Off in a new installation. Needs **Cerrar tienda**. | No step and no **Dinero**. |
 | **Merma** (waste) | Each shop | Recording what is thrown away. | The key is gone. What is thrown away stays in the stock record. |
 | **Stock de otras tiendas** | Each shop | The screen **Otras tiendas**. | The key is gone, and asking for crates with it. |
 | **Traspasos entre tiendas** (transfers) | Each shop | Asking another shop for crates. | That shop cannot ask. Off in all three, **Resumen** shows no requests. |
@@ -562,7 +651,7 @@ them.
 | When | What it says | What to do |
 | --- | --- | --- |
 | A shop asks for crates | **Tienda 1 pide 2 cajas de Canónigos a Tienda 2**, what that shop has, and a warning if it has less. | Tap **✅ Aprobar** or **❌ Rechazar**. On WhatsApp you may have to write **APROBAR** or **RECHAZAR** and the code in the message. |
-| At 21:30 | **Cierre** and the date. For each product, what each shop sold and what is left; then the sales and margin of each shop, the waste, and other prices than the list's. | Read it. **Cierre** has the rest. |
+| When the last shop has closed, between 21:30 and 22:30 | **Cierre** and the date: which shops have closed, their money, drawer and waste; for each product, what each shop sold and what is left; other prices than the list's. A shop that closes later sends one short message. | Read it. **Cierre** has the rest. |
 | At 04:30, before the market | **Compras** and the date. The products that differ from the usual order, and why. | Buy. **Compra** has the whole list. |
 
 **Special cases**
@@ -583,16 +672,21 @@ What Huerta does not do, and what nobody has tried. The [README](../README.md#st
 - **It is not in use in the shops.** So far it has only run with invented data, on the developer's computer
   and as the online demo. The database and the server of the shops are not set up.
 - **No real scale has been connected.** Every weight so far came from the simulator.
+- **No scale's paper has been seen.** The total of the scale is typed from it, and which line of it is the
+  right one has not been checked.
+- **Closing a shop and counting a drawer have not been tried in a shop.** Ask the labour adviser before
+  counting the drawer with staff.
 - **No invoice or crate has been read from a real photo, and no message has been sent.** The accounts for
   that have not been used.
-- **The messages of 21:30 and 04:30** have never gone out by themselves.
+- **The night's message and the one of 04:30** have never been really sent.
 - **Packaged goods are not included.** There are no barcodes and no price per piece: everything is sold by
   weight.
 - **It prints no receipt,** and it is not connected to a card terminal or to Bizum.
 - **Charging on a tablet needs an answer first,** from the metrology office about selling by weight, and from
   the accountant about receipts. The app says so when a till is switched on. Nothing has been certified.
-- **Mistakes cannot be taken back.** A sale that is charged and waste that is recorded stay. There is no
-  screen to correct the stock after counting the shelves, only to start a shop's stock from zero.
+- **A sale that is charged cannot be taken back.** Waste can be taken back by the one who noted it for ten
+  seconds, and later by the manager. There is no screen to correct the stock after counting the shelves,
+  only to start a shop's stock from zero.
 - **A wrong IVA rate is corrected with the next delivery,** not before. Sales until then keep the rate they
   had. Goods bought from a grower who charges a compensation instead of the surcharge are not handled.
 - **The holidays are known until 31 December 2027.** Somebody has to add the next ones.
