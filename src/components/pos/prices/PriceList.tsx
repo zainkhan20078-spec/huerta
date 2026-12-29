@@ -31,6 +31,7 @@ import { formatCount } from "@/lib/money";
 import { randomUuid } from "@/lib/pos/device";
 import { AskPanel } from "../closing/AskPanel";
 import { ActColumn, StepFrame } from "../closing/frame";
+import { useOnTablet } from "../closing/UnfinishedLine";
 import { useTill } from "../till-context";
 import { priceColumns, PriceRow } from "./PriceRow";
 import { usePriceList } from "./usePriceList";
@@ -58,8 +59,11 @@ export function PriceList() {
   const shown = inOpenedOrder(waiting, opened);
 
   // What has been on screen is remembered, so that a change can be said, and a tick goes with its price.
+  // Not while the page is being taken over from the server: the ticks stored on the tablet are not read yet there,
+  // and saving then would wipe them (the list is what the tablet may open on).
+  const onTablet = useOnTablet();
   useEffect(() => {
-    if (!closing?.prices) return;
+    if (!onTablet || !closing?.prices) return;
     const next = seenOnScreen(draft, list, waiting, clock.now().toISOString());
     if (next !== draft) save(next);
   });
