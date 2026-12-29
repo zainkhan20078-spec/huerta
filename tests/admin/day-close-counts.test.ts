@@ -9,6 +9,8 @@ import { ClosingInfoSchema } from "@/lib/closing/types";
 import { oddCountItems, countList, type CountListView } from "@/lib/day-close/counts";
 import { loadDayClose } from "@/lib/day-close/data";
 import { loadEvenings } from "@/lib/day-close/evenings-data";
+import { nightHead } from "@/lib/reports/night-format";
+import { loadNight } from "@/lib/reports/night-data";
 import { daySums } from "@/lib/day-close/words";
 import { dayShopTable } from "@/lib/day-close/shop-table";
 import { addDays } from "@/lib/time";
@@ -262,6 +264,23 @@ describe("the owner's screen (2.4)", () => {
     expect(rows.map((r) => r.label)).toEqual(["Había", "Entró", "Traspasos", "Vendido", "Merma", "Recuento", "Queda"]);
     expect(rows[5].cells[2]).toBe("s/d");
     expect(rows.every((r) => !r.label.startsWith("Otro"))).toBe(true);
+  });
+
+  it("names the odd one in the night message, without day_counts", async () => {
+    const calls: string[] = [];
+    const client = supabaseOver(db);
+    const rpc = client.rpc.bind(client);
+    client.rpc = ((name: string, ...rest: []) => {
+      calls.push(name);
+      return rpc(name as never, ...rest);
+    }) as typeof client.rpc;
+    const night = await loadNight(client, day, []);
+    const text = nightHead(night, { locale: "es", style: "plain" }).join("\n");
+    expect(text).toContain("Tienda 2, Tomate Daniela: han contado 0 y debía haber 40 kg.");
+    // Confirmed in the shop: it is not said to be unconfirmed.
+    expect(text).not.toContain("Sin confirmar");
+    expect(text.match(/han contado/g)).toHaveLength(1);
+    expect(calls).not.toContain("day_counts");
   });
 
   it("writes the words of the list, never a name or euros", async () => {
