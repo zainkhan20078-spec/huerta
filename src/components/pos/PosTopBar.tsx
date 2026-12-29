@@ -98,11 +98,11 @@ export function PosTopBar({
     pricesDoor !== null && prices && !till ? [
           {
             value: "precios",
-            // The comma is read aloud only, "Precios nuevos, 4": without a size and not taken out of the line, so no space comes before it.
+            // The comma is only heard, "Precios nuevos, 4". It stays in the line, unseen: taken out, a space would be read before it.
             label: (
               <>
                 {pricesDoor.label}
-                {waitingPrices > 0 && <span className="text-[0px]">,</span>}
+                {waitingPrices > 0 && <span className="text-transparent select-none">,</span>}
               </>
             ),
             icon: <pricesDoor.Icon className="size-6 max-xl:hidden low:hidden" aria-hidden />,
