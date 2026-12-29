@@ -29,6 +29,18 @@ alter table public.scale_prices_set enable row level security;
 revoke all on public.scale_prices_set from public, anon, authenticated, service_role;
 grant select on public.scale_prices_set to service_role;
 
+create table if not exists public.scale_list_start (
+  only_one boolean primary key default true check (only_one),
+  installed_at timestamptz not null default now()
+);
+comment on table public.scale_list_start is 'When the list of prices for the scale came to this installation: what was published long before is no news to a shop that never confirmed.';
+insert into public.scale_list_start default values on conflict do nothing;
+alter table public.scale_list_start enable row level security;
+revoke all on public.scale_list_start from public, anon, authenticated, service_role;
+grant select on public.scale_list_start to service_role;
+-- By the order in which prices were written: of two publications at once the later one may have the earlier hour.
+create index if not exists product_prices_product_id_idx on public.product_prices (product_id, id desc);
+
 -- A switch for the whole business, moment by moment: isOn() of src/lib/features/resolve.ts for a key that is not per
 -- shop and needs no other. p_default: the registry's defaultOn, or false while the feature is not finished.
 create or replace function private.switch_times(p_key text, p_default boolean)
@@ -55,10 +67,67 @@ as $$
   select s.at, lead(s.at, 1, 'infinity') over (order by s.at, s.id), coalesce(s.enabled, d.enabled) from states s, standard d
 $$;
 
+-- Whether a per-shop switch without requirements was on there at a moment: as private.till_on, for any key.
+create or replace function private.shop_switch_on(p_key text, p_shop_id smallint, p_at timestamptz, p_default boolean)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with chosen as (
+    select s.own,
+           case when exists (select 1 from public.feature_setting_changes c where c.key = p_key and c.shop_id is not distinct from s.shop) then
+                  coalesce((select jsonb_build_array(c.new_enabled) from public.feature_setting_changes c
+                             where c.key = p_key and c.shop_id is not distinct from s.shop and c.changed_at <= p_at order by c.changed_at desc, c.id desc limit 1),
+                           (select jsonb_build_array(c.old_enabled) from public.feature_setting_changes c
+                             where c.key = p_key and c.shop_id is not distinct from s.shop order by c.changed_at, c.id limit 1))
+                else jsonb_build_array((select f.enabled from public.feature_settings f where f.key = p_key and f.shop_id is not distinct from s.shop and not f.baseline)) end as v
+      from (values (true, p_shop_id), (false, null::smallint)) as s (own, shop)
+  )
+  select coalesce((select (c.v ->> 0)::boolean from chosen c where c.own), (select (c.v ->> 0)::boolean from chosen c where not c.own),
+                  (select f.enabled from public.feature_settings f where f.key = p_key and f.shop_id = p_shop_id and f.baseline),
+                  (select f.enabled from public.feature_settings f where f.key = p_key and f.shop_id is null and f.baseline), p_default)
+$$;
+
+-- When a shop that never confirmed a price began to need the list, once and for all (DECISIONS 90): when its till went off, or
+-- when the list was first on there, whichever came later. With its till on nobody keys prices in: then it is now.
+create or replace function private.scale_list_from(p_shop_id smallint)
+returns timestamptz
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_installed constant timestamptz := (select i.installed_at from public.scale_list_start i);
+  v_off timestamptz;
+  v_on timestamptz;
+begin
+  if private.till_on(p_shop_id, now()) then
+    return now();
+  end if;
+  -- The newest change that turned it off; off ever since Huerta knows: none.
+  select c.changed_at into v_off from public.feature_setting_changes c
+   where c.key = 'till' and (c.shop_id is null or c.shop_id = p_shop_id) and c.changed_at <= now()
+     and private.till_on(p_shop_id, c.changed_at - interval '1 microsecond') and not private.till_on(p_shop_id, c.changed_at)
+   order by c.changed_at desc limit 1;
+  -- On unless somebody chose otherwise, from the day this list exists.
+  select t.at into v_on
+    from (select v_installed as at
+          union all
+          select c.changed_at from public.feature_setting_changes c
+           where c.key = 'scale_price_list' and (c.shop_id is null or c.shop_id = p_shop_id) and c.changed_at > v_installed) t
+   where private.shop_switch_on('scale_price_list', p_shop_id, t.at, true)
+   order by t.at limit 1;
+  return greatest(v_off, coalesce(v_on, v_installed));
+end;
+$$;
+
 -- What a shop's scales may not have yet. A price stays on the list if the one in force at the last confirmation, or any
 -- later one, was not the confirmed one: a price that changed and came back may have been keyed in meanwhile.
---   never confirmed there   on the list if published since the opening day before the shop's first confirmation (before
---                           today, while there is none); what is older is only counted: unchecked = true
+--   never confirmed there   on the list if published since the opening day before private.scale_list_from(); what is older is
+--                           only counted: unchecked = true. "Envasados" all are on it, since their switch went on
 --   since                   when the first price that differs was published (or an offer switched); never confirmed: the
 --                           one in force now
 --   offers off              an offer counts as none, so "quita la oferta" is a change too
@@ -75,14 +144,14 @@ as $$
   with offers as materialized (select t.* from private.switch_times('offers', true) t),
   now_on as materialized (
     select (select o.is_on from offers o where o.until_at = 'infinity') as offers,
-           (select t.is_on from private.switch_times('packaged_goods', false) t where t.until_at = 'infinity') as goods
+           t.is_on as goods, t.from_at as goods_from
+      from private.switch_times('packaged_goods', false) t where t.until_at = 'infinity'
   ),
   start as materialized (
-    select private.previous_business_day(p_shop_id, private.madrid_day(coalesce(
-             (select x.set_at from public.scale_prices_set x where x.shop_id = p_shop_id order by x.set_at limit 1), now())))::timestamp at time zone 'Europe/Madrid' as at
+    select private.previous_business_day(p_shop_id, private.madrid_day(private.scale_list_from(p_shop_id)))::timestamp at time zone 'Europe/Madrid' as at
   ),
   p as (
-    select q.id, q.name, nullif(q.current_retail_price_per_kg, 0) as kg, q.unit_price as unit,
+    select q.id, q.name, q.sold_by = 'unit' as by_unit, w.goods_from, nullif(q.current_retail_price_per_kg, 0) as kg, q.unit_price as unit,
            case when w.offers then q.offer_units end as offer_n, case when w.offers then q.offer_price end as offer_eur
       from public.products q cross join now_on w
      where q.is_active and coalesce(q.unit_price, nullif(q.current_retail_price_per_kg, 0)) is not null and (q.sold_by = 'weight' or w.goods)
@@ -91,18 +160,22 @@ as $$
          (select c.code from public.scale_codes c where c.shop_id = p_shop_id and c.product_id = p.id order by length(c.code), c.code limit 1),
          p.kg, p.unit, p.offer_n, p.offer_eur, s.price_per_kg, s.unit_price, s.offer_units, s.offer_price,
          h.changed_at,
-         case when s.event_id is not null then h.first_other
+         case when s.event_id is not null then
+                -- What differs now is always listed.
+                coalesce(h.first_other, case when (p.kg, p.unit, p.offer_n, p.offer_eur) is distinct from (s.price_per_kg, s.unit_price, s.offer_units, s.offer_price)
+                                             then coalesce(h.changed_at, now()) end)
+              when p.by_unit then greatest(h.last_other_until, h.changed_at, p.goods_from, start.at)
               -- The price of now began when the last other one ended; or it is the only one, and new since then.
               when h.last_other_until is not null then h.last_other_until
               when not h.had_before then h.first_at end,
-         s.event_id is null and h.last_other_until is null and h.had_before
+         s.event_id is null and not p.by_unit and h.last_other_until is null and h.had_before
     from p
    cross join start
     left join lateral (
       select x.* from public.scale_prices_set x where x.shop_id = p_shop_id and x.product_id = p.id order by x.set_at desc, x.seq desc limit 1) s on true
    cross join lateral (select coalesce(s.set_at, start.at) as at) anchor
     left join lateral (
-      select x.valid_from, x.id from public.product_prices x where x.product_id = p.id and x.valid_from <= anchor.at order by x.valid_from desc, x.id desc limit 1) b on true
+      select x.valid_from, x.id from public.product_prices x where x.product_id = p.id and x.valid_from <= anchor.at order by x.id desc limit 1) b on true
    cross join lateral (
       -- Every price from the one in force at that moment on, cut where the offers were switched.
       select max(v.valid_from) as changed_at,
@@ -112,9 +185,11 @@ as $$
              max(v.until_at) filter (where (v.kg, v.unit, v.offer_n, v.offer_eur) is distinct from (p.kg, p.unit, p.offer_n, p.offer_eur)) as last_other_until
         from (select r.valid_from, greatest(r.valid_from, o.from_at) as from_at, least(r.until_at, o.until_at) as until_at,
                      r.price_per_kg as kg, r.unit_price as unit, case when o.is_on then r.offer_units end as offer_n, case when o.is_on then r.offer_price end as offer_eur
-                from (select x.*, lead(x.valid_from, 1, 'infinity') over (order by x.valid_from, x.id) as until_at
-                        from public.product_prices x
-                       where x.product_id = p.id and (b.id is null or (x.valid_from, x.id) >= (b.valid_from, b.id))) r
+                from (select y.id, y.starts as valid_from, y.price_per_kg, y.unit_price, y.offer_units, y.offer_price,
+                             lead(y.starts, 1, 'infinity') over (order by y.id) as until_at
+                        -- One written after another cannot begin before it.
+                        from (select x.*, max(x.valid_from) over (order by x.id) as starts
+                                from public.product_prices x where x.product_id = p.id and (b.id is null or x.id >= b.id)) y) r
                 join offers o on o.from_at < r.until_at and o.until_at > r.valid_from
                -- Nothing that was over before the confirmation, and nothing that never stood.
                where least(r.until_at, o.until_at) > anchor.at and least(r.until_at, o.until_at) > greatest(r.valid_from, o.from_at)) v) h

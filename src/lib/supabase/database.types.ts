@@ -1594,6 +1594,21 @@ export type Database = {
           },
         ];
       };
+      scale_list_start: {
+        Row: {
+          only_one: boolean;
+          installed_at: string;
+        };
+        Insert: {
+          only_one?: boolean;
+          installed_at?: string;
+        };
+        Update: {
+          only_one?: boolean;
+          installed_at?: string;
+        };
+        Relationships: [];
+      };
       purchase_orders: {
         Row: {
           market_day: string;

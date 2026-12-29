@@ -53,12 +53,39 @@ as $$
     'market_day', p_market_day,
     'budget', o.budget,
     'budget_set', coalesce(o.budget_set, false),
-    'last_budget', (select b.budget from public.purchase_orders b where b.market_day < p_market_day and b.budget_set order by b.market_day desc limit 1),
+    'last_budget', l.budget,
+    'last_budget_day', case when l.budget is not null then l.market_day end,
     'updated_at', o.updated_at,
     'lines', (select coalesce(jsonb_agg(jsonb_build_object('product_id', l.product_id, 'crates', l.crates, 'calculated', l.calculated_crates, 'written_at', l.written_at)
                                         order by l.product_id), '[]'::jsonb)
                 from public.purchase_order_lines l where l.market_day = p_market_day and l.crates is not null))
-    from (select 1) one left join public.purchase_orders o on o.market_day = p_market_day
+    from (select 1) one
+    left join public.purchase_orders o on o.market_day = p_market_day
+    left join lateral (
+      select b.budget, b.market_day from public.purchase_orders b where b.market_day < p_market_day and b.budget_set order by b.market_day desc limit 1) l on true
+$$;
+
+-- A moment as an app writes it. Not "now", "infinity" or a day in words, which Postgres would take.
+create or replace function private.jsonb_instant(p_value jsonb, p_label text, p_required boolean default true)
+returns timestamptz
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_text constant text := private.jsonb_text(p_value, p_label, 40, p_required);
+begin
+  if v_text is null then
+    return null;
+  end if;
+  if v_text !~ '^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$' then
+    perform private.invalid_payload(format('%s no es una fecha con hora', p_label));
+  end if;
+  return v_text::timestamptz;
+exception when datetime_field_overflow or invalid_datetime_format then
+  perform private.invalid_payload(format('%s no es una fecha con hora', p_label));
+end;
 $$;
 
 create or replace function public.save_purchase_order(p_market_day date, p_changes jsonb)
@@ -87,20 +114,22 @@ begin
   if p_market_day not between v_today - 1 and v_today + 14 then
     raise exception 'ENTRY_DAY_NOT_ALLOWED' using detail = format('Pedido del %s, guardado el %s', p_market_day, v_today), errcode = 'P0001';
   end if;
-  if p_changes ? 'budget' or p_changes ? 'lines' then
+  if p_changes ? 'lines' then
+    perform private.jsonb_array_len(p_changes -> 'lines', 'lines', 0, 1000);
+  end if;
+  if p_changes ? 'budget' or p_changes -> 'lines' <> '[]'::jsonb then
     insert into public.purchase_orders (market_day) values (p_market_day) on conflict do nothing;
     -- Two devices one after the other: whoever writes compares with what the other left.
     perform 1 from public.purchase_orders o where o.market_day = p_market_day for update;
   end if;
   if p_changes ? 'budget' then
     v_budget := private.jsonb_num(p_changes -> 'budget', 'budget', 0.01, 99999999.99, 2, false);
-    v_at := least(coalesce(private.jsonb_text(p_changes -> 'budget_at', 'budget_at', 40, false)::timestamptz, now()), now());
+    v_at := least(coalesce(private.jsonb_instant(p_changes -> 'budget_at', 'budget_at', false), now()), now());
     update public.purchase_orders o set budget = v_budget, budget_set = true, budget_at = v_at
      where o.market_day = p_market_day and (o.budget_at is null or o.budget_at <= v_at);
     v_changed := found;
   end if;
   if p_changes ? 'lines' then
-    perform private.jsonb_array_len(p_changes -> 'lines', 'lines', 0, 1000);
     for v_line, v_label in
       select e.value, format('lines[%s]', e.ordinality - 1) from jsonb_array_elements(p_changes -> 'lines') with ordinality as e (value, ordinality)
     loop
@@ -115,7 +144,7 @@ begin
       end if;
       v_crates := private.jsonb_int(v_line -> 'crates', v_label || '.crates', 0, 10000, false)::integer;
       v_calculated := private.jsonb_int(v_line -> 'calculated', v_label || '.calculated', 0, 10000, false)::integer;
-      v_at := least(private.jsonb_text(v_line -> 'written_at', v_label || '.written_at', 40, true)::timestamptz, now());
+      v_at := least(private.jsonb_instant(v_line -> 'written_at', v_label || '.written_at'), now());
       insert into public.purchase_order_lines as l (market_day, product_id, crates, calculated_crates, written_at)
       values (p_market_day, v_product, v_crates, v_calculated, v_at)
       on conflict (market_day, product_id) do update
@@ -133,7 +162,7 @@ $$;
 comment on function public.save_purchase_order(date, jsonb) is
   'The owner''s order of a market day (yesterday to 14 days ahead). p_changes: {budget?: number | null (none), budget_at?, lines?: '
   '[{product_id, crates | null (take it out), calculated?, written_at}]}. What was written last stands, whatever arrives last. Returns the '
-  'whole order: {market_day, budget, budget_set, last_budget, updated_at, lines}. Errors: INVALID_PAYLOAD, UNKNOWN_PRODUCT, ENTRY_DAY_NOT_ALLOWED.';
+  'whole order: {market_day, budget, budget_set, last_budget, last_budget_day, updated_at, lines}. Errors: INVALID_PAYLOAD, UNKNOWN_PRODUCT, ENTRY_DAY_NOT_ALLOWED.';
 
 create or replace function public.set_usual_order(p_product_id uuid, p_weekday smallint, p_crates integer)
 returns void
@@ -160,6 +189,24 @@ $$;
 comment on function public.set_usual_order(uuid, smallint, integer) is
   'The usual order of a product on a weekday (0 = Sunday), by hand; null: back to the average of the last 4 weeks. For the owner. '
   'Errors: INVALID_PAYLOAD, UNKNOWN_PRODUCT.';
+
+-- Crates left in a shop without a price: on the shelf and in no stock. What a later count holds is in the stock already, and
+-- publishing it changes nothing there. A restart counted only what was written down: crates from before it still come.
+create or replace function private.unpriced_crates()
+returns table (shop_id smallint, product_id uuid, left_at timestamptz, crates integer, quantity bigint)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select e.shop_id, l.product_id, e.created_at, e.confirmed_crates, e.confirmed_crates * coalesce(l.weight_per_crate_grams, l.units_per_case)::bigint
+    from public.unloading_events e
+    join public.invoice_lines l on l.id = e.invoice_line_id
+   where e.posted_to_ledger_at is null
+     and not exists (select 1 from public.stock_counts c
+                      where c.shop_id = e.shop_id and c.product_id = l.product_id and c.voided_at is null and c.counted_at >= e.created_at
+                        and not exists (select 1 from public.shop_stock_restarts r where r.shop_id = c.shop_id and r.restarted_at >= c.counted_at))
+$$;
 
 -- As in 20261230800000, but by when it happened: waste of 21:00 that arrives the next morning is of the evening. The rule is
 -- that of day_close (20261230900000): a delivery counts when its price was published, and what a closing count wrote is of its
@@ -239,14 +286,13 @@ begin
                  where m.happened_at >= v_start
                  group by m.shop_id, m.product_id, 3) g
       ),
-      -- Crates unloaded and still not in stock.
+      -- Crates unloaded and still not in stock, nor in what was counted since.
       'unpublished', (
         select coalesce(jsonb_agg(to_jsonb(g)), '[]'::jsonb)
-          from (select e.shop_id, l.product_id, sum(e.confirmed_crates)::integer as crates
-                  from public.unloading_events e
-                  join public.invoice_lines l on l.id = e.invoice_line_id
-                 where e.posted_to_ledger_at is null and l.sold_by = 'weight'
-                 group by e.shop_id, l.product_id) g
+          from (select u.shop_id, u.product_id, sum(u.crates)::integer as crates
+                  from private.unpriced_crates() u
+                  join public.products p on p.id = u.product_id and p.sold_by = 'weight'
+                 group by u.shop_id, u.product_id) g
       )
     )
   );
@@ -272,8 +318,8 @@ as $$
      and not exists (select 1 from public.till_events e where e.event_id = c.event_id and e.late)
 $$;
 
--- What left the shelf between two counts: the latest one, and the oldest one 7 to 28 opening days before it, because the
--- longest stretch has the smallest error.
+-- What left the shelf between two closing counts: the latest one, and the oldest one 7 to 28 opening days before it, because
+-- the longest stretch has the smallest error. Counts at other hours are none of the two: a day would be there in part.
 --   received   crates left there in between, published or not
 --   used       first + received + transfers - waste - last. Zero or less with goods received: the deliveries are wrong
 create or replace function private.count_estimates(p_day date)
@@ -286,7 +332,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  with c as materialized (select * from private.counts_for(p_day)),
+  with c as materialized (select * from private.counts_for(p_day) k where k.closing_day is not null),
   cal as materialized (
     -- Opening days numbered, so that the days between two counts are one subtraction.
     select s.shop_id, g.day::date as day,
@@ -364,6 +410,10 @@ begin
     with last as materialized (
       select distinct on (c.shop_id, c.product_id) c.* from private.counts_for(p_day) c order by c.shop_id, c.product_id, c.counted_at desc, c.seq desc
     ),
+    waiting as materialized (
+      select u.shop_id, u.product_id, sum(u.crates)::integer as crates, sum(u.quantity)::bigint as quantity, max(u.left_at) as last_left_at
+        from private.unpriced_crates() u group by u.shop_id, u.product_id
+    ),
     cal as materialized (
       -- For each day of a last count, the opening days from it to the eve of the market.
       select d.shop_id, d.day, private.opening_days_since(d.shop_id, d.day, p_day - 1) as ago from (select distinct l.shop_id, l.day from last l) d
@@ -385,17 +435,21 @@ begin
       'shops', (
         select coalesce(jsonb_agg(jsonb_build_object(
                  'shop_id', b.shop_id, 'product_id', b.product_id,
-                 -- Resting on a count that must not be used here: nobody knows.
-                 'basis', case when b.basis = 'count' and k.count_id is null then 'none' else b.basis end,
+                 -- Resting on a count that must not be used here: nobody knows, also where the sales since are written down.
+                 'basis', case when (b.basis = 'count' and k.count_id is null)
+                                 or exists (select 1 from public.stock_counts x join public.till_events e on e.event_id = x.event_id where x.id = b.count_id and e.late)
+                               then 'none' else b.basis end,
                  'quantity', coalesce(b.grams, b.units),
                  'counted_at', k.counted_at, 'counted', k.quantity, 'counted_quarters', k.quarters, 'closing_day', k.closing_day, 'counted_day', k.day,
                  'counted_days_ago', q.ago,
-                 'arrived_since', k.count_id is not null and coalesce(l.last_in_at > k.counted_at, false),
-                 'received_lately', coalesce(private.madrid_day(l.last_in_at) >= p_day - 28, false)) order by b.shop_id, b.product_id), '[]'::jsonb)
+                 'arrived_since', coalesce(greatest(l.last_in_at, w.last_left_at) > k.counted_at, false),
+                 'received_lately', coalesce(private.madrid_day(greatest(l.last_in_at, w.last_left_at)) >= p_day - 28, false)) order by b.shop_id, b.product_id), '[]'::jsonb)
           from private.stock_basis(v_at) b
           join public.stock_levels l on l.shop_id = b.shop_id and l.product_id = b.product_id
           left join last k on k.shop_id = b.shop_id and k.product_id = b.product_id
+          left join waiting w on w.shop_id = b.shop_id and w.product_id = b.product_id
           left join cal q on q.shop_id = k.shop_id and q.day = k.day),
+      'waiting', (select coalesce(jsonb_agg(to_jsonb(w) order by w.shop_id, w.product_id), '[]'::jsonb) from waiting w),
       -- What was bought on this weekday in the last 4 weeks. The caller leaves out a product's fiesta days: it already
       -- resolves the calendar. A line closed as a typing error counts only what was unloaded.
       'usual', (
@@ -426,7 +480,7 @@ begin
 end;
 $$;
 comment on function public.buying_inputs(date) is
-  'What an order for p_day rests on: {day, order, opens, detail_days, counts, shops, usual, set_by_hand, costs, products}. Sales and '
+  'What an order for p_day rests on: {day, order, opens, detail_days, counts, shops, waiting, usual, set_by_hand, costs, products}. Sales and '
   'deliveries by day are stock_history''s. For the owner: it has costs. Errors: INVALID_PAYLOAD.';
 
 revoke all on all functions in schema private from public;

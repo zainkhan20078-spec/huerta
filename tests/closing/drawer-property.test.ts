@@ -79,16 +79,18 @@ const FAULTS: readonly [string, Fault | null, (() => Promise<string>)?][] = [
   ["6. the drawer's day from midnight to midnight", null, async () => (await changed("private.cash_result_of", MIDNIGHT, midnight)) + (await changed("private.opening_float", MIDNIGHT, midnight))],
   ["8. what a tablet still has is not looked at", null, () => changed("private.cash_result_of", "w.day between", "false and w.day between")],
   ["another tablet that says nothing is not looked at", null, () => changed("private.cash_result_of", "v_silent.many > 0", "false")],
-  ["81. a silent tablet stands in the way, whatever is answered", null, () => changed("private.silent_tablets", "case when c.others_used = false then c.others_at end", "null")],
+  ["81. a silent tablet stands in the way, whatever is answered", null, () => changed("private.silent_tablets", /case when c\.others_used = false .*? then c\.others_at end/g, "null")],
   ["84. a tablet without a network for days is not asked about", null, () => changed("private.unheard_tablets", "c.day - 7", "private.drawer_day_before(c.shop_id, c.day)")],
   ["84. the same tablet is asked about every evening", null, () => changed("private.silent_tablets", "u.answered_at >= u.seen_at", "false")],
+  ["a «No» from before the owner's «Sí» holds for its own count", null, () => changed("private.silent_tablets", /\(c\.others_by_owner or c\.others_at >= coalesce\(d\.used_at, '-infinity'[^)]*\)\)/g, "true")],
+  ["an old answer copied along counts as a new one", "an old answer copied along", () => changed("private.cash_count_in", "v_at > v_said.others_at", "true")],
   ["82. a shop on its scale counts yesterday at noon", null, () => changed("private.count_in_doubt", "or ((not exists", "or (false and (not exists")],
   ["82. the Bizum added at night waits for a tablet that is off by then", null, () => changed("private.unheard_tablets", "d.seen_at < c.counted_at", "d.seen_at < greatest(c.counted_at, c.card_at, c.bizum_at)")],
   ["a sale between two figures of a count is not looked at", null, () => changed("private.count_in_doubt", "s.created_at > c.counting_from", "false")],
 ];
 
 /** The first history that meets these is far down: begun there, to save the time. */
-const RARE = new Map([["4. an older count", 43], ["84. the same tablet", 182], ["a sale between", 174]]);
+const RARE = new Map([["a «No» from before", 153], ["an old answer copied", 203], ["a sale between", 54]]);
 const firstOf = (name: string) => [...RARE].find(([start]) => name.startsWith(start))?.[1] ?? 1;
 
 it.each(FAULTS)("catches %s", { timeout: 600_000 }, async (_name, fault, plant) => {

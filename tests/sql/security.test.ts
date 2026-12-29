@@ -11,7 +11,7 @@ const PUBLIC_TABLES = [
   "sale_items", "stock_transfers", "calendar_events", "purchase_baselines", "webhook_events", "cron_runs", "auth_pin_attempts",
   "feature_settings", "feature_setting_changes", "shop_closed_days", "shop_weekly_closings", "shop_stock_restarts", "manual_item_requests",
   "stock_counts", "stock_levels", "product_prices", "shop_closings", "till_events", "scale_bookings", "scale_reports", "scale_report_rows",
-  "scale_codes", "scale_prices_set", "purchase_orders", "purchase_order_lines", "cash_counts", "cash_movements", "till_devices",
+  "scale_codes", "scale_prices_set", "scale_list_start", "purchase_orders", "purchase_order_lines", "cash_counts", "cash_movements", "till_devices",
 ];
 /** Every function in `public`, i.e. the whole RPC surface PostgREST exposes. */
 const PUBLIC_RPCS = [
