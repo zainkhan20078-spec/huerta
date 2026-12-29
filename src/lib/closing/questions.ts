@@ -152,9 +152,9 @@ export function scaleQuestion(payload: ScaleSales, day: string, info: Pick<Closi
       const twin = tonight ? { day, scale_no: tonight.scale_no } : before;
       if (twin) return { question: "repeat", data: { scale_no: scale.scale_no, total: scale.printed_total, same_as_day: twin.day, same_as_scale: twin.scale_no } };
     }
-    const rest = scale.products && restOf(scale.products);
-    if (rest && (rest.amount !== 0 || rest.grams !== 0) && answers.unexplained === undefined) {
-      return { question: "unexplained", data: { scale_no: scale.scale_no, amount: rest.amount, grams: rest.grams } };
+    const rest = scale.products && restOf(scale.products, scale.printed_total);
+    if (rest && (rest.amount !== 0 || rest.grams !== 0 || rest.takings !== 0) && answers.unexplained === undefined) {
+      return { question: "unexplained", data: { scale_no: scale.scale_no, amount: rest.amount, grams: rest.grams, takings: rest.takings } };
     }
   }
 
@@ -195,21 +195,36 @@ export function scaleQuestion(payload: ScaleSales, day: string, info: Pick<Closi
 
 type ScaleProducts = NonNullable<ScaleInUse["products"]>;
 
-/** What the rows still miss of the printed totals: "Faltan: 3 artículos · 1,240 kg · 4,35 €". */
-export function restOf(products: ScaleProducts): { articles: number; amount: number; grams: number } {
-  const amount = toCents(products.amount) - products.rows.reduce((sum, r) => sum + toCents(r.amount), 0);
+/**
+ * What the rows still miss of the printed totals: "Faltan 3 artículos, 1,240 kg y 4,35 €". `takings`: what they and the money
+ * without a product, less returns and discounts, miss of the total of that scale (printed_total).
+ */
+export function restOf(products: ScaleProducts, printedTotal: number): { articles: number; amount: number; grams: number; takings: number } {
+  const rows = products.rows.reduce((sum, r) => sum + toCents(r.amount), 0);
+  const amount = toCents(products.amount) - rows;
+  const takings = toCents(printedTotal) - (rows + toCents(products.no_product ?? 0) - toCents(products.returns ?? 0) - toCents(products.discounts ?? 0));
   const grams = products.grams === undefined ? 0 : products.grams - products.rows.reduce((sum, r) => sum + (r.grams ?? 0), 0);
-  return { articles: products.articles - products.rows.length, amount: amount / 100, grams };
+  return { articles: products.articles - products.rows.length, amount: amount / 100, grams, takings: takings / 100 };
 }
 
 /**
  * Why these rows cannot be booked, or null: every article must be there, and at most 1 % of the
- * amount and of the weight may be missing (SCALE_TOTALS_MISMATCH on the server).
+ * amount, of the takings and of the weight may be missing (SCALE_TOTALS_MISMATCH on the server).
  */
-export function productsProblem(products: ScaleProducts): "articles" | "amount" | "weight" | null {
-  const rest = restOf(products);
+export function productsProblem(products: ScaleProducts, printedTotal: number): "articles" | "amount" | "weight" | null {
+  const rest = restOf(products, printedTotal);
   if (rest.articles !== 0) return "articles";
   if (Math.abs(toCents(rest.amount)) * 100 > toCents(products.amount)) return "amount";
+  if (Math.abs(toCents(rest.takings)) * 100 > toCents(printedTotal)) return "amount";
   if (products.grams !== undefined && Math.abs(rest.grams) * 100 > products.grams) return "weight";
   return null;
+}
+
+/**
+ * Whether this entry makes its day known product by product (`has_products` of the booking): every scale that was used has its
+ * products, and at most a tenth of its money was sold without one. Otherwise the rows are kept, and the day stays a total.
+ */
+export function knowsProducts(payload: ScaleSales): boolean {
+  const used = payload.scales.filter(inUse);
+  return used.length > 0 && used.every((s) => s.products !== undefined && toCents(s.products.no_product ?? 0) * 10 <= toCents(s.printed_total));
 }

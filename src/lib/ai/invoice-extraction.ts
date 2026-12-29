@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AI_CATEGORY_BRACKETS, AiCategoryBracketSchema } from "../contracts";
+import { AI_CATEGORY_BRACKETS } from "../contracts";
 import { objectSchema, type GeminiJsonSchema } from "./gemini-schema";
 
 /**
@@ -27,7 +27,7 @@ export const ExtractedLineItemSchema = z.object({
   supplier_name: z.string().nullable(),
   raw_product_name: z.string(),
   normalized_product_name: z.string(),
-  category_bracket: AiCategoryBracketSchema,
+  category_bracket: z.enum(AI_CATEGORY_BRACKETS),
   brand_on_invoice: z.string().nullable(),
   crates_bought: z.number(),
   total_weight_kg: z.number(),

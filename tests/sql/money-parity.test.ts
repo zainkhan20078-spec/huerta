@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { IVA_RATES } from "@/lib/contracts";
-import { offerTotal, trueCost } from "@/lib/money";
+import { offerSaves, offerTotal, scaleAmountRange, toCents, trueCost } from "@/lib/money";
 import { OFFER_CASES, TRUE_COST_CASES } from "../fixtures/money-cases";
 import { rows, setupTestDb } from "./helpers";
 
@@ -44,5 +44,27 @@ describe("SQL and TypeScript", () => {
       if (c.total !== null) expect(got[i].total).toBe(c.total);
       expect(got[i].total).toBeLessThanOrEqual(offerTotal(c.units, c.unitPrice, null) + 1e-9);
     });
+  });
+
+  it("agree on what an offer saves, and on what units may have come to on a scale, amount by amount", async () => {
+    const cases = Array.from({ length: 3000 }, (_, i) => {
+      const unitPrice = (5 + ((i * 37) % 400)) / 100;
+      const offer = i % 5 === 0 ? null : { units: 2 + (i % 7), price: Math.max(1, Math.floor((2 + (i % 7)) * unitPrice * (40 + ((i * 13) % 61)))) / 100 };
+      return { units: 1 + (i % 25), unitPrice, offer, amount: ((i * 7919) % 12_000) / 100 };
+    });
+    const got = await rows<{ saves: boolean; total: number }>(
+      db(),
+      `select private.offer_saves(p, ou, op) as saves, private.scale_list_total(u, p, ou, op, a)::float8 as total
+         from unnest($1::int[], $2::numeric[], $3::int[], $4::numeric[], $5::numeric[]) with ordinality as t (u, p, ou, op, a, n) order by n`,
+      [cases.map((c) => c.units), cases.map((c) => c.unitPrice), cases.map((c) => c.offer?.units ?? null), cases.map((c) => c.offer?.price ?? null), cases.map((c) => c.amount)],
+    );
+    let inside = 0;
+    cases.forEach((c, i) => {
+      const { low, high } = scaleAmountRange(c.units, c.unitPrice, c.offer);
+      const nearest = Math.min(Math.max(toCents(c.amount), toCents(low)), toCents(high)) / 100;
+      expect([got[i].saves, got[i].total], JSON.stringify(c)).toEqual([c.offer !== null && offerSaves(c.unitPrice, c.offer), nearest]);
+      if (nearest === c.amount) inside += 1;
+    });
+    expect(inside).toBeGreaterThan(20);
   });
 });

@@ -49,10 +49,14 @@ function find(overrides: readonly FeatureOverride[], key: FeatureKey, shopId: nu
   return overrides.find((o) => !o.baseline && o.key === key && o.shop_id === shopId)?.enabled;
 }
 
-/** The value a feature has here before the owner chooses. */
+/**
+ * The value a feature has here before the owner chooses. Packaged goods are for shops that charge on the tablet: where every
+ * till is off they start off (DECISIONS 49). private.packaged_goods_on() says the same in SQL.
+ */
 export function defaultOf(overrides: readonly FeatureOverride[], key: FeatureKey, shopId: ShopId | null = null): boolean {
   const installation = (shop: number | null) => overrides.find((o) => o.baseline && o.key === key && o.shop_id === shop)?.enabled;
-  return (shopId === null ? undefined : installation(shopId)) ?? installation(null) ?? FEATURES[key].defaultOn;
+  const chosen = (shopId === null ? undefined : installation(shopId)) ?? installation(null);
+  return chosen ?? (key === "packaged_goods" ? SHOP_IDS.some((shop) => stored(overrides, "till", shop)) : FEATURES[key].defaultOn);
 }
 
 /** The switch as stored, before the safety net and the requirements. */

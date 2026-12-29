@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { classifyEventAnswer, eventFeature, TillEventAnswerSchema, TillEventRequestSchema, TillEventSchema } from "@/lib/closing/events";
-import { wasteQuestion } from "@/lib/closing/questions";
-import { NewSaleSchema, PublishDraftsInputSchema, RecordSaleResponseSchema } from "@/lib/contracts";
+import { knowsProducts, productsProblem, wasteQuestion } from "@/lib/closing/questions";
+import { DraftSoldByInputSchema, DraftSoldByResultSchema, ManualUnitItemInputSchema, NewSaleSchema, PublishDraftsInputSchema, PublishUnitItemSchema, RecordSaleResponseSchema } from "@/lib/contracts";
 import { applyMarkup, sumEur, trueCost } from "@/lib/money";
 import { BuyingInputsSchema, PurchaseOrderChangesSchema, PurchaseOrderSchema, UsualOrderInputSchema } from "@/lib/buying";
-import { ClosingInfoSchema, ScalePriceStatusSchema } from "@/lib/closing/types";
+import { ClosingInfoSchema, OtherPriceDifferencesSchema, ScaleCodesSchema, ScalePriceStatusSchema } from "@/lib/closing/types";
 import { catalogFromSnapshot, shownStockOf, stockRowOf } from "@/lib/pos/catalog";
 import { saleItemTotal } from "@/lib/pos/sale-items";
 import { InventorySnapshotSchema } from "@/lib/pos/schemas";
@@ -140,8 +140,11 @@ it("prices for the scale: the list comes with the poll, and what the tablet show
   await db.query("select public.set_product_price($1, '{\"price_per_kg\": 1.5}')", [tomato]);
   const list = async () => ClosingInfoSchema.parse((await value<{ closing: unknown }>(db, "public.till_snapshot(3::smallint)")).closing).prices!;
   const shown = await list();
-  expect(shown).toMatchObject([{ product_id: tomato, price_per_kg: 1.5, old_price_per_kg: null }]);
-  await submitEntry(db, "prices_set", 3, today, { prices: shown.map((p) => ({ product_id: p.product_id, price_per_kg: p.price_per_kg })) });
+  // Packaged goods, too: two shops have their till on, so they are used. An offer goes back whole.
+  expect(shown).toMatchObject([{ product_id: cola, unit_price: 1.7, offer_units: 2, offer_price: 3 }, { product_id: tomato, price_per_kg: 1.5, old_price_per_kg: null }]);
+  await submitEntry(db, "prices_set", 3, today, {
+    prices: shown.map((p) => (p.unit_price === null ? { product_id: p.product_id, price_per_kg: p.price_per_kg } : { product_id: p.product_id, unit_price: p.unit_price, offer_units: p.offer_units, offer_price: p.offer_price })),
+  });
   expect(await list()).toEqual([]);
   expect(ScalePriceStatusSchema.parse(await value(db, "public.scale_price_status()"))).toMatchObject([{ shop_id: 3, prices: [], unchecked: 0, overdue: false }]);
 });
@@ -155,5 +158,44 @@ it("an order: only absolute figures, each with its time; what it rests on in one
   const b = BuyingInputsSchema.parse(await value(db, "public.buying_inputs($1)", [market]));
   expect(b.order).toEqual(order);
   expect(order).toMatchObject({ budget: 600, budget_set: true, lines: [{ crates: 6, calculated: 4 }] });
+  // Packaged goods: a minimum, and what was sold of them on each day whose sales are known. An average divides by those days.
+  await db.query("select public.set_min_units($1, 6)", [cola]);
+  const again = BuyingInputsSchema.parse(await value(db, "public.buying_inputs($1)", [market]));
+  expect(again.products.find((p) => p.id === cola)).toMatchObject({ units_per_case: 12, min_units: 6 });
+  expect(again.units_days).toEqual([{ shop_id: 1, product_id: cola, day: today, units: 3 }]);
   expect([b.set_by_hand[tomato], b.costs.find((c) => c.product_id === cola)]).toMatchObject([9, { cost_per_unit: 1, iva_percent: 21, true_cost: 1.262, crates: 3, units_per_case: 12 }]);
+});
+
+it("packaged goods by hand: the offer and the minimum come with them, and are in force once the price is published", async () => {
+  const input = ManualUnitItemInputSchema.parse({
+    sold_by: "unit", product_name: "Miel 500 g", units_per_case: 6, cost_per_case: 22.2, crates_by_shop: { 1: 1, 2: 0, 3: 0 }, markup_percent: 35, final_unit_price: 5.95, is_promo: false, supplier_name: null,
+    iva_percent: null, offer_units: 2, offer_price: 11, min_units: 3,
+  });
+  const { invoice_line_id, product_id } = await value<{ invoice_line_id: string; product_id: string }>(db, "public.create_manual_item($1::jsonb)", [JSON.stringify(input)]);
+  // Nobody said the rate: the screen asks, and the line waits (IVA_MISSING).
+  const item = PublishUnitItemSchema.parse({ invoice_line_id, markup_percent: 35, final_unit_price: 5.95, is_promo: false, iva_percent: 10 });
+  await db.query("select public.publish_invoice_lines($1::jsonb)", [JSON.stringify([item])]);
+  const book = PriceBookSchema.parse(await value(db, "public.price_book()"));
+  expect(book.find((p) => p.product_id === product_id)).toMatchObject({ category_bracket: "Envasados", unit_price: 5.95, offer_units: 2, offer_price: 11, min_units: 3, iva_percent: 10 });
+});
+
+it("a draft read the wrong way: one call, and the lines that changed", async () => {
+  const { lines } = await value<{ lines: { invoice_line_id: string }[] }>(db, "public.ingest_parsed_invoice($1::jsonb)", [JSON.stringify({ supplier_name: "Frutas Demo", lines: [{ normalized_product_name: "Lechuga", category_bracket: "Verdura", crates_bought: 10, line_amount: 90 }] })]);
+  const input = DraftSoldByInputSchema.parse({ sold_by: "weight", invoice_line_id: lines[0].invoice_line_id, total_weight_grams: 60_000, category_bracket: "Verdura" });
+  if (input.sold_by !== "weight") throw new Error("unreachable");
+  const turned = await value(db, "public.set_draft_sold_by(p_invoice_line_id => $1, p_sold_by => 'weight', p_total_weight_grams => $2, p_category_bracket => $3::public.product_category)", [input.invoice_line_id, input.total_weight_grams, input.category_bracket]);
+  expect(DraftSoldByResultSchema.parse(turned)).toMatchObject({ sold_by: "weight", changed: [input.invoice_line_id] });
+});
+
+it("the products of a scale: checked on the screen as in the database, and an old price is named in the day close", async () => {
+  const day = addDays(today, -1);
+  const products = { articles: 2, grams: 10_000, amount: 17.1, no_product: 0.4, rows: [{ code: "12", product_id: tomato, grams: 10_000, amount: 14.1 }, { code: "57", units: 2, amount: 3 }] };
+  expect([productsProblem(products, 17.5), productsProblem(products, 592.4)]).toEqual([null, "amount"]);
+  const payload = { day_from: day, scales: [{ scale_no: 1, printed_total: 17.5, was_reset: true, products }] };
+  expect(knowsProducts(payload)).toBe(true);
+  expect((await submitEntry(db, "scale_sales", 3, day, payload, { actor: "owner" })).result).toMatchObject({ takings: 17.5, has_products: true });
+  const codes = ScaleCodesSchema.parse(await rows(db, "select code, product_id from public.scale_codes where shop_id = 3"));
+  expect(codes).toEqual([{ code: "12", product_id: tomato }]);
+  // Its first price came later than that day: nothing to compare with.
+  expect(OtherPriceDifferencesSchema.parse(await value(db, "(public.day_close($1) -> 'other_price_differences')", [day]))).toEqual([]);
 });

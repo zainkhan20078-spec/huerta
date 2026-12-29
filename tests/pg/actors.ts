@@ -125,7 +125,8 @@ export const approveTransfer = (db: Connection, id: string) => call(db, "public.
 
 /**
  * Every count that stands says what was counted, the kept stock is the sum of the ledger, every total of a scale that
- * stands has its money, and no day with one is marked as "no abrió".
+ * stands has its money, its products have left the stock once (and those of one that does not stand not at all), and no
+ * day with one is marked as "no abrió". A product is sold by unit exactly if it is "Envasados", and so are its lines.
  */
 export async function broken(db: Connection): Promise<unknown[]> {
   const counts = await db.query(
@@ -145,7 +146,18 @@ export async function broken(db: Connection): Promise<unknown[]> {
      union all
      select 'mark', d.shop_id, d.day::text from public.shop_closed_days d join public.scale_bookings b on b.shop_id = d.shop_id and b.replaced_at is null and d.day in (b.day_from, b.day_to)`,
   );
-  return [...counts.rows, ...levels.rows, ...totals.rows];
+  const products = await db.query(
+    `select 'scale row' as what, w.id::text as id from public.scale_report_rows w join public.scale_reports r on r.id = w.report_id join public.scale_bookings b on b.id = r.booking_id
+      where coalesce((select sum(coalesce(l.grams_delta, l.units_delta)) from public.inventory_ledger l where l.movement_type = 'sale' and l.reference_id = w.id), 0)
+            <> case when b.replaced_at is null and w.product_id is not null then -coalesce(w.grams, w.units) else 0 end
+     union all
+     select 'kind', p.id::text from public.products p where (p.sold_by = 'unit') <> (p.category_bracket = 'Envasados')
+     union all
+     select 'stock kind', s.product_id::text from public.stock_levels s join public.products p on p.id = s.product_id where (p.sold_by = 'unit') <> (s.units is not null)
+     union all
+     select 'published kind', l.id::text from public.invoice_lines l join public.products p on p.id = l.product_id where l.status = 'published' and l.sold_by <> p.sold_by`,
+  );
+  return [...counts.rows, ...levels.rows, ...totals.rows, ...products.rows];
 }
 
 /** What the stock of a product in a shop is made of, by who wrote it. takenBack: rows that undo another one. */
@@ -190,9 +202,32 @@ export async function story(db: Connection, shop: number, productId: string): Pr
  * come later, and so does an evening's total for the ones around it. Products are new in each case.
  */
 export async function cleanShops(db: Connection): Promise<void> {
-  for (const table of ["scale_prices_set", "purchase_order_lines", "purchase_orders", "till_devices", "shop_stock_restarts", "shop_closed_days", "scale_reports", "scale_bookings", "shop_closings", "cash_counts", "cash_movements", "till_events"]) await db.query(`delete from public.${table}`);
+  for (const table of ["scale_prices_set", "purchase_order_lines", "purchase_orders", "till_devices", "shop_stock_restarts", "shop_closed_days", "scale_codes", "scale_report_rows", "scale_reports", "scale_bookings", "shop_closings", "cash_counts", "cash_movements", "till_events"]) await db.query(`delete from public.${table}`);
 }
 
 export async function stock(db: Connection, shop: number, productId: string): Promise<number> {
   return (await db.query<{ g: number }>("select coalesce(sum(grams_delta), 0)::int as g from public.inventory_ledger where shop_id = $1 and product_id = $2", [shop, productId])).rows[0].g;
 }
+
+/** A line of `crates` crates of a product nobody has published, by weight, not left anywhere yet. */
+export async function weighedDraft(db: Connection, name: string, crates = 2): Promise<{ line: string; product: string }> {
+  const { lines } = await call<{ lines: { invoice_line_id: string; product_id: string }[] }>(db, "public.ingest_parsed_invoice($1::jsonb)", [
+    JSON.stringify({ supplier_name: "Demo", lines: [{ normalized_product_name: name, category_bracket: "Otros", crates_bought: crates, total_weight_grams: crates * 10_000, cost_per_kg: 1, final_retail_price_per_kg: 2, iva_percent: 21, iva_printed: 21 }] }),
+  ]);
+  return { line: lines[0].invoice_line_id, product: lines[0].product_id };
+}
+/** "Se vende por unidades" on a draft. */
+export const byUnit = (db: Connection, line: string, units = 12) => call<{ changed: string[] }>(db, "public.set_draft_sold_by($1::uuid, 'unit', $2::int)", [line, units]);
+export const publishUnits = (db: Connection, line: string) => call<{ published: unknown[]; skipped: unknown[] }>(db, "public.publish_invoice_lines($1::jsonb)", [JSON.stringify([{ invoice_line_id: line, markup_percent: 35, final_unit_price: 1.5, is_promo: false, offer_units: 2, offer_price: 2.8 }])]);
+export const minimum = (db: Connection, productId: string, units: number | null) => call(db, "public.set_min_units($1::uuid, $2::int)", [productId, units]);
+
+/** The products of a scale's evening, typed by the owner: 1.00 EUR for each 500 g. */
+export const bookProducts = (db: Connection, shop: number, day: string, list: readonly [product: string, grams: number][], replaces?: string) => {
+  const rows = list.map(([product_id, grams]) => ({ product_id, grams, amount: grams / 500 }));
+  const amount = rows.reduce((sum, r) => sum + r.amount, 0);
+  return entry(db, "scale_sales", shop, day, {
+    day_from: day, ...(replaces ? { replaces } : {}),
+    scales: [{ scale_no: 1, printed_total: amount, was_reset: true, products: { articles: rows.length, grams: rows.reduce((sum, r) => sum + r.grams, 0), amount, rows } }],
+    answers: { mixed: "different_sales", skipped_day: "only_today", includes_previous: "only_today", much_higher: "yes", much_lower: "yes", repeat: "yes_today", later_total: "only_its_own", scale_missing: "gone" },
+  });
+};

@@ -84,6 +84,11 @@ export const BuyingInputsSchema = z.object({
    * and none before the shop's last restart. Today is among them while the shop still sells: `stillSelling()` knows.
    */
   detail_days: z.array(z.object({ shop_id: DbInt, day: z.iso.date() })),
+  /**
+   * Packaged goods sold on a day of `detail_days`, at the till and on the scale, by when they were sold. No row: none sold that day,
+   * so an average divides by the shop's detail days and not by these rows. Of any other day nothing is known. Kilos: stock_history.
+   */
+  units_days: z.array(z.object({ shop_id: DbInt, product_id: DbId, day: z.iso.date(), units: DbInt })),
   counts: z.array(CountEstimateSchema),
   shops: z.array(
     z.object({
@@ -140,6 +145,8 @@ export const BuyingInputsSchema = z.object({
       is_active: z.boolean(),
       default_crate_weight_grams: DbInt.nullable(),
       units_per_case: DbInt.nullable(),
+      /** null = nobody has set one: nothing is said of it. */
+      min_units: DbInt.nullable(),
     }),
   ),
 });

@@ -57,11 +57,12 @@ export const CountsPayloadSchema = z.object({
 
 export const ScaleRowSchema = z
   .object({
-    /** The scale's own code; linked to the product for that shop from then on. */
+    /** Left out: the scale sold it and Huerta does not know what it is. It is money of the day, and in no product and no stock. */
+    product_id: UuidSchema.optional(),
+    /** The scale's own code, once in each paper; linked to the product for that shop from then on, or to none without a product. */
     code: z.string().trim().min(1).max(20).optional(),
     plu: z.string().trim().min(1).max(20).optional(),
     name: z.string().trim().min(1).max(80).optional(),
-    product_id: UuidSchema,
     grams: z.number().int().min(1).max(100_000_000).optional(),
     units: z.number().int().min(1).max(100_000).optional(),
     amount: EurSchema,
@@ -69,7 +70,10 @@ export const ScaleRowSchema = z
   })
   .refine(oneQuantity, ONE_QUANTITY);
 
-/** The printed totals first, then the rows: they are booked only when they match. */
+/**
+ * The printed totals first, then the rows: they are booked only when they match, and are the takings of that scale
+ * (productsProblem() in questions.ts). Only the owner sends them, for a paper that holds one day: never with `deducts`.
+ */
 export const ScaleProductsSchema = z.object({
   articles: z.number().int().min(1).max(1000),
   grams: z.number().int().min(0).max(100_000_000).optional(),
