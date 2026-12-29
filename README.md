@@ -445,11 +445,11 @@ Measured on 29 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Unit, route and SQL tests (Vitest) | **2,546 tests passed in 207 files; 20 lock tests in 1 more file skipped**, for want of a PostgreSQL server (CI has one) |
-| SQL test suites among them, running the real migrations on in-process Postgres | 42 |
-| End-to-end tests (Playwright, local demo) | **63 tests in 20 files, plus the sign-in setup steps; all passed** in Microsoft Edge, and 6 more that only run on request were skipped |
+| Unit, route and SQL tests (Vitest) | **2,737 tests passed in 222 files; 23 lock tests in 1 more file skipped**, for want of a PostgreSQL server (CI has one) |
+| SQL test suites among them, running the real migrations on in-process Postgres | 47 |
+| End-to-end tests (Playwright, local demo) | **82 tests in 23 files, plus the sign-in setup steps; all passed** in Microsoft Edge, and 6 more that only run on request were skipped |
 | Public demo tests (Playwright) | **14 tests in 3 files; all passed** |
-| Database | 33 tables; row-level security on all 33, with 6 read policies and everything else denied; 159 SQL functions (51 public, 108 private helpers) |
+| Database | 37 tables; row-level security on all 37, with 6 read policies and everything else denied; 177 SQL functions (55 public, 122 private helpers) |
 | `any`, `@ts-ignore`, `@ts-expect-error` in `src/` | 0 |
 
 <details>
@@ -457,11 +457,11 @@ Measured on 29 December 2026 on the development laptop (Windows).
 
 | Measure | Value |
 | --- | --- |
-| Application code | 45,559 non-blank lines of TypeScript in 460 files (281 `.ts`, 179 `.tsx`) |
-| Test code | 37,662 non-blank lines in 272 files, and 2,610 in 18 for the simulations in `tests/load/`, which are started by hand |
-| SQL | 9,825 non-blank lines: migrations 9,107, local demo seed 344, public demo 296, local stubs 78 |
-| App routes | 10 pages and 16 API route handlers (one of them serves only the local demo) |
-| React component files | 152 |
+| Application code | 50,445 non-blank lines of TypeScript in 502 files (310 `.ts`, 192 `.tsx`) |
+| Test code | 41,493 non-blank lines in 290 files, and 2,610 in 18 for the simulations in `tests/load/`, which are started by hand |
+| SQL | 11,182 non-blank lines: migrations 10,431, local demo seed 377, public demo 296, local stubs 78 |
+| App routes | 10 pages and 17 API route handlers (one of them serves only the local demo) |
+| React component files | 165 |
 | `eslint-disable` in `src/` | 4 lines, each on a `require()` that keeps the public demo out of a shop's build |
 
 File and line counts are over git-tracked files, from the repository root. "Non-blank" means not
@@ -494,17 +494,17 @@ being prepared to run in the owner's three shops in Zaragoza.
 
 **Verified so far** (on 29 December 2026, on the development laptop where nothing else is said)
 
-- The Vitest suite passes: 2,546 tests in 207 files, including the SQL suites that run the real
-  migrations on in-process Postgres. The 20 lock tests in `tests/pg/` need a PostgreSQL server and
+- The Vitest suite passes: 2,737 tests in 222 files, including the SQL suites that run the real
+  migrations on in-process Postgres. The 23 lock tests in `tests/pg/` need a PostgreSQL server and
   were skipped here; CI runs them.
-- The Playwright suite passes against the local demo backend: 63 end-to-end tests, in Microsoft
+- The Playwright suite passes against the local demo backend: 82 end-to-end tests, in Microsoft
   Edge; 6 more, which only run on request, were skipped. One of them changes a price in a second tab
   while a delivery waits in the first: publishing leaves that line, and the new price stands.
 - The public demo's 14 Playwright tests pass on its production build.
 - `npm run check`, the CI quality gate, passes with no environment file.
 - The pictures and walkthroughs on this page were made from the public demo built in production
-  mode. Only the picture of *Descarga y precios* is from the previous release; that screen has not
-  changed.
+  mode. Those of the till, the start page, the other shops, the scale's total, the drawer and the day
+  close walkthrough are from the previous release.
 
 **Verified on the previous version only** (28 December 2026), not run again since
 
