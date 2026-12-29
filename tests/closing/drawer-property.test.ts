@@ -87,11 +87,14 @@ const FAULTS: readonly [string, Fault | null, (() => Promise<string>)?][] = [
   ["84. the same tablet is asked about every evening", null, () => changed("private.tablet_answers", "u.answered_at >= u.seen_at", "false")],
   ["82. a shop on its scale counts yesterday at noon", null, () => changed("private.count_in_doubt", "or ((not exists", "or (false and (not exists")],
   ["82. the Bizum added at night waits for a tablet that is off by then", null, () => changed("private.unheard_tablets", "d.seen_at < c.counted_at", "d.seen_at < greatest(c.counted_at, c.card_at, c.bizum_at)")],
+  ["98. a verdict is kept only while it stands", null, async () => (await changed("private.verdict_changed", "return p_result ->> 'status' in ('short', 'over')", "return false"))],
+  ["98. what a tablet's word changes is noted only when he looks", null, async () => "drop trigger drawer_verdict on public.till_devices;"],
+  ["98. what was shown before saving is not kept", null, () => changed("public.note_cash_preview", "in ('short', 'over')", "in ('')")],
   ["a sale between two figures of a count is not looked at", null, () => changed("private.count_in_doubt", "s.created_at > c.counting_from", "false")],
 ];
 
 /** The first history that meets these is far down: begun there, to save the time. Which word stands when they arrive in another order: tests/sql/cash.test.ts. */
-const RARE = new Map([["93. the owner's word is kept", 29], ["a sale between", 80]]);
+const RARE: ReadonlyMap<string, number> = new Map([["93. the owner's word is kept", 29], ["a sale between", 80]]);
 const firstOf = (name: string) => [...RARE].find(([start]) => name.startsWith(start))?.[1] ?? 1;
 
 it.each(FAULTS)("catches %s", { timeout: 600_000 }, async (_name, fault, plant) => {

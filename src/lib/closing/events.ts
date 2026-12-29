@@ -201,7 +201,8 @@ const envelope = {
   /** The business day it is about; `occurred_at` is when it was done. */
   day: DaySchema,
   occurred_at: InstantSchema,
-  device_id: z.string().trim().min(1).max(64).optional(),
+  /** What the tablet calls itself. Read once at most (tillName), so an odd one is no reason to refuse anything. */
+  device_id: z.string().trim().min(1).max(64).optional().catch(undefined),
 };
 
 /** What a tablet says of itself: everything it made before `as_of` (the shop's time) is on the server, except what it still has of `days`. */

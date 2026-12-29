@@ -3,7 +3,7 @@ import { POST } from "@/app/api/pos/sales/route";
 import { RPC_ERRORS } from "@/lib/supabase/rpc-errors";
 import { getServiceClient } from "@/lib/supabase/server";
 import { createFakeSupabase, type FakeResult, type RpcCall } from "../support/fake-supabase";
-import { asOwner, asStaff, resetRequest } from "../support/session";
+import { asOwner, asStaff, asTablet, resetRequest } from "../support/session";
 
 vi.mock("next/headers", async () => (await import("../support/session")).nextHeadersMock());
 vi.mock("@/lib/supabase/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/supabase/server")>()), getServiceClient: vi.fn() }));
@@ -34,8 +34,9 @@ function post(body: unknown): Request {
 let rpcAnswer: (call: RpcCall) => FakeResult;
 let fake: ReturnType<typeof createFakeSupabase>;
 
-beforeEach(() => {
+beforeEach(async () => {
   resetRequest();
+  await asTablet("till-7");
   rpcAnswer = () => ({ data: { sale_id: SALE_ID, total_amount: 4.68, duplicate: false }, error: null });
   fake = createFakeSupabase({ rpc: (call) => rpcAnswer(call) });
   vi.mocked(getServiceClient).mockReturnValue(fake.client);
@@ -104,13 +105,13 @@ describe("POST /api/pos/sales", () => {
             { product_id: PRODUCT, grams_sold: 500, price_per_kg: 1.99 },
           ],
           p_sold_at: "2026-12-16T10:15:00.000Z",
-          p_device_id: "pos-device-1",
+          p_device_id: "till-7",
         },
       },
     ]);
   });
 
-  it("omits p_device_id when absent; the owner may record for any shop; replays answer 200 duplicate", async () => {
+  it("takes the tablet's name from its cookie, said or not; the owner may record for any shop; replays answer 200 duplicate", async () => {
     await asOwner();
     rpcAnswer = () => ({ data: { sale_id: SALE_ID, total_amount: 4.68, duplicate: true }, error: null });
     const { device_id: _omit, ...noDevice } = validSale;
@@ -120,7 +121,7 @@ describe("POST /api/pos/sales", () => {
     expect(await res.json()).toEqual({ sale_id: SALE_ID, total_amount: 4.68, duplicate: true });
     const args = fake.rpcCalls[0].args as Record<string, unknown>;
     expect(args.p_shop_id).toBe(3);
-    expect("p_device_id" in args).toBe(false);
+    expect(args.p_device_id).toBe("till-7");
   });
 
   it("answers record_sale's own codes with their table status, so the till parks them (4xx)", async () => {

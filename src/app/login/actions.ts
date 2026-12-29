@@ -7,6 +7,7 @@ import { safeEqual } from "@/lib/auth/bearer";
 import { decideLogin, LOGIN_MESSAGES, loginLocked } from "@/lib/auth/login-decision";
 import { clientKey, markSucceeded, reserveAttempt } from "@/lib/auth/pin-limiter";
 import { getTrustedDevice, setSessionCookie, setTrustedDeviceCookie } from "@/lib/auth/session";
+import { newTill } from "@/lib/auth/till-name";
 import { sanitizeNextPath } from "@/lib/auth/session-token";
 import type { ActionResult } from "@/lib/contracts";
 import { getAuthEnv } from "@/lib/env";
@@ -42,7 +43,7 @@ export async function loginWithPin(input: { pin: string; next: string | null }):
       case "grant":
         await markSucceeded(db, attempt.attemptId);
         await setSessionCookie(decision.session);
-        await setTrustedDeviceCookie({ deviceId: device?.deviceId ?? randomUUID(), scope: decision.session.role });
+        await setTrustedDeviceCookie({ ...(device ?? newTill(randomUUID())), scope: decision.session.role });
         return { redirectTo: decision.redirectTo };
       case "choose_shop":
         // Right PIN, but it only unlocks a specific till: not a failure, and no session.

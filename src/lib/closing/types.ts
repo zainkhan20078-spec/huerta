@@ -148,6 +148,27 @@ export const CashDaysSchema = z.array(
           voided_at: z.string().nullable(),
         }),
       ),
+      /**
+       * What the drawer came to from its first "Faltan" or "Sobran" on, and what changed it (decision 98). For the owner alone: no
+       * answer to a shop has it. preview: seen by the shop before it saved.
+       */
+      history: z
+        .array(
+          z.object({
+            at: z.string(),
+            status: z.enum(["none", "unknown", "ok", "short", "over"]),
+            difference: DbNum.nullable(),
+            missing: z.array(z.enum(CASH_MISSING)),
+            previous_day: z.string().nullable(),
+            preview: z.boolean(),
+            cause: z.string(),
+            detail: z.object({
+              of_day: z.string().optional(), amount: DbNum.optional(), used: z.boolean().optional(), changed: z.array(z.string()).optional(), waiting: z.boolean().optional(), direction: z.enum(["in", "out"]).optional(),
+            }),
+            by_owner: z.boolean(),
+          }),
+        )
+        .default([]),
       /** Entries taken back stay, with the one that takes them back. */
       movements: z.array(CashMovementSchema),
     }),

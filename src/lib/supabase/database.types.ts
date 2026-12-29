@@ -1681,6 +1681,69 @@ export type Database = {
           },
         ];
       };
+      cash_verdicts: {
+        Row: {
+          id: number;
+          shop_id: number;
+          day: string;
+          at: string;
+          status: string;
+          difference: number | null;
+          missing: string[];
+          previous_day: string | null;
+          preview: boolean;
+          cause: string;
+          detail: Json;
+          by_owner: boolean;
+        };
+        Insert: {
+          id?: never;
+          shop_id: number;
+          day: string;
+          at?: string;
+          status: string;
+          difference?: number | null;
+          missing?: string[];
+          previous_day?: string | null;
+          preview?: boolean;
+          cause: string;
+          detail?: Json;
+          by_owner?: boolean;
+        };
+        Update: {
+          id?: never;
+          shop_id?: number;
+          day?: string;
+          at?: string;
+          status?: string;
+          difference?: number | null;
+          missing?: string[];
+          previous_day?: string | null;
+          preview?: boolean;
+          cause?: string;
+          detail?: Json;
+          by_owner?: boolean;
+        };
+        Relationships: [];
+      };
+      till_names: {
+        Row: {
+          did: string;
+          name: string;
+          created_at: string;
+        };
+        Insert: {
+          did: string;
+          name: string;
+          created_at?: string;
+        };
+        Update: {
+          did?: string;
+          name?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       v_shop_live_inventory: {
@@ -2017,6 +2080,14 @@ export type Database = {
       buying_inputs: {
         Args: { p_day: string };
         Returns: Json;
+      };
+      note_cash_preview: {
+        Args: { p_event: Json };
+        Returns: Json;
+      };
+      claim_till_name: {
+        Args: { p_did: string; p_name: string };
+        Returns: string;
       };
     };
     Enums: {

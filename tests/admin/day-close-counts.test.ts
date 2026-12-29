@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SilentQuestion } from "@/components/pos/closing/cash/SilentQuestion";
+import { hiddenShortItems } from "@/lib/day-close/hidden-short";
 import { DrawerDay } from "@/components/admin/cash/DrawerDay";
 import { CountList } from "@/components/admin/day-close/CountList";
 import { ClosingInfoSchema, DayCountsSchema } from "@/lib/closing/types";
@@ -339,6 +340,21 @@ describe("a wrong «No» about a silent tablet (decisions 85 and 88)", () => {
     const theirs = drawer(answered, { others_used: false, others_at: "2026-12-29T20:05:00Z", owner_said: null });
     expect(theirs).toContain("La tienda dijo que no, el martes 29, 21:05.");
     expect(theirs).not.toContain("Tu respuesta");
+  });
+
+  it("what the drawer once came to stays there, and once in «Por revisar» when the evening does not show it (decision 98)", () => {
+    const row = (at: string, status: "short" | "ok" | "unknown", difference: number | null, more: object = {}) => ({ at, status, difference, missing: [], previous_day: null, preview: false, cause: "count", detail: {}, by_owner: false, ...more });
+    const history = [row("2026-12-28T21:00:00Z", "short", -50), row("2026-12-28T21:10:00Z", "unknown", null, { missing: ["card"], cause: "correction", detail: { changed: ["card_total"] } })];
+    const html = drawer(null, { history }).replace(/\u00a0/g, " ");
+    expect(html).toContain("A las 22:00 faltaban 50,00 €.");
+    expect(html).toContain("A las 22:10 se cambió la tarjeta: no se podía comprobar (falta la tarjeta).");
+    expect(drawer(null)).not.toContain("Lo que ha ido saliendo");
+    const shops = [{ name: "Tienda 1" }, { name: "Tienda 2" }, { name: "Tienda 3" }];
+    const items = hiddenShortItems(shops, [null, { day: "2026-12-28", history }, { day: "2026-12-28", history: history.slice(0, 1) }]);
+    expect(items).toMatchObject([{ kind: "hidden_short", title: "Tienda 2: antes faltaba dinero", amount: { cents: -5_000 }, shopIndex: 1 }]);
+    // Smaller now is hidden too; as large, or larger, is not.
+    const now = (difference: number) => hiddenShortItems(shops.slice(0, 1), [{ day: "2026-12-28", history: [...history, row("2026-12-28T21:20:00Z", "short", difference)] }]).length;
+    expect([now(-20), now(-50), now(-60)]).toEqual([1, 0, 0]);
   });
 
   it("the shop's «Sí» he can still make his own; after his the shop has no key any more", () => {

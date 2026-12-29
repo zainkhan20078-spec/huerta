@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ago, answerSilent, approveTransfer, bookTotal, broken, call, changePrice, cleanShops, count, daysAgo, delivery, drawer, entry, lockShops, move, notOpened, parts, poll, priceList, pricesSet, product, publish, requestTransfer, restart, sale, silentTablet, stock, story, till, voidCounts, voidTotal, voidWaste, waste, writeLine } from "./actors";
+import { ago, answerSilent, approveTransfer, bookTotal, broken, call, changePrice, cleanShops, count, daysAgo, delivery, drawer, entry, lockShops, move, notOpened, paidOut, parts, poll, priceList, pricesSet, product, publish, requestTransfer, restart, sale, silentTablet, stock, story, till, verdicts, voidCounts, voidTotal, voidWaste, waste, writeLine } from "./actors";
 import { createServerDb, serverAvailable, type Session, type TestServer } from "./server";
 
 /**
@@ -155,6 +155,54 @@ describe.skipIf(!available)("several connections at once", () => {
       const waits = await call<boolean[]>(db, "(select array_agg(exists (select 1 from private.silent_tablets(k)) order by k.seq) from public.cash_counts k)");
       expect(waits, `${his}, ${ownerFirst ? "he" : "the shop"} first`).toEqual([his === "used", his === "used"]);
     }
+  });
+
+  it("two changes of one drawer at once, each blind to the other: the second waits at its end, and what is written last is what stands", async () => {
+    await sale(db, 1, tomato, 10_000, ago(30));
+    await drawer(db, 1);
+    const before = await verdicts(db, 1);
+    expect(before).toEqual({ written: [before.now], now: expect.stringMatching(/^short /) });
+    for (const [first, second] of [
+      [(s: Session) => paidOut(s, 1, 5), (s: Session) => paidOut(s, 1, 7)],
+      [(s: Session) => paidOut(s, 1, 30), (s: Session) => sale(s, 1, tomato, 1_000, ago(20))],
+      [(s: Session) => sale(s, 1, tomato, 2_000, ago(20)), (s: Session) => paidOut(s, 1, 9)],
+    ]) {
+      await a.begin();
+      await b.begin();
+      await first(a);
+      await second(b);
+      // As at its commit: its own is written, and the other's it cannot see.
+      await a.query("set constraints all immediate");
+      const other = b.commit();
+      await b.waits();
+      await a.commit();
+      await other;
+      const { written, now } = await verdicts(db, 1);
+      expect(written.at(-1)).toBe(now);
+      expect(new Set(written).size).toBe(written.length);
+    }
+  });
+
+  it("sales, counts, polls and the owner's look at the same drawers from every side do not deadlock, and nothing is left unwritten", async () => {
+    await silentTablet(db, 1, tomato);
+    const first = (await drawer(db, 1)).event_id;
+    const hands = [a, b, c, await server.open(), await server.open(), await server.open()];
+    const work: ((s: Session, i: number) => Promise<unknown>)[] = [
+      (s, i) => sale(s, 1, tomato, 100 + i, ago(20)),
+      (s, i) => paidOut(s, 1, 1 + (i % 7)),
+      (s, i) => drawer(s, 1, i % 2 === 0),
+      (s) => s.query("select public.till_seen(1::smallint, 'B', now() - interval '10 minutes', '{}')"),
+      (s, i) => answerSilent(s, first, Math.floor(i / 3) % 3 === 2 ? "used" : "unused"),
+      (s) => call(s, "public.cash_days(1::smallint, $1::date, $1::date)", [daysAgo(0)]),
+      (s) => count(s, 1, tomato, 30_000, ago(5)),
+      (s) => till(s, 1),
+    ];
+    await Promise.all(hands.map(async (s, h) => {
+      for (let i = 0; i < 25; i += 1) await work[(i * 3 + h * 5 + ((i * h) % 4)) % work.length](s, i);
+    }));
+    const { written, now } = await verdicts(db, 1);
+    expect(written.length).toBeGreaterThan(5);
+    expect(written.at(-1)).toBe(now);
   });
 
   describe("two transactions that write the same two shops in opposite order", () => {

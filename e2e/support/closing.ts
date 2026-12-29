@@ -29,6 +29,24 @@ export async function tabletOf(browser: Browser, shop: ShopId): Promise<Page> {
   return page;
 }
 
+/** Another tablet of the shop: it sold twenty minutes ago, said ten minutes ago that it had sent everything, and was switched off. */
+export async function silentTablet(browser: Browser, shop: ShopId): Promise<void> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  // Its page would say a word by itself.
+  await page.route("**/api/pos/inventory**", (route) => route.abort());
+  await page.goto(`/pos/${shop}`);
+  await enterPin(page, e2eEnv().staffPin);
+  await expect(page).toHaveURL(new RegExp(`/pos/${shop}$`));
+  await page.goto("about:blank");
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const { products } = (await (await context.request.get(`/api/pos/inventory?v=2&shop=${shop}`)).json()) as { products: { id: string }[] };
+  const sold = await context.request.post("/api/pos/sales", { data: { sale_id: crypto.randomUUID(), shop_id: shop, payment_method: "cash", items: [{ product_id: products[0].id, grams_sold: 1000, price_per_kg: 2 }], sold_at: ago(20), sent_at: ago(0) } });
+  const seen = await context.request.get(`/api/pos/inventory?v=2&shop=${shop}&as_of=${encodeURIComponent(ago(10))}&waiting=`);
+  expect([sold.status(), seen.status()]).toEqual([200, 200]);
+  await context.close();
+}
+
 /** From the till to the closing: one tap, a key on a tablet and the last part of the chooser on a phone. */
 export async function openClosing(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Cerrar tienda" }).or(page.getByRole("radio", { name: "Cerrar tienda" })).click();

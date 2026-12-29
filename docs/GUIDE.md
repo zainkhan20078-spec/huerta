@@ -403,6 +403,11 @@ contesta desde las 14:10. ¿Se ha usado después?** (has it been used since?)
   la respuesta**), or the tablet itself by sending something. **Cierre** says whose answer it is, and what the shop said
   after it, with the time.
 
+**What came out before stays.** Once a drawer was short or over, the shop's evening in **Cierre** keeps it under **Lo que ha
+ido saliendo**, with the time, the amount and what changed it: "A las 22:00 faltaban 50,00 €", "A las 22:10 se cambió la
+tarjeta…". What the tablet showed before saving is there too. Only the manager sees it. If the evening does not show a
+shortage any more and the manager did not change it himself, **Por revisar** and the night message say so once.
+
 > Counting the drawer is **off** in a new installation. **Ask your labour adviser** what staff have to be told
 > before you switch it on where they count.
 

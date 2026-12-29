@@ -12,7 +12,7 @@ import type { DayCloseProduct, DayCloseShop, DayCloseView, Figures, Source } fro
  * closing days nobody has set: without them a day off reads as a day without data.
  */
 
-export type ReviewKind = "money" | "difference" | "no_detail" | "odd_count" | "negative" | "unpublished" | "high_waste" | "off_list" | "sold_out" | "closing_days";
+export type ReviewKind = "money" | "hidden_short" | "difference" | "no_detail" | "odd_count" | "negative" | "unpublished" | "high_waste" | "off_list" | "sold_out" | "closing_days";
 
 /** The screen where it is put right, when there is one. */
 export type ReviewTarget = "unloading" | "buying" | "closing_days";

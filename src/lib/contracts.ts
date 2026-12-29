@@ -189,7 +189,8 @@ export const RecordSaleRequestSchema = z.object({
   sold_at: z.iso.datetime({ offset: true }),
   /** The device clock at this attempt: added when sending, never stored (src/lib/closing/clock.ts). */
   sent_at: z.iso.datetime({ offset: true }).optional(),
-  device_id: z.string().trim().min(1).max(64).optional(),
+  /** What the tablet calls itself. Read once at most (tillName), so an odd one is no reason to refuse anything. */
+  device_id: z.string().trim().min(1).max(64).optional().catch(undefined),
 });
 export type RecordSaleRequest = z.infer<typeof RecordSaleRequestSchema>;
 
