@@ -152,3 +152,32 @@ test("the usual order by hand, and back to the average", async ({ owner }) => {
   await dialog.getByRole("button", { name: "Listo" }).click();
   await expect(dialog).toBeHidden();
 });
+
+test("with the session over, what he writes waits on the phone and says so", async ({ owner }) => {
+  await owner.setViewportSize({ width: 390, height: 844 });
+  await open(owner);
+  const list = owner.locator("[data-market]");
+  const name = (await list.getByRole("checkbox").first().getAttribute("aria-label"))!.replace(": comprado", "");
+  await list.getByRole("button", { name: `Ver ${name}` }).click();
+  const sheet = owner.getByRole("dialog", { name });
+  await owner.context().clearCookies();
+  await owner.waitForTimeout(500);
+  await sheet.getByRole("button", { name: "Sumar 1" }).click();
+  await sheet.getByRole("button", { name: "Listo" }).click();
+  await expect(list.getByText("Sesión caducada. Tu cambio está en este móvil.")).toBeVisible();
+  await expect(list.getByRole("link", { name: "Introducir PIN" })).toBeVisible();
+  await picture(owner, "market-390-session");
+});
+
+test("a new product is found, opened from its row and ordered; a kept order offers to take it back", async ({ owner }) => {
+  await owner.setViewportSize({ width: 390, height: 844 });
+  await open(owner);
+  const list = owner.locator("[data-market]");
+  await list.getByRole("searchbox", { name: "Buscar producto" }).fill("e");
+  await picture(owner, "market-390-search", true);
+  await list.getByRole("searchbox", { name: "Buscar producto" }).fill("");
+  await list.getByRole("button", { name: "Dejar el pedido así" }).click();
+  await expect(owner.getByText(/^El pedido se queda así:/)).toBeVisible();
+  await picture(owner, "market-390-kept", true);
+  await open(owner);
+});

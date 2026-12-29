@@ -26,7 +26,7 @@ export function SaveStatus({ ordered }: { ordered: Ordered }) {
     return (
       <div role="status" className="flex flex-wrap items-center gap-3">
         <p className="font-semibold text-warn-ink">
-          Sesión caducada. Tus {changes} están en este móvil.
+          Sesión caducada. {pending === 1 ? "Tu cambio está" : `Tus ${changes} están`} en este móvil.
         </p>
         <a href={loginHref(path)} className={buttonClass({ variant: "secondary", size: "lg" })}>
           Introducir PIN
@@ -38,7 +38,7 @@ export function SaveStatus({ ordered }: { ordered: Ordered }) {
     return (
       <div role="alert" className="flex flex-wrap items-center gap-3">
         <p className="font-semibold text-warn-ink">
-          {pending > 0 ? `No se ha podido guardar ${waiting.length === 1 ? waiting[0] : `tus ${changes}`}. ${waiting.length === 1 ? "Tu cantidad sigue aquí." : "Siguen aquí."}` : save.message}
+          {pending > 0 ? `No se ha podido guardar ${waiting.length === 1 ? waiting[0] : pending === 1 ? "tu cambio" : `tus ${changes}`}. ${waiting.length === 1 ? "Tu cantidad sigue aquí." : "Lo escrito sigue aquí."}` : save.message}
         </p>
         {pending > 0 && (
           <Button size="lg" onClick={ordered.send}>
