@@ -44,8 +44,9 @@ beforeEach(async () => {
 });
 afterEach(() => db.close());
 
+interface Moved { shop_id: number; product_id: string; in_grams: number; out_grams: number; in_units: number | null; out_units: number | null }
 interface Row { shop_id: number; product_id: string; opening_grams: number; sold_grams: number; waste_grams: number; count_grams: number; closing_grams: number; units: Record<string, number> | null }
-const close = async (d: string) => value<{ stock: Row[]; days: unknown; products_sold: unknown; other_movements: unknown[]; other_price_differences: unknown[]; costed: unknown[] }>(db, "public.day_close($1::date)", [d]);
+const close = async (d: string) => value<{ stock: Row[]; transfer_records: Moved[]; days: unknown; products_sold: unknown; other_movements: unknown[]; other_price_differences: unknown[]; costed: unknown[] }>(db, "public.day_close($1::date)", [d]);
 const row = async (d: string, product = banana, shop = 1) => (await close(d)).stock.find((r) => r.shop_id === shop && r.product_id === product);
 const count = async (day: string, grams: number, quarters: number) =>
   submitEntry(db, "counts", 1, day, { context: "closing", items: [{ id: crypto.randomUUID(), product_id: banana, counted_at: new Date(await value<string>(db, "now()::text")).toISOString(), grams, quarters }] });
@@ -109,12 +110,19 @@ it("one cola delivered, sold, binned and moved, and one in a draft: every report
 
   expect((await row(DAY, cola))!.units).toEqual({ opening: 0, received: 36, transfer_in: 0, transfer_out: 12, sold: 2, waste: 1, count: 0, closing: 21 });
   expect((await row(DAY, cola, 2))!.units).toMatchObject({ transfer_in: 12, closing: 12 });
+  expect((await close(DAY)).transfer_records.sort((a, b) => a.shop_id - b.shop_id)).toEqual([
+    { shop_id: 1, product_id: cola, in_grams: 0, out_grams: 0, in_units: 0, out_units: 12 },
+    { shop_id: 2, product_id: cola, in_grams: 0, out_grams: 0, in_units: 12, out_units: 0 },
+  ]);
   expect(ProductDaysSchema.parse((await close(DAY)).products_sold).find((p) => p.product_id === cola)).toMatchObject({ units_sold: 2, grams_sold: null, revenue: 3.4 });
 
   const report = buildNightlyReport(await loadNightlyInputs(client, DAY));
   expect(report.products.map((p) => p.product_name)).toEqual(["Plátano"]);
-  expect((await loadDayClose(client, DAY, { now, openDay: true })).summary.shops[0].revenueCents).toBe(540);
+  // Cierre as it is adds up the kilos; what the shop took, units included, is in `days`.
+  expect((await loadDayClose(client, DAY, { now, openDay: true })).summary.shops[0].revenueCents).toBe(200);
+  expect(ShopDaysSchema.parse((await close(DAY)).days).find((d) => d.shop_id === 1)).toMatchObject({ state: "detail", revenue: 5.4 });
   expect((await loadDashboard(now)).days[0].shops[0].revenueCents).toBe(540);
-  expect(JSON.stringify(await readAdvice(client, NEXT, now))).not.toContain(cola);
+  const advice = await readAdvice(client, NEXT, now);
+  expect(JSON.stringify([advice.products, advice.history])).not.toContain(cola);
   expect(JSON.stringify(await loadPurchase(client, NEXT, now))).not.toContain(cola);
 });

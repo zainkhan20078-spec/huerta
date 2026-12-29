@@ -56,9 +56,7 @@ function canonical(x: unknown): unknown {
 }
 
 /** Keys an answer may have gained: absent before, and saying "nothing" for a shop that weighs everything and counts nothing. */
-const GAINED = { units_amount: null, from_remaining_units: null, to_remaining_units: null, counts: [], units: null, other_price_differences: [], sold_by: "weight" };
-/** Keys it may have gained that say the same another way: compared in answers(), or listed among the other movements. */
-const SAID_TWICE = ["days", "products_sold", "count_grams"];
+const GAINED = { units_amount: null, in_units: null, out_units: null, from_remaining_units: null, to_remaining_units: null, counts: [], units: null, other_price_differences: [], sold_by: "weight" };
 
 function withoutGained(x: unknown): unknown {
   if (Array.isArray(x)) return x.map(withoutGained);
@@ -69,8 +67,22 @@ function withoutGained(x: unknown): unknown {
       return [];
     }
     // Where the stock is not current the new database says so; the figures stay.
-    return k === "basis" || k === "unknown" || SAID_TWICE.includes(k) ? [] : [[k, withoutGained(v)]];
+    return k === "basis" || k === "unknown" ? [] : [[k, withoutGained(v)]];
   }));
+}
+
+/**
+ * day_close also says what each shop and product sold, word for word as the single sources do, and
+ * what a count or a restart changed in the stock's own row: the grams that stand among the other movements.
+ */
+function releasedClose(close: Record<string, unknown>): unknown {
+  const without = (x: object, keys: readonly string[]) => Object.fromEntries(Object.entries(x).filter(([k]) => !keys.includes(k)));
+  const counted = (close.other_movements as { shop_id: number; product_id: string; kind: string; grams: number }[]).filter((m) => m.kind === "count");
+  const stock = (close.stock as { shop_id: number; product_id: string; count_grams: number }[]).map((row) => {
+    expect(row.count_grams).toBe(counted.find((m) => m.shop_id === row.shop_id && m.product_id === row.product_id)?.grams ?? 0);
+    return without(row, ["count_grams"]);
+  });
+  return { ...without(close, ["days", "products_sold"]), stock };
 }
 
 /**
@@ -257,7 +269,8 @@ class Weeks {
     const today = madridToday(new Date(this.now));
     const list = (sql: string) => `(select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from ${sql} x)`;
     for (const day of new Set([today, addDays(today, -1), addDays(today, -this.r.int(2, 9))])) {
-      await this.both("public.day_close($1::date)", [day]);
+      await this.both("public.day_close($1::date)", [day], releasedClose);
+      expect(await value(this.next, "(select x -> 'days' = public.shop_day_sales($1::date, $1::date) and x -> 'products_sold' = public.product_day_sales($1::date) from public.day_close($1::date) x)", [day])).toBe(true);
       await this.both("public.stock_currency($1::date)", [day], withoutRestartDay);
       for (const report of ["report_sales_by_product_shop", "daily_spoilage", "daily_price_mismatches", "forecast_inputs"]) await this.both(list(`public.${report}($1::date)`), [day]);
     }

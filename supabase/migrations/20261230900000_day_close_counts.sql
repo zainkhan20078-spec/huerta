@@ -229,18 +229,19 @@ begin
         ) g
     ),
 
-    -- Transfers: what the approved requests of the day should have moved.
+    -- Transfers: what the approved requests of the day should have moved. Units are null for a weighed product.
     'transfer_records', (
       select coalesce(jsonb_agg(to_jsonb(g)), '[]'::jsonb)
         from (
           select x.shop_id, x.product_id, coalesce(sum(x.in_grams), 0)::bigint as in_grams, coalesce(sum(x.out_grams), 0)::bigint as out_grams,
                  sum(x.in_units)::bigint as in_units, sum(x.out_units)::bigint as out_units
             from (
-              select t.to_shop_id as shop_id, t.product_id, t.grams_amount as in_grams, 0::bigint as out_grams, t.units_amount as in_units, 0 as out_units
+              select t.to_shop_id as shop_id, t.product_id, t.grams_amount as in_grams, 0::bigint as out_grams,
+                     t.units_amount as in_units, case when t.units_amount is not null then 0 end as out_units
                 from public.stock_transfers t
                where t.status = 'approved' and t.resolved_at >= v_start and t.resolved_at < v_end
               union all
-              select t.from_shop_id, t.product_id, 0::bigint, t.grams_amount, 0, t.units_amount
+              select t.from_shop_id, t.product_id, 0::bigint, t.grams_amount, case when t.units_amount is not null then 0 end, t.units_amount
                 from public.stock_transfers t
                where t.status = 'approved' and t.resolved_at >= v_start and t.resolved_at < v_end
             ) x
