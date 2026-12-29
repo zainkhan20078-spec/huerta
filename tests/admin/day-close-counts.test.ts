@@ -300,6 +300,17 @@ describe("the owner's screen (2.4)", () => {
     for (const words of ["Recuento", "Registro, kg", "Contado, kg", "Diferencia, kg", "Ver los otros 3", "Primer recuento", "Contado a las 20:45, por cajas.", "Tienda 3: contado 8,000 kg a las 20:45.", "Anular"]) expect(html).toContain(words);
     expect(html).not.toMatch(/€|robo|falta|pérdida/i);
   });
+
+  it("does not call a scale shop's count a correction: nobody knows what its record should hold", async () => {
+    const product = await createProduct(db, { name: "Membrillo", crateWeightGrams: 10_000 });
+    await stocked(3, product, 40_000, await at(addDays(day, -5), "12:00"));
+    await clock(await at(day, "20:50"));
+    await submitEntry(db, "counts", 3, day, { context: "closing", items: [{ id: randomUUID(), product_id: product, counted_at: await at(day, "20:45"), grams: 10_000 }] });
+    const { view, list } = await cierre(day);
+    expect(view.products.find((p) => p.id === product)!.stock[2].opening).toBe(false);
+    expect(lines(list).find((l) => l.product === "Membrillo")).toMatchObject({ difference: null });
+    expect(list!.corrections.filter((c) => c.title.startsWith("Membrillo"))).toEqual([]);
+  });
 });
 
 describe("a wrong «No» about a silent tablet (decisions 85 and 88)", () => {

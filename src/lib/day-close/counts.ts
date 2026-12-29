@@ -152,8 +152,10 @@ export function countList(view: DayCloseView, counts: readonly DayCount[], nameO
 function correctionsOf(view: DayCloseView, lines: readonly CountLine[]): CountCorrection[] {
   return view.products.flatMap((p) =>
     p.shops.flatMap((f, i) => {
-      const mine = lines.find((l) => l.shopIndex === i && l.productId === p.id)?.difference ?? 0;
-      const grams = (f.other.count ?? 0) - mine;
+      const line = lines.find((l) => l.shopIndex === i && l.productId === p.id);
+      // Where nobody knows what the record should hold, what a count moved corrects nothing: its line says "s/d".
+      if (line && line.undone === null && line.difference === null && !view.shops[i].restarted) return [];
+      const grams = (f.other.count ?? 0) - (line?.difference ?? 0);
       if (grams === 0) return [];
       const reason = view.shops[i].restarted ? "El stock de la tienda empezó de cero." : "Ya estaba contado: lo apuntado después no lo suma dos veces.";
       return [{ key: `${view.shops[i].id}:${p.id}`, title: `${p.name}, ${view.shops[i].name}`, reason, grams }];
