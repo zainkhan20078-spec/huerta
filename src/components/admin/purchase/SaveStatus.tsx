@@ -6,6 +6,7 @@ import { Button, buttonClass } from "@/components/ui/Button";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { loginHref } from "@/lib/auth/login-href";
 import { formatCount } from "@/lib/money";
+import { droppedSentence } from "@/lib/purchase/order-words";
 import type { Ordered } from "./useOrder";
 
 const CHANGES = { one: "cambio", other: "cambios" } as const;
@@ -14,6 +15,7 @@ const CHANGES = { one: "cambio", other: "cambios" } as const;
 export function SaveStatus({ ordered }: { ordered: Ordered }) {
   const path = usePathname();
   const { save, pending, waiting, arrived } = ordered;
+  const notKept = droppedSentence(ordered.dropped);
   const changes = formatCount(pending, CHANGES);
   if (pending > 0 && save.kind === "offline") {
     return (
@@ -38,7 +40,7 @@ export function SaveStatus({ ordered }: { ordered: Ordered }) {
     return (
       <div role="alert" className="flex flex-wrap items-center gap-3">
         <p className="font-semibold text-warn-ink">
-          {pending > 0 ? `No se ha podido guardar ${waiting.length === 1 ? waiting[0] : pending === 1 ? "tu cambio" : `tus ${changes}`}. ${waiting.length === 1 ? "Tu cantidad sigue aquí." : "Lo escrito sigue aquí."}` : save.message}
+          {pending > 0 ? `No se ha podido guardar ${waiting.length === 0 ? "el presupuesto" : waiting.length === 1 && pending === 1 ? waiting[0] : `tus ${changes}`}. ${waiting.length === 1 && pending === 1 ? "Tu cantidad sigue aquí." : "Lo escrito sigue aquí."}` : save.message}
         </p>
         {pending > 0 && (
           <Button size="lg" onClick={ordered.send}>
@@ -46,6 +48,13 @@ export function SaveStatus({ ordered }: { ordered: Ordered }) {
           </Button>
         )}
       </div>
+    );
+  }
+  if (notKept !== null) {
+    return (
+      <p className="font-semibold text-warn-ink" role="alert">
+        {notKept}
+      </p>
     );
   }
   if (!arrived) return null;

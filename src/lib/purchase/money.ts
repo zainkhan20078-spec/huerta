@@ -49,7 +49,12 @@ export const BUDGET_REFUSED = "Escribe un importe mayor que 0, por ejemplo 600."
 
 /** The budget as typed, in euros; null = refused. */
 export function parseBudget(raw: string): number | null {
-  const value = parseDecimalInput(raw.replace("€", ""));
+  const typed = raw.replace("€", "").replace(/\s/g, "");
+  // A dot before exactly three digits is thousands: "1.200" is twelve hundred euros, never 1,20 (DECISIONS 95).
+  const thousands = /^[1-9]\d{0,2}(\.\d{3})+(,\d*)?$/.test(typed);
+  // Any other dot before three digits is no amount that can be read.
+  if (!thousands && /[1-9]\d*\.\d{3}(?!\d)/.test(typed)) return null;
+  const value = parseDecimalInput(thousands ? typed.replaceAll(".", "") : typed);
   if (value === null || value < 0.01 || value > 99_999_999) return null;
   return Math.round(value * 100) / 100;
 }

@@ -16,7 +16,9 @@ export const ORDER_URL = "/api/admin/purchase-order";
 export const OrderRequestSchema = z.object({ day: z.iso.date(), ...PurchaseOrderChangesSchema.shape });
 export type OrderRequest = z.infer<typeof OrderRequestSchema>;
 
-export const OrderResponseSchema = PurchaseOrderSchema;
+/** What was not saved because its switch is off: the crates ("Tu pedido") or the budget. */
+export type DroppedPart = "lines" | "budget";
+export const OrderResponseSchema = PurchaseOrderSchema.extend({ dropped: z.array(z.enum(["lines", "budget"])).optional() });
 /** GET: our time, for a device to put its own right. */
 export const OrderClockSchema = z.object({ now: z.iso.datetime({ offset: true }) });
 

@@ -5,7 +5,7 @@ import type { PurchaseOrder } from "@/lib/buying";
 import { requestJson } from "@/lib/client/request";
 import { log } from "@/lib/log";
 import { applyOrder, keepLines, removeLines, type OrderData, type OrderLine, type Switches } from "@/lib/purchase/order";
-import { ORDER_URL, OrderClockSchema, OrderResponseSchema, serverOffset } from "@/lib/purchase/order-api";
+import { ORDER_URL, OrderClockSchema, OrderResponseSchema, serverOffset, type DroppedPart } from "@/lib/purchase/order-api";
 import { addBudget, addLines, EMPTY, QUEUE_PREFIX, overlay, pendingCount, queuedDays, readQueue, requestOf, settled, writeQueue, type Queue } from "@/lib/purchase/save-queue";
 import type { PurchaseView } from "@/lib/purchase/types";
 
@@ -86,6 +86,8 @@ export interface Ordered {
   waiting: readonly string[];
   /** Changes that had been waiting since another time and have now arrived. */
   arrived: { sent: number; beaten: number } | null;
+  /** What the server did not keep because its switch is off. */
+  dropped: readonly DroppedPart[];
   write: (productId: string, crates: number | null) => void;
   setBudget: (value: number | null) => void;
   keep: () => void;
@@ -103,6 +105,7 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [save, setSave] = useState<SaveState>({ kind: "idle" });
   const [arrived, setArrived] = useState<Ordered["arrived"]>(null);
+  const [dropped, setDropped] = useState<readonly DroppedPart[]>([]);
   const inFlight = useRef(false);
   /** When the order on the screen was read, by our clock, and what was written here since, by product. */
   const readAt = useRef(Date.parse(base.asOf));
@@ -157,6 +160,7 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
               else setSave({ kind: "refused", message: result.message });
               return;
             }
+            if (result.data.dropped) setDropped(result.data.dropped);
             if (queuedDay === day) setAnswered(result.data);
             if (late.current && queuedDay === day && request.lines) {
               const stands = new Map(result.data.lines.map((l) => [l.product_id, l.crates]));
@@ -229,6 +233,7 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
     pending: pendingCount(queue),
     waiting: Object.keys(queue.lines).flatMap((id) => names.get(id) ?? []),
     arrived,
+    dropped,
     write,
     setBudget: (value) => change(addBudget(get(day), value, now()), []),
     keep: () => writeLines(keepLines(view.rows, seenAt)),

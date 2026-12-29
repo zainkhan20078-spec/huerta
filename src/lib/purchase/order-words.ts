@@ -118,3 +118,10 @@ export const NOTHING_YET = "Todavía no hay ventas ni facturas. Busca un product
 
 /** Some figure, calculated or his: without one there is no sum to show, and no 0. */
 export const hasFigures = (view: PurchaseView) => !view.order?.writing || view.rows.some((r) => r.own?.calculated !== null || r.own?.mine !== null);
+
+/** What was not saved, and why: its switch is off (DECISIONS 95). */
+export function droppedSentence(parts: readonly ("lines" | "budget")[]): string | null {
+  if (parts.length === 0) return null;
+  const said = parts.map((part) => (part === "budget" ? "El presupuesto no se ha guardado: «Presupuesto del pedido» está apagado en Funciones." : "Las cajas no se han guardado: «Tu pedido» está apagado en Funciones."));
+  return said.join(" ");
+}
