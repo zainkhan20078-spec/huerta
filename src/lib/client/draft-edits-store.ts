@@ -29,6 +29,9 @@ const DraftEditSchema = z.object({
   untouched: z.boolean().optional(),
   offerSet: z.boolean().optional(),
   followShop: z.boolean().optional(),
+  unitsPerCase: z.number().int().min(1).max(10_000).optional(),
+  offer: z.object({ units: z.number().int().min(2).max(100), price: z.number().finite().positive() }).nullable().optional(),
+  min: z.number().int().min(0).max(100_000).nullable().optional(),
 });
 const DraftEditsSchema = z.record(z.string().max(64), DraftEditSchema);
 

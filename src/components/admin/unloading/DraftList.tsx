@@ -28,6 +28,9 @@ export interface DraftListProps {
   onPricingChange: (invoiceLineId: string, next: PricingState) => void;
   onPromoChange: (invoiceLineId: string, isPromo: boolean) => void;
   onCorrect: (invoiceLineId: string) => void;
+  onUnitsPerCase?: (invoiceLineId: string, units: number | undefined) => void;
+  onTerms?: (invoiceLineId: string) => void;
+  onSoldBy?: (invoiceLineId: string) => void;
 }
 
 /** "Frutos Secos" -> "cat-Frutos-Secos" (aria-labelledby takes a space-separated id list). */
@@ -57,7 +60,7 @@ function ColumnHeads() {
 }
 
 /** What waits to be published, one row each, by category. The delivery is said once when it is one. */
-export function DraftList({ drafts, shops, onIva, onOpen, onPricingChange, onPromoChange, onCorrect }: DraftListProps) {
+export function DraftList({ drafts, shops, onIva, onOpen, onPricingChange, onPromoChange, onCorrect, onUnitsPerCase, onTerms, onSoldBy }: DraftListProps) {
   const [query, setQuery] = useState("");
 
   const today = madridToday();
@@ -90,6 +93,7 @@ export function DraftList({ drafts, shops, onIva, onOpen, onPricingChange, onPro
             <section key={group.category} aria-labelledby={headingId(group.category)}>
               <h3 id={headingId(group.category)} className={cn("flex h-10 items-center gap-1.5 bg-canvas px-3 font-semibold md:px-4", i === 0 ? "max-md:rounded-t-[7px] md:border-t md:border-line" : "border-t border-line")}>
                 {categoryLabel(group.category)} <span className="num text-sm text-ink-muted">{formatInt(group.items.length)}</span>
+                {group.category === "Envasados" && <span className="text-sm font-normal text-ink-muted">, coste y precio por unidad</span>}
               </h3>
               {group.items.map((d) => (
                 <DraftRow
@@ -104,6 +108,9 @@ export function DraftList({ drafts, shops, onIva, onOpen, onPricingChange, onPro
                   onPricingChange={onPricingChange}
                   onPromoChange={onPromoChange}
                   onCorrect={onCorrect}
+                  onUnitsPerCase={onUnitsPerCase}
+                  onTerms={onTerms}
+                  onSoldBy={onSoldBy}
                 />
               ))}
             </section>
