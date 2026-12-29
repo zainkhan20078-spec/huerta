@@ -408,8 +408,8 @@ describe("agreement with the nightly report", () => {
           report.price_mismatches.flatMap((s) => s.items.map((i) => [i.product_name, toCents(i.sold_price_per_kg), toCents(i.list_price_per_kg), i.lines])),
         );
         // The demo seed posts its delivery "today" and its sales before: still no unexplained gap.
-        // Shop 3 has no sales today, only merma: it cannot be checked, which is not a difference.
-        expect(v.checks, day).toMatchObject({ verdict: day === today ? "unchecked" : "balanced", rowsWithDifference: 0 });
+        // Shop 3 charges on its scale, so there are no sales per product to check it against: that is not a difference.
+        expect(v.checks, day).toMatchObject({ verdict: "unchecked", rowsWithDifference: 0 });
       }
     } finally {
       await seeded.close();

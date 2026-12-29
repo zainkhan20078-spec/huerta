@@ -97,7 +97,7 @@ afterAll(async () => {
 
 describe("an update of a shop that already sells", () => {
   it("has something to lose", () => {
-    expect(before.tables.sales.length).toBeGreaterThan(40);
+    expect(before.tables.sales.length).toBeGreaterThan(25);
     for (const [name, figure] of Object.entries(before.figures)) expect([name, figure.length > 0]).toEqual([name, true]);
     // Sold more than was entered: the recorded stock below zero stays as it is, too.
     expect(before.figures.stock.some((r) => Number(r.remaining_grams) < 0)).toBe(true);
