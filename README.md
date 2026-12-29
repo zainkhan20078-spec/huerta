@@ -48,12 +48,12 @@ suppliers and sales.
 One tablet in each shop.
 
 <p align="center">
-  <img src="docs/screenshots/02-till.jpg" width="600" alt="The till in Tienda 1: a weight of 0,500 kg marked Estable, product tiles with their price per kilo, a ticket of three lines totalling 6,43 euros, the choice of cash, card or Bizum, and the green key Cobrar">
+  <img src="docs/screenshots/02-till.jpg" width="600" alt="The till of Tienda 1: the weight, 0,500 kg and Estable, at the top, with the keys Venta, Otras tiendas, Merma, Dinero and Cerrar tienda; product cards with their price per kilo; and at the right a ticket of three lines, a total of 2,89 euros, the choice of Efectivo, Tarjeta or Bizum, and the green key Cobrar">
 </p>
 <p align="center">
   <img src="docs/demo/sell.gif" width="260" alt="Steps in the demo at the Tienda 1 till: 1 kg is put on the scale and Banana is tapped, which adds 1,55 euros; a second tap is refused, saying that Banana is already on the ticket with this weight and offering Añadir otra vez; Cobrar then charges 1,55 euros">
   <img src="docs/demo/offline.gif" width="260" alt="Steps on the ticket side of the tablet till: an avocado line of 2,43 euros; the network drops and the till says Sin conexión, nada pendiente; Cobrar still charges it and the till says Sin conexión, 1 venta por enviar; back online it says En línea y al día and Venta guardada">
-  <img src="docs/screenshots/08-other-shops.jpg" width="260" alt="Otras tiendas: each product's stock in the three shops, in crates and kilos, marked Bajo or Agotado, with arrows on the other shops' figures to ask them for crates">
+  <img src="docs/screenshots/08-other-shops.jpg" width="260" alt="Otras tiendas on a phone: for each product the crates and kilos in Tienda 1 and 2, with the word Bajo where less than a crate is left, and s/d for Tienda 3, whose stock is not known; arrows on the other shops ask them for crates">
 </p>
 <p align="center"><sub><b>Sell by weight</b>, <b>keep selling without Wi-Fi</b> and <b>see the other shops</b>.<br>The moving pictures are steps taken from the demo, at phone width; the Wi-Fi one is the ticket side of a tablet till.</sub></p>
 
@@ -96,6 +96,11 @@ reads one row per shop in *Cierre*, with the month of each drawer behind it, and
 when the last shop has closed, at 22:30 at the latest. A figure nobody knows gives no verdict, never a zero.
 The [user guide](docs/GUIDE.md#cerrar-tienda-close-the-shop) goes through an evening.
 
+<p align="center">
+  <img src="docs/screenshots/11-closing-list.jpg" width="420" alt="Cerrar tienda on the tablet of Tienda 3: the waste of the day, then the scale's total and the drawer, still to do, and the green key that leads to the next step">
+  <img src="docs/screenshots/12-scale-total.jpg" width="420" alt="After typing the scale's total the app asks whether it still holds yesterday's sales, and shows what today comes to with each answer">
+</p>
+
 **Not tried:** no paper of a real scale has been seen, so which number on it to type is not checked; no
 message was really sent; and counting the drawer is off until it is switched on. Ask the labour adviser
 before counting it with staff.
@@ -103,7 +108,7 @@ before counting it with staff.
 ### Buying for tomorrow
 
 <p align="center">
-  <img src="docs/screenshots/06-buying.jpg" width="520" align="top" alt="Buy for tomorrow: 74 crates in all, the days ahead with New Year's Eve and a closed New Year's Day, the list by product and, beside it, the sum for white grapes: 104,640 kg sold in six open days, the Tuesday factor and New Year's Eve grapes times 3.5, ten per cent more, less what is left, makes 12 crates">
+  <img src="docs/screenshots/06-buying.jpg" width="520" align="top" alt="Compra for Wednesday 30 December: 177 crates, the usual 158 and 19 more, with Nochevieja on Thursday and a closed New Year's Day; a note that Tienda 3 goes with its part of the usual order; the list by product and, beside it, the sum for white grapes, 13 crates">
   <img src="docs/demo/buying.gif" width="260" align="top" alt="Steps on a phone through tomorrow's buying list of 74 crates: a tap on white grapes shows the sum behind their 12 crates, down to the rounding up to whole crates; then, at the market, products are ticked off and the count of crates bought goes up">
 </p>
 
@@ -119,7 +124,7 @@ never places an order.
 ### Switches
 
 <p align="center">
-  <img src="docs/screenshots/07-switches.jpg" width="700" alt="Funciones: a switch for each shop for the till, cash, card, Bizum, the scale and the scale simulator, with Bizum switched off in Tienda 3, and Volver a los ajustes iniciales to undo it">
+  <img src="docs/screenshots/07-switches.jpg" width="700" alt="Funciones: a switch for each shop for the till, cash, card, Bizum, the scale and the simulator; the till is off in Tienda 3, which sells on its own scale">
 </p>
 
 *Funciones* switches features on and off, several of them shop by shop: the till itself, each way of

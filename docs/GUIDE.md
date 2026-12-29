@@ -135,7 +135,7 @@ the number of sales.
 **What it is for.** Charging what a customer buys by weight.
 
 <p align="center">
-  <img src="screenshots/02-till.jpg" width="700" alt="The till of Tienda 1: the weight, 0,500 kg and Estable, at the top; product cards with their price per kilo; and at the right the ticket with three lines, a total of 6,43 euros, the choice of Efectivo, Tarjeta or Bizum, and the green key Cobrar">
+  <img src="screenshots/02-till.jpg" width="700" alt="The till of Tienda 1: the weight, 0,500 kg and Estable, at the top, with the keys Venta, Otras tiendas, Merma, Dinero and Cerrar tienda; product cards with their price per kilo; and at the right a ticket of three lines, a total of 2,89 euros, the choice of Efectivo, Tarjeta or Bizum, and the green key Cobrar">
 </p>
 
 1. Put the product on the scale and wait for **Estable**.
@@ -190,7 +190,7 @@ the number of sales.
 **What it is for.** Seeing what each of the three shops has, and asking another one for crates.
 
 <p align="center">
-  <img src="screenshots/08-other-shops.jpg" width="300" alt="Otras tiendas on a phone: for each product the crates and kilos in the three shops, with the word Bajo where less than a crate is left and arrows on the figures of the other shops">
+  <img src="screenshots/08-other-shops.jpg" width="300" alt="Otras tiendas on a phone: for each product the crates and kilos in Tienda 1 and 2, with the word Bajo where less than a crate is left, and s/d for Tienda 3, whose stock is not known; arrows on the other shops ask them for crates">
 </p>
 
 1. Tap **Otras tiendas**. The list shows crates, and kilos below them. Your own shop is the grey column.
@@ -277,6 +277,10 @@ says **Balanza apagada en Funciones** (switched off in Funciones).
 **What it is for.** The last things of the evening, on the shop's tablet, in one list. The manager reads the
 result in [Cierre](#cierre-close-the-day).
 
+<p align="center">
+  <img src="screenshots/11-closing-list.jpg" width="700" alt="Cerrar tienda in Tienda 3 before anything is done: under Antes de cerrar la puerta the waste of the day, seven entries; under Después de la última venta the scale's total and the drawer, both Sin hacer; at the right Faltan 2 pasos, Terminar and the green key Apuntar el total">
+</p>
+
 Tap **Cerrar tienda** on the till. A tablet whose till is switched off opens on it. It can be left and taken up
 again at any time; what is done stays done.
 
@@ -305,6 +309,10 @@ there. Taking one back after its ten seconds is the manager's.
    added with **+**: `282,25 + 310,15`. Another scale: **Otra balanza**, or **Hoy no se usó** (not used today).
 3. Tap **Apuntar … €**.
 4. Say whether the total has been deleted on the scale. Note it on paper before you delete it.
+
+<p align="center">
+  <img src="screenshots/12-scale-total.jpg" width="700" alt="The question after typing the scale's total: ¿Este total lleva también lo de ayer? The paper says 1.403,05 euros, yesterday was 726,97, so today is 676,08; the keys answer yes or no with the sum each gives">
+</p>
 
 Huerta asks a question only when a figure could be wrong or could hold another day, for example when the
 total was not deleted last time. Each answer says what the day then comes to. A day with a total has money and
@@ -543,7 +551,7 @@ What **Por revisar** says most often:
 orders anything.
 
 <p align="center">
-  <img src="screenshots/06-buying.jpg" width="700" alt="Compra para mañana: 74 crates in all, the days ahead with Nochevieja and the closed Año Nuevo, the list by product, and beside it the sum for white grapes, ending in 12 crates">
+  <img src="screenshots/06-buying.jpg" width="700" alt="Compra for Wednesday 30 December: 177 crates, the usual 158 and 19 more, with Nochevieja on Thursday and a closed New Year's Day; a note that Tienda 3 goes with its part of the usual order; the list by product and, beside it, the sum for white grapes, 13 crates">
 </p>
 
 1. Open **Compra** in the evening for tomorrow, or in the morning on the way to the market.
@@ -588,7 +596,7 @@ orders anything.
 on again, everything is as it was.
 
 <p align="center">
-  <img src="screenshots/07-switches.jpg" width="700" alt="Funciones: a switch for each shop for the till, cash, card, Bizum, the scale and the simulator; Bizum is off in Tienda 3 and marked Con cambios">
+  <img src="screenshots/07-switches.jpg" width="700" alt="Funciones: a switch for each shop for the till, cash, card, Bizum, the scale and the simulator; the till is off in Tienda 3, which sells on its own scale">
 </p>
 
 1. Find the function, or type part of its name in **Buscar función** (find a function).

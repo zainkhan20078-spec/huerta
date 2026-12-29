@@ -322,16 +322,17 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
       else getBrowserDrafts().set(key, draft);
     };
     const draft = step ? drafts[STEPS.indexOf(step)] : null;
+    // The public demo's way to fill the step: at the head of what is read, so that it takes no height from the pad.
+    const example = process.env.PUBLIC_DEMO === "1" && step?.demoDraft && draft === null && (
+      <div className="flex shrink-0 items-center gap-3">
+        <Button onClick={() => saveDraft(step.demoDraft?.(context))}>Poner un ejemplo</Button>
+        <InEnglish>Fill in an example.</InEnglish>
+      </div>
+    );
     return (
       <>
         {header(title, `${number > 0 ? `Paso ${number} de ${evening.steps.length}. ` : ""}${where}`, status)}
         {step && !current && step.pastNote && <p className="num shrink-0 px-4 pt-3 text-lg text-ink-muted lg:px-6">{step.pastNote}</p>}
-        {process.env.PUBLIC_DEMO === "1" && step?.demoDraft && draft === null && !doubt && (
-          <div className="flex shrink-0 items-center gap-3 px-4 pt-3 lg:px-6">
-            <Button onClick={() => saveDraft(step.demoDraft?.(context))}>Poner un ejemplo</Button>
-            <InEnglish>Fill in an example.</InEnglish>
-          </div>
-        )}
         {doubt ? (
           <DoubtFrame
             entry={doubt}
@@ -343,7 +344,7 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
             }}
           />
         ) : step ? (
-          <FrameContext value={{ storing, notice: failure }}>
+          <FrameContext value={{ storing, notice: example ? <>{failure}{example}</> : failure }}>
             <step.Screen key={correcting?.id ?? "new"} {...props} draft={draft ?? null} saveDraft={saveDraft} correcting={correcting} />
           </FrameContext>
         ) : (

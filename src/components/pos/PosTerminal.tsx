@@ -94,7 +94,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   const checkout = useCheckout(queue, shopId);
   const spoilage = useSpoilageMode();
 
-  const [tab, setTab] = useState<PosTab>(closing ? "cerrar" : "venta");
+  /** The tab the person chose; null until one is chosen. */
+  const [tab, setTab] = useState<PosTab | null>(closing ? "cerrar" : null);
   /** Where "Cerrar tienda" opens; `no` makes each opening a new one. */
   const [closingStart, setClosingStart] = useState<ClosingStart & { no: number }>({ day: null, part: null, ...closing, no: 0 });
   const [stepOpen, setStepOpen] = useState(false);
@@ -132,7 +133,9 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   /** What this tablet is for: the first of these that is on. */
   const home: PosTab | null = tillOn || wasteOn ? "venta" : stockOn ? "stock" : pricesOn ? "precios" : closeOn ? "cerrar" : null;
   const there: Record<PosTab, boolean> = { venta: tillOn || wasteOn, stock: stockOn, precios: pricesOn, cerrar: closeOn };
-  const shownTab: PosTab = there[tab] ? tab : (home ?? "venta");
+  // The public demo shows off the evening where nothing is sold: its Tienda 3 opens on "Cerrar tienda" (decision 45).
+  const opening: PosTab = demo && !tillOn && closeOn ? "cerrar" : "venta";
+  const shownTab: PosTab = there[tab ?? opening] ? (tab ?? opening) : (home ?? "venta");
   const moneyOn = cashDoor !== null && on(cashDoor.feature);
   const offersOn = on("offers");
   const products = useMemo(() => (offersOn ? catalog.products : withoutOffers(catalog.products)), [offersOn, catalog.products]);
