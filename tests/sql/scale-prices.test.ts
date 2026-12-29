@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ClosingInfoSchema, ScalePriceStatusSchema, type ChangedPrice } from "@/lib/closing/types";
 import { FEATURES } from "@/lib/features/registry";
-import { createProduct, createTestDb, EVERY_DAY, madridInstant, refusal, rows, setNow, setOpeningDays, setTills, submitEntry, value } from "./helpers";
+import { createProduct, createTestDb, EVERY_DAY, madridInstant, refusal, rows, setNow, setOpeningDays, recordSale, setTills, submitEntry, value } from "./helpers";
 
 /** "Precios nuevos" (DB42 to DB44): what a shop still has to key into its own scales. */
 
@@ -152,9 +152,84 @@ describe("a shop that never confirmed (DB43)", () => {
   const tillOff = async (day: string, time: string) => {
     await clock("2026-11-21", "08:00");
     await switchAll("till", true, 3);
+    await sold("2026-11-21", "09:00");
     await clock(day, time);
     await switchAll("till", false, 3);
   };
+  const sold = async (day: string, time: string) => {
+    await clock(day, time);
+    const plum = await product(1);
+    await recordSale(db, { shopId: 3, soldAt: await at(day, time), items: [{ product_id: plum, grams_sold: 1000, price_per_kg: 1 }] });
+    await db.query("update public.products set is_active = false where id = $1", [plum]);
+  };
+  /** Its till goes on and off again, without a sale. */
+  const onAndOff = async (day: string, from: string, to: string) => {
+    await clock(day, from);
+    await switchAll("till", true, 3);
+    await clock(day, to);
+    await switchAll("till", false, 3);
+  };
+
+  it("its till on by mistake for a minute, or for a day without a sale: nothing leaves the list and it begins no later (decision 94)", async () => {
+    await clock("2026-11-25", "08:00");
+    const old = await product(5);
+    await clock(TUE, "08:00");
+    const tomato = await product(2);
+    await price(tomato, 3);
+    await installed(await at(WED, "10:00"));
+    for (const [day, from, to] of [["2026-12-08", "09:00", "09:01"], ["2026-12-15", "07:00", "22:00"]]) {
+      await onAndOff(day, from, to);
+      const [state] = await status();
+      expect([state.prices.map((p) => p.product_id), state.unchecked], day).toEqual([[tomato], 1]);
+    }
+    // Published on the day before a mistake, long after the start, as ever; and the old one once it changes.
+    await clock("2026-12-16", "09:00");
+    await price(old, 6);
+    expect((await list()).length).toBe(2);
+    await confirm("2026-12-16", [{ product_id: tomato, price_per_kg: 3 }]);
+    await onAndOff("2026-12-17", "09:00", "09:01");
+    expect((await list()).map((p) => p.product_id)).toEqual([old]);
+  });
+
+  it("what is published while the till is on by mistake is on the list like any other; a till that sold begins it anew", async () => {
+    for (const [sells, listed] of [[false, 1], [true, 0]] as const) {
+      await db.exec("delete from public.product_prices; delete from public.feature_setting_changes; delete from public.feature_settings where not baseline; update public.products set is_active = false");
+      await clock("2026-11-25", "08:00");
+      const pear = await product(2);
+      await installed(await at("2026-11-30", "10:00"));
+      await clock(TUE, "09:00");
+      await switchAll("till", true, 3);
+      if (sells) await sold(TUE, "10:00");
+      await clock("2026-12-03", "08:00");
+      await price(pear, 3);
+      await clock("2026-12-10", "09:00");
+      await switchAll("till", false, 3);
+      expect((await list()).length, String(sells)).toBe(listed);
+    }
+  });
+
+  it("a till that did sell moves the start, and what was waiting then waits still", async () => {
+    await clock("2026-11-25", "08:00");
+    const [never, waiting] = [await product(5), await product(2)];
+    await installed(await at("2026-11-30", "10:00"));
+    await clock(TUE, "08:00");
+    await price(waiting, 3);
+    const done = await product(4);
+    await confirm(TUE, [{ product_id: done, price_per_kg: 4 }]);
+    await clock(WED, "09:00");
+    await switchAll("till", true, 3);
+    await sold(WED, "10:00");
+    // While it sells on the tablet nobody keys anything in: older than the new start.
+    await clock("2026-12-03", "08:00");
+    const meanwhile = await product(7);
+    await clock("2026-12-12", "09:00");
+    await switchAll("till", false, 3);
+    const [state] = await status();
+    expect(state.prices.map((p) => p.product_id)).toEqual([waiting]);
+    expect([never, meanwhile, done].some((id) => state.prices.some((p) => p.product_id === id))).toBe(false);
+    await confirm("2026-12-12", [{ product_id: waiting, price_per_kg: 3 }]);
+    expect(await list()).toEqual([]);
+  });
 
   it("5 products of 6 days ago, its till off since yesterday, 2 changed today: 2 rows and 3 unchecked; after the two, 0 and 3", async () => {
     await tillOff("2026-11-30", "10:00");

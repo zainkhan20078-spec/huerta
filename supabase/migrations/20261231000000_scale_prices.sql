@@ -90,10 +90,11 @@ as $$
                   (select f.enabled from public.feature_settings f where f.key = p_key and f.shop_id is null and f.baseline), p_default)
 $$;
 
--- When a shop that never confirmed a price began to need the list, once and for all (DECISIONS 90): when its till went off, or
--- when the list was first on there, whichever came later. With its till on nobody keys prices in: then it is now.
-create or replace function private.scale_list_from(p_shop_id smallint)
-returns timestamptz
+-- The times in which a shop had to key its prices in (DECISIONS 90 and 94): from when its till went off, or from when the list
+-- was first on there, whichever came later, until its till went on. A till that was on and sold nothing was switched on by
+-- mistake: it ends nothing. The last one has no end; with the till on there is none now.
+create or replace function private.scale_list_times(p_shop_id smallint)
+returns table (from_at timestamptz, until_at timestamptz)
 language plpgsql
 stable
 security definer
@@ -101,33 +102,52 @@ set search_path = ''
 as $$
 declare
   v_installed constant timestamptz := (select i.installed_at from public.scale_list_start i);
+  v_list timestamptz;
   v_off timestamptz;
   v_on timestamptz;
+  v_at timestamptz;
 begin
-  if private.till_on(p_shop_id, now()) then
-    return now();
-  end if;
-  -- The newest change that turned it off; off ever since Huerta knows: none.
-  select c.changed_at into v_off from public.feature_setting_changes c
-   where c.key = 'till' and (c.shop_id is null or c.shop_id = p_shop_id) and c.changed_at <= now()
-     and private.till_on(p_shop_id, c.changed_at - interval '1 microsecond') and not private.till_on(p_shop_id, c.changed_at)
-   order by c.changed_at desc limit 1;
   -- On unless somebody chose otherwise, from the day this list exists.
-  select t.at into v_on
+  select t.at into v_list
     from (select v_installed as at
           union all
           select c.changed_at from public.feature_setting_changes c
            where c.key = 'scale_price_list' and (c.shop_id is null or c.shop_id = p_shop_id) and c.changed_at > v_installed) t
    where private.shop_switch_on('scale_price_list', p_shop_id, t.at, true)
    order by t.at limit 1;
-  return greatest(v_off, coalesce(v_on, v_installed));
+  v_list := coalesce(v_list, v_installed);
+  -- v_off: off since then. v_on: and on again since then.
+  for v_at in
+    select '-infinity'::timestamptz union
+    select c.changed_at from public.feature_setting_changes c where c.key = 'till' and (c.shop_id is null or c.shop_id = p_shop_id) and c.changed_at <= now()
+     order by 1
+  loop
+    if private.till_on(p_shop_id, v_at) then
+      v_on := coalesce(v_on, v_at);
+    elsif v_off is null then
+      v_off := v_at;
+      v_on := null;
+    elsif v_on is not null then
+      if exists (select 1 from public.sales s where s.shop_id = p_shop_id and s.created_at >= v_on and s.created_at < v_at) then
+        if v_on > v_list then
+          return query select greatest(v_off, v_list), v_on;
+        end if;
+        v_off := v_at;
+      end if;
+      v_on := null;
+    end if;
+  end loop;
+  if v_off is not null and (v_on is null or v_on > v_list) then
+    return query select greatest(v_off, v_list), coalesce(v_on, 'infinity');
+  end if;
 end;
 $$;
 
 -- What a shop's scales may not have yet. A price stays on the list if the one in force at the last confirmation, or any
 -- later one, was not the confirmed one: a price that changed and came back may have been keyed in meanwhile.
---   never confirmed there   on the list if published since the opening day before private.scale_list_from(); what is older is
---                           only counted: unchecked = true. "Envasados" all are on it, since their switch went on
+--   never confirmed there   on the list if published since the opening day before its till went off (private.scale_list_times());
+--                           what is older is only counted: unchecked = true. "Envasados" all are on it, since their switch
+--                           went on. What was on the list when the till went on is there again once it is off (DECISIONS 94)
 --   since                   when the first price that differs was published (or an offer switched); never confirmed: the
 --                           one in force now
 --   offers off              an offer counts as none, so "quita la oferta" is a change too
@@ -147,8 +167,21 @@ as $$
            t.is_on as goods, t.from_at as goods_from
       from private.switch_times('packaged_goods', false) t where t.until_at = 'infinity'
   ),
+  times as materialized (
+    select private.previous_business_day(p_shop_id, private.madrid_day(t.from_at))::timestamp at time zone 'Europe/Madrid' as at, t.until_at from private.scale_list_times(p_shop_id) t
+  ),
+  -- With its till on nobody keys prices in: then it is now.
   start as materialized (
-    select private.previous_business_day(p_shop_id, private.madrid_day(private.scale_list_from(p_shop_id)))::timestamp at time zone 'Europe/Madrid' as at
+    select coalesce((select t.at from times t where t.until_at = 'infinity'),
+                    private.previous_business_day(p_shop_id, private.madrid_day(now()))::timestamp at time zone 'Europe/Madrid') as at
+  ),
+  -- Changed while an earlier list was there, and never confirmed.
+  waiting as materialized (
+    select distinct x.product_id
+      from (select y.product_id, y.valid_from, y.price_per_kg, lag(y.price_per_kg) over (partition by y.product_id order by y.id) as before from public.product_prices y
+             where exists (select 1 from times t where t.until_at < 'infinity') and exists (select 1 from times t where t.until_at = 'infinity')) x
+      join times t on t.until_at < 'infinity' and x.valid_from > t.at and x.valid_from < t.until_at
+     where x.price_per_kg is distinct from x.before
   ),
   p as (
     select q.id, q.name, q.sold_by = 'unit' as by_unit, w.goods_from, nullif(q.current_retail_price_per_kg, 0) as kg, q.unit_price as unit,
@@ -167,10 +200,12 @@ as $$
               when p.by_unit then greatest(h.last_other_until, h.changed_at, p.goods_from, start.at)
               -- The price of now began when the last other one ended; or it is the only one, and new since then.
               when h.last_other_until is not null then h.last_other_until
-              when not h.had_before then h.first_at end,
-         s.event_id is null and not p.by_unit and h.last_other_until is null and h.had_before
+              when not h.had_before then h.first_at
+              when w.product_id is not null then h.changed_at end,
+         s.event_id is null and not p.by_unit and h.last_other_until is null and h.had_before and w.product_id is null
     from p
    cross join start
+    left join waiting w on w.product_id = p.id
     left join lateral (
       select x.* from public.scale_prices_set x where x.shop_id = p_shop_id and x.product_id = p.id order by x.set_at desc, x.seq desc limit 1) s on true
    cross join lateral (select coalesce(s.set_at, start.at) as at) anchor

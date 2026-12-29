@@ -80,7 +80,12 @@ export const CashResultSchema = z.discriminatedUnion("status", [
     bizum_by_tickets: z.boolean().optional(),
     /** The tablets that do not answer: since when at least one of them, and how many. Somebody has to say whether they were used after that. */
     silent: z.object({ since: z.string(), count: DbInt }).nullable().optional(),
-    /** What was said of them, and when; null = nobody was asked. */
+    /**
+     * Those of them the shop may be asked about. null: the owner has said that they were used, and only he changes that, or the tablet
+     * itself by sending something (decision 93).
+     */
+    asked: z.object({ since: z.string(), count: DbInt }).nullable().optional(),
+    /** The answer that counts, and when it was given: the owner's where there is one. null = nobody was asked. */
     others_used: z.boolean().nullable().optional(),
     others_at: z.string().nullable().optional(),
     /**
@@ -88,6 +93,9 @@ export const CashResultSchema = z.discriminatedUnion("status", [
      * owner can put a wrong "No" right: rpc answer_silent_tablet(count_id, 'used') asks about them again. null = none.
      */
     answered: z.object({ since: z.string(), count: DbInt }).nullable().optional(),
+    /** The owner's word about these tablets, where it holds, and what the shop said after it, which moves nothing. */
+    owner_said: z.object({ used: z.boolean(), at: z.string() }).nullable().optional(),
+    shop_said: z.object({ used: z.boolean(), at: z.string() }).nullable().optional(),
     /** When those figures were typed, and the first pile was counted; null = not said. */
     card_at: z.string().nullable().optional(),
     bizum_at: z.string().nullable().optional(),

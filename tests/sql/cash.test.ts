@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CashDaysSchema, CashResultSchema, ClosingInfoSchema, type CashResult } from "@/lib/closing/types";
 import { addDays } from "@/lib/time";
-import { createProduct, createTestDb, EVERY_DAY, madridInstant, recordSale, refusal, setNow, setOpeningDays, setTills, submitEntry, value } from "./helpers";
+import { createProduct, createTestDb, EVERY_DAY, madridInstant, migrationFiles, readSql, recordSale, refusal, setNow, setOpeningDays, setTills, submitEntry, value } from "./helpers";
 
 /** Migration 20261230400000: counting the drawer. Shop 1 sells at the till, Shop 3 on its scale. Monday 28 December. */
 const DAY = "2026-12-28";
@@ -532,10 +532,10 @@ describe("a tablet that does not answer (decisions 81 to 83)", () => {
       await clock("22:05", day(1));
       const stale = await again(first, 1, [false, then], { actor: "owner" });
       expect([await said(1), await used(1)]).toEqual([SILENT, true]);
-      // A new one is: the staff has looked at the other tablet now.
+      // Nor is a new one of the staff any use against his (decision 93).
       await clock("22:10", day(1));
       await again(stale, 1, [false, await at(day(1), "22:10")]);
-      expect([await said(1), await used(1)]).toEqual([OK, false]);
+      expect([await said(1), await used(1)]).toEqual([SILENT, true]);
     });
 
     it("the owner adds the Bizum with the staff's answer in the form: it stays theirs, and their next one counts", async () => {
@@ -572,11 +572,174 @@ describe("a tablet that does not answer (decisions 81 to 83)", () => {
       const at21 = await at(day(1), "21:30");
       await clock("21:00", day(2));
       await on(1, "A", { ...filled, ...byTickets, counted: 100, others_used: false, others_at: at21 }, { day: day(2) });
-      // The old word covers only the count it came with.
       await evening(3, "A");
       expect([await said(1), await said(3)]).toEqual([SILENT, SILENT]);
-      await evening(4, "A", { others_used: false });
+      // Not on another evening either (decision 93), until he says so there.
+      const four = await evening(4, "A", { others_used: false });
+      expect([await said(1), await said(3), await said(4)]).toEqual([SILENT, SILENT, SILENT]);
+      await answer(four, "unused");
       expect([await said(1), await said(3), await said(4)]).toEqual([SILENT, OK, OK]);
+    });
+
+    describe("once the owner has answered, only he changes it, or the tablet itself (decision 93)", () => {
+      const SHORT = ["short", ""];
+      const who = async (n: number) => {
+        const r = await result(1, day(n));
+        if (r.status === "none") return null;
+        const word = (w: { used: boolean; at: string } | null | undefined) => (w ? [w.used, new Date(w.at).toISOString()] : null);
+        return { asked: r.asked?.count ?? null, owner: word(r.owner_said), shop: word(r.shop_said) };
+      };
+      const iso = async (n: number, time: string) => new Date(await at(day(n), time)).toISOString();
+      /** Shop 1 with B silent since the day before, and 50 € gone, or none. */
+      const silent = async (counted: number) => {
+        await evening(0, "B");
+        return evening(1, "A", { counted });
+      };
+
+      it("his «No»: «Faltan» stays, whatever the shop says, on that count, on a new one and on another evening", async () => {
+        const first = await silent(100);
+        await clock("22:00", day(1));
+        await answer(first, "unused");
+        expect([await said(1), await who(1)]).toEqual([SHORT, { asked: null, owner: [false, await iso(1, "22:00")], shop: null }]);
+        await clock("22:10", day(1));
+        await again(first, 1, [true, await at(day(1), "22:10")], { counted: 100 });
+        expect([await said(1), await who(1), await used(1)]).toEqual([SHORT, { asked: null, owner: [false, await iso(1, "22:00")], shop: [true, await iso(1, "22:10")] }, false]);
+        // Counted anew, no correction.
+        await clock("22:20", day(1));
+        await on(1, "A", { ...filled, ...byTickets, counted: 100, others_used: true }, { day: day(1) });
+        expect(await said(1)).toEqual(SHORT);
+        await evening(2, "A", { others_used: true });
+        expect([await said(1), await said(2)]).toEqual([SHORT, OK]);
+        expect(await who(1)).toMatchObject({ shop: [true, await iso(2, "21:00")] });
+      });
+
+      it("his «Sí»: no «Cuadra» comes back, and the shop is not asked; an evening before his answer included", async () => {
+        const first = await silent(150);
+        const second = await evening(2, "A");
+        expect((await who(1))!.asked).toBe(1);
+        await clock("22:00", day(2));
+        await answer(second, "used");
+        expect([await said(1), await said(2), (await who(1))!.asked]).toEqual([SILENT, SILENT, null]);
+        await clock("22:10", day(2));
+        await again(first, 1, [false, await at(day(2), "22:10")]);
+        await on(1, "A", { ...filled, ...byTickets, counted: 150, others_used: false }, { day: day(2) });
+        expect([await said(1), await said(2)]).toEqual([SILENT, SILENT]);
+        expect(await who(2)).toEqual({ asked: null, owner: [true, await iso(2, "22:00")], shop: [false, await iso(2, "22:10")] });
+        // He changes his mind, where he likes.
+        await clock("22:20", day(2));
+        await answer((await result(1, day(2)) as { count_id: string }).count_id, "unused");
+        expect([await said(1), await said(2)]).toEqual([OK, OK]);
+      });
+
+      it("the staff's word that waited on a tablet moves nothing, said before his or after; told is only what was said after", async () => {
+        const first = await silent(100);
+        await clock("22:00", day(1));
+        await answer(first, "unused");
+        await clock("23:00", day(1));
+        await again(first, 1, [true, await at(day(1), "21:30")], { counted: 100 });
+        expect([await said(1), (await who(1))!.shop]).toEqual([SHORT, null]);
+        await again(first, 1, [true, await at(day(1), "22:30")], { counted: 100 });
+        expect([await said(1), (await who(1))!.shop]).toEqual([SHORT, [true, await iso(1, "22:30")]]);
+      });
+
+      it("the tablet itself: a sale of it ends his «No», its word ends both, and then the shop is asked again", async () => {
+        const first = await silent(100);
+        await clock("22:00", day(1));
+        await answer(first, "unused");
+        await clock("22:05", day(1));
+        await sell(1, 13, "20:00", { day: day(1), device: "B" });
+        expect([await said(1), (await who(1))!.asked]).toEqual([SILENT, 1]);
+        await clock("22:06", day(1));
+        await seen("B");
+        expect((await result(1, day(1)) as { difference: number }).difference).toBe(-63);
+        // The next evening it is silent anew: whatever he said before is over.
+        await evening(2, "A", { others_used: false });
+        expect([(await said(2))![1], (await who(2))!.owner]).toEqual(["", null]);
+      });
+
+      it("a sale that comes in after his «Sí» is no «No»: it is waited for until the tablet says that this was all", async () => {
+        const first = await silent(163);
+        await clock("22:00", day(1));
+        await answer(first, "used");
+        await sell(1, 13, "20:00", { day: day(1), device: "B" });
+        await clock("22:05", day(1));
+        await again(first, 1, [false, await at(day(1), "22:05")], { counted: 163 });
+        expect(await said(1)).toEqual(SILENT);
+        await seen("B");
+        expect(await said(1)).toEqual(OK);
+      });
+
+      it("said with his own session at a till it is his too, just after the same word of the shop as well; the same entry twice is one", async () => {
+        const first = await silent(100);
+        await clock("22:00", day(1));
+        const theirs = await again(first, 1, [false, await at(day(1), "22:00")], { counted: 100 });
+        await clock("22:01", day(1));
+        await again(theirs, 1, [false, await at(day(1), "22:01")], { counted: 100, actor: "owner" });
+        await clock("22:10", day(1));
+        const later = { event_id: crypto.randomUUID(), kind: "cash_count", shop_id: 1, day: day(1), occurred_at: await at(day(1), "22:10"), sent_at: await at(day(1), "22:10"), actor: "staff", device_id: "A", payload: { ...filled, ...byTickets, card_total: 0, float_left: 100, counted: 100, counted_at: await at(day(1), "22:09"), others_used: true, owner_used: true, actor: "owner" } };
+        for (const duplicate of [false, true]) expect(await value(db, "public.submit_till_event($1::jsonb)", [JSON.stringify(later)])).toMatchObject({ duplicate });
+        expect([await said(1), await who(1)]).toEqual([SHORT, { asked: null, owner: [false, await iso(1, "22:01")], shop: [true, await iso(1, "22:10")] }]);
+      });
+
+      it("the preview says the same before anything is stored: the shop's answer moves nothing, his does", async () => {
+        const first = await silent(100);
+        await clock("22:00", day(1));
+        await answer(first, "unused");
+        const now = await at(day(1), "22:05");
+        await clock("22:05", day(1));
+        const ask = async (actor: string, others_used: boolean) => CashResultSchema.parse(await value(db, "public.preview_cash_count($1::jsonb)", [JSON.stringify({ event_id: crypto.randomUUID(), shop_id: 1, day: day(1), occurred_at: now, sent_at: now, device_id: "A", actor, payload: { ...filled, ...byTickets, card_total: 0, float_left: 100, counted: 100, counted_at: now, others_used } })]));
+        expect(await ask("staff", true)).toMatchObject({ status: "short", difference: -50 });
+        expect(await ask("owner", true)).toMatchObject({ status: "unknown", missing: ["silent_tablet"], asked: null });
+        expect(await said(1)).toEqual(SHORT);
+      });
+
+      it("of each side the word said last stands, in whatever order they arrive", async () => {
+        const first = await silent(150);
+        await clock("23:00", day(1));
+        await again(first, 1, [true, await at(day(1), "21:30")]);
+        await again(first, 1, [false, await at(day(1), "21:10")]);
+        expect([await said(1), await used(1)]).toEqual([SILENT, true]);
+        await again(first, 1, [false, await at(day(1), "22:00")]);
+        await again(first, 1, [true, await at(day(1), "21:50")]);
+        expect([await said(1), await used(1)]).toEqual([OK, false]);
+        // A later «Sí» of the shop at another count takes its own «No» back here too.
+        await evening(2, "A", { others_used: true });
+        expect(await said(1)).toEqual(SILENT);
+        // His: from his phone, on which an older one waited.
+        await again(first, 1, [true, await at(day(2), "20:50")], { actor: "owner" });
+        await again(first, 1, [false, await at(day(2), "20:40")], { actor: "owner" });
+        expect([await said(1), (await who(1))!.owner]).toEqual([SILENT, [true, await iso(2, "20:50")]]);
+      });
+
+      it("another tablet, of which he has said nothing, is still asked about", async () => {
+        const first = await silent(150);
+        await clock("22:00", day(1));
+        await answer(first, "used");
+        await clock("22:30", day(1));
+        await seen("C");
+        await db.query("update public.till_devices set seen_at = seen_at - interval '3 hours' where device_id = 'C'");
+        await sell(1, 5, "19:00", { day: day(1), device: "C" });
+        expect(await result(1, day(1))).toMatchObject({ silent: { count: 2 }, asked: { count: 1 }, others_used: null });
+        await again(first, 1, [false, await at(day(1), "22:30")]);
+        expect(await result(1, day(1))).toMatchObject({ silent: { count: 1 }, asked: null, missing: ["silent_tablet"] });
+      });
+
+      it("what he answered before this release is his, also in the versions that took it along; run twice it stays so", async () => {
+        const first = await silent(100);
+        await clock("22:00", day(1));
+        // As 20261230400000 wrote it: over the shop's, now().
+        await db.query("update public.cash_counts set others_used = false, others_at = now() where id = $1", [first]);
+        await db.query("update public.till_devices set answered_at = now() where device_id = 'B'");
+        await db.query("insert into public.cash_counts (id, shop_id, day, counted_at, made_at, counted, opening_filled, card_total, bizum_by_tickets, float_left, device_id, others_used, others_at) select gen_random_uuid(), shop_id, day, counted_at, now() + interval '1 minute', counted, opening_filled, card_total, bizum_by_tickets, float_left, device_id, others_used, others_at from public.cash_counts where id = $1", [first]);
+        const release = readSql(migrationFiles().find((f) => f.includes("20261231200000"))!);
+        for (let i = 0; i < 2; i += 1) {
+          await db.exec(release);
+          expect(await who(1)).toEqual({ asked: null, owner: [false, await iso(1, "22:00")], shop: null });
+        }
+        await clock("22:10", day(1));
+        await on(1, "A", { ...filled, ...byTickets, counted: 100, others_used: true }, { day: day(1) });
+        expect(await said(1)).toEqual(SHORT);
+      });
     });
   });
 

@@ -495,7 +495,7 @@ being prepared to run in the owner's three shops in Zaragoza.
 **Verified so far** (on 29 December 2026, on the development laptop where nothing else is said)
 
 - The Vitest suite passes: 2,737 tests in 222 files, including the SQL suites that run the real
-  migrations on in-process Postgres. The 23 lock tests in `tests/pg/` need a PostgreSQL server and
+  migrations on in-process Postgres. The 24 lock tests in `tests/pg/` need a PostgreSQL server and
   were skipped here; CI runs them.
 - The Playwright suite passes against the local demo backend: 82 end-to-end tests, in Microsoft
   Edge; 6 more, which only run on request, were skipped. One of them changes a price in a second tab

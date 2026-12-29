@@ -25,13 +25,13 @@ export function OtherTablet({ countId, day, cash }: { countId: string } & Pick<S
 
 /**
  * A "No, no se ha usado" said by mistake can be taken back (decisions 85 and 88): the question again, on request.
- * Only "Sí" or "ya no se usa" changes anything; "No" leaves it as it was.
+ * "No" is stored too: then it is his answer, and the shop cannot change it any more (decision 93).
  */
 export function ChangeAnswer({ countId, day, answered }: { countId: string; day: string; answered: NonNullable<SilentQuestionProps["cash"]["silent"]> }) {
   const router = useRouter();
   const [asking, setAsking] = useState(false);
   const answer = useMutation(answerSilentTablet);
-  const say = async (what: "used" | "retired") => {
+  const say = async (what: "unused" | "used" | "retired") => {
     if ((await answer.run({ count_id: countId, answer: what })).ok) {
       setAsking(false);
       router.refresh();
@@ -48,7 +48,7 @@ export function ChangeAnswer({ countId, day, answered }: { countId: string; day:
   }
   return (
     <div className="flex flex-col gap-2">
-      <SilentQuestion cash={{ silent: answered, others_used: null, missing: ["silent_tablet"] }} day={day} busy={answer.pending} onAnswer={(used) => (used ? void say("used") : setAsking(false))} onRetire={() => void say("retired")} />
+      <SilentQuestion cash={{ silent: answered, others_used: null, missing: ["silent_tablet"] }} day={day} busy={answer.pending} onAnswer={(used) => void say(used ? "used" : "unused")} onRetire={() => void say("retired")} />
       {answer.error && <ErrorNotice error={answer.error} />}
     </div>
   );

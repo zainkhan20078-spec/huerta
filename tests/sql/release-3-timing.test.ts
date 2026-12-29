@@ -86,8 +86,27 @@ it("answers in time, for a shop with tickets, for one without any and for one th
     // As release 2 answered on the same rows.
     for (const file of migrationFiles().filter((f) => f >= "supabase/migrations/202612307" && f < "supabase/migrations/20261231")) await db.exec(readSql(file));
     await measure("release 2");
+    for (const file of migrationFiles()) await db.exec(readSql(file));
     console.log(Object.entries(all).map(([what, ms]) => `${what}: ${Math.round(ms)} ms`).join("\n"));
   }
+  // Shop 1 has counted its drawer every evening and one of its two tablets is silent, with the owner's answer about it; the till
+  // of Shop 3 went on and off ten times, and sold in five of them.
+  await db.exec(`
+    set session_replication_role = replica;
+    update public.sales set device_id = case when created_at < now() - interval '2 days' and right(id::text, 1) < '8' then 'B' else 'A' end where shop_id = 1;
+    insert into public.till_devices (shop_id, device_id, seen_at, owner_used, owner_at) values (1, 'A', now(), null, null), (1, 'B', now() - interval '2 days', false, now());
+    insert into public.cash_counts (id, shop_id, day, counted_at, made_at, card_total, bizum_by_tickets, opening_filled, counted, float_left, device_id)
+    select md5('k' || d.n)::uuid, 1, d.day, d.t0 + interval '21 hours', d.t0 + interval '21 hours', 0, true, true, 100, 100, 'A' from d where d.day < date '${today}';
+    insert into public.feature_setting_changes (key, shop_id, old_enabled, new_enabled, changed_by, changed_at)
+    select 'till', 3, g % 2 = 0, g % 2 = 1, 't', now() - make_interval(days => 300 - g * 10) from generate_series(1, 20) g;
+    insert into public.sales (id, shop_id, total_amount, payment_method, created_at, received_at) select md5('x' || g)::uuid, 3, 3, 'cash', x.at, x.at from generate_series(1, 20, 4) g cross join lateral (select now() - make_interval(days => 299 - g * 10) as at) x;
+    update public.scale_list_start set installed_at = now() - interval '360 days';
+    set session_replication_role = origin;
+    analyze;
+  `);
+  await measure("with a silent tablet and a till on and off");
+  if (process.env.TIMES) console.log(Object.entries(all).filter(([what]) => what.endsWith("on and off")).map(([what, ms]) => `${what}: ${Math.round(ms)} ms`).join("\n"));
+  for (const shop of [1, 3]) expect(all[`poll of Shop ${shop}, with a silent tablet and a till on and off`], `poll of Shop ${shop}`).toBeLessThan(LIMIT_MS.poll);
   for (const shop of [1, 3]) expect(all[`poll of Shop ${shop}, now`], `poll of Shop ${shop}`).toBeLessThan(LIMIT_MS.poll);
   expect(all["day close, now"]).toBeLessThan(LIMIT_MS.close);
   expect(all["stock_history, now"]).toBeLessThan(LIMIT_MS.history);

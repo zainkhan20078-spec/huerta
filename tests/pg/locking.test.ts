@@ -135,7 +135,26 @@ describe.skipIf(!available)("several connections at once", () => {
     await b.waits();
     await a.commit();
     await answered;
-    expect(await call<string[]>(db, "(select coalesce(array_agg(device_id), '{}') from public.cash_counts k cross join lateral private.silent_tablets(k) x where k.id = $1::uuid)", [first])).toEqual(["B"]);
+    expect(await call<string[]>(db, "(select coalesce(array_agg(x.device_id), '{}') from public.cash_counts k cross join lateral private.silent_tablets(k) x where k.id = $1::uuid)", [first])).toEqual(["B"]);
+  });
+
+  it("the tablet's «Sí» while the owner's «No» is being stored, and the other way round: they wait for each other, and his holds", async () => {
+    for (const [ownerFirst, his, theirs] of [[true, "unused", true], [false, "unused", true], [true, "used", false], [false, "used", false]] as const) {
+      await cleanShops(db);
+      await silentTablet(db, 1, tomato);
+      const first = (await drawer(db, 1)).event_id;
+      const owner = (s: Session) => answerSilent(s, first, his);
+      const shop = (s: Session) => drawer(s, 1, theirs);
+      await a.begin();
+      await (ownerFirst ? owner(a) : shop(a));
+      const other = ownerFirst ? shop(b) : owner(b);
+      await b.waits();
+      await a.commit();
+      await other;
+      // On his count, and on the shop's own that was stored beside it.
+      const waits = await call<boolean[]>(db, "(select array_agg(exists (select 1 from private.silent_tablets(k)) order by k.seq) from public.cash_counts k)");
+      expect(waits, `${his}, ${ownerFirst ? "he" : "the shop"} first`).toEqual([his === "used", his === "used"]);
+    }
   });
 
   describe("two transactions that write the same two shops in opposite order", () => {

@@ -41,7 +41,7 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   wasteOffSince = null;
   answer = () => ({ data: { event_id: ID, duplicate: false, result: { ledger_id: 9001, duplicate: false, remaining_grams: 8_750 } }, error: null });
-  const switches = () => (wasteOffSince === null ? [] : [{ key: "waste", shop_id: 1, enabled: false }]);
+  const switches = () => ([{ key: "cash_count", shop_id: 1, enabled: true }, ...(wasteOffSince === null ? [] : [{ key: "waste", shop_id: 1, enabled: false }])]);
   fake = createFakeSupabase({
     query: () => ({ data: switches(), error: null }),
     rpc: (call) => {
@@ -88,6 +88,27 @@ describe("POST /api/pos/events", () => {
     await asOwner();
     await post(wasteAt("12:20", { shop_id: 3 }));
     expect(submitted()[1]).toMatchObject({ shop_id: 3, actor: "owner" });
+  });
+
+  it("an answer about the other tablet is the owner's only if he said it with his session: what waited here from before is the shop's", async () => {
+    const said = (others_at: string | undefined, more: object = {}) => ({
+      ...wasteAt("12:20"), day: "2026-12-28", occurred_at: "2026-12-28T11:20:00.000Z", kind: "cash_count",
+      payload: { opening_float: 100, card_total: 0, bizum_total: 0, float_left: 100, counted: 100, counted_at: "2026-12-28T11:19:00.000Z", others_used: true, ...(others_at ? { others_at } : {}), ...more },
+    });
+    const actors = () => submitted().map((e) => (e as { actor: string }).actor);
+    await asStaff(1);
+    await post({ ...said("2026-12-28T11:29:00.000Z"), actor: "owner" });
+    // He logs in at 12:30.
+    await asOwner();
+    await post(said("2026-12-28T11:29:00.000Z"));
+    await post(said(undefined));
+    vi.setSystemTime("2026-12-28T11:40:00.000Z");
+    await post({ ...said("2026-12-28T11:35:00.000Z"), sent_at: "2026-12-28T11:40:00.000Z" });
+    // On a tablet an hour ahead, said at 12:25.
+    await post({ ...said("2026-12-28T12:25:00.000Z"), sent_at: "2026-12-28T12:40:00.000Z" });
+    // Without an answer the entry is his, whenever it was made.
+    await post(said(undefined, { others_used: undefined }));
+    expect(actors()).toEqual(["staff", "staff", "staff", "owner", "staff", "owner"]);
   });
 
   it("403 for another shop, 400 for what is no entry", async () => {

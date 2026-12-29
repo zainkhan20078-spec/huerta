@@ -1430,7 +1430,8 @@ export type Database = {
           counting_from: string | null;
           others_used: boolean | null;
           others_at: string | null;
-          others_by_owner: boolean;
+          owner_used: boolean | null;
+          owner_at: string | null;
         };
         Insert: {
           id: string;
@@ -1457,7 +1458,8 @@ export type Database = {
           counting_from?: string | null;
           others_used?: boolean | null;
           others_at?: string | null;
-          others_by_owner?: boolean;
+          owner_used?: boolean | null;
+          owner_at?: string | null;
         };
         Update: {
           id?: string;
@@ -1484,7 +1486,8 @@ export type Database = {
           counting_from?: string | null;
           others_used?: boolean | null;
           others_at?: string | null;
-          others_by_owner?: boolean;
+          owner_used?: boolean | null;
+          owner_at?: string | null;
         };
         Relationships: [
           {
@@ -1508,6 +1511,8 @@ export type Database = {
           answered_at: string | null;
           retired_at: string | null;
           used_at: string | null;
+          owner_used: boolean | null;
+          owner_at: string | null;
         };
         Insert: {
           shop_id: number;
@@ -1520,6 +1525,8 @@ export type Database = {
           answered_at?: string | null;
           retired_at?: string | null;
           used_at?: string | null;
+          owner_used?: boolean | null;
+          owner_at?: string | null;
         };
         Update: {
           shop_id?: number;
@@ -1532,6 +1539,8 @@ export type Database = {
           answered_at?: string | null;
           retired_at?: string | null;
           used_at?: string | null;
+          owner_used?: boolean | null;
+          owner_at?: string | null;
         };
         Relationships: [
           {
