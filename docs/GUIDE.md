@@ -335,6 +335,10 @@ papel que es este número** (the first night, check on the paper that this is th
    (short) or **Sobran** (over). Up to 1,00 € either way fits.
 4. Say what stays in the drawer for tomorrow, and save.
 
+<p align="center">
+  <img src="screenshots/14-drawer.jpg" width="700" alt="Contar el dinero in Tienda 3: opening money 100,00, taken 676,08, card 338,04, Bizum 24,00 and nothing paid out make 414,04 euros that there should be; 406,64 were counted, so Faltan 7,40 euros">
+</p>
+
 A figure nobody knows gives **no verdict**, never a zero; the screen says which one is missing. The same holds
 while something the sum rests on is waiting, late or from another day: sales or payments not yet sent, money taken
 while you were counting (**Contar otra vez**), or a count made the next day. The drawer's day runs from 06:00
@@ -370,7 +374,7 @@ owner. The menu is at the top: **Resumen**, **Descarga**, **Cierre**, **Compra**
 (**Funciones**). **Salir** signs out, and the name **Huerta** leads to the start page.
 
 <p align="center">
-  <img src="screenshots/13-dashboard-phone.jpg" width="240" alt="Resumen on a phone: the menu at the top, two requests for crates with the keys Rechazar and Aprobar, and today's sales by shop">
+  <img src="screenshots/13-dashboard-phone.jpg" width="240" alt="Resumen on a phone: the menu at the top, two requests for crates with the keys Rechazar and Aprobar, and last night's closing of the three shops">
 </p>
 
 - **Two marks** mean the same on every screen. **–** is nothing. **s/d** (*sin datos*) is not known: Huerta
@@ -384,7 +388,7 @@ owner. The menu is at the top: **Resumen**, **Descarga**, **Cierre**, **Compra**
 **What it is for.** Answering requests for crates, and seeing how today is going.
 
 <p align="center">
-  <img src="screenshots/10-dashboard.jpg" width="700" alt="Resumen: two requests for crates with the keys Rechazar and Aprobar, today's sales by shop adding up to 1.370,90 euros, a table with tickets, average ticket and margin, five products waiting for a price, and one sale at another price than the list">
+  <img src="screenshots/10-dashboard.jpg" width="700" alt="Resumen: two requests for crates with the keys Rechazar and Aprobar; last night's closing of the three shops, one line each, Tienda 2 lacking 10,60 euros in its drawer; and today's sales by shop">
 </p>
 
 1. Under **Traspasos pendientes** (transfers waiting) each line says who asks whom, and for how many
@@ -492,7 +496,7 @@ todas** takes them all off after asking once. None of this changes the stock, an
 sold and thrown away, must be what is left.
 
 <p align="center">
-  <img src="screenshots/05-day-close.jpg" width="700" alt="Cierre of Saturday 26 December: Cuadra al gramo; the kilos at opening, delivered, sold and thrown away, and what is left; the takings in cash, card and Bizum; a table by shop and seven things to look at">
+  <img src="screenshots/05-day-close.jpg" width="700" alt="Cierre of Monday 28 December: the kilos of Tienda 1 and 2 add up to the gram; kilos at opening, delivered, sold and thrown away, and what is left; takings of 2.180,33 euros in cash, card, Bizum and the scale of Tienda 3; a row per shop with when it closed and its drawer, Tienda 2 lacking 10,60 euros; and four things to look at">
 </p>
 
 1. When the shops have closed, open **Cierre** and read the line under the title. **Cuadra al gramo, según
@@ -508,6 +512,10 @@ and its drawer: **cuadra**, **faltan 7,40 €**, **sin contar** (not counted). T
 step, what was thrown away and the sum of the drawer. From there the manager types a total that is missing
 (**Apuntar el total**), changes a step, or takes an entry back (**Anular**). What is taken back stays on
 record.
+
+<p align="center">
+  <img src="screenshots/15-drawer-month.jpg" width="700" alt="Dinero of Tienda 1 in December: what was over and short in the month, what was taken out, and one line per day">
+</p>
 
 **Dinero**, the month of a drawer: in the shop's evening tap **Ver el mes**. One line per day with its count
 and the money moved; days nobody counted are there as gaps.
