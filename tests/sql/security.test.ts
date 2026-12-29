@@ -111,14 +111,13 @@ describe("schema hardening", () => {
 });
 
 describe("RLS for the PIN-derived realtime JWT (role authenticated)", () => {
-  it("lets staff and owner read the 5 realtime/catalog tables, the live inventory view and the calendar view", async () => {
+  it("lets staff and owner read the 5 realtime/catalog tables and the calendar view", async () => {
     const calendarRows = await value<number>(db(), "(select count(*)::int from public.calendar_events)");
     expect(calendarRows).toBe(35); // 34 production rows (the calendar migrations) + 1 test row
     for (const claims of [STAFF, OWNER]) {
       const counts = await asRole(db(), "authenticated", claims, async (tx) => {
         const out: Record<string, number> = {};
         for (const t of APP_READABLE) out[t] = await value<number>(tx, `(select count(*)::int from public.${t})`);
-        out.view = await value<number>(tx, "(select count(*)::int from public.v_shop_live_inventory where product_id = $1)", [productId]);
         out.calendarView = await value<number>(tx, "(select count(*)::int from public.v_calendar_events where event_name = 'Evento de prueba')");
         return out;
       });
@@ -126,7 +125,6 @@ describe("RLS for the PIN-derived realtime JWT (role authenticated)", () => {
       expect(counts.products).toBeGreaterThan(0);
       expect(counts.inventory_ledger).toBeGreaterThan(0);
       expect(counts.calendar_events).toBe(calendarRows);
-      expect(counts.view).toBe(3);
       expect(counts.calendarView).toBe(1);
     }
   });
@@ -136,6 +134,10 @@ describe("RLS for the PIN-derived realtime JWT (role authenticated)", () => {
     const countRows = (claims: typeof STAFF | typeof OWNER) =>
       asRole(db(), "authenticated", claims, (tx) => value<number>(tx, "(select count(*)::int from public.inventory_ledger where movement_type = 'count')"));
     expect([await countRows(STAFF), await countRows(OWNER)]).toEqual([0, 1]);
+    // Adding up what is left would give a tablet a wrong stock, and the difference with its own the owner's figure.
+    for (const claims of [STAFF, OWNER]) {
+      await expectPgError(asRole(db(), "authenticated", claims, (tx) => tx.query("select remaining_grams from public.v_shop_live_inventory")), /permission denied for view v_shop_live_inventory/);
+    }
     // What it changed is undone, so the tests below see the stock they expect.
     await db().query("select private.void_count(id) from public.stock_counts");
   });

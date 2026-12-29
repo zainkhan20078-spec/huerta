@@ -30,7 +30,8 @@ interface Scale {
   reset?: boolean;
   deducts?: string;
   discounts?: number;
-  rows?: { product: string; grams: number; amount: number; cost: number | null }[];
+  /** product null: the scale sold it and Huerta does not know what it is. */
+  rows?: { product: string | null; grams: number; amount: number; cost: number | null }[];
 }
 
 /** A scale booking as the closing writes it. */
@@ -97,6 +98,16 @@ describe("the states of a shop's day", () => {
     expect(await shopDay(3, day(-2))).toMatchObject({ revenue: 592.4 });
     await db.query("update public.scale_reports set printed_total = 602.4 where printed_total = 612.4");
     expect(await shopDay(3, day(-2))).toMatchObject({ revenue: 602.4 });
+  });
+
+  it("keeps what a scale sold and nobody can name: in the day's money, in no product, and in no stock", async () => {
+    const p = await createProduct(db, { name: "Manzana", pricePerKg: 2 });
+    const d = day(-1);
+    await book(3, d, d, [{ total: 23, rows: [{ product: p, grams: 10_000, amount: 20, cost: 1 }, { product: null, grams: 1_000, amount: 3, cost: null }] }]);
+    expect(await shopDay(3, d)).toMatchObject({ state: "detail", revenue: 23, lines: 2, lines_without_cost: 1, cost_known_revenue: 20 });
+    expect(ProductDaysSchema.parse(await value(db, "public.product_day_sales($1)", [d])).map((r) => [r.product_id, r.revenue])).toEqual([[p, 20]]);
+    // Waste is noted all day: it is no step of the closing (decision 41).
+    expect(await value(db, "(select array_agg(column_name::text order by ordinal_position) from information_schema.columns where table_schema = 'public' and table_name = 'shop_closings')")).toEqual(["shop_id", "day", "count_list", "finished_at", "finish_received_at"]);
   });
 
   it("keeps the money of two days booked together on the last one, once", async () => {

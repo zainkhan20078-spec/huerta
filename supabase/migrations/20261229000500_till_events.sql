@@ -31,8 +31,9 @@ as $$
   select (p_day + time '06:00') at time zone 'Europe/Madrid'
 $$;
 
--- The shop's last opening day before p_day. With opening days not set: the last day on which
--- anything was recorded, within a week; else the day before.
+-- The shop's last opening day before p_day, or a later one off on which it sold all the same. With opening days not set:
+-- the last day on which anything was recorded there and then, within two weeks; else the day before. What somebody writes
+-- afterwards for a day never makes it an opening day: waste noted on Monday for the Sunday would shut Saturday out.
 create or replace function private.previous_business_day(p_shop_id smallint, p_day date)
 returns date
 language plpgsql
@@ -44,8 +45,11 @@ declare
   v_day date := p_day - 1;
 begin
   while v_day >= p_day - 14 loop
-    if (private.opening_on(p_shop_id, v_day) = 'open' and not private.shop_closed_on(p_shop_id, v_day))
-       or exists (select 1 from public.till_events e where e.shop_id = p_shop_id and e.day = v_day)
+    if (not private.shop_closed_on(p_shop_id, v_day)
+        and (private.opening_on(p_shop_id, v_day) = 'open'
+             -- Made by 06:00 of the next morning: a closing after midnight is still of its evening.
+             or exists (select 1 from public.till_events e
+                         where e.shop_id = p_shop_id and e.day = v_day and e.occurred_at < private.start_of_business(v_day + 1))))
        or exists (select 1 from public.sales s where s.shop_id = p_shop_id
                      and s.created_at >= (v_day::timestamp at time zone 'Europe/Madrid')
                      and s.created_at < ((v_day + 1)::timestamp at time zone 'Europe/Madrid')) then
@@ -83,6 +87,7 @@ declare
   v_seen public.till_events;
   v_fn text;
   v_made_on date;
+  v_first_day date;
   v_sent_at timestamptz;
 begin
   perform private.jsonb_require_object(p_event, 'p_event');
@@ -108,6 +113,9 @@ begin
     raise exception 'UNKNOWN_EVENT' using detail = format('No se conoce «%s»', v_event.kind), errcode = 'P0001';
   end if;
   perform private.require_shop(v_event.shop_id, true);
+  v_made_on := private.madrid_day(v_event.occurred_at);
+  -- Before the entry is stored: it is no record of a day to its own check.
+  v_first_day := case when v_event.actor = 'owner' then v_made_on - 30 else private.previous_business_day(v_event.shop_id, v_made_on) end;
 
   -- A concurrent delivery of the same entry waits here until the first one has committed.
   insert into public.till_events (event_id, kind, shop_id, day, occurred_at, received_at, actor, device_id, unsent_sales, clock_offset, payload)
@@ -122,12 +130,10 @@ begin
     return jsonb_build_object('event_id', v_seen.event_id, 'duplicate', true, 'result', v_seen.result);
   end if;
 
-  v_made_on := private.madrid_day(v_event.occurred_at);
   if v_event.occurred_at < now() - interval '30 days' then
     raise exception 'ENTRY_TOO_OLD' using detail = format('Se hizo el %s', v_made_on), errcode = 'P0001';
   end if;
-  if v_event.day > v_made_on
-     or v_event.day < (case when v_event.actor = 'owner' then v_made_on - 30 else private.previous_business_day(v_event.shop_id, v_made_on) end) then
+  if v_event.day > v_made_on or v_event.day < v_first_day then
     raise exception 'ENTRY_DAY_NOT_ALLOWED' using detail = format('Día %s, hecho el %s', v_event.day, v_made_on), errcode = 'P0001';
   end if;
 

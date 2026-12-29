@@ -44,6 +44,17 @@ describe("sales", () => {
     expect([await stockGrams(db, 2, apple), await units(2, id)]).toEqual([10_000 - 2234, 33]);
   });
 
+  it("stores no line without its quantity or its price: a check that is not known counts as passed", async () => {
+    // Without a price on the list nothing else gives the empty line away.
+    const free = await createProduct(db, { name: "Sin precio", pricePerKg: 0 });
+    await db.exec("insert into public.sales (id, shop_id, total_amount, payment_method) values ('11111111-1111-4111-8111-111111111111', 1, 0, 'cash')");
+    for (const columns of [{}, { units_sold: 1 }, { unit_price_snapshot: 1 }, { units_sold: 2, unit_price_snapshot: 1, offer_units: 2 }, { grams_sold: 100 }, { price_per_kg_snapshot: 1 }, { units_sold: 1, unit_price_snapshot: 1, grams_sold: 100 }]) {
+      const names = Object.keys(columns);
+      const insert = db.query(`insert into public.sale_items (${["sale_id", "product_id", "line_total", ...names].join(", ")}) values ('11111111-1111-4111-8111-111111111111', $1, 1${names.map((_, i) => `, $${i + 2}`).join("")})`, [free, ...Object.values(columns)]);
+      await expectPgError(insert, /sale_items_kind_check/);
+    }
+  });
+
   it("refuses a line that mixes weight and units, half an offer, or the wrong way of selling", async () => {
     const id = await cola();
     const apple = await createProduct(db, { name: "Manzana" });

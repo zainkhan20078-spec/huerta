@@ -421,6 +421,9 @@ revoke all on all functions in schema private from public;
 
 -- What a shelf count wrote says how far the record was off: only the owner may see that. The tills
 -- pick a count up with their next stock poll. A restart hides nothing and reaches them as before.
+-- The live view adds up what its reader may see: a tablet would get a wrong stock from it, and with its own the
+-- difference. Only the server reads it.
+revoke select on public.v_shop_live_inventory from authenticated;
 drop policy if exists inventory_ledger_select_app_users on public.inventory_ledger;
 create policy inventory_ledger_select_app_users on public.inventory_ledger
   for select to authenticated

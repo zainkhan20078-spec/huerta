@@ -1017,7 +1017,6 @@ export type Database = {
           shop_id: number;
           day: string;
           count_list: string[] | null;
-          waste_done: boolean;
           finished_at: string | null;
           finish_received_at: string | null;
         };
@@ -1025,7 +1024,6 @@ export type Database = {
           shop_id: number;
           day: string;
           count_list?: string[] | null;
-          waste_done?: boolean;
           finished_at?: string | null;
           finish_received_at?: string | null;
         };
@@ -1033,7 +1031,6 @@ export type Database = {
           shop_id?: number;
           day?: string;
           count_list?: string[] | null;
-          waste_done?: boolean;
           finished_at?: string | null;
           finish_received_at?: string | null;
         };
@@ -1233,7 +1230,7 @@ export type Database = {
           code: string | null;
           plu: string | null;
           printed_name: string | null;
-          product_id: string;
+          product_id: string | null;
           operations: number | null;
           grams: number | null;
           units: number | null;
@@ -1250,7 +1247,7 @@ export type Database = {
           code?: string | null;
           plu?: string | null;
           printed_name?: string | null;
-          product_id: string;
+          product_id?: string | null;
           operations?: number | null;
           grams?: number | null;
           units?: number | null;
@@ -1267,7 +1264,7 @@ export type Database = {
           code?: string | null;
           plu?: string | null;
           printed_name?: string | null;
-          product_id?: string;
+          product_id?: string | null;
           operations?: number | null;
           grams?: number | null;
           units?: number | null;
