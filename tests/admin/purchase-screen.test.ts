@@ -122,7 +122,7 @@ describe("the order as a sum", () => {
     ];
     for (const view of cases) addsUp(view.rows);
     const { terms, result } = orderSum(cases[1].rows, DAY);
-    expect(terms.map((t) => `${t.sign}${t.label}`)).toEqual(["Pedido habitual del martes", "+De más", "+Sin pedido habitual"]);
+    expect(terms.map((t) => `${t.sign}${t.label}`)).toEqual(["Pedido habitual", "+De más", "+Sin pedido habitual"]);
     expect(result.label).toBe("Comprar para un día");
     // Fewer crates than usual is a subtraction, not a negative figure.
     expect(orderSum(cases[2].rows, DAY).terms[1]).toMatchObject({ sign: "−", label: "De menos" });
@@ -133,7 +133,7 @@ describe("the order as a sum", () => {
     const { total, parts } = orderSentence(view.rows, DAY);
     const [usual, more, without] = orderSum(view.rows, DAY).terms.map((t) => t.value);
     expect(total).toBe(`${orderSum(view.rows, DAY).result.value} cajas`);
-    expect(parts).toBe(`${usual} del pedido habitual del martes, ${more} de más y ${without} sin pedido habitual`);
+    expect(parts).toBe(`${usual} del pedido habitual, ${more} de más y ${without} sin pedido habitual`);
   });
 
   it("is the usual order, and nothing else, when no shop has written its sales down", () => {

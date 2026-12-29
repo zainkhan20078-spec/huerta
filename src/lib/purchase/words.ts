@@ -81,7 +81,7 @@ export function orderSum(rows: readonly PurchaseRow[], day: string): Sum {
   const usual = add((r) => r.usualCrates ?? 0);
   const change = add((r) => (r.usualCrates === null ? 0 : r.crates - r.usualCrates));
   const without = add((r) => (r.usualCrates === null ? r.crates : 0));
-  const terms: SumTerm[] = [{ label: `Pedido habitual del ${weekdayName(day)}`, sign: "", value: formatInt(usual) }];
+  const terms: SumTerm[] = [{ label: "Pedido habitual", sign: "", value: formatInt(usual) }];
   if (change !== 0) terms.push(signedTerm(change > 0 ? "De más" : "De menos", change, formatInt));
   if (without > 0) terms.push({ label: "Sin pedido habitual", sign: "+", value: formatInt(without) });
   const total = add((r) => r.crates);
