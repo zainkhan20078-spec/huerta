@@ -14,12 +14,14 @@ import { StoredEntrySchema, type StoredEntry } from "@/lib/offline/outbox-store"
 
 export const KEPT_EVENTS_KEY = "huerta.copy-events";
 
+const DeliverySchema = z.object({ no: z.number().int(), entry: StoredEntrySchema, result: z.unknown() });
 const KeptSchema = z.object({
   /** The number of the last delivery, kept or not. */
   last: z.number().int(),
-  list: z.array(z.object({ no: z.number().int(), entry: StoredEntrySchema, result: z.unknown() })),
+  /** One that this version cannot read is left out by itself: it must not take the others with it. */
+  list: z.array(z.unknown()).transform((list) => list.flatMap((one) => DeliverySchema.safeParse(one).data ?? [])),
 });
-type Kept = z.infer<typeof KeptSchema>;
+type Kept = z.output<typeof KeptSchema>;
 
 function read(): Kept {
   const raw = window.localStorage.getItem(KEPT_EVENTS_KEY);

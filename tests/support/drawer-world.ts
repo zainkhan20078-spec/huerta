@@ -6,11 +6,13 @@ import { correctedTime } from "@/lib/closing/clock";
 import { closingDayAt } from "@/lib/closing/closing-day";
 import type { TillEventPayload, TillEventRequest } from "@/lib/closing/events";
 import { mergedDay } from "@/lib/closing/merge";
-import { CashResultSchema, ClosingInfoSchema, type CashResult, type ClosingInfo } from "@/lib/closing/types";
+import { historyLines } from "@/lib/closing/drawer-history";
+import { CashDaysSchema, CashResultSchema, ClosingInfoSchema, type CashResult, type ClosingInfo } from "@/lib/closing/types";
 import type { RecordSaleRequest } from "@/lib/contracts";
 import { ChargedLog } from "@/lib/offline/charged";
 import { CASH_PREVIEW_ENDPOINT, EVENTS_ENDPOINT } from "@/lib/offline/outbox";
 import { SALES_ENDPOINT } from "@/lib/offline/sale-queue";
+import { formatEur } from "@/lib/money";
 import { addDays } from "@/lib/time";
 import { setNow, value } from "../sql/helpers";
 import { json, refusal, Tablet, type Tab } from "./till-world";
@@ -173,7 +175,10 @@ export class DrawerWorld {
   private async ask(call: string, args: unknown[]): Promise<unknown> {
     await this.db.exec("savepoint call");
     try {
-      return await value(this.db, call, args);
+      const answer = await value(this.db, call, args);
+      // Every request is a transaction of its own, and ends here.
+      await this.db.exec("set constraints all immediate; set constraints all deferred");
+      return answer;
     } catch (err) {
       await this.db.exec("rollback to savepoint call");
       throw err;
@@ -199,8 +204,14 @@ export class DrawerWorld {
       } else {
         const { waiting, ...event } = body as TillEventRequest;
         if (waiting) await this.rpc(`public.till_seen(${this.shop}::smallint, $1, $2::timestamptz, $3::date[])`, [event.device_id, waiting.as_of, waiting.days]);
-        if (url === CASH_PREVIEW_ENDPOINT) answer = await this.rpc("public.preview_cash_count($1::jsonb)", [JSON.stringify({ ...event, actor: till.owner ? "owner" : "staff" })]);
-        else if (url === EVENTS_ENDPOINT) answer = await this.rpc("public.submit_till_event($1::jsonb)", [JSON.stringify({ ...event, actor: till.owner ? "owner" : "staff" })]);
+        if (url === CASH_PREVIEW_ENDPOINT) {
+          answer = await this.rpc("public.note_cash_preview($1::jsonb)", [JSON.stringify({ ...event, actor: till.owner ? "owner" : "staff" })]);
+          if (!till.owner) this.worked(event.day, answer, true);
+        }
+        else if (url === EVENTS_ENDPOINT) {
+          answer = await this.rpc("public.submit_till_event($1::jsonb)", [JSON.stringify({ ...event, actor: till.owner ? "owner" : "staff" })]);
+          if (event.kind === "cash_count") this.worked(event.day, (answer as { result: unknown }).result);
+        }
         if (url === EVENTS_ENDPOINT) {
           if (!this.stored.has(event.event_id) && this.given.has(event.event_id)) {
             await this.look2();
@@ -224,6 +235,8 @@ export class DrawerWorld {
     const words = new URLSearchParams(core.pollWords(this.shop));
     if (words.has("device")) await this.rpc(`public.till_seen(${this.shop}::smallint, $1, $2::timestamptz, $3::date[])`, [words.get("device"), words.get("as_of"), words.get("waiting")!.split(",").filter(Boolean)]);
     const snapshot = (await this.rpc(`private.closing_info(${this.shop}::smallint, private.madrid_day(now()), false)`, [])) as unknown;
+    // Staff see nothing of what stood there before.
+    if (/history|verdict/.test(JSON.stringify(snapshot))) this.fail("a tablet is told what a drawer once came to");
     clock.observe(real(this.now));
     till.info = ClosingInfoSchema.parse(snapshot);
     till.polledAt = this.now;
@@ -667,6 +680,31 @@ export class DrawerWorld {
     return c.cents - (opening + taken + moved);
   }
 
+  /** Decision 98: every shortage and surplus the server has worked out, saved or only shown to the shop. */
+  private readonly once: { day: string; preview: boolean; status: string; difference: number }[] = [];
+  private worked(day: string, answer: unknown, preview = false): void {
+    const { status, difference } = answer as { status: string; difference: number | null };
+    if (status === "short" || status === "over") this.once.push({ day, preview, status, difference: Number(difference) });
+  }
+  /** What the owner reads of each evening: all of it, and last what stands now. */
+  private async allIsKept(days: number): Promise<void> {
+    const evenings = CashDaysSchema.parse(await this.rpc(`public.cash_days(${this.shop}::smallint, $1::date, $2::date)`, [addDays(this.today(), 1 - days), this.today()]));
+    for (const { day, history, ...cash } of evenings) {
+      for (const x of this.once.filter((o) => o.day === day)) {
+        this.count1("kept");
+        if (!history.some((h) => h.preview === x.preview && h.status === x.status && h.difference === x.difference)) this.fail(`the owner does not see that ${day} was ${x.status} ${x.difference}${x.preview ? " before it was saved" : ""}`);
+      }
+      const saved = history.filter((h) => !h.preview);
+      const last = saved.at(-1);
+      if (last && (last.status !== cash.status || last.difference !== (cash.status === "none" ? null : cash.difference))) this.fail(`the last line of ${day} is ${last.status} ${last.difference}, and it stands at ${cash.status}`);
+      if (saved.some((h) => h.cause === "other" || h.cause === "before")) this.fail(`what changed ${day} was not noted when it happened`);
+      if (saved.some((h, i) => i > 0 && h.status === saved[i - 1].status && h.difference === saved[i - 1].difference && (h.difference !== null || JSON.stringify(h.figures) === JSON.stringify(saved[i - 1].figures)))) this.fail(`${day} says the same twice`);
+      const lines = historyLines(history, day);
+      const worst = Math.min(0, ...saved.filter((h) => h.status === "short").map((h) => h.difference!));
+      if (worst < 0 && !lines.some((l) => l.includes(`faltaban ${formatEur(-worst)}`))) this.fail(`${day}: the words leave out the shortage of ${worst}`);
+    }
+  }
+
   private hold(where: string, c: Count, result: { status: string; difference: number | null; missing?: readonly string[] }, noneAllowed = false): void {
     this.said[`${where}: ${result.status}`] = (this.said[`${where}: ${result.status}`] ?? 0) + 1;
     if (result.status === "unknown" || result.status === "none") return;
@@ -691,6 +729,7 @@ export class DrawerWorld {
       const day = addDays(this.today(), -n);
       const result: CashResult = CashResultSchema.parse(await this.rpc(`private.cash_result(${this.shop}::smallint, $1::date)`, [day]));
       if (result.status === "none") continue;
+      this.worked(day, result);
       const count = of(result.count_id);
       if (this.isVoid(count)) throw new Error(`Seed ${this.seed}. server still has count ${count.id.slice(-4)} of ${day}, which the owner took back.\n${this.story.join("\n")}`);
       this.hold("server", count, result);
@@ -707,6 +746,7 @@ export class DrawerWorld {
         this.hold(waits ? "tablet, waiting" : "tablet", of(cash.count_id), cash, waits);
       }
     }
+    await this.allIsKept(days);
   }
 
   // -- a history ------------------------------------------------------------

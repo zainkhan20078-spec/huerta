@@ -9,10 +9,11 @@ import { requireShopPage } from "@/lib/auth/page-auth";
 import type { Session } from "@/lib/auth/session";
 import { ShopIdSchema, type ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
+import { isOn } from "@/lib/features/resolve";
+import { tillProducts } from "@/lib/features/till";
 import { inventoryFromRows } from "@/lib/pos/catalog";
 import { loadTillPoll } from "@/lib/pos/queries";
-import { weighedOnly, type TillPoll } from "@/lib/pos/till-poll";
-import { isOn } from "@/lib/features/resolve";
+import type { TillPoll } from "@/lib/pos/till-poll";
 import { isPublicDemo } from "@/lib/public-demo/config";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { STEP_SLUGS } from "@/lib/closing/words";
@@ -66,9 +67,9 @@ async function loadInitialData(session: Session, shopId: ShopId, day: string | u
         return [];
       }),
     ]);
-    const initial = weighedOnly(poll);
-    const inventory = inventoryFromRows(initial.inventory);
-    return { initial, shops, popular: rankPopular(sold, initial.products, inventory, shopId), failed: false };
+    // "Más vendidos" holds only what this till shows.
+    const shown = tillProducts(poll.products, isOn(poll.features ?? [], "packaged_goods", shopId), true);
+    return { initial: poll, shops, popular: rankPopular(sold, shown, inventoryFromRows(poll.inventory), shopId), failed: false };
   } catch (err) {
     // Render the till anyway: it shows "No se pudo cargar el catálogo", its reconciliation
     // keeps retrying every few seconds, and sales are queued on the device meanwhile.

@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { eur, keepTogether, kg, signed } from "@/lib/admin/figures";
+import { eur, int, keepTogether, kg, signed } from "@/lib/admin/figures";
 import { cn } from "@/lib/cn";
 import type { ReviewItem, ReviewTarget } from "@/lib/day-close/review";
 import { CountPill } from "../CountPill";
@@ -16,10 +16,12 @@ function Amount({ item }: { item: ReviewItem }) {
   if (item.amount === null) return null;
   const money = "cents" in item.amount;
   // Only what may go either way shows a plus: a difference in money or between the records.
-  const text = "cents" in item.amount ? signed(item.amount.cents, eur) : item.kind === "difference" ? signed(item.amount.amount, kg) : kg(item.amount.amount);
+  const byUnit = "unit" in item.amount && item.amount.unit === "unit";
+  const q = byUnit ? int : kg;
+  const text = "cents" in item.amount ? signed(item.amount.cents, eur) : item.kind === "difference" ? signed(item.amount.amount, q) : q(item.amount.amount);
   return (
     <span className={cn("num font-semibold whitespace-nowrap", item.tone === "error" && "text-alert-ink")}>
-      <span className="cartel text-2xl leading-7">{text}</span> {money ? "€" : "kg"}
+      <span className="cartel text-2xl leading-7">{text}</span> {money ? "€" : byUnit ? ("amount" in item.amount && Math.abs(item.amount.amount) === 1 ? "ud" : "uds") : "kg"}
     </span>
   );
 }

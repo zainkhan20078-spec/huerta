@@ -178,11 +178,13 @@ export async function refusal(entry: Promise<unknown>): Promise<string | Questio
 }
 
 export async function createProduct(db: Db, p: ProductFixture): Promise<string> {
+  // "Envasados" is what is sold by unit; its case, price and offer are the test's to add. An older schema knows neither.
+  const unit = p.category === "Envasados";
   const row = await one<{ id: string }>(
     db,
-    `insert into public.products (name, category_bracket, default_crate_weight_grams, current_retail_price_per_kg, is_active)
-     values ($1, $2::public.product_category, $3, $4, $5) returning id`,
-    [p.name, p.category ?? "Fruta", p.crateWeightGrams ?? 10_000, p.pricePerKg ?? 2, p.active ?? true],
+    `insert into public.products (name, category_bracket, default_crate_weight_grams, current_retail_price_per_kg, is_active${unit ? ", sold_by" : ""})
+     values ($1, $2::public.product_category, $3, $4, $5${unit ? ", 'unit'" : ""}) returning id`,
+    [p.name, p.category ?? "Fruta", p.crateWeightGrams ?? 10_000, unit ? 0 : (p.pricePerKg ?? 2), p.active ?? true],
   );
   return row.id;
 }

@@ -34,6 +34,7 @@ export interface PublishConfirmModalProps {
 function IntakeTable({ summary, shops }: { summary: PublishSummary; shops: readonly Shop[] }) {
   const head = "h-9 text-sm font-semibold text-ink-muted";
   const cell = "h-9 border-t border-line text-right";
+  const units = shops.some((s) => (summary.perShop[s.id].units ?? 0) > 0);
   return (
     <table className="num w-full border-separate border-spacing-0">
       <caption className="mb-1 text-left font-semibold">Entra en el stock de cada tienda</caption>
@@ -51,6 +52,11 @@ function IntakeTable({ summary, shops }: { summary: PublishSummary; shops: reado
           <th scope="col" className={`${head} text-right`}>
             Kilos, aprox.
           </th>
+          {units && (
+            <th scope="col" className={`${head} text-right`}>
+              Unidades
+            </th>
+          )}
         </tr>
       </thead>
       <tbody>
@@ -64,6 +70,7 @@ function IntakeTable({ summary, shops }: { summary: PublishSummary; shops: reado
               <td className={cell}>{figure(intake.lines, int)}</td>
               <td className={cell}>{figure(intake.crates, int)}</td>
               <td className={cell}>{figure(intake.grams, kg)}</td>
+              {units && <td className={cell}>{figure(intake.units ?? 0, int)}</td>}
             </tr>
           );
         })}
@@ -91,6 +98,7 @@ function Doubts({ summary, crateScanOn, windowDays }: { summary: PublishSummary;
     });
   }
   if (summary.bigChanges.length > 0) doubts.push({ key: "big", text: bigChangesSentence(summary.bigChanges) });
+  summary.endedOffers.forEach((text, i) => doubts.push({ key: `offer-${i}`, text }));
   if (summary.lowMarkup.length > 0) {
     doubts.push({
       key: "low",

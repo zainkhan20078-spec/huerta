@@ -37,13 +37,20 @@ export function supabaseOver(db: Db, options: { maxRows?: number; lose?: (path: 
       role: "service_role",
     });
     if (options.lose?.(segments.join("/"))) throw new TypeError("fetch failed");
-    return options.maxRows === undefined ? response : capRows(response, url, options.maxRows);
+    // A function that answers with one value is never cut, however long the list in it.
+    if (options.maxRows === undefined || (segments[0] === "rpc" && !(await returnsRows(db, segments[1])))) return response;
+    return capRows(response, url, options.maxRows);
   };
 
   return createClient<Database>("http://pglite.test", "test-service-key", {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: answer },
   });
+}
+
+async function returnsRows(db: Db, fn: string): Promise<boolean> {
+  const { rows } = await db.query<{ set: boolean }>("select bool_or(p.proretset) as set from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1", [fn]);
+  return rows[0].set;
 }
 
 async function capRows(response: Response, url: URL, maxRows: number): Promise<Response> {

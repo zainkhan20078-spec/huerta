@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { PublishItemSchema, type IvaRate } from "@/lib/contracts";
+import { PublishItemSchema, PublishUnitItemSchema, type IvaRate, type PublishUnitItem } from "@/lib/contracts";
 import {
   applyMarkup,
   DEFAULT_MARKUP_PERCENT,
@@ -15,6 +15,7 @@ import {
   roundHalfUp,
   toCents,
   trueCost,
+  type Offer,
 } from "@/lib/money";
 
 /**
@@ -31,7 +32,13 @@ import {
  */
 
 /** `price_was`: the price the screen saw, null for a product without one. A line whose product has another is skipped. */
-export type PublishItem = z.infer<typeof PublishItemSchema> & { price_was: number | null };
+export type PublishItem = (z.infer<typeof PublishItemSchema> | PublishUnitItem) & { price_was: number | null };
+/** Goods by unit: the case, and the offer and minimum only where he set them. */
+export interface UnitTerms {
+  unitsPerCase: number | null;
+  offer?: Offer | null;
+  min?: number | null;
+}
 export type PricingSource = "markup" | "price";
 
 export interface PricingState {
@@ -48,7 +55,9 @@ export interface PricingState {
   readonly source: PricingSource;
 }
 
-export type PricingIssue = "MARKUP_REQUIRED" | "MARKUP_OUT_OF_RANGE" | "PRICE_REQUIRED" | "PRICE_NOT_POSITIVE" | "PRICE_TOO_HIGH" | "IVA_MISSING" | "INVALID_LINE";
+export type PricingIssue = "MARKUP_REQUIRED" | "MARKUP_OUT_OF_RANGE" | "PRICE_REQUIRED" | "PRICE_NOT_POSITIVE" | "PRICE_TOO_HIGH" | "IVA_MISSING" | "CASE_SIZE_MISSING" | "OFFER_DEARER" | "INVALID_LINE";
+/** The same sentences for goods sold by unit. */
+export const unitWords = (message: string): string => message.replace("€/kg", "€/ud");
 
 export const PRICING_ISSUE_MESSAGES: Record<PricingIssue, string> = {
   MARKUP_REQUIRED: "Introduce el margen (%).",
@@ -57,6 +66,8 @@ export const PRICING_ISSUE_MESSAGES: Record<PricingIssue, string> = {
   PRICE_NOT_POSITIVE: "El precio de venta debe ser mayor que 0.",
   PRICE_TOO_HIGH: "El precio máximo es 999,99 €/kg.",
   IVA_MISSING: "Falta el IVA.",
+  CASE_SIZE_MISSING: "Falta cuántas unidades trae la caja.",
+  OFFER_DEARER: "La oferta sale más cara que las unidades sueltas.",
   INVALID_LINE: "Línea de factura no válida. Actualiza la pantalla.",
 };
 
@@ -239,11 +250,11 @@ export function shareWords(state: PricingState): string | null {
 }
 
 /** "Pierdes 0,42 € por kilo.": the price is below what the product costs. */
-export function lossSentence(state: PricingState): string | null {
+export function lossSentence(state: PricingState, per: "kilo" | "unidad" = "kilo"): string | null {
   if (state.iva === null || state.price === null || state.price <= 0) return null;
   const loss = trueCost(state.cost, state.iva) - state.price;
   // Never "0,00": a loss under a cent reads as one.
-  return loss > 1e-9 ? `Pierdes ${formatPriceNumber(Math.max(0.01, roundHalfUp(loss, 2)))} € por kilo.` : null;
+  return loss > 1e-9 ? `Pierdes ${formatPriceNumber(Math.max(0.01, roundHalfUp(loss, 2)))} € por ${per}.` : null;
 }
 
 /** "Cambiar un precio" may save: the price is valid and so is the margin, where there is one to have. */
@@ -286,17 +297,29 @@ export function resolvePricing(state: PricingState): ResolvedPricing {
 
 export type PublishItemResult = { ok: true; item: PublishItem } | { ok: false; issues: PricingIssue[] };
 
-export function toPublishItem(invoiceLineId: string, state: PricingState, isPromo: boolean, priceWas: number | null = null): PublishItemResult {
+export function toPublishItem(invoiceLineId: string, state: PricingState, isPromo: boolean, priceWas: number | null = null, unit?: UnitTerms): PublishItemResult {
+  // A case nobody has said comes first: without it there is no cost, and no price to judge.
+  if (unit && unit.unitsPerCase === null) return { ok: false, issues: ["CASE_SIZE_MISSING"] };
   const resolved = resolvePricing(state);
   if (!resolved.ok) return resolved;
-  const parsed = PublishItemSchema.safeParse({
+  const price = resolved.final_retail_price_per_kg;
+  if (unit?.offer && toCents(unit.offer.price) > unit.offer.units * toCents(price)) return { ok: false, issues: ["OFFER_DEARER"] };
+  const common = {
     invoice_line_id: invoiceLineId,
     markup_percent: resolved.markup_percent,
-    final_retail_price_per_kg: resolved.final_retail_price_per_kg,
     is_promo: isPromo,
     // The rate on the screen; the product has it from then on.
     iva_percent: state.iva,
-  });
+  };
+  const parsed = unit
+    ? PublishUnitItemSchema.safeParse({
+        ...common,
+        final_unit_price: price,
+        units_per_case: unit.unitsPerCase,
+        ...(unit.offer === undefined ? {} : { offer_units: unit.offer?.units ?? null, offer_price: unit.offer?.price ?? null }),
+        ...(unit.min === undefined ? {} : { min_units: unit.min }),
+      })
+    : PublishItemSchema.safeParse({ ...common, final_retail_price_per_kg: price });
   // Ranges were checked above; a failure here can only be a malformed line id.
   if (!parsed.success) return { ok: false, issues: ["INVALID_LINE"] };
   return { ok: true, item: { ...parsed.data, price_was: priceWas } };

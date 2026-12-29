@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { action } from "@/lib/actions";
 import { ManualItemFormSchema, toCreateManualItemPayload } from "@/lib/admin/manual-item";
+import { toCreateManualUnitPayload } from "@/lib/admin/manual-unit-item";
 import { resolveProductImageUrl } from "@/lib/admin/product-image";
 import {
   DeleteUnloadingResultSchema,
@@ -14,7 +15,23 @@ import {
   type PublishSkipReason,
 } from "@/lib/admin/rpc-results";
 import { PublishDraftsActionSchema, UndoUnloadingInputSchema, type UndoUnloadingInput } from "@/lib/admin/schemas";
-import { ConfirmUnloadingInputSchema, PricePerKgSchema, UuidSchema, type ActionResult, type ConfirmUnloadingInput, type ManualItemInput, type PublishDraftsInput, type ShopId } from "@/lib/contracts";
+import {
+  ConfirmUnloadingInputSchema,
+  DraftSoldByInputSchema,
+  DraftSoldByResultSchema,
+  ManualUnitItemInputSchema,
+  MinUnitsInputSchema,
+  PricePerKgSchema,
+  UnitPriceSchema,
+  UuidSchema,
+  type ActionResult,
+  type ConfirmUnloadingInput,
+  type DraftSoldByInput,
+  type ManualItemInput,
+  type ManualUnitItemInput,
+  type PublishDraftsInput,
+  type ShopId,
+} from "@/lib/contracts";
 import { AppError, parseInput } from "@/lib/errors";
 import { featureOn, requireFeature } from "@/lib/features/server";
 import { log } from "@/lib/log";
@@ -139,6 +156,50 @@ export async function changePrice(input: z.input<typeof ChangePriceSchema>): Pro
   });
 }
 
+const ChangeUnitSchema = z.object({
+  product_id: UuidSchema,
+  /** Each left out = unchanged. */
+  unit_price: UnitPriceSchema.optional(),
+  offer: z.object({ units: z.number().int().min(2).max(100), price: UnitPriceSchema }).nullable().optional(),
+  min_units: MinUnitsInputSchema.shape.min_units.optional(),
+});
+
+/** "Cambiar un precio" of goods sold by unit: price per unit, offer and minimum. No invoice, cost or stock. */
+export async function changeUnitTerms(input: z.input<typeof ChangeUnitSchema>): Promise<ActionResult<{ product_id: string }>> {
+  return action("admin/changeUnitTerms", "owner", async () => {
+    await requireFeature("direct_price");
+    await requireFeature("packaged_goods");
+    const { product_id, unit_price, offer, min_units } = parseInput(ChangeUnitSchema, input);
+    const db = getServiceClient();
+    const price = {
+      ...(unit_price === undefined ? {} : { unit_price }),
+      ...(offer === undefined || !(await featureOn("offers")) ? {} : { offer }),
+    };
+    if (Object.keys(price).length > 0) await callRpc(db, "set_product_price", { p_product_id: product_id, p_price: price }, z.unknown());
+    // null takes the minimum away: the generated type does not say so.
+    if (min_units !== undefined) await callRpc(db, "set_min_units", { p_product_id: product_id, p_min_units: min_units as number }, z.unknown());
+
+    revalidateAdmin();
+    return { product_id };
+  });
+}
+
+/** "Se vende por peso" and "Se vende por unidades" on a draft that was read the wrong way. */
+export async function setDraftSoldBy(input: DraftSoldByInput): Promise<ActionResult<{ invoice_line_id: string }>> {
+  return action("admin/setDraftSoldBy", "owner", async () => {
+    await requireFeature("packaged_goods");
+    const v = parseInput(DraftSoldByInputSchema, input);
+    const args =
+      v.sold_by === "unit"
+        ? { p_invoice_line_id: v.invoice_line_id, p_sold_by: v.sold_by, p_units_per_case: v.units_per_case as number }
+        : { p_invoice_line_id: v.invoice_line_id, p_sold_by: v.sold_by, p_total_weight_grams: v.total_weight_grams, p_category_bracket: v.category_bracket ?? "Otros" };
+    const r = await callRpc(getServiceClient(), "set_draft_sold_by", args, DraftSoldByResultSchema);
+
+    revalidateAdmin();
+    return { invoice_line_id: r.invoice_line_id };
+  });
+}
+
 const CloseLeftoversSchema = z.object({
   invoice_line_ids: z.array(UuidSchema).min(1).max(1000),
   /** null brings them back into the list. */
@@ -159,18 +220,19 @@ export async function closeLeftovers(input: z.input<typeof CloseLeftoversSchema>
   });
 }
 
-const LinePriceRowsSchema = z.array(z.object({ id: DbId, products: z.object({ current_retail_price_per_kg: DbNum }).nullable() }));
+const LinePriceRowsSchema = z.array(z.object({ id: DbId, products: z.object({ current_retail_price_per_kg: DbNum, unit_price: DbNum.nullish() }).nullable() }));
 
 /** A line skipped as PRICE_CHANGED says the price the screen had and the one the shops have now. */
 async function priceChangeWords(db: ServiceClient, ids: readonly string[], items: ReadonlyArray<{ invoice_line_id: string; price_was?: number | null }>): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();
-  const query = db.from("invoice_lines").select("id, products(current_retail_price_per_kg)").in("id", [...ids]);
+  const query = db.from("invoice_lines").select("id, products(current_retail_price_per_kg, unit_price)").in("id", [...ids]);
   const rows = readRows("invoice_lines.current_prices", LinePriceRowsSchema, await query);
   return new Map(
     rows.flatMap((row) => {
       const was = items.find((item) => item.invoice_line_id === row.id)?.price_was;
-      const now = row.products?.current_retail_price_per_kg;
-      return was == null || now === undefined ? [] : [[row.id, `el precio cambió de ${formatPriceNumber(was)} a ${formatPriceNumber(now)} €/kg`] as const];
+      const unit = row.products?.unit_price;
+      const now = unit ?? row.products?.current_retail_price_per_kg;
+      return was == null || now === undefined ? [] : [[row.id, `el precio cambió de ${formatPriceNumber(was)} a ${formatPriceNumber(now)} ${unit == null ? "€/kg" : "€/ud"}`] as const];
     }),
   );
 }
@@ -196,7 +258,10 @@ export interface PublishDraftsResult {
 export async function publishDrafts(input: z.input<typeof PublishDraftsActionSchema>): Promise<ActionResult<PublishDraftsResult>> {
   return action("admin/publishDrafts", "owner", async () => {
     const v = parseInput(PublishDraftsActionSchema, input, "Hay precios no válidos. Revisa las tarjetas marcadas.");
-    const items = (await featureOn("offers")) ? v.items : await keepOfferFlags(getServiceClient(), v.items);
+    // With "Ofertas" off a line by unit says nothing of offers either: the product keeps its own.
+    const items = (await featureOn("offers"))
+      ? v.items
+      : (await keepOfferFlags(getServiceClient(), v.items)).map((item) => ("final_unit_price" in item ? { ...item, offer_units: undefined, offer_price: undefined } : item));
     const r = await callRpc(getServiceClient(), "publish_invoice_lines", { p_items: items }, PublishResultSchema);
 
     const changed = r.skipped.filter((s) => s.reason === "PRICE_CHANGED").map((s) => s.invoice_line_id);
@@ -215,13 +280,21 @@ const RequestIdSchema = z.object({ request_id: UuidSchema });
  * "+ Add Manual Item" -> create_manual_item_once (draft line + one unloading event per shop).
  * The form sends one `request_id` per content, so a retry after a lost answer adds nothing.
  */
-export async function createManualItem(input: ManualItemInput & { request_id: string }): Promise<ActionResult<{ invoice_line_id: string; product_id: string }>> {
+export async function createManualItem(input: (ManualItemInput | ManualUnitItemInput) & { request_id: string }): Promise<ActionResult<{ invoice_line_id: string; product_id: string }>> {
   return action("admin/createManualItem", "owner", async () => {
     await requireFeature("manual_items");
-    const v = parseInput(ManualItemFormSchema, input);
     const { request_id } = parseInput(RequestIdSchema, input);
-    const item = { ...v, is_promo: v.is_promo && (await featureOn("offers")) };
-    const args = { p_request_id: request_id, p_payload: toCreateManualItemPayload(item) };
+    let payload;
+    if ("sold_by" in input) {
+      await requireFeature("packaged_goods");
+      const v = parseInput(ManualUnitItemInputSchema, input);
+      const offers = await featureOn("offers");
+      payload = toCreateManualUnitPayload(offers ? v : { ...v, offer_units: undefined, offer_price: undefined });
+    } else {
+      const v = parseInput(ManualItemFormSchema, input);
+      payload = toCreateManualItemPayload({ ...v, is_promo: v.is_promo && (await featureOn("offers")) });
+    }
+    const args = { p_request_id: request_id, p_payload: payload };
     const r = await callRpc(getServiceClient(), "create_manual_item_once", args, ManualItemResultSchema);
 
     revalidateAdmin();

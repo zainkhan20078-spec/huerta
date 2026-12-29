@@ -320,11 +320,18 @@ function saleRow(productId: string, shopId = 1) {
   return { ...fixture.sales[0], product_id: productId, product_name: `P ${productId.slice(-4)}`, shop_id: shopId };
 }
 
+/** Rows as product_day_sales() answers them, and each shop's day as shop_day_sales() does. */
+const soldRow = (r: object) => ({ category_bracket: "Hortaliza", sold_by: "weight", units_sold: null, till_grams: null, till_units: null, till_revenue: null, ...r });
+const shopDay = (shop_id: number, over: object = {}) => ({
+  shop_id, day: "2026-12-16", state: "detail", opening: "open", today: true, first_record: "2026-12-01", part_day: false, sells_on: "till", revenue: 10, tickets: 1, booking_id: null,
+  covers_from: null, covers_to: null, scale_unused: false, lines: 1, gross_margin_eur: 3, margin: 3, cost_known_revenue: 10, lines_without_cost: 0, ...over,
+});
+
 function okHandlers(overrides: { sales?: unknown[]; spoilage?: unknown[] } = {}) {
   return {
-    report_sales_by_product_shop: () => ({ data: overrides.sales ?? [fixture.sales[0]], error: null }),
-    daily_shop_sales: () => ({ data: [], error: null }),
-    daily_costed_sales: () => ({ data: [], error: null }),
+    product_day_sales: () => ({ data: (overrides.sales ?? [fixture.sales[0]]).map((r) => soldRow(r as object)), error: null }),
+    shop_day_sales: () => ({ data: [1, 2, 3].map((id) => shopDay(id)), error: null }),
+    closing_overview: () => ({ data: { day: "2026-12-16", shops: [] }, error: null }),
     daily_spoilage: () => ({ data: overrides.spoilage ?? [], error: null }),
     daily_price_mismatches: () => ({ data: [], error: null }),
     stock_currency: () => ({ data: { shops: [], since: [] }, error: null }),
@@ -344,12 +351,12 @@ describe("loadNightlyInputs", () => {
   it("Zod-parses the RPC/view rows, always lists the 3 shops and reads stock only for the products sold", async () => {
     const fake = createFakeSupabase({
       rpc: {
-        report_sales_by_product_shop: () => ({
-          data: [{ ...fixture.sales[0], revenue: "45.67", grams_sold: "12345", cost_known_revenue: "45.67" }, { ...fixture.sales[1] }],
+        product_day_sales: () => ({
+          data: [soldRow({ ...fixture.sales[0], revenue: "45.67", grams_sold: "12345", cost_known_revenue: "45.67" }), soldRow(fixture.sales[1])],
           error: null,
         }),
-        daily_shop_sales: () => ({ data: [{ ...fixture.daily[0], day: "2026-12-16" }], error: null }),
-        daily_costed_sales: () => ({ data: [{ day: "2026-12-16", shop_id: 1, cost_known_revenue: "47.17", margin: "16.1712345", lines_without_cost: 0 }], error: null }),
+        shop_day_sales: () => ({ data: [shopDay(1, { revenue: "47.17", margin: "16.1712345" }), shopDay(2), shopDay(3, { state: "total", tickets: null, revenue: 90 })], error: null }),
+        closing_overview: () => ({ data: { day: "2026-12-16", shops: [] }, error: null }),
         daily_spoilage: () => ({
           data: [
             { shop_id: 1, product_id: LECHUGA, product_name: "Lechuga", grams: "1250" },
@@ -384,13 +391,16 @@ describe("loadNightlyInputs", () => {
     });
     const inputs = await loadNightlyInputs(fake.client, "2026-12-16");
     expect(fake.rpcCalls).toEqual([
-      { name: "report_sales_by_product_shop", args: { p_day: "2026-12-16" } },
-      { name: "daily_shop_sales", args: { p_from: "2026-12-16", p_to: "2026-12-16" } },
-      { name: "daily_costed_sales", args: { p_from: "2026-12-16", p_to: "2026-12-16" } },
+      { name: "product_day_sales", args: { p_day: "2026-12-16" } },
+      { name: "shop_day_sales", args: { p_from: "2026-12-16", p_to: "2026-12-16" } },
       { name: "daily_spoilage", args: { p_day: "2026-12-16" } },
+      { name: "closing_overview", args: { p_day: "2026-12-16" } },
       { name: "daily_price_mismatches", args: { p_day: "2026-12-16" } },
       { name: "stock_currency", args: { p_day: "2026-12-16" } },
     ]);
+    // Shop 3 gave only its total: none of its products is told.
+    expect(inputs.sales).toHaveLength(1);
+    expect(inputs.unknownShops).toEqual([3]);
     expect(inputs.sales[0]).toMatchObject({ revenue: 45.67, grams_sold: 12345, cost_known_revenue: 45.67 });
     expect(inputs.inventory).toEqual([{ shop_id: 1, product_id: TOMATE, remaining_grams: 20000, default_crate_weight_grams: 10000 }]);
     // Shops 1..3 with their configured names; ids outside 1..3 are not shops of the app.
@@ -485,22 +495,22 @@ describe("loadNightlyInputs", () => {
 
   it("throws DbError on RPC / view errors and on unexpected shapes", async () => {
     const failing = createFakeSupabase({
-      rpc: { ...okHandlers(), report_sales_by_product_shop: () => ({ data: null, error: { message: "function does not exist" } }) },
+      rpc: { ...okHandlers(), product_day_sales: () => ({ data: null, error: { message: "function does not exist" } }) },
       from: { v_shop_live_inventory: () => ({ data: [], error: null }), shops: () => ({ data: [], error: null }) },
     });
-    await expect(loadNightlyInputs(failing.client, "2026-12-16")).rejects.toThrow(new DbError("rpc:report_sales_by_product_shop", { message: "function does not exist" }));
+    await expect(loadNightlyInputs(failing.client, "2026-12-16")).rejects.toThrow(new DbError("rpc:product_day_sales", { message: "function does not exist" }));
 
     const malformed = createFakeSupabase({
-      rpc: { ...okHandlers(), report_sales_by_product_shop: () => ({ data: [{ product_id: "x" }], error: null }) },
+      rpc: { ...okHandlers(), product_day_sales: () => ({ data: [{ product_id: "x" }], error: null }) },
       from: { v_shop_live_inventory: () => ({ data: [], error: null }), shops: () => ({ data: [], error: null }) },
     });
-    await expect(loadNightlyInputs(malformed.client, "2026-12-16")).rejects.toThrow(/^rpc:report_sales_by_product_shop: unexpected shape \(0\.product_id:invalid_format/);
+    await expect(loadNightlyInputs(malformed.client, "2026-12-16")).rejects.toThrow(/^rpc:product_day_sales: unexpected shape \(0\.product_id:invalid_format/);
 
     const noCostKnown = createFakeSupabase({
-      rpc: { ...okHandlers(), report_sales_by_product_shop: () => ({ data: [{ ...fixture.sales[0], cost_known_revenue: undefined }], error: null }) },
+      rpc: { ...okHandlers(), product_day_sales: () => ({ data: [soldRow({ ...fixture.sales[0], cost_known_revenue: undefined })], error: null }) },
       from: { v_shop_live_inventory: () => ({ data: [], error: null, count: 0 }), shops: shopsOk },
     });
-    await expect(loadNightlyInputs(noCostKnown.client, "2026-12-16")).rejects.toThrow(/^rpc:report_sales_by_product_shop: unexpected shape \(0\.cost_known_revenue:/);
+    await expect(loadNightlyInputs(noCostKnown.client, "2026-12-16")).rejects.toThrow(/^rpc:product_day_sales: unexpected shape \(0\.cost_known_revenue:/);
 
     const spoilageDown = createFakeSupabase({
       rpc: { ...okHandlers(), daily_spoilage: () => ({ data: null, error: { message: "connection reset" } }) },

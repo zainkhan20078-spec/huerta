@@ -1,5 +1,6 @@
 import { alignColumns, fmtCrates, fmtEur, fmtInt, fmtIsoDate, fmtKg, fmtPercent, plural, styleKit, type MessageStyle, type StyleKit } from "@/lib/bot/format";
 import type { BotLocale } from "@/lib/env";
+import { toCents } from "@/lib/money";
 import { shopName } from "@/lib/shops";
 import { nightHead } from "./night-format";
 import type { MarginFigures, NightlyReport } from "./nightly-report";
@@ -18,9 +19,16 @@ interface NightlyLabels {
   /** The total of some shops only: "Total Tienda 1 y Tienda 2". */
   combinedOf: (names: string) => string;
   unsold: string;
-  /** A shop whose sales are not known, in its block and on a day with nothing to list. */
+  /** A shop whose sales are not known, in its block and on a day with nothing to list: without a till, and with one. */
   unknownShop: string;
   unknownShopLine: (name: string) => string;
+  noRecord: string;
+  noRecordLine: (name: string) => string;
+  /** A shop of which only the scale's total is known, on a day with nothing to list. */
+  totalLine: (name: string, money: string) => string;
+  /** Money of a scale that is in no product, and what it took off. */
+  withoutProduct: (money: string) => string;
+  discounts: (money: string) => string;
   noSalesIn: (names: string) => string;
   /** The same block where the lines above have the shop's money. */
   unknownProducts: string;
@@ -31,6 +39,7 @@ interface NightlyLabels {
   tickets: string;
   avgBasket: string;
   sold: string;
+  packaged: string;
   byShop: string;
   products: string;
   cratesUnit: string;
@@ -52,6 +61,11 @@ const NIGHTLY_LABELS: Record<BotLocale, NightlyLabels> = {
     unsold: "Sin vender",
     unknownShop: "Sin caja: no se sabe lo que vendió.",
     unknownShopLine: (name) => `${name}: sin caja, no se sabe lo que vendió.`,
+    noRecord: "Sin datos de ventas.",
+    noRecordLine: (name) => `${name}: sin datos de ventas.`,
+    totalLine: (name, money) => `${name}: ventas ${money}, sin datos por producto.`,
+    withoutProduct: (money) => `De ello, ${money} de la balanza sin producto.`,
+    discounts: (money) => `Ya quitados ${money} de descuentos y devoluciones de la balanza.`,
     noSalesIn: (names) => `${names}: sin ventas hoy.`,
     unknownProducts: "Sin datos de ventas por producto.",
     partDay: "La caja estuvo apagada parte del día: faltan ventas.",
@@ -61,6 +75,7 @@ const NIGHTLY_LABELS: Record<BotLocale, NightlyLabels> = {
     tickets: "Tickets",
     avgBasket: "Ticket medio",
     sold: "Vendido",
+    packaged: "Envasados",
     byShop: "Por tienda",
     products: "Por producto",
     cratesUnit: "cajas",
@@ -78,6 +93,11 @@ const NIGHTLY_LABELS: Record<BotLocale, NightlyLabels> = {
     unsold: "Unsold",
     unknownShop: "No till: its sales are unknown.",
     unknownShopLine: (name) => `${name}: no till, its sales are unknown.`,
+    noRecord: "Its sales are unknown.",
+    noRecordLine: (name) => `${name}: its sales are unknown.`,
+    totalLine: (name, money) => `${name}: revenue ${money}, no sales by product.`,
+    withoutProduct: (money) => `Of it, ${money} from the scale without a product.`,
+    discounts: (money) => `The scale's discounts and returns, ${money}, are already taken off.`,
     noSalesIn: (names) => `${names}: no sales today.`,
     unknownProducts: "No sales by product.",
     partDay: "The till was off for part of the day: sales are missing.",
@@ -87,6 +107,7 @@ const NIGHTLY_LABELS: Record<BotLocale, NightlyLabels> = {
     tickets: "Tickets",
     avgBasket: "Avg. basket",
     sold: "Sold",
+    packaged: "Packaged",
     byShop: "By shop",
     products: "By product",
     cratesUnit: "crates",
@@ -104,16 +125,22 @@ export interface FormatOptions {
   style: MessageStyle;
 }
 
-function marginBlock(f: MarginFigures, locale: BotLocale, withGrams: boolean): string[] {
+const unitsText = (n: number, locale: BotLocale) => `${fmtInt(n, locale)} ${locale === "es" ? (n === 1 ? "ud" : "uds") : n === 1 ? "unit" : "units"}`;
+
+/** `ticketShops`: which shops the tickets are of, where they are not all. `sold`: what was sold of all products, in the last block. */
+function marginBlock(f: MarginFigures, locale: BotLocale, { ticketShops = "", sold }: { ticketShops?: string; sold?: { units: number | null } } = {}): string[] {
   const L = NIGHTLY_LABELS[locale];
   const rows: string[][] = [
     [L.revenue, fmtEur(f.revenue, locale)],
     [L.margin, fmtEur(f.gross_margin_eur, locale)],
     [L.marginPct, f.margin_percent === null ? L.marginUnknown : fmtPercent(f.margin_percent, locale)],
-    [L.tickets, fmtInt(f.tickets, locale)],
-    [L.avgBasket, fmtEur(f.avg_basket, locale)],
+    [`${L.tickets}${ticketShops}`, f.tickets === null ? L.marginUnknown : fmtInt(f.tickets, locale)],
+    [`${L.avgBasket}${ticketShops}`, f.avg_basket === null ? L.marginUnknown : fmtEur(f.avg_basket, locale)],
   ];
-  if (withGrams) rows.push([L.sold, fmtKg(f.grams_sold, locale)]);
+  if (sold) {
+    rows.push([L.sold, fmtKg(f.grams_sold, locale)]);
+    if (sold.units !== null) rows.push([L.packaged, unitsText(sold.units, locale)]);
+  }
   return alignColumns(rows, ["left", "right"]);
 }
 
@@ -122,7 +149,7 @@ function spoilageParts(report: NightlyReport, locale: BotLocale, k: StyleKit): s
   if (report.spoilage.length === 0) return [];
   const parts = [k.bold(NIGHTLY_LABELS[locale].spoilage)];
   for (const s of report.spoilage) {
-    const rows = s.items.map((i) => [i.product_name, fmtKg(i.grams, locale)]);
+    const rows = s.items.map((i) => [i.product_name, i.units === undefined ? fmtKg(i.grams, locale) : unitsText(i.units, locale)]);
     parts.push(`${k.bold(s.shop_name)}\n${k.mono(alignColumns(rows, ["left", "right"]))}`);
   }
   return parts;
@@ -159,13 +186,20 @@ export function formatNightlyReport(report: NightlyReport, { locale, style }: Fo
     if (night.silent) return parts.join("\n\n");
   }
 
-  if (report.products.length === 0) {
+  const line = (id: number) => report.shop_totals.find((s) => s.shop_id === id);
+  if (report.products.length === 0 && known.every((id) => (line(id)?.revenue ?? 0) === 0)) {
     // The lines above have said it.
     if (night) return [...parts, ...spoilageParts(report, locale, k)].join("\n\n");
     if (unknown.size === 0) parts.push(k.text(L.noSales));
     else {
       if (known.length > 0) parts.push(k.text(L.noSalesIn(list(known))));
-      parts.push(...report.unknown_shops.map((id) => k.text(L.unknownShopLine(shopName(report.shops, id)))));
+      parts.push(
+        ...report.unknown_shops.map((id) => {
+          const name = shopName(report.shops, id);
+          const s = line(id);
+          return k.text(s?.money_known ? L.totalLine(name, fmtEur(s.revenue, locale)) : report.no_till_shops.includes(id) ? L.unknownShopLine(name) : L.noRecordLine(name));
+        }),
+      );
     }
     parts.push(...spoilageParts(report, locale, k));
     return parts.join("\n\n");
@@ -174,9 +208,12 @@ export function formatNightlyReport(report: NightlyReport, { locale, style }: Fo
   parts.push(k.bold(L.products));
   for (const p of report.products) {
     // A shop without sales by product is in no product block: "Por tienda" says it below.
-    const rows: string[][] = p.by_shop.filter((s) => !unknown.has(s.shop_id)).map((s) => [shopName(report.shops, s.shop_id), fmtKg(s.grams_sold, locale), fmtEur(s.revenue, locale)]);
-    if (known.length > 0) rows.push([combinedLabel, fmtKg(p.total_grams, locale), fmtEur(p.total_revenue, locale)]);
-    rows.push(
+    // Goods sold by unit are said in units; the stock of the view is in grams, so there is no "unsold" line for them.
+    const byUnit = p.total_units !== undefined;
+    const units = (n: number) => unitsText(n, locale);
+    const rows: string[][] = p.by_shop.filter((s) => !unknown.has(s.shop_id)).map((s) => [shopName(report.shops, s.shop_id), byUnit ? units(s.units_sold ?? 0) : fmtKg(s.grams_sold, locale), fmtEur(s.revenue, locale)]);
+    if (known.length > 0) rows.push([combinedLabel, byUnit ? units(p.total_units ?? 0) : fmtKg(p.total_grams, locale), fmtEur(p.total_revenue, locale)]);
+    if (!byUnit) rows.push(
       p.stock_grams === null
         ? [L.unsold, L.marginUnknown, ""]
         : [
@@ -191,19 +228,32 @@ export function formatNightlyReport(report: NightlyReport, { locale, style }: Fo
   parts.push(k.bold(L.byShop));
   for (const s of report.shop_totals) {
     if (unknown.has(s.shop_id)) {
-      parts.push(`${k.bold(s.shop_name)}\n${k.italic(night ? L.unknownProducts : L.unknownShop)}`);
+      const money = s.money_known ? `${k.mono(alignColumns([[L.revenue, fmtEur(s.revenue, locale)]], ["left", "right"]))}\n` : "";
+      const why = night || s.money_known ? L.unknownProducts : report.no_till_shops.includes(s.shop_id) ? L.unknownShop : L.noRecord;
+      parts.push(`${k.bold(s.shop_name)}\n${money}${k.italic(why)}`);
       continue;
     }
-    let block = `${k.bold(s.shop_name)}\n${k.mono(marginBlock(s, locale, false))}`;
+    let block = `${k.bold(s.shop_name)}\n${k.mono(marginBlock(s, locale))}`;
+    if (s.without_product !== 0) block += `\n${k.italic((s.without_product > 0 ? L.withoutProduct : L.discounts)(fmtEur(Math.abs(s.without_product), locale)))}`;
     if (s.lines_without_cost > 0) block += `\n${k.italic(L.linesWithoutCost(s.lines_without_cost))}`;
     if (report.part_day_shops.includes(s.shop_id)) block += `\n${k.italic(L.partDay)}`;
     parts.push(block);
   }
 
   if (known.length > 0) {
-    let combined = `${k.bold(combinedLabel)}\n${k.mono(marginBlock(report.combined, locale, true))}`;
+    // A scale does not say its tickets: those of the others are named.
+    const ticketShops = report.ticket_shops.length === 0 || report.ticket_shops.length === known.length ? "" : ` (${list(report.ticket_shops)})`;
+    const byUnit = report.products.filter((p) => p.total_units !== undefined);
+    const sold = { units: byUnit.length === 0 ? null : byUnit.reduce((acc, p) => acc + (p.total_units ?? 0), 0) };
+    let combined = `${k.bold(combinedLabel)}\n${k.mono(marginBlock(report.combined, locale, { ticketShops, sold }))}`;
     if (report.combined.lines_without_cost > 0) combined += `\n${k.italic(L.linesWithoutCost(report.combined.lines_without_cost))}`;
     parts.push(combined);
+  }
+  // Where the first lines have not added up all the money already.
+  const withMoney = report.shop_totals.filter((s) => s.money_known);
+  if (!night && known.length > 0 && withMoney.length > known.length) {
+    const all = withMoney.length === report.shops.length ? L.combined(report.shops.length) : L.combinedOf(list(withMoney.map((s) => s.shop_id)));
+    parts.push(`${k.bold(all)}\n${k.mono(alignColumns([[L.revenue, fmtEur(withMoney.reduce((acc, s) => acc + toCents(s.revenue), 0) / 100, locale)]], ["left", "right"]))}`);
   }
   parts.push(...spoilageParts(report, locale, k), ...mismatchParts(report, locale, k));
 

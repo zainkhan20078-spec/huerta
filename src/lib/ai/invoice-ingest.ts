@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AiCategoryBracketSchema, CostPerKgSchema, MarkupPercentSchema, ParsedInvoiceLineSchema, PricePerKgSchema, UuidSchema } from "../contracts";
+import { AiCategoryBracketSchema, CostPerKgSchema, MarkupPercentSchema, ParsedInvoiceLineSchema, PricePerKgSchema, UnitPriceSchema, UnitsPerCaseSchema, UuidSchema } from "../contracts";
 import {
   INGEST_MAX_CRATES_PER_LINE,
   INGEST_MAX_LINE_WEIGHT_GRAMS,
@@ -7,7 +7,7 @@ import {
   INGEST_MAX_SOURCE_IMAGES,
   INGEST_TEXT_LIMITS as L,
 } from "./ingest-limits";
-import type { MergedInvoice, ProcessedLine } from "./invoice-postprocess";
+import type { MergedInvoice, ProcessedLine, ProcessedUnitLine } from "./invoice-postprocess";
 import { SUGGESTED_MARKUP_PERCENT } from "./invoice-postprocess";
 import { foldText } from "./text";
 
@@ -32,13 +32,24 @@ export const IngestLineSchema = z.object({
   iva_printed: ParsedInvoiceLineSchema.shape.iva_printed,
 });
 
+/** A line without a weight: ingest_parsed_invoice makes it goods by the case, in "Envasados". */
+export const IngestUnitLineSchema = IngestLineSchema.omit({ total_weight_grams: true, cost_per_kg: true, final_retail_price_per_kg: true }).extend({
+  /** null = the paper does not say: "Revisar", and the product's own case if it has one. */
+  units_per_case: UnitsPerCaseSchema.nullable(),
+  line_amount: z.number().min(0).max(99_999_999.99),
+  final_unit_price: UnitPriceSchema.nullable().optional(),
+});
+
 export const IngestPayloadSchema = z.object({
   supplier_name: z.string().trim().min(1).max(L.supplier_name),
   supplier_tax_id: z.string().max(L.supplier_tax_id).nullable(),
   invoice_number: z.string().max(L.invoice_number).nullable(),
   invoice_date: z.iso.date().nullable(),
   source_image_paths: z.array(z.string().min(1).max(L.source_image_path)).max(INGEST_MAX_SOURCE_IMAGES),
-  lines: z.array(IngestLineSchema).min(1).max(INGEST_MAX_LINES),
+  lines: z
+    .array(z.union([IngestLineSchema, IngestUnitLineSchema]))
+    .min(1)
+    .max(INGEST_MAX_LINES),
 });
 export type IngestPayload = z.infer<typeof IngestPayloadSchema>;
 
@@ -56,7 +67,7 @@ export const IngestResultSchema = z.object({
 });
 export type IngestResult = z.infer<typeof IngestResultSchema>;
 
-export function buildIngestPayload(invoice: MergedInvoice, lines: readonly ProcessedLine[]): IngestPayload {
+export function buildIngestPayload(invoice: MergedInvoice, lines: ReadonlyArray<ProcessedLine | ProcessedUnitLine>): IngestPayload {
   return {
     supplier_name: invoice.supplier_name,
     supplier_tax_id: invoice.supplier_tax_id,
@@ -65,7 +76,7 @@ export function buildIngestPayload(invoice: MergedInvoice, lines: readonly Proce
     invoice_number: invoice.invoice_number,
     invoice_date: invoice.invoice_date,
     source_image_paths: invoice.source_image_paths,
-    lines: lines.map((l) => ({
+    lines: lines.map((l) => ("line_amount" in l ? unitPayload(l) : {
       raw_product_name: l.raw_product_name,
       normalized_product_name: l.normalized_product_name,
       category_bracket: l.category_bracket,
@@ -83,12 +94,30 @@ export function buildIngestPayload(invoice: MergedInvoice, lines: readonly Proce
   };
 }
 
+/** Without a weight: ingest_parsed_invoice makes it goods by the case. */
+function unitPayload(l: ProcessedUnitLine): z.infer<typeof IngestUnitLineSchema> {
+  return {
+    raw_product_name: l.raw_product_name,
+    normalized_product_name: l.normalized_product_name,
+    category_bracket: l.category_bracket,
+    brand_on_invoice: l.brand_on_invoice,
+    crates_bought: l.crates_bought,
+    units_per_case: l.units_per_case,
+    line_amount: l.line_amount,
+    final_unit_price: l.suggested_unit_price,
+    markup_percent: SUGGESTED_MARKUP_PERCENT,
+    needs_review: l.needs_review,
+    iva_percent: l.iva_percent,
+    iva_printed: l.iva_printed,
+  };
+}
+
 /**
  * A re-scanned factura (duplicate:true) stores nothing: the lines it already holds are
  * `stored`. Returns the scanned lines with no stored counterpart (same product name,
  * ignoring case and accents, counted as a multiset), i.e. the lines that were NOT saved.
  */
-export function scannedLinesNotStored(scanned: readonly ProcessedLine[], stored: IngestResult["lines"]): ProcessedLine[] {
+export function scannedLinesNotStored<T extends Pick<ProcessedLine, "normalized_product_name">>(scanned: readonly T[], stored: IngestResult["lines"]): T[] {
   const available = new Map<string, number>();
   for (const s of stored) {
     const key = foldText(s.product_name);

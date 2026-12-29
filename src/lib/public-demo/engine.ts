@@ -10,8 +10,9 @@ import { handleRest, type RestRequest } from "../demo/postgrest";
 import { isOn, type FeatureOverride } from "../features/resolve";
 import { log } from "../log";
 import { addDays } from "../time";
-import { earlierDrawers, emptyEvenings, EVENING_COLUMNS, eveningDueAt, eveningRows, forgottenNight, standingWords, type EveningRows, type EveningTable } from "./evenings";
-import { copyText, currentTradingDay, emptyRows, invoiceNumberOn, isClosed, TRADE_COLUMNS, tradeUpTo, type DemoShopData, type TradeSlot, type TradeTable } from "./trade";
+import { earlierDrawers, emptyEvenings, EVENING_COLUMNS, EVENING_TABLES, eveningDueAt, eveningRows, forgottenNight, standingWords, type EveningRows, type EveningTable } from "./evenings";
+import { PACKAGED_COLUMNS, packagedGoodsRows } from "./packaged-goods";
+import { copyText, currentTradingDay, emptyRows, invoiceNumberOn, isClosed, madridTime, TRADE_COLUMNS, TRADE_TABLES, tradeUpTo, type DemoShopData, type TradeSlot, type TradeTable } from "./trade";
 import { costOf, VISITOR_RPCS, VisitorCodec, type Change, type VisitorRpc } from "./visitor";
 
 /**
@@ -189,6 +190,11 @@ export class DemoShop {
     await pg.query("update public.invoices set invoice_date = $1::date, created_at = $2, updated_at = $2, invoice_number = $3 where status = 'draft'", [day, morning, `${day.slice(0, 4)}/${invoiceNumberOn(day)}`]);
     await pg.query("update public.invoice_lines set created_at = $1, updated_at = $1 where status = 'draft'", [morning]);
     await pg.query("update public.unloading_events set created_at = $1 where posted_to_ledger_at is null", [morning]);
+    // The packaged goods: drinks, tins, jars and eggs, sold by the unit (./packaged-goods.ts). Their prices are as old as the others.
+    const packaged = packagedGoodsRows(`${from}T07:00:00Z`, new Date(madridTime(day, 8 * 60 + 30)).toISOString());
+    for (const [table, columns] of Object.entries(PACKAGED_COLUMNS) as [keyof typeof PACKAGED_COLUMNS, string][]) {
+      for (const row of packaged[table]) await pg.query(`insert into public.${table} (${columns}) values (${row.map((_, i) => `$${i + 1}`).join(", ")})`, row);
+    }
     await pg.exec("set session_replication_role = origin");
     const products = ProductsSchema.parse(
       (
@@ -199,7 +205,7 @@ export class DemoShop {
         )
       ).rows,
     );
-    const catalogue = (await pg.query<{ id: string }>("select id from public.products order by name")).rows.map((p) => p.id);
+    const catalogue = (await pg.query<{ id: string }>("select id from public.products where sold_by = 'weight' order by name")).rows.map((p) => p.id);
     const sequences = (await pg.query<{ name: string }>("select schemaname || '.' || sequencename as name from pg_sequences where schemaname = 'public'")).rows.map((s) => s.name);
     const history = days ?? Math.round((Date.parse(day) - Date.parse(openingDayBefore(events, day, HISTORY_OPENING_DAYS))) / 86_400_000);
     const trade = tradeUpTo({ shops, products, events, suppliers }, day, history);
@@ -209,6 +215,8 @@ export class DemoShop {
     await shop.load(earlierDrawers(events, shops, day, addDays(day, -history)));
     await shop.load(standingWords(products, { first: addDays(day, -history), current: day, confirmed: openingDayBefore(events, day, 2), marketDay }));
     await shop.catchUp();
+    // What the last evenings came to, written as the shop would have: loaded without its triggers.
+    await pg.query("select private.begin_drawer_histories($1::date, $2::date)", [addDays(day, -3), day]);
     await pg.exec("analyze public.sales, public.sale_items, public.inventory_ledger, public.invoice_lines");
     return shop;
   }
@@ -324,7 +332,10 @@ export class DemoShop {
     try {
       const body = JSON.stringify(change.args);
       const url = new URL(`http://demo.invalid/rest/v1/rpc/${change.rpc}`);
-      return await handleRest(this.db, { method: "POST", segments: ["rpc", change.rpc], url, headers: new Headers(), readBody: () => Promise.resolve(body), role: "service_role" });
+      const response = await handleRest(this.db, { method: "POST", segments: ["rpc", change.rpc], url, headers: new Headers(), readBody: () => Promise.resolve(body), role: "service_role" });
+      // What the shop does at the end of a transaction: this one stays open.
+      await this.pg.exec("set constraints all immediate; set constraints all deferred");
+      return response;
     } finally {
       this.keep = false;
       await this.pg.exec("select set_config('demo.now', '', true), set_config('demo.seed', '', true)");
@@ -417,15 +428,17 @@ export class DemoShop {
     }
     const evenings = emptyEvenings();
     while (eveningDue()) {
-      const { day, takings, counts } = this.evenings.shift()!;
-      const made = eveningRows(day, takings, this.forgotten);
+      const { day, takings, counts, products } = this.evenings.shift()!;
+      const made = eveningRows(day, takings, this.forgotten, products);
       rows.stock_counts.push(...counts.stock_counts);
       rows.inventory_ledger.push(...counts.inventory_ledger);
+      rows.unit_counts.push(...counts.unit_counts);
+      rows.unit_ledger.push(...counts.unit_ledger);
       for (const table of Object.keys(evenings) as EveningTable[]) evenings[table].push(...made[table]);
     }
     await this.pg.exec("begin; set local session_replication_role = replica");
     for (const [table, columns] of Object.entries(TRADE_COLUMNS) as [TradeTable, string][]) {
-      if (rows[table].length > 0) await this.pg.query(`copy public.${table} (${columns}) from '/dev/blob'`, [], { blob: new Blob([copyText(rows[table])]) });
+      if (rows[table].length > 0) await this.pg.query(`copy public.${TRADE_TABLES[table] ?? table} (${columns}) from '/dev/blob'`, [], { blob: new Blob([copyText(rows[table])]) });
     }
     await this.copyEvenings(evenings);
     // Without its trigger the ledger did not add up the stock of each product (public.stock_levels).
@@ -440,7 +453,7 @@ export class DemoShop {
 
   private async copyEvenings(rows: EveningRows): Promise<void> {
     for (const [table, columns] of Object.entries(EVENING_COLUMNS) as [EveningTable, string][]) {
-      if (rows[table].length > 0) await this.pg.query(`copy public.${table} (${columns}) from '/dev/blob'`, [], { blob: new Blob([copyText(rows[table])]) });
+      if (rows[table].length > 0) await this.pg.query(`copy public.${EVENING_TABLES[table] ?? table} (${columns}) from '/dev/blob'`, [], { blob: new Blob([copyText(rows[table])]) });
     }
   }
 

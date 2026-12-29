@@ -87,6 +87,10 @@ export interface PurchaseRow {
   doubtAmber?: boolean;
   /** Set while he can write his order or see its money (./order.ts). `crates` is then what counts: his number, else the calculated one. */
   own?: OwnLine;
+  /** Packaged goods: on the list although there is nothing to buy yet. */
+  listed?: boolean;
+  /** Packaged goods: how many cases cannot be said before somebody counts. Shown as "–", never as 0. */
+  unsure?: boolean;
 }
 
 export interface RowEstimate {
@@ -112,6 +116,11 @@ export interface OddCountLine {
   shop: string;
   product: string;
   words: string;
+  /** The evening it was counted. */
+  day: string;
+  productId: string;
+  /** What that shop's record says now; left out where nobody knows. */
+  now?: number;
   /** Every count of that evening that stands. */
   ids: string[];
 }
@@ -205,6 +214,8 @@ export interface PurchaseView {
   skipped: number;
   /** Set while "buy_order" or "buy_budget" is on; without it the screen is the released one. */
   order?: OrderState;
+  /** Packaged goods a shop carries without a minimum: nothing warns of them. */
+  noMinimum?: number;
 }
 
 export interface OrderState {
@@ -226,7 +237,9 @@ export interface OrderState {
 }
 
 export interface OrderTotal {
+  /** Of weighed goods. Cases of packaged goods are never added to them. */
   crates: number;
+  packaged?: number;
   /** Products with crates to buy. */
   products: number;
   /** Of the lines with a price; 0 when `priced` is 0. */

@@ -4,7 +4,7 @@ import { POST as events } from "@/app/api/pos/events/route";
 import { GET as poll } from "@/app/api/pos/inventory/route";
 import { getServiceClient } from "@/lib/supabase/server";
 import { createFakeSupabase } from "../support/fake-supabase";
-import { asOwner, asStaff, resetRequest } from "../support/session";
+import { asOwner, asStaff, asTablet, resetRequest } from "../support/session";
 
 vi.mock("next/headers", async () => (await import("../support/session")).nextHeadersMock());
 vi.mock("@/lib/supabase/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/supabase/server")>()), getServiceClient: vi.fn() }));
@@ -27,8 +27,9 @@ let down: boolean;
 const send = (route: typeof preview, b: unknown) => route(new Request("http://localhost/api/pos", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }));
 const calls = () => fake.rpcCalls.map((c) => c.fn).filter((fn) => fn === "till_seen" || fn.includes("cash") || fn === "submit_till_event" || fn === "till_snapshot");
 
-beforeEach(() => {
+beforeEach(async () => {
   resetRequest();
+  await asTablet("till-7");
   [on, down] = [true, false];
   vi.useFakeTimers({ now: new Date(NOW), toFake: ["Date"] });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -37,7 +38,7 @@ beforeEach(() => {
     query: () => ({ data: [], error: null }),
     rpc: ({ fn }) => {
       if (fn === "till_seen") return down ? { data: null, error: { code: "57014", message: "timeout", details: "", hint: "" } } : { data: null, error: null };
-      if (fn === "preview_cash_count") return { data: result, error: null };
+      if (fn === "note_cash_preview") return { data: result, error: null };
       if (fn === "submit_till_event") return { data: { event_id: ID, duplicate: false, result }, error: null };
       if (fn === "till_snapshot") return { data: { max_ledger_id: 1, rows: [], features: { revision: 1, overrides: [] }, closing: null, server_time: NOW }, error: null };
       return { data: { revision: 1, overrides: [{ key: "cash_count", shop_id: 1, enabled: on }], changes: [] }, error: null };
@@ -54,10 +55,10 @@ it("says what a count would come to, only to that shop, and stores nothing", asy
   await asStaff(1);
   const answer = await send(preview, body());
   expect([answer.status, await answer.json()]).toEqual([200, result]);
-  expect(calls()).toEqual(["till_seen", "preview_cash_count"]);
-  expect(fake.rpcCalls.find((c) => c.fn === "till_seen")!.args).toEqual({ p_shop_id: 1, p_device_id: "pos-1", p_as_of: NOW, p_waiting: ["2026-12-28"], p_session: expect.any(String) });
-  expect((fake.rpcCalls.find((c) => c.fn === "preview_cash_count")!.args as { p_event: object }).p_event).toMatchObject({ actor: "staff" });
-  expect((fake.rpcCalls.find((c) => c.fn === "preview_cash_count")!.args as { p_event: object }).p_event).not.toHaveProperty("waiting");
+  expect(calls()).toEqual(["till_seen", "note_cash_preview"]);
+  expect(fake.rpcCalls.find((c) => c.fn === "till_seen")!.args).toEqual({ p_shop_id: 1, p_device_id: "till-7", p_as_of: NOW, p_waiting: ["2026-12-28"], p_session: expect.any(String) });
+  expect((fake.rpcCalls.find((c) => c.fn === "note_cash_preview")!.args as { p_event: object }).p_event).toMatchObject({ actor: "staff" });
+  expect((fake.rpcCalls.find((c) => c.fn === "note_cash_preview")!.args as { p_event: object }).p_event).not.toHaveProperty("waiting");
   expect((await send(preview, body({ shop_id: 3 }))).status).toBe(403);
   expect((await send(preview, body({ kind: "cash_movement", payload: { direction: "out", reason: "supplier", amount: 1 } }))).status).toBe(400);
   on = false;

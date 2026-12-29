@@ -19,15 +19,18 @@ import type { PaymentMethod, Product, ShopId } from "@/lib/contracts";
 import { isSessionError } from "@/lib/client/request";
 import { FeaturesProvider, useTillFeatures } from "@/lib/features/client";
 import type { FeatureKey } from "@/lib/features/registry";
+import { formatInt } from "@/lib/money";
 import { isOn, paymentMethodsOn } from "@/lib/features/resolve";
-import { withoutOffers } from "@/lib/features/till";
+import { tillProducts } from "@/lib/features/till";
 import { getBrowserOutbox, type Entry } from "@/lib/offline/outbox";
 import { chargedText, queuePill } from "@/lib/offline/sync-status";
 import { randomUuid } from "@/lib/pos/device";
 import { opensOnPrices } from "@/lib/closing/prices";
 import { CLOSING_STEPS, type ClosingStepId } from "@/lib/closing/types";
 import { mendOf } from "@/lib/pos/pending-words";
-import { EMPTY_TICKET, MAX_TICKET_LINES, ticketReducer, ticketTotal } from "@/lib/pos/ticket";
+import { offerOf } from "@/lib/pos/sale-items";
+import { EMPTY_TICKET, isUnitLine, lineOfUnits, MAX_LINE_UNITS, MAX_TICKET_LINES, ticketReducer, ticketTotal, type UnitLine } from "@/lib/pos/ticket";
+import { soldByUnit } from "@/lib/pos/unit-stock";
 import type { TillPoll } from "@/lib/pos/till-poll";
 import { checkWeighing, type WeighingCheck } from "@/lib/pos/weighing";
 import { Weighing } from "@/lib/pos/weighing-guard";
@@ -102,7 +105,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   /** Opened without a network, and nothing newer has come since. */
   const opened = useCopyOf(initial.server_time);
   const copy = catalog.lastSyncAt === null ? opened : null;
-  const signedOut = sales.authError || catalog.syncError !== null && isSessionError(catalog.syncError);
+  const signedOut = sales.authError || (catalog.syncError !== null && isSessionError(catalog.syncError));
   // Then there is no network, also where the browser has not noticed: one page must not say two things.
   const queue = copy === null || signedOut ? sales : { ...sales, online: false, pill: queuePill(sales, false) };
   const checkout = useCheckout(queue, shopId);
@@ -111,6 +114,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   /** The tab the person chose; null until one is chosen. */
   const [tab, setTab] = useState<PosTab | null>(closing ? "cerrar" : null);
   /** Where "Cerrar tienda" opens; `no` makes each opening a new one. */
+  const [countingUnits, setCountingUnits] = useState(false);
   const [closingStart, setClosingStart] = useState<ClosingStart & { no: number }>({ day: null, part: null, ...closing, no: 0 });
   const [stepOpen, setStepOpen] = useState(false);
   /** The evening it is about; true = today's. */
@@ -155,8 +159,12 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   const shownTab: PosTab = there[tab ?? opening] ? (tab ?? opening) : (home ?? "venta");
   const moneyOn = cashDoor !== null && on(cashDoor.feature);
   const offersOn = on("offers");
-  const products = useMemo(() => (offersOn ? catalog.products : withoutOffers(catalog.products)), [offersOn, catalog.products]);
-  const shownCategory: SaleTab = offersOn || category !== "Ofertas" ? category : "Todo";
+  const packagedOn = on("packaged_goods");
+  const products = useMemo(() => tillProducts(catalog.products, packagedOn, offersOn), [packagedOn, offersOn, catalog.products]);
+  const transfers = useMemo(() => (packagedOn ? catalog.transfers : catalog.transfers.filter((t) => t.grams_amount !== null)), [packagedOn, catalog.transfers]);
+  // A tab that has gone (offers or packaged goods switched off) leaves the whole list.
+  const gone = (category === "Ofertas" && !offersOn) || (category === "Envasados" && !products.some(soldByUnit));
+  const shownCategory: SaleTab = gone ? "Todo" : category;
   const methods = paymentMethodsOn(features, shopId);
   const method = methods.includes(payment) ? payment : (methods[0] ?? payment);
   const serialOn = on("scale");
@@ -172,6 +180,26 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
       if (spoilageActive) {
         clearNotice();
         openWaste(product);
+        return;
+      }
+      // One tap is one unit: the scale is not read and nothing is asked.
+      if (soldByUnit(product)) {
+        if (!tillOn) return;
+        const refuse = (text: string) => {
+          playErrorTone();
+          showNotice({ tone: "error", text });
+        };
+        const price = product.unit_price ?? 0;
+        if (!(price > 0)) return refuse("Producto sin precio: avisa al encargado.");
+        const offer = offerOf(product);
+        const open = lineOfUnits(lines, { product_id: product.id, unit_price: price, offer });
+        if (open && open.units >= MAX_LINE_UNITS) return refuse(`Máximo ${formatInt(MAX_LINE_UNITS)} unidades por línea.`);
+        if (!open && lineCount >= MAX_TICKET_LINES) return refuse(`Máximo ${MAX_TICKET_LINES} líneas por ticket. Cobra y empieza otro.`);
+        clearNotice();
+        dispatch({ type: "addUnit", line: { line_id: randomUuid(), product_id: product.id, name: product.name, unit_price: price, offer } });
+        playAddChime();
+        flashProduct(product.id);
+        clearCheckoutError();
         return;
       }
       // The weight at this instant: later readings never change the line. A simulated one only with the simulator switched on.
@@ -211,9 +239,17 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
     unlockAudio();
     const result = await checkout.charge(ticket.lines, method);
     if (!result.charged) return;
-    dispatch({ type: "removeMany", lineIds: result.lineIds });
+    dispatch({ type: "charged", lines: result.lines });
     setPayment("cash");
   };
+
+  /** "+" on a line is a tap on its product: with another price by now it starts a second line. */
+  const moreUnits = (line: UnitLine) => {
+    const product = products.find((p) => p.id === line.product_id);
+    if (product && soldByUnit(product)) handleProductTap(product);
+    else dispatch({ type: "addUnit", line: { line_id: randomUuid(), product_id: line.product_id, name: line.name, unit_price: line.unit_price, offer: line.offer } });
+  };
+  const flashUnits = lines.reduce((sum, l) => sum + (isUnitLine(l) && l.product_id === flashProductId ? l.units : 0), 0);
 
   const toggleSpoilage = () => {
     unlockAudio();
@@ -309,6 +345,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   return inTill(
     // Under 600 px high the page scrolls: a fixed frame would leave no room for the products.
     <div data-till className={cn("flex min-h-dvh flex-col bg-canvas text-ink tall:h-dvh tall:overflow-hidden", TICKET_SIZE)}>
+      {!countingUnits && (
       <PosTopBar
         shopId={shopId}
         shopName={displayShopName(shops, shopId)}
@@ -327,15 +364,16 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         onMoney={moneyOn ? () => setMoneyOpen(true) : null}
         onCloseShop={closeOn ? () => openClosing() : null}
       />
-      {pricesOn && shownTab !== "precios" && <PricesWaiting onOpen={() => setTab("precios")} />}
-      {closeOn && <UnfinishedLine tillOn={tillOn} onFinish={(day) => openClosing({ day, part: null })} />}
+      )}
+      {pricesOn && shownTab !== "precios" && !countingUnits && <PricesWaiting onOpen={() => setTab("precios")} />}
+      {closeOn && !countingUnits && <UnfinishedLine tillOn={tillOn} onFinish={(day) => openClosing({ day, part: null })} />}
       {/* A visitor's clock is his own affair. */}
       {!demo && <ClockNotice />}
       <CopyLine dated copy={copy} lead={signedOut ? "Sesión caducada" : undefined} />
       {/* Nothing is weighed on "Otras tiendas": only the real shop's warning stays there. */}
-      <ScaleSimulatorPanel controller={scale} demo={demo} controls={shownTab === "venta"} />
+      {!countingUnits && <ScaleSimulatorPanel controller={scale} demo={demo} controls={shownTab === "venta"} />}
       {/* On the product screen the merma banner says it (SaleView). */}
-      {!tillOn && shownTab !== "venta" && (
+      {!tillOn && shownTab !== "venta" && !countingUnits && (
         <div className="mx-3 mt-3">
           <Notice tone="info">La caja está apagada en esta tablet: aquí no se vende.</Notice>
         </div>
@@ -346,7 +384,9 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
           <SaleView
             products={products}
             inventory={catalog.inventory}
+            units={catalog.units}
             notCurrent={catalog.notCurrent}
+            flashUnits={flashUnits}
             shopId={shopId}
             category={shownCategory}
             onCategoryChange={(next) => {
@@ -376,6 +416,9 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
                 if (line) weighing.forget(line.product_id);
                 dispatch({ type: "remove", lineId });
               }}
+              onMore={moreUnits}
+              onLess={(lineId) => dispatch({ type: "lessUnit", lineId })}
+              unitsTab={shownCategory === "Envasados"}
               onClear={() => {
                 weighing.reset();
                 dispatch({ type: "clear" });
@@ -383,6 +426,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
               onCheckout={() => void handleCheckout()}
               checkingOut={checkout.checkingOut}
               paidAmount={checkout.paidAmount}
+              paidMethod={checkout.paidMethod}
+              waste={spoilageActive}
               savedText={chargedText(queue, queue.online)}
               error={checkout.error}
               storageWarning={queue.storage === "memory"}
@@ -398,12 +443,15 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
           products={products}
           popular={popular}
           inventory={catalog.inventory}
+          units={catalog.units}
           notCurrent={catalog.notCurrent}
-          transfers={catalog.transfers}
+          transfers={transfers}
           shopId={shopId}
           shops={shops}
           mode={catalog.mode}
+          old={copy !== null}
           onTransferRequested={showToast}
+          onCounting={setCountingUnits}
         />
       )}
 

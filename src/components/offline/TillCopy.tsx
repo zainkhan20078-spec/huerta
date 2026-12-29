@@ -58,8 +58,8 @@ export function TillCopy({ shopId, on, staff, sells, catalog, copy }: { shopId: 
   const [accepted, setAccepted] = useState(false);
 
   useEffect(() => {
-    if (staff) noteShopTablet();
-  }, [staff]);
+    if (staff && keeps) noteShopTablet();
+  }, [staff, keeps]);
 
   if (copy === null || accepted || !sells || !fromAnotherDay(copy.at, serverNow(copy))) return null;
   return (

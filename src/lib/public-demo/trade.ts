@@ -1,8 +1,12 @@
-import { trueCost } from "../money";
+import { offerTotal, scaleOfferPrice, trueCost } from "../money";
 import { addDays, madridParts } from "../time";
 import { gramsOfQuarters } from "../closing/count-draft";
 import { countDay, quartersFound } from "./count-day";
+import { PACKAGED_GOODS, packagedId } from "./packaged-goods";
+import { PRICE_LIST_CHANGES } from "./price-list-day";
 import { AFTERNOON, dayNumber, diceFor, OPENING, productDays, SLOTS, type DemoEvent, type DemoProduct, type ProductDay } from "./product-day";
+import { hasScaleProducts, type ScaleProductsDayFacts, type SoldLine } from "./scale-products-day";
+import { unitsAtStart, unitsTaken, weekOfTrade } from "./unit-day";
 
 /**
  * The invented trade of the public demo: a pure function of the catalogue, the holiday calendar
@@ -42,6 +46,7 @@ export const SUPPLIER_OF: Readonly<Record<string, string>> = {
   Verdura: "Hortalizas Riomolinar S.A.",
   "Frutos Secos": "Secos y Legumbres Peñazafrán S.L.",
   Otros: "Secos y Legumbres Peñazafrán S.L.",
+  Envasados: "Secos y Legumbres Peñazafrán S.L.",
 };
 
 /** The number of a supplier's invoice of `day` ("2026/1187"): they start again each year. */
@@ -58,13 +63,22 @@ export const TRADE_COLUMNS = {
   sale_items: "id, sale_id, product_id, grams_sold, price_per_kg_snapshot, cost_per_kg_snapshot, line_total, created_at, list_price_per_kg",
   inventory_ledger: "id, shop_id, product_id, grams_delta, movement_type, reference_id, note, created_at",
   stock_counts: "id, event_id, shop_id, product_id, counted_at, closing_day, grams, quarters, doubtful, created_at",
+  // Packaged goods: the same tables, with units.
+  unit_lines:
+    "id, invoice_id, supplier_id, product_id, raw_product_name, crates_bought, crates_unloaded, sold_by, units_per_case, line_amount, cost_per_unit, iva_percent, markup_percent, final_unit_price, status, created_at, updated_at, published_at",
+  unit_items: "id, sale_id, product_id, units_sold, unit_price_snapshot, offer_units, offer_price, cost_per_unit_snapshot, line_total, created_at, list_line_total",
+  unit_ledger: "id, shop_id, product_id, units_delta, movement_type, reference_id, note, created_at",
+  unit_counts: "id, event_id, shop_id, product_id, counted_at, closing_day, units, doubtful, created_at",
 } as const;
+
+/** The table of a key above that is not its name. */
+export const TRADE_TABLES: Partial<Record<string, string>> = { unit_lines: "invoice_lines", unit_items: "sale_items", unit_ledger: "inventory_ledger", unit_counts: "stock_counts" };
 
 export type TradeTable = keyof typeof TRADE_COLUMNS;
 type Cell = string | number | boolean | null;
 export type TradeRows = Record<TradeTable, Cell[][]>;
 
-export const emptyRows = (): TradeRows => ({ invoices: [], invoice_lines: [], unloading_events: [], stock_transfers: [], sales: [], sale_items: [], inventory_ledger: [], stock_counts: [] });
+export const emptyRows = (): TradeRows => ({ invoices: [], invoice_lines: [], unloading_events: [], stock_transfers: [], sales: [], sale_items: [], inventory_ledger: [], stock_counts: [], unit_lines: [], unit_items: [], unit_ledger: [], unit_counts: [] });
 
 /** History shown before the current day. */
 export const HISTORY_DAYS = 7;
@@ -76,6 +90,17 @@ const PAYMENTS = ["cash", "cash", "card", "card", "bizum"] as const;
 
 /** Every row has a number, that of its row in the ledger: the day's own, wherever the history starts. */
 const NUMBERS_A_DAY = 10_000;
+/** Those of the packaged goods start here, so that they move no other. */
+const UNIT_NUMBERS = 6_000;
+
+/** One weighed product of the scale shop is dearer from the morning of each day with products, and its scales still charge the price of before. */
+export const OLD_PRICE = { name: "Patata", less: 20 } as const;
+
+/** The codes of the scale shop: those of "Precios nuevos", and for the others their place in the alphabet from 101. */
+export function scaleCodes(products: ReadonlyArray<{ id: string; name: string }>): Map<string, string> {
+  const all = [...products.map(({ id, name }) => ({ id, name })), ...PACKAGED_GOODS.map((g) => ({ id: packagedId(g.name), name: g.name }))].sort((a, b) => a.name.localeCompare(b.name, "es"));
+  return new Map(all.map(({ id, name }, i) => [id, PRICE_LIST_CHANGES.find((c) => c.name === name)?.code ?? String(101 + i)]));
+}
 
 /** Looks random, and is never the same twice: it ends in the row's number. */
 function idOf(kind: string, number: number): string {
@@ -124,7 +149,13 @@ export interface TradeSlot {
   at: number;
   rows: TradeRows;
   /** With the last slot of a day: what each shop took in the whole of it. */
-  closing?: { day: string; takings: DayTakings[]; counts: Pick<TradeRows, "stock_counts" | "inventory_ledger"> };
+  closing?: {
+    day: string;
+    takings: DayTakings[];
+    counts: Pick<TradeRows, "stock_counts" | "inventory_ledger" | "unit_counts" | "unit_ledger">;
+    /** On a day with products: the lines of the scale shop's paper. */
+    products?: Pick<ScaleProductsDayFacts, "shop" | "day" | "sold" | "old">;
+  };
 }
 
 /** What Tienda 3 writes down as waste on every day of trade: by its name, when, how much and how it was measured. */
@@ -202,6 +233,12 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
   };
   /** With this number a row goes into the ledger next. */
   const next = () => number + 1;
+  let unit = 0;
+  const unitRow = () => ++unit;
+  const moveUnits = (shop: number, productId: string, units: number, type: string, reference: string | null, note: string | null, at: string) =>
+    rows.unit_ledger.push([unitRow(), shop, productId, units, type, reference, note, at]);
+  const codes = scaleCodes(trade.products);
+  const scaleShopOf = shops.findIndex((s) => s.id === SCALE_SHOP);
 
   // What was there before the history begins.
   const before = addDays(first, -1);
@@ -215,6 +252,17 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
       if (grams !== 0) move(shop, p, grams, "count", null, "recuento", countedAt);
     }),
   );
+  // And of the packaged goods: what each shop has on the first morning.
+  unit = dayNumber(before) * NUMBERS_A_DAY + UNIT_NUMBERS;
+  let opening = first;
+  while (trade.isClosed(opening)) opening = addDays(opening, 1);
+  const firstWeek = weekOfTrade(opening, trade.isClosed);
+  for (const g of PACKAGED_GOODS) {
+    for (const { id } of shops) {
+      const had = unitsAtStart(opening, firstWeek, id, g);
+      if (had > 0) moveUnits(id, packagedId(g.name), had, "count", null, "recuento", countedAt);
+    }
+  }
 
   for (let day = first; day <= current; day = addDays(day, 1)) {
     if (trade.isClosed(day)) continue;
@@ -258,6 +306,31 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
       rows.stock_transfers.push([id, shops[from].id, shops[to].id, p.id, crates, crates * p.crateGrams, answered ? "rejected" : "pending", askedAt, answered, `Caja ${shops[to].name}`]);
     });
 
+    unit = dayNumber(day) * NUMBERS_A_DAY + UNIT_NUMBERS;
+    const week = weekOfTrade(day, trade.isClosed);
+    if (day === week[0]) {
+      const supplier = suppliers[SUPPLIER_OF.Envasados];
+      const invoiceId = idOf("invoice", unitRow());
+      rows.invoices.push([invoiceId, supplier, day, "manual", "published", morning, morning]);
+      for (const g of PACKAGED_GOODS) {
+        const [product, lineId, bought] = [packagedId(g.name), idOf("line", unitRow()), g.cases * shops.length];
+        const markup = ((g.price / 100 / trueCost(g.cost / 100, g.iva) - 1) * 100).toFixed(2);
+        rows.unit_lines.push([lineId, invoiceId, supplier, product, g.name.toUpperCase(), bought, bought, "unit", g.unitsPerCase, euros(g.cost * g.unitsPerCase * bought), euros(g.cost), g.iva, markup, euros(g.price), "published", morning, morning, morning]);
+        for (const { id } of shops) {
+          const eventId = idOf("unloading", unitRow());
+          rows.unloading_events.push([eventId, lineId, id, g.cases, morning, morning]);
+          moveUnits(id, product, g.cases * g.unitsPerCase, "unloading", eventId, `invoice_line:${lineId}`, morning);
+        }
+      }
+    }
+    /** The units of the day, as tickets: by shop and moment, how many of each. */
+    const packaged = shops.map(({ id }) => {
+      const slots = SLOTS.map(() => new Map<number, number>());
+      PACKAGED_GOODS.forEach((g, i) => {
+        for (const u of unitsTaken(week, id, g)) if (u.day === day) slots[u.slot].set(i, (slots[u.slot].get(i) ?? 0) + 1);
+      });
+      return slots;
+    });
     const sold: Ticket[][] = SLOTS.map(() => []);
     const takings = shops.map(({ id }): DayTakings => ({ shop: id, cents: 0, card: 0, bizum: 0 }));
     for (const shop of shops.keys()) {
@@ -267,6 +340,43 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
         if (ticket.payment !== "cash") takings[shop][ticket.payment === "card" ? "card" : "bizum"] += cents;
         if (shops[shop].id !== SCALE_SHOP) sold[ticket.slot].push(ticket);
       }
+    }
+    /** What each packaged ticket comes to, and how it is paid. */
+    const baskets = packaged.map((slots, shop) =>
+      slots.map((basket, slot) => {
+        const lines = [...basket].map(([i, units]) => {
+          const g = PACKAGED_GOODS[i];
+          return { goods: g, units, cents: Math.round(offerTotal(units, g.price / 100, g.offer && { units: g.offer.units, price: g.offer.price / 100 }) * 100) };
+        });
+        const payment = PAYMENTS[diceFor(`${day} packaged ${shop} ${slot}`)(PAYMENTS.length)];
+        const cents = lines.reduce((sum, l) => sum + l.cents, 0);
+        takings[shop].cents += cents;
+        if (cents > 0 && payment !== "cash") takings[shop][payment === "card" ? "card" : "bizum"] += cents;
+        return { lines, payment, cents };
+      }),
+    );
+    // What the scale shop's paper says, on a day somebody types its lines in: one a product, and the stock falls by them.
+    let products: NonNullable<TradeSlot["closing"]>["products"];
+    if (scaleShopOf >= 0 && hasScaleProducts(day)) {
+      const weighed = new Map<DemoProduct, { grams: number; cents: number }>();
+      for (const line of ticketsOf(day, scaleShopOf, lives).flatMap((t) => t.lines)) {
+        const sum = weighed.get(line.product) ?? { grams: 0, cents: 0 };
+        weighed.set(line.product, { grams: sum.grams + line.grams, cents: sum.cents + Math.floor((line.grams * line.cents + 500) / 1000) });
+      }
+      const lines: SoldLine[] = [...weighed].map(([p, { grams, cents }]) => ({ productId: p.id, code: codes.get(p.id)!, grams, cents, listCents: cents, priceCents: p.priceCents, cost: trueCost(p.cost, p.iva) }));
+      for (const [i, g] of PACKAGED_GOODS.entries()) {
+        const units = packaged[scaleShopOf].reduce((sum, basket) => sum + (basket.get(i) ?? 0), 0);
+        if (units === 0) continue;
+        // From so many units on, a scale charges each at its part of the offer.
+        const each = g.offer && units >= g.offer.units ? Math.round(scaleOfferPrice({ units: g.offer.units, price: g.offer.price / 100 }).price * 100) : g.price;
+        lines.push({ productId: packagedId(g.name), code: codes.get(packagedId(g.name))!, units, cents: units * each, listCents: units * each, cost: trueCost(g.cost / 100, g.iva) });
+      }
+      for (const [p, { grams }] of weighed) record.set(`${scaleShopOf} ${p.id}`, (record.get(`${scaleShopOf} ${p.id}`) ?? 0) - grams);
+      const dearer = [...weighed].find(([p]) => p.name === OLD_PRICE.name);
+      const old = dearer && { productId: dearer[0].id, wasCents: dearer[0].priceCents - OLD_PRICE.less };
+      // The takings are what the lines add up to.
+      takings[scaleShopOf].cents = lines.reduce((sum, l) => sum + (old && l.productId === old.productId ? Math.round((l.grams! * old.wasCents) / 1000) : l.cents), 0);
+      products = { shop: SCALE_SHOP, day, sold: lines, old };
     }
     const thrownAway = lives.flatMap(({ product, taken }) => taken.filter((t) => t.cents === null).map((t) => ({ ...t, product })));
     const midnight = madridTime(day, 0);
@@ -284,6 +394,17 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
           move(shop, p, -grams, "sale", itemId, null, now);
         }
         rows.sales.push([saleId, shops[shop].id, euros(totalCents), payment, now, now]);
+      }
+      for (const [shop, slots] of baskets.entries()) {
+        const { lines, payment, cents } = slots[slot];
+        if (cents === 0 || shops[shop].id === SCALE_SHOP) continue;
+        const saleId = idOf("sale", unitRow());
+        for (const { goods: g, units, cents: line } of lines) {
+          const itemId = idOf("item", unitRow());
+          rows.unit_items.push([itemId, saleId, packagedId(g.name), units, euros(g.price), g.offer?.units ?? null, g.offer ? euros(g.offer.price) : null, trueCost(g.cost / 100, g.iva).toFixed(4), euros(line), now, euros(line)]);
+          moveUnits(shops[shop].id, packagedId(g.name), -units, "sale", itemId, null, now);
+        }
+        rows.sales.push([saleId, shops[shop].id, euros(cents), payment, now, now]);
       }
       for (const { shop, product, grams } of thrownAway.filter((t) => t.slot === slot)) move(shop, product, -grams, "spoilage", idOf("waste", next()), null, now);
       const scaleShop = shops.findIndex((s) => s.id === SCALE_SHOP);
@@ -319,7 +440,19 @@ export function* tradeUpTo({ shops, products, events, suppliers }: DemoShopData,
       rows = emptyRows();
       const theirs = scaleShop < 0 ? [] : lives.filter((l) => (TIENDA_3_COUNTS as readonly string[]).includes(l.product.name));
       const counted = theirs.length === 0 ? [] : count(scaleShop, SHELVES_COUNTED_AT, theirs.map((l) => ({ product: l.product, record: record.get(`${scaleShop} ${l.product.id}`) ?? 0, found: l.closes[scaleShop] })));
-      yield { at, rows: slotRows, closing: { day, takings, counts: { stock_counts: counted, inventory_ledger: rows.inventory_ledger } } };
+      // Tienda 3 counts its packaged goods too: where nobody wrote its sales down, what is missing is what it sold.
+      if (scaleShopOf >= 0) {
+        const countedOn = new Date(midnight + SHELVES_COUNTED_AT * 60_000).toISOString();
+        const event = idOf("count event", unitRow());
+        for (const [i, g] of PACKAGED_GOODS.entries()) {
+          const today = packaged[scaleShopOf].reduce((sum, basket) => sum + (basket.get(i) ?? 0), 0);
+          const left = unitsAtStart(day, week, SCALE_SHOP, g) + (day === week[0] ? g.cases * g.unitsPerCase : 0) - today;
+          const [product, id] = [packagedId(g.name), idOf("count", unitRow())];
+          rows.unit_counts.push([id, event, SCALE_SHOP, product, countedOn, day, left, false, countedOn]);
+          if (!products && today > 0) moveUnits(SCALE_SHOP, product, -today, "count", id, null, countedOn);
+        }
+      }
+      yield { at, rows: slotRows, closing: { day, takings, products, counts: { stock_counts: counted, inventory_ledger: rows.inventory_ledger, unit_counts: rows.unit_counts, unit_ledger: rows.unit_ledger } } };
       if (oddRows.stock_counts.length > 0) yield { at: midnight + ODD_COUNTED_AT * 60_000, rows: oddRows };
       rows = emptyRows();
     }

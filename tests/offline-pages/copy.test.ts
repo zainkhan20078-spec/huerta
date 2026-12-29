@@ -152,6 +152,15 @@ describe("what may be kept", () => {
     expect(items()).not.toContain("/_next/static/chunks/left.js");
   });
 
+  it("a page of a version that did not say its files goes: they would be taken from under it", async () => {
+    const cache = await browser.caches.open(COPIES);
+    const old = encodeURIComponent(JSON.stringify({ address: "/pos/2", kind: "till", who: "staff-1", label: "", at: NOW, saved: "", skew: 0, until: NOW + HOUR }));
+    await cache.put(new Request(`${ORIGIN}/pos/2`, { headers: { [META_HEADER]: old } }), new Response("old", { headers: { [META_HEADER]: old } }));
+    pages["/pos/1"] = () => html(page(till()));
+    expect(await renewCopy("/pos/1")).toBe("kept");
+    expect(addresses()).toEqual(["/pos/1"]);
+  });
+
   it("three days of Compra at most, the newest", async () => {
     for (const [i, address] of ["/admin/compra?dia=1", "/admin/compra?dia=2", "/admin/compra?dia=3", "/admin/compra"].entries()) {
       pages[address] = () => html(page(compra({ at: NOW + i })));
@@ -306,6 +315,21 @@ describe("what was delivered after the copy was made", () => {
     pages["/pos/1"] = () => html(page(till()));
     await renewCopy("/pos/1");
     expect(ids(0)).toEqual([2]);
+  });
+
+  it("one that this version cannot read is left out alone, and a damaged list starts anew with the copies", async () => {
+    keepDelivered(entry(1), null);
+    const kept = JSON.parse(browser.localStorage.getItem(KEPT_EVENTS_KEY)!) as { last: number; list: unknown[] };
+    browser.localStorage.setItem(KEPT_EVENTS_KEY, JSON.stringify({ last: 2, list: [...kept.list, { no: 2, entry: { ...entry(2), state: "of a later version" }, result: null }] }));
+    expect([ids(0), deliveredSoFar()]).toEqual([[1], 2]);
+
+    pages["/pos/1"] = () => html(page(till()));
+    await renewCopy("/pos/1");
+    browser.localStorage.setItem(KEPT_EVENTS_KEY, "{");
+    expect(ids(0)).toEqual([]);
+    expect(await renewCopy("/pos/1")).toBe("failed");
+    expect(names()).toEqual([]);
+    expect(await renewCopy("/pos/1")).toBe("kept");
   });
 
   it("goes with the copies, and says so when there is no room for it", async () => {

@@ -4,6 +4,10 @@ import { waitingRows } from "@/lib/closing/prices";
 import type { ChangedPrice } from "@/lib/closing/types";
 import { EntryOutbox, type DeliveredKept, type Entry } from "@/lib/offline/outbox";
 import { MemoryOutboxStore, type StoredEntry } from "@/lib/offline/outbox-store";
+import { applyLedgerToCatalog, catalogFromSnapshot, inventoryKey } from "@/lib/pos/catalog";
+import { saleItemTotal } from "@/lib/pos/sale-items";
+import { deliveredWaste } from "@/lib/pos/spoilage-client";
+import { EMPTY_TICKET, ticketReducer, toRecordSaleRequest } from "@/lib/pos/ticket";
 import { SaleQueue } from "@/lib/offline/sale-queue";
 import { MemorySaleStore, type QueuedSale } from "@/lib/offline/sale-store";
 import { TillClock } from "@/lib/offline/till-clock";
@@ -89,6 +93,72 @@ describe("what was delivered after the page was stored", () => {
     await core.run("force");
     expect(seen).toEqual([[uuid(1), { n: 1 }, true]]);
     expect(store.rows.size).toBe(0);
+  });
+});
+
+describe("goods sold by the unit", () => {
+  const COLA = LIST[0];
+
+  it("their waste and their count, delivered after the copy was made, are there again in units", () => {
+    const own = [
+      entry(1, "waste", { product_id: COLA, units: 3, entry: "units" }),
+      entry(2, "waste", { product_id: LIST[1], units: 2, entry: "units" }),
+      entry(3, "counts", { context: "anytime", items: [{ id: uuid(90), product_id: LIST[1], counted_at: "2026-12-28T20:30:00.000Z", units: 24 }] }),
+      waste(4, {}, 1500),
+    ];
+    const kept: DeliveredKept = { since: () => own.map((e, i) => ({ entry: asStored(e), result: { ledger_id: 100 + i, duplicate: false, ...(i < 2 ? { remaining_units: 9 } : { remaining_grams: 0 }) } })), keep: () => undefined };
+    const { outbox } = till(kept);
+    expect(mergedDay(info(), DAY, outbox.entries()).waste.map((w) => [w.product_id, w.units ?? null, w.grams ?? null])).toEqual(expect.arrayContaining([[COLA, 3, null], [LIST[1], 2, null], [COLA, null, 1500]]));
+
+    // Off the stock of the copy: units off units, grams off grams, and not what the count has put right since.
+    const rows = deliveredWaste(outbox.entries());
+    expect(rows).toEqual([
+      { id: 100, shop_id: 3, product_id: COLA, grams_delta: null, units_delta: -3 },
+      { id: 103, shop_id: 3, product_id: COLA, grams_delta: -1500 },
+    ]);
+    const copy = catalogFromSnapshot({ products: [], inventory: [{ shop_id: 3, product_id: COLA, remaining_units: 12 }], max_ledger_id: 50, transfers: [] });
+    const now = rows.reduce(applyLedgerToCatalog, copy);
+    expect(now.units[inventoryKey(3, COLA)]).toBe(9);
+    // Twice, as React does in development, and once a poll has them: nothing more.
+    expect(rows.reduce(applyLedgerToCatalog, now).units).toEqual(now.units);
+    const polled = catalogFromSnapshot({ products: [], inventory: [{ shop_id: 3, product_id: COLA, remaining_units: 9 }], max_ledger_id: 200, transfers: [] });
+    expect(rows.reduce(applyLedgerToCatalog, polled).units[inventoryKey(3, COLA)]).toBe(9);
+  });
+
+  it("three with an offer, charged without a network on a reopened till: once on the server, though an answer is lost, at the ticket's price", async () => {
+    const offer = { units: 2, price: 2.8 };
+    let ticket = EMPTY_TICKET;
+    for (const line_id of ["a", "b", "c"]) ticket = ticketReducer(ticket, { type: "addUnit", line: { line_id, product_id: COLA, name: "Cola", unit_price: 1.5, offer } });
+    const request = toRecordSaleRequest({ lines: ticket.lines, shopId: 3, paymentMethod: "cash", saleId: uuid(70), soldAt: "2026-12-28T12:00:00.000Z", deviceId: "pos-1" });
+
+    const bodies: unknown[] = [];
+    const fetchImpl = (url: string, init: RequestInit) => {
+      bodies.push((JSON.parse(String(init.body)) as { items: unknown }).items);
+      return server.fetch(url, init);
+    };
+    const store = new MemorySaleStore();
+    server.online = false;
+    const before = new SaleQueue({ store, fetchImpl });
+    await before.enqueue(request);
+    await before.flush();
+    before.dispose();
+
+    // The page is opened again: another queue on the same tablet.
+    const after = new SaleQueue({ store, fetchImpl });
+    await after.refresh();
+    expect(after.getSnapshot().pendingCount).toBe(1);
+    server.online = true;
+    server.fate = () => "answer-lost";
+    await after.flush({ force: true });
+    server.fate = () => "ok";
+    await after.flush({ force: true });
+    await after.flush({ force: true });
+    expect(server.applied).toEqual([uuid(70)]);
+    expect(bodies).toEqual(Array(3).fill([{ product_id: COLA, units_sold: 3, unit_price: 1.5, offer_units: 2, offer_price: 2.8 }]));
+    expect(await store.list()).toEqual([]);
+    // What the drawer counts of it.
+    expect(saleItemTotal(request.items[0])).toBe(4.3);
+    after.dispose();
   });
 });
 

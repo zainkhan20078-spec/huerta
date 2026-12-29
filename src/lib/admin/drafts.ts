@@ -1,5 +1,5 @@
-import { CATEGORY_BRACKETS, SHOP_IDS, type AnalyzeCratePhotoResponse, type CategoryBracket, type IvaRate } from "@/lib/contracts";
-import { formatInt } from "@/lib/money";
+import { ALL_CATEGORY_BRACKETS, SHOP_IDS, type AnalyzeCratePhotoResponse, type CategoryBracket, type IvaRate } from "@/lib/contracts";
+import { formatInt, roundHalfUp, type Offer } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
 import { formatLongDayEs, madridToday } from "@/lib/time";
 import { initPricing, keptPrice, pricingFromInputs, withCost, withIva, type PricingSource, type PricingState } from "./pricing";
@@ -86,11 +86,11 @@ export function compareDrafts(a: Groupable, b: Groupable): number {
 }
 
 /**
- * Groups in the fixed order Fruta, Verdura, Hortaliza, Frutos Secos, Otros; empty groups
+ * Groups in the fixed order Fruta, Verdura, Hortaliza, Frutos Secos, Otros, Envasados; empty groups
  * omitted; items sorted by product name. `lineOf` reads the line fields from each item.
  */
 export function groupDraftsByCategory<T>(items: readonly T[], lineOf: (item: T) => Groupable): CategoryGroup<T>[] {
-  return CATEGORY_BRACKETS.map((category) => ({
+  return ALL_CATEGORY_BRACKETS.map((category) => ({
     category,
     items: items.filter((i) => lineOf(i).category_bracket === category).sort((a, b) => compareDrafts(lineOf(a), lineOf(b))),
   })).filter((g) => g.items.length > 0);
@@ -224,6 +224,22 @@ export interface DraftEdit {
   offerSet?: boolean;
   /** Publishing skipped the line because the price had changed: the shops' price stands until he types one. */
   followShop?: boolean;
+  /** Goods by unit: what he typed for the case, and the offer and minimum he set (null = none). */
+  unitsPerCase?: number;
+  offer?: Offer | null;
+  min?: number | null;
+}
+
+/** What a line of goods by the case comes to, with what he has typed. */
+export interface ResolvedUnit {
+  unitsPerCase: number | null;
+  /** The paper said no case size: its field stays on the row. */
+  asked: boolean;
+  /** As the row shows it; `offerSaid` = he set it here, and publishing sends it. */
+  offer: Offer | null;
+  offerSaid: boolean;
+  min: number | null;
+  minSaid: boolean;
 }
 
 export interface ResolvedDraft {
@@ -233,6 +249,8 @@ export interface ResolvedDraft {
   edited: boolean;
   /** He has tapped a rate for this line: nothing more to ask about it. */
   rateAnswered: boolean;
+  /** Present for goods sold by unit. */
+  unit?: ResolvedUnit;
 }
 
 /**
@@ -244,6 +262,19 @@ export interface ResolvedDraft {
  * starts at cost + 35 %. What was typed into "Añadir a mano" is his own price.
  */
 export function resolveDraft(line: DraftLineDto, edit: DraftEdit | undefined, keepPrice: boolean): ResolvedDraft {
+  const { unit } = line;
+  if (!unit) return resolveLine(line, edit, keepPrice);
+  const unitsPerCase = edit?.unitsPerCase ?? unit.units_per_case;
+  // What the line cost over its units; unknown, and 0 here, until somebody has said the case.
+  const cost = unitsPerCase && unit.line_amount !== null ? roundHalfUp(unit.line_amount / (line.crates_bought * unitsPerCase), 4) : (unit.cost_per_unit ?? 0);
+  const resolved = resolveLine({ ...line, cost_per_kg: cost }, edit, keepPrice);
+  const offerSaid = edit?.offer !== undefined;
+  const offer = offerSaid ? (edit.offer ?? null) : unit.offer_said ? unit.offer : unit.product_offer;
+  const minSaid = edit?.min !== undefined;
+  return { ...resolved, unit: { unitsPerCase, asked: unit.units_per_case === null, offer, offerSaid, min: minSaid ? (edit.min ?? null) : unit.min_units, minSaid } };
+}
+
+function resolveLine(line: DraftLineDto, edit: DraftEdit | undefined, keepPrice: boolean): ResolvedDraft {
   const iva = edit?.iva ?? draftRate(line);
   const shop = shopPriceOf(line);
   if (edit?.followShop && shop !== null) {
@@ -253,7 +284,7 @@ export function resolveDraft(line: DraftLineDto, edit: DraftEdit | undefined, ke
     // A price saved against another shop price is stale: publishing it would undo the newer one.
     const stale = edit.shopPrice !== undefined && edit.source === "price" && edit.shopPrice !== shopPriceOf(line);
     if (edit.untouched || stale) {
-      const fresh = resolveDraft(line, undefined, keepPrice);
+      const fresh = resolveLine(line, undefined, keepPrice);
       const pricing = withIva(fresh.pricing, iva);
       return { line, pricing, isPromo: edit.offerSet ? edit.isPromo : fresh.isPromo, edited: true, rateAnswered: edit.iva !== undefined };
     }
@@ -280,7 +311,7 @@ export function toDraftEdit(
   isPromo: boolean,
   updatedAt: number,
   iva?: IvaRate,
-  saw: Pick<DraftEdit, "shopPrice" | "untouched" | "offerSet"> = {},
+  saw: Pick<DraftEdit, "shopPrice" | "untouched" | "offerSet" | "unitsPerCase" | "offer" | "min"> = {},
 ): DraftEdit {
   return { cost: pricing.cost, markupInput: pricing.markupInput, priceInput: pricing.priceInput, source: pricing.source, isPromo, updatedAt, ...(iva === undefined ? {} : { iva }), ...saw };
 }

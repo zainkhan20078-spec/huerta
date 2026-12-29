@@ -62,7 +62,7 @@ function row(n: number, name: string, crates: number, o: Partial<PurchaseRow> = 
 const view = (rows: PurchaseRow[], o: Partial<PurchaseView> = {}): PurchaseView =>
   ({ day: "2026-12-29", today: "2026-12-28", closed: null, shops: [{ id: 1, name: "Tienda 1" }], gaps: { nothingKnown: false }, rows, ...o }) as PurchaseView;
 const product = (n: number, name: string, o: Partial<OrderData["products"][number]> = {}): OrderData["products"][number] => ({
-  id: id(n), name, category_bracket: "Hortaliza", sold_by: "weight", is_active: true, default_crate_weight_grams: 6000, units_per_case: null, ...o,
+  id: id(n), name, category_bracket: "Hortaliza", sold_by: "weight", is_active: true, default_crate_weight_grams: 6000, units_per_case: null, min_units: null, ...o,
 });
 const order = (lines: PurchaseOrder["lines"] = [], o: Partial<PurchaseOrder> = {}): PurchaseOrder => ({
   market_day: "2026-12-29", budget: null, budget_set: false, last_budget: null, last_budget_day: null, updated_at: null, lines, ...o,

@@ -57,7 +57,7 @@ describe("the poll of a till that knows its shop", () => {
   };
   const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-  it("asks for its shop, leaves goods by unit out, and hands on when it started", async () => {
+  it("asks for its shop, keeps goods by unit apart, and hands on when it started", async () => {
     const unit = { shop_id: 1, product_id: B, remaining_units: 6 };
     const { urls, fetchImpl, answer } = answers({ inventory: [...BASE.inventory, unit], server_time: "2026-12-28T20:00:00Z" });
     let clock = 7;
@@ -69,8 +69,9 @@ describe("the poll of a till that knows its shop", () => {
     answer();
     await poll;
     expect(urls).toEqual([`${INVENTORY_ENDPOINT}?v=2&shop=1`]);
-    expect(arrived).toHaveBeenCalledExactlyOnceWith(7, expect.objectContaining({ server_time: "2026-12-28T20:00:00Z", inventory: BASE.inventory }));
-    expect(store.getSnapshot().products.map((p) => p.id)).toEqual([A]);
+    expect(arrived).toHaveBeenCalledExactlyOnceWith(7, expect.objectContaining({ server_time: "2026-12-28T20:00:00Z", inventory: [...BASE.inventory, unit] }));
+    const snapshot = store.getSnapshot();
+    expect([snapshot.products.length, snapshot.units[`1:${B}`], snapshot.inventory[`1:${B}`]]).toEqual([2, 6, undefined]);
     store.stop();
   });
 

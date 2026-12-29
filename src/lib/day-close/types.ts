@@ -1,4 +1,4 @@
-import type { CashDay, ClosingOverview } from "@/lib/closing/types";
+import type { CashDay, ClosingOverview, OtherPriceDifference } from "@/lib/closing/types";
 import type { Unit } from "@/lib/quantity";
 import type { ShopDay, ShopDayState } from "@/lib/shop-day";
 import type { ReviewItem } from "./review";
@@ -19,6 +19,16 @@ export const HIGH_WASTE_MIN: Record<Unit, number> = { g: 500, unit: 1 };
 export const HIGH_WASTE_PERCENT = 5;
 /** Sold out: at most this much left in a shop that sold the product that day. */
 export const SOLD_OUT_MAX: Record<Unit, number> = { g: 99, unit: 0 };
+
+/** Till lines of goods by unit that took something else than the price and offer of their moment (rpc day_close). */
+export interface UnitDifference {
+  shopIndex: number;
+  productId: string;
+  name: string;
+  units: number;
+  amountCents: number;
+  listCents: number;
+}
 
 /** One shop's figures of one product, or their sum over shops or products. */
 export interface Figures {
@@ -199,6 +209,11 @@ export interface MoneyGap {
 }
 
 export interface DayCloseView {
+  /** Goods sold by unit, apart: present only on a day that has some. */
+  unitProducts?: DayCloseProduct[];
+  /** Their day in units, as `kilos` is in grams. */
+  units?: DayCloseView["kilos"];
+  unitDifferences?: UnitDifference[];
   day: string;
   /** Each shop's evening (rpc closing_overview), where the page asked for it and it could be read. */
   closings?: ClosingOverview["shops"];
@@ -210,6 +225,8 @@ export interface DayCloseView {
   /** Ledger movement kinds of the day that have no column of their own, sorted. */
   otherKinds: string[];
   offList: OffListSale[];
+  /** Lines of the shops' own scales away from the published price, with what the prices of before would have come to. */
+  scaleOffList?: Array<OtherPriceDifference & { shopIndex: number; name: string }>;
   unpublished: UnpublishedDelivery[];
   /** Tickets that reached the server after the closing report's time; laterDay = after midnight. */
   /** When the night's message read its figures, "21:50"; null: none went out, so none left anything out. */

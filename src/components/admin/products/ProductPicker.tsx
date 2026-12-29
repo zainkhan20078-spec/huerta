@@ -29,7 +29,7 @@ export function ProductPicker({ products, onPick }: { products: readonly PriceBo
               <button type="button" onClick={() => onPick(p.product_id)} className="flex min-h-16 w-full items-center justify-between gap-3 px-4 text-left active:bg-canvas">
                 <span className="font-semibold">{p.name}</span>
                 <span className="num flex shrink-0 items-center gap-1">
-                  {p.price_per_kg === null ? "s/d" : `${formatPriceNumber(p.price_per_kg)} €/kg`}
+                  {p.sold_by === "unit" ? (p.unit_price === null ? "s/d" : `${formatPriceNumber(p.unit_price)} €/ud`) : p.price_per_kg === null ? "s/d" : `${formatPriceNumber(p.price_per_kg)} €/kg`}
                   <ChevronRight className="size-5 text-ink-muted" aria-hidden />
                 </span>
               </button>

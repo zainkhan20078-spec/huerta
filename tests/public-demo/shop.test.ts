@@ -19,15 +19,18 @@ describe("the invented week", () => {
          (select count(*) from sales s where total_amount <> (select sum(line_total) from sale_items i where i.sale_id = s.id))::int as totals,
          (select count(*) from sale_items where line_total <> round(grams_sold * price_per_kg_snapshot / 1000, 2))::int as lines,
          (select count(*) from sale_items i join demo.products d using (product_id) where i.cost_per_kg_snapshot <> private.true_cost(d.cost, d.iva))::int as costs,
-         (select count(*) from sale_items i full join (select * from inventory_ledger where movement_type = 'sale') l on l.reference_id = i.id
-           where i.id is null or l.id is null or l.grams_delta <> -i.grams_sold or l.created_at <> i.created_at)::int as ledger_of_sales,
+         (select count(*) from sale_items i full join (select * from inventory_ledger where movement_type = 'sale' and note is distinct from 'Balanza') l on l.reference_id = i.id
+           where i.id is null or l.id is null or l.grams_delta <> -i.grams_sold or l.units_delta <> -i.units_sold or l.created_at <> i.created_at)::int as ledger_of_sales,
+         -- What a scale's paper said (scale-products-day.ts).
+         (select count(*) from scale_report_rows r full join (select * from inventory_ledger where note = 'Balanza') l on l.reference_id = r.id
+           where r.id is null or l.id is null or l.grams_delta <> -r.grams or l.units_delta <> -r.units)::int as ledger_of_the_scale,
          (select count(*) from invoice_lines l where status = 'published' and crates_unloaded <> (select sum(confirmed_crates) from unloading_events e where e.invoice_line_id = l.id))::int as crates,
          (select count(*) from unloading_events e join invoice_lines l on l.id = e.invoice_line_id
-           where posted_to_ledger_at is not null and not exists (select 1 from inventory_ledger g where g.reference_id = e.id and g.grams_delta = e.confirmed_crates * l.weight_per_crate_grams))::int as deliveries,
+           where posted_to_ledger_at is not null and not exists (select 1 from inventory_ledger g where g.reference_id = e.id and coalesce(g.grams_delta = e.confirmed_crates * l.weight_per_crate_grams, g.units_delta = e.confirmed_crates * l.units_per_case)))::int as deliveries,
          (select count(*) from stock_transfers t where status = 'approved' and (select sum(grams_delta) from inventory_ledger g where g.reference_id = t.id) <> 0)::int as transfers,
          (select count(*) from sales where created_at > '2027-01-23T11:30:00Z')::int as future`,
     );
-    expect(broken).toEqual({ totals: 0, lines: 0, costs: 0, ledger_of_sales: 0, crates: 0, deliveries: 0, transfers: 0, future: 0 });
+    expect(broken).toEqual({ totals: 0, lines: 0, costs: 0, ledger_of_sales: 0, ledger_of_the_scale: 0, crates: 0, deliveries: 0, transfers: 0, future: 0 });
     // The stock kept beside the ledger, which its own trigger did not see being loaded.
     expect(await sql(shop, "select * from private.stock_levels_check()")).toEqual([]);
   });
@@ -183,7 +186,8 @@ describe("visitors", () => {
     const writing = await sql<{ name: string }>(shop, "select distinct p.proname as name from pg_proc p where p.pronamespace = 'public'::regnamespace and p.provolatile = 'v' and p.prorettype <> 'trigger'::regtype order by 1");
     // They write nothing a visitor should see again: sign-in, the scheduled messages, the bot. The two snapshots only lock.
     // till_seen is for a shop with two tablets: in the demo no tablet calls it.
-    const others = ["begin_pin_attempt", "claim_webhook_event", "finish_cron_run", "inventory_snapshot", "mark_pin_attempt_succeeded", "till_seen", "till_snapshot", "try_start_cron_run"];
+    // Whoever looks at a drawer, or asks what a count would come to, leaves at most a line of its history; a name from before is no visitor's.
+    const others = ["begin_pin_attempt", "cash_days", "claim_till_name", "claim_webhook_event", "finish_cron_run", "inventory_snapshot", "mark_pin_attempt_succeeded", "note_cash_preview", "till_seen", "till_snapshot", "try_start_cron_run"];
     expect(writing.map((f) => f.name)).toEqual([...VISITOR_RPCS, ...others].sort());
   });
 
@@ -197,7 +201,7 @@ describe("visitors", () => {
   it("forget their oldest sales when the list is full, and nothing else, the same on every instance", async () => {
     const [one, two, ana] = [await open(), await open(), new Browser()];
     const db = ana.client(one);
-    const products = await read<{ id: string }[]>(db.from("products").select("id").eq("is_active", true).order("name"));
+    const products = await read<{ id: string }[]>(db.from("products").select("id").eq("is_active", true).eq("sold_by", "weight").order("name"));
     const given = plenty(await read<Snapshot>(db.rpc("inventory_snapshot")));
     const asked = await read<{ transfer: { id: string } }>(db.rpc("request_stock_transfer", { p_from_shop_id: 1, p_to_shop_id: 3, p_product_id: given, p_crates_requested: 1, p_requested_by: "Caja" }));
     const sales: string[] = [];
@@ -324,13 +328,13 @@ describe("visitors", () => {
     expect(hers).toEqual({ ...his, 2: 0 });
     expect(await tickets(ana, one, -60, 0)).toEqual(await tickets(luis, one, -60, 0)); // what was sold before stays
     // The goods those customers would have taken are still there, in every shop's books.
-    const stock = async (browser: Browser) => (await read<Snapshot>(browser.client(two).rpc("inventory_snapshot"))).rows.filter((r) => r.shop_id === 2).reduce((sum, r) => sum + r.remaining_grams, 0);
+    const stock = async (browser: Browser) => (await read<Snapshot>(browser.client(two).rpc("inventory_snapshot"))).rows.filter((r) => r.shop_id === 2).reduce((sum, r) => sum + (r.remaining_grams ?? 0), 0);
     expect(await stock(luis)).toBeLessThan(await stock(ana));
     // Her copy is the one open now: the stock kept beside her ledger is what its rows add up to.
     expect(await sql(two, "select * from private.stock_levels_check()")).toEqual([]);
 
     // A sale her tablet kept while it was offline still counts, and the customers come back with the till.
-    const [product] = await read<{ id: string }[]>(ana.client(two).from("products").select("id").eq("is_active", true).limit(1));
+    const [product] = await read<{ id: string }[]>(ana.client(two).from("products").select("id").eq("is_active", true).eq("sold_by", "weight").limit(1));
     await read(ana.client(two).rpc("record_sale", { p_shop_id: 2, p_payment_method: "cash", p_sale_id: crypto.randomUUID(), p_items: [{ product_id: product.id, grams_sold: 500, price_per_kg: 2 }] }));
     await switchTill(two, null);
     later(80);

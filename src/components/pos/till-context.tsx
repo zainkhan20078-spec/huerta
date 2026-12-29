@@ -15,7 +15,7 @@ import { getBrowserSaleQueue } from "@/lib/offline/sale-queue";
 import { TillClock } from "@/lib/offline/till-clock";
 import { stockRowOf } from "@/lib/pos/catalog";
 import { SpoilageResponseSchema, type LedgerEvent } from "@/lib/pos/schemas";
-import { spoilageLedgerEvent } from "@/lib/pos/spoilage-client";
+import { deliveredWaste, spoilageLedgerEvent } from "@/lib/pos/spoilage-client";
 import { lessWaiting } from "@/lib/pos/waiting-stock";
 import type { ScaleController } from "@/lib/scale/controller";
 import type { StockRow } from "@/lib/stock";
@@ -71,9 +71,9 @@ export interface TillProviderProps {
 const FRESH_MS = 60_000;
 
 /** The ledger row of a waste entry that has just arrived, if it can be taken off the stock at once. */
-function ledgerRowOf({ event, result }: Entry, anyAge = false): LedgerEvent | null {
+function ledgerRowOf({ event, result }: Entry): LedgerEvent | null {
   const answer = SpoilageResponseSchema.safeParse(result);
-  if (!answer.success || event.kind !== "waste" || event.payload.grams === undefined || (!anyAge && Date.now() - Date.parse(event.occurred_at) > FRESH_MS)) return null;
+  if (!answer.success || event.kind !== "waste" || event.payload.grams === undefined || Date.now() - Date.parse(event.occurred_at) > FRESH_MS) return null;
   return spoilageLedgerEvent({ shop_id: event.shop_id, product_id: event.payload.product_id, grams: event.payload.grams }, answer.data);
 }
 
@@ -101,13 +101,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
   // Opened from a copy: the waste this tablet delivered after it was made is off the stock too, unless a count came later.
   useEffect(() => {
     if (copyOf(serverTime) === null) return;
-    const entries = getBrowserOutbox().forShop(shopId).entries();
-    const countedAfter = (seq: number, id: string) => entries.some((e) => e.seq > seq && e.event.kind === "counts" && e.event.payload.items.some((i) => i.product_id === id));
-    for (const entry of entries) {
-      if (entry.state !== "delivered" || entry.event.kind !== "waste" || countedAfter(entry.seq, entry.event.payload.product_id)) continue;
-      const row = ledgerRowOf(entry, true);
-      if (row) applyLedger(row);
-    }
+    for (const row of deliveredWaste(getBrowserOutbox().forShop(shopId).entries())) applyLedger(row);
   }, [shopId, serverTime, applyLedger]);
 
   // A count tapped just before the tablet went dark for good: it goes at the next start.

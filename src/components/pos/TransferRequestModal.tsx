@@ -13,8 +13,9 @@ import { loginHref } from "@/lib/auth/login-href";
 import { MAX_CRATES_PER_TRANSFER, type Product, type ShopId } from "@/lib/contracts";
 import { CRATE_WEIGHT_RANGE, crateGramsOrNull } from "@/lib/crates";
 import { useFeature } from "@/lib/features/client";
-import { CRATE_WORDS, formatCount, formatCratesCount, formatKg, formatStockKg, gramsToCrates } from "@/lib/money";
+import { CRATE_WORDS, formatCount, formatCratesCount, formatKg, formatStockKg, gramsToCrates, UNIT_WORDS } from "@/lib/money";
 import { submitTransferRequest, transferRequestedMessage } from "@/lib/pos/transfer-client";
+import { casesOf, soldByUnit } from "@/lib/pos/unit-stock";
 import { shopName, type Shop } from "@/lib/shops";
 import { stockLabel, type ShownStock } from "@/lib/stock";
 import { countedDay, countedFigure } from "./stock-words";
@@ -55,7 +56,11 @@ export function TransferRequestModal({
   const [asked, setAsked] = useState(false);
   const send = useMutation(submitTransferRequest);
   const { product, fromShopId } = target;
-  const crate = crateGramsOrNull(product.default_crate_weight_grams);
+  const byUnit = soldByUnit(product);
+  /** Grams of a crate, or units of a case. */
+  const crate = byUnit ? (product.units_per_case ?? null) : crateGramsOrNull(product.default_crate_weight_grams);
+  const fine = (amount: number) => (byUnit ? formatCount(amount, UNIT_WORDS) : formatKg(amount));
+  const inCases = (amount: number, size: number) => formatCratesCount(byUnit ? casesOf(amount, size) : gramsToCrates(amount, size));
   const fromName = shopName(shops, fromShopId);
   // A shop with a till cannot give more than it has: the database refuses the approval.
   const fromHasTill = useFeature("till", fromShopId);
@@ -104,17 +109,21 @@ export function TransferRequestModal({
                 {available.kind === "counted" && crate === null && available.quantity.amount > 0 ? `${countedFigure(available)}, contado ${countedDay(available.at, today)}` : stockLabel(available, crate ?? 0, today)}
               </span>
             ) : crate === null ? (
-              <span className="num font-bold text-ink">{formatKg(knownGrams)}</span>
+              <span className="num font-bold text-ink">{fine(knownGrams)}</span>
             ) : (
               <>
-                <span className="num font-bold text-ink">{formatCratesCount(gramsToCrates(knownGrams, crate))}</span> (<span className="num">{formatKg(knownGrams)}</span>)
+                <span className="num font-bold text-ink">{inCases(knownGrams, crate)}</span> (<span className="num">{fine(knownGrams)}</span>)
               </>
             )}
           </p>
           {knownGrams === null && <p className="text-ink-muted">Puede haber cambiado. El encargado decidirá.</p>}
         </div>
 
-        {crate === null ? (
+        {crate === null && byUnit ? (
+          <Notice tone="error" title="No se pueden pedir cajas">
+            Nadie ha dicho cuántas unidades trae la caja de {product.name}. Avisa al encargado.
+          </Notice>
+        ) : crate === null ? (
           <Notice tone="error" title="No se pueden pedir cajas">
             El peso por caja de {product.name} está mal ({formatKg(product.default_crate_weight_grams)}): una caja pesa {CRATE_WEIGHT_RANGE}. Avisa al encargado para que lo corrija.
           </Notice>
@@ -133,13 +142,13 @@ export function TransferRequestModal({
           <div className="flex flex-col gap-2">
             <span className="text-lg font-semibold">Cajas a pedir</span>
             <NumberStepper value={crates} onChange={setCrates} min={1} max={MAX_CRATES_PER_TRANSFER} label="Cajas a pedir" unit={CRATE_WORDS} size="lg" disabled={send.pending} />
-            <p className="num text-sm text-ink-muted">unos {formatStockKg(crates * crate)}</p>
+            <p className="num text-sm text-ink-muted">{byUnit ? `${formatCount(crates, CRATE_WORDS)} de ${formatCount(crate, UNIT_WORDS)} = ${formatCount(crates * crate, UNIT_WORDS)}` : `unos ${formatStockKg(crates * crate)}`}</p>
           </div>
         )}
 
         {!asked && unalerted === null && tooMany && (
           <Notice tone="warn">
-            Pides más de lo que tiene {fromName} (<span className="num">{formatKg(knownGrams)}</span>).{" "}
+            Pides más de lo que tiene {fromName} (<span className="num">{fine(knownGrams)}</span>).{" "}
             {fromHasTill ? "El encargado no podrá aprobarlo." : "El encargado decidirá."}
           </Notice>
         )}

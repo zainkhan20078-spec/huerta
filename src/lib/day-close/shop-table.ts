@@ -27,12 +27,12 @@ export interface ShopTableGroup {
   rows: ShopTableRow[];
 }
 
-const quantity = (grams: number | null) => figure(grams, kg);
-/** Stock is a number even at zero: nothing left is a fact, not something that did not happen. */
-const stock = (grams: number | null) => (grams === null ? UNKNOWN : kg(grams));
-const transfers = (s: KiloSum) => (s.transferIn === 0 && s.transferOut === 0 ? NOTHING : signed(s.transferIn - s.transferOut, kg));
 
-function kiloRows(shops: readonly KiloSum[], total: KiloSum | null): ShopTableRow[] {
+function kiloRows(shops: readonly KiloSum[], total: KiloSum | null, unit: DayCloseProduct["unit"] = "g"): ShopTableRow[] {
+  const kg_ = unit === "unit" ? int : kg;
+  const quantity = (n: number | null) => figure(n, kg_);
+  const stock = (n: number | null) => (n === null ? UNKNOWN : kg_(n));
+  const transfers = (s: KiloSum) => (s.transferIn === 0 && s.transferOut === 0 ? NOTHING : signed(s.transferIn - s.transferOut, kg_));
   const all = total ?? unknownTotal(shops);
   const row = (label: string, sign: SumSign, text: (s: KiloSum) => string, result?: boolean): ShopTableRow => ({
     label,
@@ -44,16 +44,16 @@ function kiloRows(shops: readonly KiloSum[], total: KiloSum | null): ShopTableRo
   const kinds = [...new Set(shops.flatMap((s) => Object.keys(s.other)))].filter((kind) => kind !== "count").sort();
   const counted = shops.some((s) => (s.other.count ?? 0) !== 0);
   /** Only where the whole sum is known: a shop on its scale sold what is gone, it did not lose it. */
-  const count = (s: KiloSum) => (s.opening === null || s.sold === null || s.closing === null ? UNKNOWN : (s.other.count ?? 0) === 0 ? NOTHING : signed(s.other.count, kg));
+  const count = (s: KiloSum) => (s.opening === null || s.sold === null || s.closing === null ? UNKNOWN : (s.other.count ?? 0) === 0 ? NOTHING : signed(s.other.count, kg_));
   return [
     row("Había", "", (s) => quantity(s.opening)),
     row("Entró", "+", (s) => quantity(s.received)),
     row("Traspasos", "±", transfers),
-    ...kinds.map((kind) => row(`Otro: ${otherKindWord(kind)}`, "±", (s) => ((s.other[kind] ?? 0) === 0 ? NOTHING : signed(s.other[kind], kg)))),
+    ...kinds.map((kind) => row(`Otro: ${otherKindWord(kind)}`, "±", (s) => ((s.other[kind] ?? 0) === 0 ? NOTHING : signed(s.other[kind], kg_)))),
     row("Vendido", "−", (s) => quantity(s.sold)),
     row("Merma", "−", (s) => quantity(s.waste)),
     ...(counted ? [row("Recuento", "±", count)] : []),
-    ...(shops.some((s) => s.difference !== 0) ? [row("No coincide", "±", (s) => (s.difference === 0 ? NOTHING : signed(s.difference, kg)))] : []),
+    ...(shops.some((s) => s.difference !== 0) ? [row("No coincide", "±", (s) => (s.difference === 0 ? NOTHING : signed(s.difference, kg_)))] : []),
     // What is left cannot be known without what was sold.
     row("Queda", "=", (s) => stock(s.sold === null ? null : s.closing), true),
   ];
@@ -161,9 +161,9 @@ export function productShopTable(view: DayCloseView, product: DayCloseProduct): 
   });
   return [
     {
-      head: "Kilos",
+      head: product.unit === "unit" ? "Unidades" : "Kilos",
       totalHead: totalOf((counted.length === 0 ? names.map((_, i) => i) : counted).map((i) => names[i]), names.length),
-      rows: kiloRows(shops, counted.length === 0 ? null : asKilos(sumFigures(counted.map((i) => product.shops[i])), { opening: true, closing: true, sold: true })),
+      rows: kiloRows(shops, counted.length === 0 ? null : asKilos(sumFigures(counted.map((i) => product.shops[i])), { opening: true, closing: true, sold: true }), product.unit),
     },
     { head: "Euros", totalHead: "", rows: [money("Ventas", (f) => f.revenueCents), money("Margen", (f) => f.marginCents)] },
   ];

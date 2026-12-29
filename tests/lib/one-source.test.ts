@@ -27,7 +27,7 @@ const STILL: Readonly<Record<string, readonly string[]>> = {
     // Where it comes from.
     "src/lib/pos/catalog.ts",
   ],
-  "the old sales functions": ["src/lib/reports/nightly-data.ts"],
+  "the old sales functions": [],
 };
 
 /** The file without its comments: a word in one reads nothing. */

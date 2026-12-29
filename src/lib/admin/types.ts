@@ -1,6 +1,7 @@
 import type { CategoryBracket, InvoiceStatus, IvaRate, ShopId } from "@/lib/contracts";
 import type { PriceBookRow } from "@/lib/price-book";
 import type { LastPurchase } from "./last-purchase";
+import type { Offer } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
 
 /**
@@ -20,7 +21,30 @@ export interface UnloadingEventDto {
   posted: boolean;
 }
 
+/** What only a line of goods by the case has. */
+export interface UnitLineDto {
+  /** The line's case, else the one typed for it; null = nobody has said. Never guessed. */
+  units_per_case: number | null;
+  /** What the whole line cost, as printed. */
+  line_amount: number | null;
+  /** € per unit as printed; null until the case size is known. */
+  cost_per_unit: number | null;
+  /** The case the product came in last time; null = never. */
+  product_units_per_case: number | null;
+  /** The owner has said something of the offer with these goods: `offer`, null = none. */
+  offer_said: boolean;
+  offer: Offer | null;
+  /** The offer the shops have today. */
+  product_offer: Offer | null;
+  min_units: number | null;
+}
+
+/**
+ * For goods sold by unit (`unit` present) the three "per_kg" figures are per unit: cost_per_kg, product_current_price_per_kg
+ * and final_retail_price_per_kg; the grams are 0.
+ */
 export interface DraftLineDto {
+  unit?: UnitLineDto;
   invoice_line_id: string;
   invoice_id: string;
   product_id: string;

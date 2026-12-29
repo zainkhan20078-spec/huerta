@@ -1,5 +1,6 @@
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { asksOfOthers, drawerSum, eurSigned, notChecked, reasonLabel, verdict, whyNot, withoutBizum } from "@/lib/closing/cash-words";
+import { historyLines } from "@/lib/closing/drawer-history";
 import { whoSaid } from "@/lib/closing/tablet-words";
 import type { CashDay, CashResult } from "@/lib/closing/types";
 import { cn } from "@/lib/cn";
@@ -11,7 +12,7 @@ import { ChangeAnswer, OtherTablet } from "./OtherTablet";
 /** A drawer's evening, for the owner: the sum, every time it was counted and what was taken out or put in. */
 
 /** One evening of cash_days(), as far as this block reads it. */
-export type DrawerCash = CashResult & Pick<CashDay, "day" | "counts" | "movements">;
+export type DrawerCash = CashResult & Pick<CashDay, "day" | "counts" | "movements"> & Partial<Pick<CashDay, "history">>;
 
 /** Where a month of one shop is read. */
 export const cashMonthHref = (shop: number, month: string) => `/admin/cierre/dinero?tienda=${shop}&mes=${month}`;
@@ -32,6 +33,7 @@ export function DrawerDay({ shopId, cash, monthLink = true, correct = true }: { 
   const cancelled = new Set(cash.movements.map((m) => m.cancels));
   const movements = cash.movements.filter((m) => m.cancels === null);
   const sum = cash.status === "none" ? null : drawerSum(cash);
+  const history = historyLines(cash.history ?? [], cash.day);
   const line = "flex justify-between gap-4";
   return (
     <div className="flex flex-col gap-4">
@@ -65,7 +67,7 @@ export function DrawerDay({ shopId, cash, monthLink = true, correct = true }: { 
                 </dl>
               )}
               {cash.difference !== null ? (
-                <p className={cn("mt-1 font-bold", verdict(cash.difference).amber && "text-warn")}>{verdict(cash.difference).text}</p>
+                <p className={cn("mt-1 font-bold", verdict(cash.difference).amber && "text-warn")}>{verdict(cash.difference).text.replace(/^Cuadra/, "El dinero cuadra")}</p>
               ) : (
                 <>
                   <p>Contado: {formatEur(cash.counted)}</p>
@@ -78,6 +80,19 @@ export function DrawerDay({ shopId, cash, monthLink = true, correct = true }: { 
           )}
         </div>
         <div className="flex flex-col gap-3">
+          {history.length > 0 && (
+            <div>
+              <p className="font-semibold">Lo que ha ido saliendo</p>
+              <ul>
+                {history.map((said) => (
+                  <li key={said} className="num">
+                    {said}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-sm text-ink-muted">Solo lo ves tú.</p>
+            </div>
+          )}
           {cash.counts.length > 0 && (
             <div>
               <p className="font-semibold">{cash.counts.length === 1 ? "Contado 1 vez" : `Contado ${cash.counts.length} veces`}</p>

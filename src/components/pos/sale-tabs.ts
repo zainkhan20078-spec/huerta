@@ -5,6 +5,7 @@
 import type { Product } from "@/lib/contracts";
 import type { InventoryGrams } from "@/lib/pos/catalog";
 import { stockGrams } from "@/lib/pos/catalog";
+import { soldByUnit } from "@/lib/pos/unit-stock";
 
 export const SALE_TABS = [
   { value: "top", label: "Más vendidos" },
@@ -16,7 +17,17 @@ export const SALE_TABS = [
   { value: "Todo", label: "Todo" },
 ] as const;
 
-export type SaleTab = (typeof SALE_TABS)[number]["value"];
+/** Stands before "Ofertas" when the till sells packaged goods. */
+const PACKAGED_TAB = { value: "Envasados", label: "Envasados" } as const;
+
+export type SaleTab = (typeof SALE_TABS)[number]["value"] | (typeof PACKAGED_TAB)["value"];
+
+/** The tabs of this catalogue: "Envasados" only with such goods in it, "Ofertas" only with offers on. */
+export function saleTabsFor(products: readonly Product[], offers: boolean): ReadonlyArray<{ value: SaleTab; label: string }> {
+  const tabs: Array<{ value: SaleTab; label: string }> = SALE_TABS.filter((t) => offers || t.value !== "Ofertas");
+  if (products.some(soldByUnit)) tabs.splice(tabs.findIndex((t) => t.value === "secos") + 1, 0, PACKAGED_TAB);
+  return tabs;
+}
 
 /** "Más vendidos" holds two screens of a tablet: the twelve most sold, then the next twelve. */
 export const TOP_SCREEN = 12;
@@ -38,7 +49,8 @@ export function rankPopular(soldLines: readonly string[], products: readonly Pro
   if (top.length >= TOP_SCREEN) return top;
   const chosen = new Set(top);
   const stock = (p: Product) => Math.max(0, stockGrams(inventory, shopId, p.id));
-  const rest = products.filter((p) => !chosen.has(p.id)).sort((a, b) => stock(b) - stock(a) || a.name.localeCompare(b.name, "es"));
+  // Packaged goods after every weighed one: units are never compared with grams.
+  const rest = products.filter((p) => !chosen.has(p.id)).sort((a, b) => Number(soldByUnit(a)) - Number(soldByUnit(b)) || stock(b) - stock(a) || a.name.localeCompare(b.name, "es"));
   return [...top, ...rest.map((p) => p.id)].slice(0, TOP_COUNT);
 }
 
@@ -54,7 +66,7 @@ export function productsFor(tab: SaleTab, products: readonly Product[], popular:
     case "Todo":
       return [...products];
     case "Ofertas":
-      return products.filter((p) => p.is_promo);
+      return products.filter((p) => p.is_promo || p.offer_units != null);
     case "secos":
       return products.filter((p) => p.category_bracket === "Frutos Secos" || p.category_bracket === "Otros");
     default:

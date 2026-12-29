@@ -3,7 +3,8 @@ import { shortDay } from "@/lib/closing/closing-day";
 import { oddCountWords, unpricedWords } from "@/lib/closing/count-words";
 import { markOf, type MarkWords } from "@/lib/closing/mark";
 import type { DayCount } from "@/lib/closing/types";
-import { CRATE_WORDS, formatCount } from "@/lib/money";
+import { CRATE_WORDS, formatCount, UNIT_WORDS } from "@/lib/money";
+import { allProducts } from "./view";
 import { quartersText } from "@/lib/stock";
 import { formatTimeMadrid, madridToday, sayWhen } from "@/lib/time";
 import type { ReviewItem } from "./review";
@@ -23,6 +24,8 @@ export interface CountLine {
   shopName: string;
   productId: string;
   product: string;
+  /** Counted in units, and then every figure of the line is in units. */
+  byUnit?: true;
   /** Grams counted: of the last count that stands, or of the last one taken back. */
   counted: number;
   /** "nada", "½ caja"; null = typed in kilos. */
@@ -53,6 +56,7 @@ export interface CountCorrection {
   title: string;
   reason: string;
   grams: number;
+  byUnit?: true;
 }
 
 export interface CountListView {
@@ -67,19 +71,22 @@ const inShop = (name: string) => (name.startsWith("Tienda ") ? `la ${name}` : na
 const amountWords = (c: Pick<DayCount, "grams" | "quarters">): string | null => (c.grams === 0 ? "nada" : c.quarters ? quartersText(c.quarters) : null);
 /** "1½ cajas" or "8,350 kg" */
 const said = (c: Pick<DayCount, "grams" | "quarters">): string => amountWords(c) ?? `${kg(c.grams ?? 0)} kg`;
+/** "29 uds" or "12,000 kg": a figure as its product is counted. */
+export const countFigure = (amount: number, byUnit: boolean): string => (byUnit ? formatCount(amount, UNIT_WORDS) : `${kg(amount)} kg`);
 const byTime = (a: DayCount, b: DayCount) => Date.parse(a.counted_at) - Date.parse(b.counted_at);
 
-/** The counts of the day's view, by shop and product, oldest first. Unit goods have their own figures. */
+/** The counts of the day's view, by shop and product, oldest first. A count by unit has its units where the grams stand. */
 function grouped(view: DayCloseView, counts: readonly DayCount[]): Array<{ shopIndex: number; product: DayCloseProduct | undefined; all: DayCount[] }> {
   const groups = new Map<string, DayCount[]>();
-  for (const c of counts) {
+  for (const given of counts) {
+    const c = given.grams === null && given.units != null ? { ...given, grams: given.units } : given;
     if (c.day !== view.day || c.grams === null) continue;
     const key = `${c.shop_id}:${c.product_id}`;
     groups.set(key, [...(groups.get(key) ?? []), c]);
   }
   return [...groups.values()].flatMap((all) => {
     const shopIndex = view.shops.findIndex((s) => s.id === all[0].shop_id);
-    return shopIndex < 0 ? [] : [{ shopIndex, product: view.products.find((p) => p.id === all[0].product_id), all: [...all].sort(byTime) }];
+    return shopIndex < 0 ? [] : [{ shopIndex, product: allProducts(view).find((p) => p.id === all[0].product_id), all: [...all].sort(byTime) }];
   });
 }
 
@@ -112,11 +119,13 @@ export function countList(view: DayCloseView, counts: readonly DayCount[], nameO
     const unpriced = unpricedWords({ grams: waiting, crates: unpublished });
     const at = formatTimeMadrid(last.counted_at);
     const mark = standing.length > 0 ? markOf(last) : null;
+    const byUnit = last.units != null;
+    const words = (c: DayCount) => (c.units != null ? (c.units === 0 ? "nada" : countFigure(c.units, true)) : said(c));
     const detail = [
-      `Contado a las ${at}, ${last.quarters === null ? "en kilos" : "por cajas"}.`,
+      `Contado a las ${at}, ${byUnit ? "en unidades" : last.quarters === null ? "en kilos" : "por cajas"}.`,
       ...(last.late ? [`Llegó el ${shortDay(madridToday(new Date(last.received_at)))}.`] : []),
-      ...all.filter((c) => c !== last).map((c) => `Antes, a las ${formatTimeMadrid(c.counted_at)}: ${said(c)}${c.voided_at === null ? "" : ", anulado"}.`),
-      ...(difference === null && standing.length > 0 ? [`${shop.name}: contado ${kg(counted)} kg a las ${at}.`] : []),
+      ...all.filter((c) => c !== last).map((c) => `Antes, a las ${formatTimeMadrid(c.counted_at)}: ${words(c)}${c.voided_at === null ? "" : ", anulado"}.`),
+      ...(difference === null && standing.length > 0 ? [`${shop.name}: contado ${countFigure(counted, byUnit)} a las ${at}.`] : []),
       // Where no record is shown, the crates are still worth knowing of.
       ...(unpublished > 0 && unpriced === null ? [`Hay ${formatCount(unpublished, CRATE_WORDS)} sin publicar.`] : []),
     ];
@@ -127,7 +136,8 @@ export function countList(view: DayCloseView, counts: readonly DayCount[], nameO
       productId: last.product_id,
       product: name,
       counted,
-      words: amountWords(last),
+      ...(byUnit && { byUnit: true as const }),
+      words: byUnit ? (counted === 0 ? "nada" : null) : amountWords(last),
       record,
       unpriced,
       difference,
@@ -140,13 +150,14 @@ export function countList(view: DayCloseView, counts: readonly DayCount[], nameO
       becomes:
         record === null
           ? "El stock vuelve a quedar sin datos."
-          : `El stock vuelve a ${kg(record)} kg, lo que dice el registro. Si se ha contado otra vez después, vale lo contado después.`,
+          : `El stock vuelve a ${countFigure(record, byUnit)}, lo que dice el registro. Si se ha contado otra vez después, vale lo contado después.`,
       folded: mark === null && standing.length > 0 && (difference === null || Math.abs(difference) <= (crate ?? 0) / 4),
     };
   });
 
   /** Worst first, in crates; taken back and unknown go last. */
-  const crates = (l: CountLine) => Math.abs(l.difference ?? 0) / (view.products.find((p) => p.id === l.productId)?.crateSize ?? 1000);
+  // A unit weighs as a twelfth of a crate here: only to put the worst first.
+  const crates = (l: CountLine) => Math.abs(l.difference ?? 0) / (l.byUnit ? 12 : (view.products.find((p) => p.id === l.productId)?.crateSize ?? 1000));
   const rank = (l: CountLine) => (l.undone !== null ? 3 : l.mark !== null ? 0 : l.difference === null ? 2 : 1);
   const sorted = [...lines].sort((a, b) => rank(a) - rank(b) || crates(b) - crates(a) || a.product.localeCompare(b.product, "es") || a.shopIndex - b.shopIndex);
   const open = sorted.filter((l) => !l.folded);
@@ -161,7 +172,7 @@ export function countList(view: DayCloseView, counts: readonly DayCount[], nameO
  * it, or a stock that started from zero. Without its own line the list would not add up.
  */
 function correctionsOf(view: DayCloseView, lines: readonly CountLine[]): CountCorrection[] {
-  return view.products.flatMap((p) =>
+  return allProducts(view).flatMap((p) =>
     p.shops.flatMap((f, i) => {
       const line = lines.find((l) => l.shopIndex === i && l.productId === p.id);
       // Where nobody knows what the record should hold, what a count moved corrects nothing: its line says "s/d".
@@ -173,7 +184,7 @@ function correctionsOf(view: DayCloseView, lines: readonly CountLine[]): CountCo
         : grams > 0 && line?.unpriced
           ? "Cajas sin publicar: entran en el registro al ponerles precio."
           : "Ya estaba contado: lo apuntado después no lo suma dos veces.";
-      return [{ key: `${view.shops[i].id}:${p.id}`, title: `${p.name}, ${view.shops[i].name}`, reason, grams }];
+      return [{ key: `${view.shops[i].id}:${p.id}`, title: `${p.name}, ${view.shops[i].name}`, reason, grams, ...(p.unit === "unit" && { byUnit: true as const }) }];
     }),
   );
 }

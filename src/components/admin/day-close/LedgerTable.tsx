@@ -180,7 +180,7 @@ export function LedgerTable({ view, ledger, shown, all, open, onToggle, caption,
         </tr>
         <tr className="h-11">
           <th scope="row" className="pb-2 pl-4 text-left font-semibold">
-            {products}, en kilos
+            {products}, en {ledger.per}
           </th>
           {columns.map((column) => (
             <td key={column} className={cn("pb-2 pl-3 text-right text-base whitespace-nowrap last:pr-4", isShop(column) || ledger.totals[column] === NOTHING ? "" : "font-bold text-white")}>

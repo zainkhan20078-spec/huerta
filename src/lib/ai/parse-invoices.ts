@@ -18,10 +18,14 @@ import {
   INVOICE_EXTRACTION_JSON_SCHEMA,
   INVOICE_SYSTEM_INSTRUCTION,
   INVOICE_UNREADABLE_MESSAGES_ES,
+  INVOICE_UNIT_INSTRUCTION,
+  INVOICE_UNIT_JSON_SCHEMA,
   InvoiceExtractionSchema,
+  InvoiceUnitExtractionSchema,
   type InvoiceExtraction,
 } from "./invoice-extraction";
-import { buildExistingNameIndex, mergeInvoicePages, processExtractedLine, type FileExtraction, type MergedInvoice, type ProcessedLine } from "./invoice-postprocess";
+import { buildExistingNameIndex, isPackagedLine, mergeInvoicePages, processExtractedLine, processUnitLine, type FileExtraction, type MergedInvoice, type ProcessedLine, type ProcessedUnitLine } from "./invoice-postprocess";
+import { formatCount, formatEur, formatInt } from "../money";
 import { ingestParsedInvoice, loadExistingProducts } from "./repository";
 
 /**
@@ -68,14 +72,20 @@ async function uploadOriginal(client: ServiceClient, file: AcceptedFile, now: Da
   }
 }
 
-async function extractDocument(file: AcceptedFile, existingNames: readonly string[], deadlineAt: number): Promise<Extraction> {
+/**
+ * "Envasados por unidades": `on` reads and stores lines by the case, `off` reads them and says that they were not added,
+ * `none` = the app does not have the feature yet, and the reader is asked what it always was.
+ */
+export type PackagedReading = "on" | "off" | "none";
+
+async function extractDocument(file: AcceptedFile, existingNames: readonly string[], deadlineAt: number, packaged: PackagedReading): Promise<Extraction> {
   try {
     const document = await generateStructured({
       label: `invoice#${file.index + 1}`,
       parts: [{ inlineData: { mimeType: file.mime, data: file.bytes.toString("base64") } }, { text: buildInvoiceUserPrompt(existingNames) }],
-      jsonSchema: INVOICE_EXTRACTION_JSON_SCHEMA,
-      zodSchema: InvoiceExtractionSchema,
-      systemInstruction: INVOICE_SYSTEM_INSTRUCTION,
+      jsonSchema: packaged === "none" ? INVOICE_EXTRACTION_JSON_SCHEMA : INVOICE_UNIT_JSON_SCHEMA,
+      zodSchema: packaged === "none" ? InvoiceExtractionSchema : InvoiceUnitExtractionSchema,
+      systemInstruction: packaged === "none" ? INVOICE_SYSTEM_INSTRUCTION : INVOICE_UNIT_INSTRUCTION,
       timeoutMs: INVOICE_TIMEOUT_MS,
       deadlineAt,
       thinkingBudget: INVOICE_THINKING_BUDGET,
@@ -100,14 +110,18 @@ async function extractDocument(file: AcceptedFile, existingNames: readonly strin
  * Lines are listed only when THIS call stored them. A duplicate (re-scan) stores nothing:
  * its scanned values must never be paired with the ids of lines saved by an earlier scan.
  */
-function toResponseInvoice(invoice: MergedInvoice, lines: readonly ProcessedLine[], result: IngestResult): ResponseInvoice {
+function toResponseInvoice(invoice: MergedInvoice, all: ReadonlyArray<ProcessedLine | ProcessedUnitLine>, result: IngestResult): ResponseInvoice {
+  const lines = all.filter((l): l is ProcessedLine => !("line_amount" in l));
+  // As stored, without those by the case.
+  const storedLines = result.lines.filter((_, i) => !all[i] || !("line_amount" in all[i]));
   let responseLines: ResponseInvoice["lines"] = [];
   if (result.duplicate) {
     // Nothing stored here; scannedLinesNotStored() reports what this scan would have added.
-  } else if (result.lines.length === lines.length) {
-    responseLines = lines.map((line, i) => {
-      const stored = result.lines[i];
-      return {
+  } else if (result.lines.length === all.length) {
+    // Lines by the case are told apart (the response has no shape for them yet): only the weighed ones are listed.
+    responseLines = lines.flatMap((line, i) => {
+      const stored = storedLines[i];
+      return [{
         supplier_name: invoice.supplier_name,
         raw_product_name: line.raw_product_name,
         normalized_product_name: stored.product_name || line.normalized_product_name,
@@ -123,11 +137,11 @@ function toResponseInvoice(invoice: MergedInvoice, lines: readonly ProcessedLine
         review_reasons: line.review_reasons,
         iva_percent: line.iva_percent,
         iva_printed: line.iva_printed,
-      };
+      }];
     });
   } else {
     // A fresh insert returns exactly the payload lines; anything else is a contract breach.
-    log.error("ai.parse_invoices.line_count_mismatch", { sent: lines.length, returned: result.lines.length });
+    log.error("ai.parse_invoices.line_count_mismatch", { sent: all.length, returned: result.lines.length });
   }
   return {
     invoice_id: result.invoice_id,
@@ -154,7 +168,7 @@ function shortName(name: string): string {
 }
 
 /** Re-scan of a registered factura whose scanned lines are not all stored (e.g. a retaken page 2). */
-function duplicateLinesMessage(invoiceNumber: string | null, notSaved: readonly ProcessedLine[]): string {
+function duplicateLinesMessage(invoiceNumber: string | null, notSaved: ReadonlyArray<Pick<ProcessedLine, "normalized_product_name">>): string {
   const n = notSaved.length;
   let names = notSaved
     .slice(0, MAX_NAMES_IN_DUPLICATE_MESSAGE)
@@ -186,7 +200,14 @@ function noInvoicesError(errors: readonly FileError[], ingestFailures: number): 
   return new AppError(422, "NO_READABLE_INVOICES", "No se ha podido leer ninguna factura. Revisa los avisos de cada archivo.", details);
 }
 
-export async function parseInvoiceFiles(files: readonly File[], options: { deadlineAt: number; now?: Date }): Promise<ParseInvoicesResponse> {
+/** What a line by the case says of itself in the summary. */
+function packagedWords(line: ProcessedUnitLine): string {
+  const size = line.units_per_case === null ? "falta cuántas unidades trae la caja" : `cajas de ${formatInt(line.units_per_case)}`;
+  return `«${shortName(line.normalized_product_name)}»: ${formatCount(line.crates_bought, { one: "caja", other: "cajas" })}, ${size}, ${formatEur(line.line_amount)}.`;
+}
+
+export async function parseInvoiceFiles(files: readonly File[], options: { deadlineAt: number; now?: Date; packaged?: PackagedReading }): Promise<ParseInvoicesResponse> {
+  const packaged = options.packaged ?? "none";
   const now = options.now ?? new Date();
   try {
     assertAiConfigured();
@@ -210,7 +231,7 @@ export async function parseInvoiceFiles(files: readonly File[], options: { deadl
   const products = await loadExistingProducts(client);
   const existingNames = products.map((p) => p.name);
   const rates = new Map(products.flatMap((p) => (p.iva === null ? [] : [[p.name, p.iva] as const])));
-  const extractions = await mapWithConcurrency(accepted, GEMINI_CONCURRENCY, (f) => extractDocument(f, existingNames, options.deadlineAt));
+  const extractions = await mapWithConcurrency(accepted, GEMINI_CONCURRENCY, (f) => extractDocument(f, existingNames, options.deadlineAt, packaged));
   const refs = await uploads;
 
   const readable: FileExtraction[] = [];
@@ -228,9 +249,15 @@ export async function parseInvoiceFiles(files: readonly File[], options: { deadl
     const label = invoice.source_files.join(", ");
     const order = Math.min(...invoice.file_indexes);
     const invoiceReasons = invoice.supplier_identified ? [] : ["Proveedor no identificado en el documento."];
-    const lines: ProcessedLine[] = [];
+    const lines: Array<ProcessedLine | ProcessedUnitLine> = [];
+    let left = 0;
     for (const item of invoice.items) {
-      const outcome = processExtractedLine(item, nameIndex, invoiceReasons, rates);
+      const byCase = packaged !== "none" && isPackagedLine(item);
+      if (byCase && packaged === "off") {
+        left++;
+        continue;
+      }
+      const outcome = byCase ? processUnitLine(item, nameIndex, invoiceReasons, rates) : processExtractedLine(item, nameIndex, invoiceReasons, rates);
       if (outcome.ok) lines.push(outcome.line);
       else {
         errors.push({
@@ -240,6 +267,10 @@ export async function parseInvoiceFiles(files: readonly File[], options: { deadl
           order,
         });
       }
+    }
+    if (left > 0) {
+      const said = `${formatCount(left, { one: "línea de envasados no se ha añadido", other: "líneas de envasados no se han añadido" })}: «Envasados por unidades» está apagado.`;
+      errors.push({ file: label, code: "INVALID_LINE", message: said, order });
     }
     if (lines.length === 0) continue;
 
@@ -256,6 +287,9 @@ export async function parseInvoiceFiles(files: readonly File[], options: { deadl
       continue;
     }
     invoices.push(toResponseInvoice(invoice, lines, ingested));
+    if (!ingested.duplicate) {
+      for (const line of lines) if ("line_amount" in line) errors.push({ file: label, code: "PACKAGED_LINE", message: packagedWords(line), order });
+    }
     if (ingested.duplicate) {
       const notSaved = scannedLinesNotStored(lines, ingested.lines);
       if (notSaved.length > 0) {

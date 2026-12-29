@@ -68,6 +68,8 @@ others as an icon with the number of sales):
   "Funciones" cannot be reached, deploy with `WORKER_ALLOWED = false` (`src/lib/offline-pages/worker.ts`). Do not cure it
   by going back to a release from before `/sw.js` existed: browsers keep a worker whose address is gone. It is harmless
   even then (with a network every page comes from the server, and each copy has its end), but it stays.
+- **After an update, reload each tablet once**, online and with nothing waiting to be sent: until then it sells as before and
+  does not show what the update brought (packaged goods, for one).
 - **Sales older than 30 days are refused** (`SALE_TOO_OLD`): a tablet that stays offline for a
   month must reconnect before then. Refused sales stay in the "Ventas sin enviar" list on that
   tablet until someone retries or discards them.
@@ -94,7 +96,7 @@ Change the value in Vercel (Production), then redeploy. What else each one needs
 
 | Secret | Also do |
 | --- | --- |
-| `AUTH_SECRET` | Nothing; every device signs in again (§4). |
+| `AUTH_SECRET` | Nothing; every device signs in again (§4), and each tablet gets a new name: the drawer asks once whether "the other tablet" was used. Answer no. |
 | `OWNER_PIN`, `STAFF_PIN` | Tell the staff. Existing sessions stay until `AUTH_SECRET` changes. |
 | `CRON_SECRET` | Nothing (Vercel sends the new one). |
 | `INTERNAL_API_SECRET` | Update the n8n credential. |

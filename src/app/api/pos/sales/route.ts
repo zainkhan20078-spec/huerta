@@ -1,4 +1,5 @@
 import { assertShopAccess, requireSession } from "@/lib/auth/session";
+import { tillName } from "@/lib/auth/till-name";
 import { correctedTime } from "@/lib/closing/clock";
 import { NewSaleSchema, RecordSaleResponseSchema } from "@/lib/contracts";
 import { jsonOk, parseBody, route } from "@/lib/http";
@@ -14,8 +15,9 @@ export const POST = route("pos/sales", async (request) => {
   const session = await requireSession();
   const sale = await parseBody(request, NewSaleSchema, "Venta no válida");
   assertShopAccess(session, sale.shop_id);
+  const db = getServiceClient();
   const result = await callRpc(
-    getServiceClient(),
+    db,
     "record_sale",
     {
       p_sale_id: sale.sale_id,
@@ -24,7 +26,7 @@ export const POST = route("pos/sales", async (request) => {
       // Weighed lines or units: the schema has already dropped anything else.
       p_items: sale.items,
       p_sold_at: correctedTime(sale.sold_at, sale.sent_at),
-      ...(sale.device_id ? { p_device_id: sale.device_id } : {}),
+      p_device_id: await tillName(db, session, sale.device_id),
     },
     RecordSaleResponseSchema,
   );

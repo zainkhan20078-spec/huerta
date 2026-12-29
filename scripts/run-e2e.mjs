@@ -12,7 +12,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 
-const ON_THEIR_OWN = ["cash-count.spec.ts", "closing-money.spec.ts", "scale-sales.spec.ts", "shelf-count.spec.ts", "silent-tablet.spec.ts", "silent-tablet-owner.spec.ts"];
+const ON_THEIR_OWN = ["cash-count.spec.ts", "closing-money.spec.ts", "scale-sales.spec.ts", "offline-old-price.spec.ts", "shelf-count.spec.ts", "silent-tablet.spec.ts", "silent-tablet-owner.spec.ts"];
 const cli = createRequire(import.meta.url).resolve("@playwright/test/cli");
 const run = (args) => spawnSync(process.execPath, [cli, "test", ...args], { stdio: "inherit" }).status ?? 1;
 

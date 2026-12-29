@@ -21,7 +21,7 @@ const CHOSEN = "border-ink bg-ink text-white focus-visible:outline-white";
 export function CountRow({ row: { product, crate, chosen, note }, locked, onTap, onMore }: CountRowProps) {
   // Nothing is nothing, also typed as kilos.
   const key = chosen === null ? null : chosen.grams === 0 ? 0 : COUNT_KEYS.some((k) => k.quarters === chosen.quarters) ? chosen.quarters : "more";
-  const more = key === "more" && chosen !== null ? (chosen.quarters !== null ? formatQuarters(chosen.quarters) : formatKg(chosen.grams)) : null;
+  const more = key === "more" && chosen !== null ? (chosen.quarters !== null ? formatQuarters(chosen.quarters) : formatKg(chosen.grams ?? 0)) : null;
   return (
     <li aria-label={product.name} className="flex flex-wrap items-center gap-x-3 px-3 py-px max-md:gap-y-2 max-md:py-2">
       <div className="w-14 shrink-0">

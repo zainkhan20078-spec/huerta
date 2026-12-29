@@ -317,7 +317,8 @@ const on = useFeature("loyalty_points");
   (fail closed). `locked: "client"` → "Espera 15 minutos"; `locked: "global"` → no fixed wait is promised.
 - **Trusted device**: after every successful login the browser also gets `frt_device` (httpOnly,
   sameSite lax, secure in production, 180 days): an HS256 JWT signed with `AUTH_SECRET`, audience
-  `fruterias-device`, claims `{ did, scope }` (`device-token.ts`). It grants no access by itself and
+  `fruterias-device`, claims `{ did, scope, name }` (`device-token.ts`). `name` is what the browser is called as a till; a
+  name in a request is ignored (`till-name.ts`), except once for a browser paired before release 4. It grants no access by itself and
   survives logout. With it the client key is `HMAC(AUTH_SECRET, device:<did>)` instead of the HMAC'd
   IP, and the global cap is skipped: always for `scope: "owner"`; for `scope: "staff"` only when the
   global lock is active, and then **only `STAFF_PIN` can succeed**, so device cookies minted with the

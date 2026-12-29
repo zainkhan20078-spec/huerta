@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import type { DemoShop } from "@/lib/public-demo/engine";
+import { loadDayClose } from "@/lib/day-close/data";
+import { hiddenShortItems } from "@/lib/day-close/hidden-short";
 import { forgottenNight } from "@/lib/public-demo/evenings";
+import type { ServiceClient } from "@/lib/supabase/server";
 import { Browser, closeAll, open, read, sql } from "./harness";
 
 /** What stands behind the demo's "Cerrar tienda", at any hour. Invented figures. */
@@ -134,7 +137,7 @@ describe("a visitor's evening", () => {
   });
 });
 
-it("Tienda 3 finds four new prices to key into its scales, and the next order has a budget", async () => {
+it("Tienda 3 finds five new prices to key into its scales, four of fruit and vegetables and the cola, and the next order has a budget", async () => {
   const shop = await open(at("2027-01-23T11:00"));
   const [state] = await sql<{ prices: number; unchecked: number; overdue: boolean; budget: string; set: boolean }>(
     shop,
@@ -142,6 +145,18 @@ it("Tienda 3 finds four new prices to key into its scales, and the next order ha
        from public.scale_price_status() s, public.buying_inputs('2027-01-24') b`,
   );
   const { budget, ...list } = state;
-  expect(list).toEqual({ prices: 4, unchecked: 0, overdue: false, set: true });
+  expect(list).toEqual({ prices: 5, unchecked: 0, overdue: false, set: true });
   expect([Number(budget) >= 850, Number(budget) <= 1000]).toEqual([true, true]);
+});
+
+it("shows, under «Por revisar», a Wednesday's shortage that a second count hid, and a scale's price of before", async () => {
+  const shop = await open(at("2027-01-23T11:00"));
+  const client = () => new Browser().client(shop) as unknown as ServiceClient;
+  const wednesday = await loadDayClose(client(), "2027-01-20");
+  // As the page puts it on top of the list.
+  expect(hiddenShortItems(wednesday.shops, wednesday.drawer ?? [])).toMatchObject([{ reason: expect.stringMatching(/faltaban 20,00\s€\. Después, se cambió lo contado\. Ahora cuadra\./) }]);
+  // A Thursday: the lines of the scale's paper were typed in, one of them at the price of before.
+  const thursday = await loadDayClose(client(), "2027-01-21");
+  expect(thursday.shops[2].state).toBe("detail");
+  expect(thursday.review.filter((r) => r.kind === "off_list" && r.shopIndex === 2)).toMatchObject([{ title: expect.stringContaining("Patata"), reason: expect.stringContaining("al precio de antes") }]);
 });

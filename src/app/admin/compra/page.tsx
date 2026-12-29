@@ -65,6 +65,6 @@ export default async function PurchasePage({ searchParams }: { searchParams: Sea
   // Not where he chose the day himself.
   const skipped = dia === undefined && switches.writing ? skippedToSentence(day, madridToday(now)) : null;
   return offline(
-    <PurchaseWorkspace key={day} skipped={skipped} view={view} data={data} switches={switches} problem={problem} demo={isPublicDemo()} dayClose={isOn(overrides, "day_close") ? DAY_CLOSE_PATH : null} />,
+    <PurchaseWorkspace key={day} skipped={skipped} view={view} data={data} switches={switches} problem={problem} demo={isPublicDemo()} dayClose={isOn(overrides, "day_close") ? DAY_CLOSE_PATH : null} priceChange={isOn(overrides, "direct_price")} />,
   );
 }

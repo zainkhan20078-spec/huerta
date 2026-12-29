@@ -118,6 +118,22 @@ describe("a week with one shop on its scale (test 1)", () => {
   });
 });
 
+describe("a scale shop with its products typed in on some of the days", () => {
+  const typed = (day: string) => total(day, 592.4, { state: "detail", gross_margin_eur: 180, margin: 180, cost_known_revenue: 592.4 });
+
+  it("says of which day the margin counts it, and of which it does not", () => {
+    const view = sales({ days: [typed("2026-12-24")] });
+    expect(row(view, "2026-12-24", "margin")).toContain(" | 180,00 | ");
+    expect(notes(view, "margin")).toEqual([
+      "De la Tienda 3 solo se sabe el total, menos el jueves 24: los demás días los tickets y el margen no la cuentan.",
+      "De la Tienda 3 no se sabe el número de tickets.",
+    ]);
+    // Where it is on every day there is nothing to tell apart.
+    const all = sales({ days: DATES.filter((day) => !SHUT.includes(day)).map(typed) });
+    expect(notes(all, "margin")).toEqual(["De la Tienda 3 no se sabe el número de tickets."]);
+  });
+});
+
 describe("today still running (test 2)", () => {
   const running = (typesTotals: readonly number[] = [3]) => sales({ days: [till(1, TODAY, 449.36, 72, 166.61), till(2, TODAY, 446.03, 67, 164.61), scale(TODAY)], typesTotals });
 

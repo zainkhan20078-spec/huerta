@@ -1,4 +1,4 @@
-import { crates, eur, figure, kg, NOTHING, signed, UNKNOWN } from "@/lib/admin/figures";
+import { crates, eur, figure, int, kg, NOTHING, signed, UNKNOWN } from "@/lib/admin/figures";
 import { shortTotalOf, totalOf } from "@/lib/admin/shop-words";
 import { signedTerm, type SumTerm } from "@/lib/admin/sum";
 import { CATEGORY_BRACKETS } from "@/lib/contracts";
@@ -28,8 +28,13 @@ export interface LedgerSection {
   rows: LedgerRow[];
 }
 
+/** The quantities of a product as it is counted: kilos, or whole units. */
+const quantityOf = (unit: DayCloseProduct["unit"] | undefined): ((amount: number) => string) => (unit === "unit" ? int : kg);
+
 export interface Ledger {
   columns: LedgerColumn[];
+  /** What the quantities are in, for the head: "en kilos". */
+  per: "kilos" | "unidades";
   /** Head of "Vendido" added up: "Total", or the shops it covers. */
   soldHead: string;
   totals: LedgerRow["cells"];
@@ -70,7 +75,7 @@ function countedFigures(view: DayCloseView, product: DayCloseProduct, scope: Sco
   return { figures: product.total, opening: known.opening === "full", closing: known.closing === "full", sales: known.sales === "full" };
 }
 
-function cellsOf(c: Counted, crateSize: number | null): LedgerRow["cells"] {
+function cellsOf(c: Counted, crateSize: number | null, kg: (amount: number) => string): LedgerRow["cells"] {
   const { figures: f } = c;
   const left = crateSize !== null && crateSize > 0 && c.closing ? f.closing / crateSize : 0;
   return {
@@ -94,10 +99,12 @@ export function buildLedger(view: DayCloseView, rows: readonly DayCloseProduct[]
   const shops = countedShops(view);
   const perShop = scope === "all" ? view.shops.map((_, i) => i) : [];
   const soldBy = (i: number) => view.shops[i].salesKnown;
+  const byUnit = rows.some((p) => p.unit === "unit");
+  const quantity = quantityOf(byUnit ? "unit" : "g");
 
   /** What each shop sold; a shop without sales per product says "s/d" once, in the totals. */
   const shopCells = (sold: (i: number) => number, isTotal: boolean): LedgerRow["cells"] =>
-    Object.fromEntries(perShop.map((i) => [`shop:${i}`, soldBy(i) ? figure(sold(i), kg) : isTotal ? UNKNOWN : ""]));
+    Object.fromEntries(perShop.map((i) => [`shop:${i}`, soldBy(i) ? figure(sold(i), quantity) : isTotal ? UNKNOWN : ""]));
 
   const totalsOf = (list: readonly DayCloseProduct[]): LedgerRow["cells"] => {
     const each = list.map((p) => countedFigures(view, p, scope, shops));
@@ -105,6 +112,7 @@ export function buildLedger(view: DayCloseView, rows: readonly DayCloseProduct[]
       ...cellsOf(
         { figures: sumFigures(each.map((c) => c.figures)), opening: each.every((c) => c.opening), closing: each.every((c) => c.closing), sales: each.every((c) => c.sales) },
         null,
+        quantity,
       ),
       ...shopCells((i) => list.reduce((acc, p) => acc + p.shops[i].sold, 0), true),
     };
@@ -115,10 +123,10 @@ export function buildLedger(view: DayCloseView, rows: readonly DayCloseProduct[]
     const differs = (i: number) => product.gaps.some((g) => g.shopIndex === i) || (view.shops[i].salesKnown && product.shops[i].difference !== 0);
     return {
       product,
-      cells: { ...cellsOf(countedFigures(view, product, scope, shops), product.crateSize), ...shopCells((i) => product.shops[i].sold, false) },
+      cells: { ...cellsOf(countedFigures(view, product, scope, shops), product.crateSize, quantity), ...shopCells((i) => product.shops[i].sold, false) },
       problems: [
         // In one shop's own ledger "Queda" already says it.
-        ...(scope === "all" ? inScope.filter((i) => product.negative.includes(i)).map((i) => `${view.shops[i].name}: ${kg(product.shops[i].closing)}`) : []),
+        ...(scope === "all" ? inScope.filter((i) => product.negative.includes(i)).map((i) => `${view.shops[i].name}: ${quantity(product.shops[i].closing)}`) : []),
         ...inScope.filter(differs).map((i) => `${view.shops[i].name}: no coincide`),
       ],
     };
@@ -134,8 +142,11 @@ export function buildLedger(view: DayCloseView, rows: readonly DayCloseProduct[]
         return list.length === 0 ? [] : [section(category, list)];
       });
 
+  const columns: LedgerColumn[] = scope === "all" ? ["opening", "received", ...(needsTransfers(view) ? (["transfers"] as const) : []), ...perShop.map((i): LedgerColumn => `shop:${i}`), ...COLUMNS_ALL] : [...COLUMNS_SHOP];
   return {
-    columns: scope === "all" ? ["opening", "received", ...(needsTransfers(view) ? (["transfers"] as const) : []), ...perShop.map((i): LedgerColumn => `shop:${i}`), ...COLUMNS_ALL] : [...COLUMNS_SHOP],
+    per: byUnit ? "unidades" : "kilos",
+    // Goods by unit have no column in cases.
+    columns: byUnit ? columns.filter((c) => c !== "crates") : columns,
     soldHead: shops.length === view.shops.length ? "Total" : shortTotalOf(shops.map((i) => view.shops[i].name), view.shops.length),
     totals: totalsOf(rows),
     sections,
@@ -147,6 +158,7 @@ export function productSum(view: DayCloseView, product: DayCloseProduct, scope: 
   const shops = countedShops(view);
   const counted = countedFigures(view, product, scope, shops);
   const { figures: f } = counted;
+  const kg = quantityOf(product.unit);
   const transfers = f.transferIn - f.transferOut;
   const { count = 0, ...others } = f.other;
   const other = Object.values(others).reduce((acc, n) => acc + n, 0);
@@ -174,6 +186,7 @@ export function productSum(view: DayCloseView, product: DayCloseProduct, scope: 
 
 /** What a product's figures cannot say: records that disagree, crates not published, sales without a cost. */
 export function productNotes(view: DayCloseView, product: DayCloseProduct): string[] {
+  const kg = quantityOf(product.unit);
   const out = product.gaps.map((g) => `${view.shops[g.shopIndex].name}: ${SOURCE_TEXT[g.source].record}, ${kg(g.records)}; ${SOURCE_TEXT[g.source].ledger}, ${kg(g.ledger)}.`);
   product.unpublishedCrates.forEach((n, i) => {
     if (n > 0) out.push(`${view.shops[i].name}: ${formatCount(n, CRATE_WORDS)} sin publicar. No ${n === 1 ? "cuenta" : "cuentan"} como stock.`);

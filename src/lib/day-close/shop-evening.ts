@@ -3,6 +3,7 @@ import { markOf, type MarkWords } from "@/lib/closing/mark";
 import { eveningOf, stepWord, wasteWord, type StepState } from "@/lib/closing/status";
 import { CLOSING_STEPS, type CashDay, type ClosingOverview, type ClosingStepId, type DayCount } from "@/lib/closing/types";
 import { closedAtText, STEP_SLUGS, STEP_WORDS } from "@/lib/closing/words";
+import { DAY_CLOSE_PATH } from "@/lib/day-close/day";
 import type { FeatureKey } from "@/lib/features/registry";
 import { formatCount, formatEur, formatKg } from "@/lib/money";
 import { addDays, formatTimeMadrid } from "@/lib/time";
@@ -33,7 +34,7 @@ export interface EveningNote {
 }
 
 export interface EveningStep {
-  id: ClosingStepId | "waste";
+  id: ClosingStepId | "waste" | "packaged";
   title: string;
   /** "592,40 €", "faltan 7,40 €", "2 apuntes" */
   figure: string | null;
@@ -41,6 +42,8 @@ export interface EveningStep {
   word: string;
   /** To the shop's own closing: "Cambiar" what is there, "Apuntar" what is not. */
   key: { label: string; href: string } | null;
+  /** A second key: "Añadir productos" beside the total. */
+  extra?: { label: string; href: string } | null;
   notes: EveningNote[];
 }
 
@@ -52,7 +55,7 @@ export interface ShopEvening {
   closed: string;
   steps: EveningStep[];
   /** For DrawerDay (G). `counts`: every time it was counted, from cash_days(). */
-  drawer: (Pick<ShopClosing, "cash" | "movements" | "float"> & { counts?: CashDay["counts"] }) | null;
+  drawer: (Pick<ShopClosing, "cash" | "movements" | "float"> & { counts?: CashDay["counts"]; history?: CashDay["history"] }) | null;
 }
 
 export interface EveningOptions {
@@ -63,6 +66,8 @@ export interface EveningOptions {
   on: (key: FeatureKey) => boolean;
   /** This shop's drawer counts of the day, every version. */
   versions?: CashDay["counts"];
+  /** What its drawer came to, one after the other. */
+  history?: CashDay["history"];
   /** day_counts() of the day, every shop's. */
   counts?: readonly DayCount[];
 }
@@ -100,8 +105,8 @@ function wasteNotes(c: ShopClosing, { nameOf, shopName }: EveningOptions): Eveni
 }
 
 /** One line a product. Taking back only its last answer would bring back an earlier one, so all of them go. */
-function countNotes(c: ShopClosing, { nameOf, counts = [] }: EveningOptions): EveningNote[] {
-  const mine = counts.filter((k) => k.shop_id === c.shop_id && k.day === c.day);
+function countNotes(c: ShopClosing, { nameOf, counts = [] }: EveningOptions, byUnit = false): EveningNote[] {
+  const mine = counts.filter((k) => k.shop_id === c.shop_id && k.day === c.day && (k.units !== null && k.units !== undefined) === byUnit);
   return [...new Set(mine.map((k) => k.product_id))].map((id) => {
     const of = mine.filter((k) => k.product_id === id).sort((a, b) => Date.parse(a.counted_at) - Date.parse(b.counted_at));
     const standing = of.filter((k) => k.voided_at === null);
@@ -124,7 +129,7 @@ function totalNotes({ booking, day }: ShopClosing): EveningNote[] {
   const money = booking.takings === null ? "sin datos" : formatEur(booking.takings);
   const span = booking.day_from === booking.day_to ? "" : `, del ${shortDay(booking.day_from)} al ${shortDay(booking.day_to)}`;
   return [
-    ...booking.earlier.map((e, i): EveningNote => ({ id: `${booking.id}-${i}`, title: "Antes", figure: e.takings === null ? "sin datos" : formatEur(e.takings), detail: hourOf(e.made_at, day), mark: null, undone: "Cambiado después", undo: null })),
+    ...booking.earlier.filter((e) => e.takings !== booking.takings).map((e, i): EveningNote => ({ id: `${booking.id}-${i}`, title: "Antes", figure: e.takings === null ? "sin datos" : formatEur(e.takings), detail: hourOf(e.made_at, day), mark: null, undone: "Cambiado después", undo: null })),
     {
       id: booking.id,
       title: "Total apuntado",
@@ -152,7 +157,7 @@ function cashNotes({ cash, day }: ShopClosing): EveningNote[] {
   ];
 }
 
-const NOTES: Record<ClosingStepId, (c: ShopClosing, options: EveningOptions) => EveningNote[]> = { counts: countNotes, scale_sales: totalNotes, cash_count: cashNotes };
+const NOTES: Record<ClosingStepId, (c: ShopClosing, options: EveningOptions) => EveningNote[]> = { counts: (c, options) => countNotes(c, options), scale_sales: totalNotes, cash_count: cashNotes };
 const SLUG = Object.fromEntries(Object.entries(STEP_SLUGS).map(([slug, id]) => [id, slug])) as Record<ClosingStepId, string>;
 
 export function shopEvening(closing: ShopClosing, options: EveningOptions): ShopEvening {
@@ -166,14 +171,23 @@ export function shopEvening(closing: ShopClosing, options: EveningOptions): Shop
     if (!editable || (step.id === "counts" && day !== today)) return null;
     return { label: step.status === "todo" ? "Apuntar" : "Cambiar", href: `/pos/${closing.shop_id}?cerrar=${day}&paso=${SLUG[step.id]}` };
   };
+  // The lines of the shop's own scale: for a total of this day alone, while the scale step is on.
+  const booking = closing.booking;
+  const productsKey =
+    on("scale_sales") && day >= addDays(today, -EVENING_DAYS_BACK) && booking !== null && booking.day_from === day && booking.day_to === day && booking.scales.every((s) => s.deducts_day === null)
+      ? { label: booking.has_products ? "Cambiar productos" : "Añadir productos", href: `${DAY_CLOSE_PATH}/productos?tienda=${closing.shop_id}&dia=${day}` }
+      : null;
+  // Packaged goods are counted apart from «Qué queda», at any time: under a name of their own.
+  const unitNotes = countNotes(closing, options, true);
+  const packaged: EveningStep[] = unitNotes.length === 0 ? [] : [{ id: "packaged", title: "Envasados contados", figure: formatCount(unitNotes.length, { one: "producto", other: "productos" }), word: "", key: null, notes: unitNotes }];
   const waste: EveningStep[] = on("waste") || closing.waste.length > 0 ? [{ id: "waste", title: "Merma", figure: wasteTotal(closing), word: "", key: null, notes: wasteNotes(closing, options) }] : [];
   return {
     shopId: closing.shop_id,
     name: options.shopName,
     day,
     closed: closedSentence(closing),
-    steps: [...waste, ...evening.steps.map((s): EveningStep => ({ id: s.id, title: s.id === "counts" ? "Recuento" : STEP_WORDS[s.id].title, figure: s.figure, word: stepWord(s), key: key(s), notes: NOTES[s.id](closing, options) }))],
-    drawer: on("cash_count") ? { cash: closing.cash, movements: closing.movements, float: closing.float, counts: options.versions } : null,
+    steps: [...waste, ...evening.steps.map((s): EveningStep => ({ id: s.id, title: STEP_WORDS[s.id].title, figure: s.figure === "cuadra" ? "el dinero cuadra" : s.figure, word: stepWord(s), key: key(s), ...(s.id === "scale_sales" ? { extra: productsKey } : {}), notes: NOTES[s.id](closing, options) })), ...packaged],
+    drawer: on("cash_count") ? { cash: closing.cash, movements: closing.movements, float: closing.float, counts: options.versions, history: options.history } : null,
   };
 }
 

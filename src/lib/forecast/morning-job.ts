@@ -11,7 +11,8 @@ import { getServiceClient, type ServiceClient } from "@/lib/supabase/server";
 import { addDays } from "@/lib/time";
 import { buildPurchase } from "@/lib/purchase/build";
 import { loadOddLines, oddSentence, withCounts } from "@/lib/purchase/counts-data";
-import { orderDataOf, orderSwitches } from "@/lib/purchase/data";
+import { orderDataOf, orderSwitches, withGoods } from "@/lib/purchase/data";
+import { casesPhrase } from "@/lib/purchase/words";
 import { applyOrder } from "@/lib/purchase/order";
 import type { PurchaseView } from "@/lib/purchase/types";
 import { adviceFor, gapsOf, type AdviceInputs } from "./advice";
@@ -44,8 +45,23 @@ async function writtenOrder(client: ServiceClient, read: AdviceInputs): Promise<
   if (!read.buying || read.buying.order.lines.length === 0) return null;
   const switches = orderSwitches(await loadFeatureOverrides(client));
   if (!switches.writing) return null;
-  const view = applyOrder(await withCounts(client, read, buildPurchase(read), await loadFeatureOverrides(client)), orderDataOf(read.buying, read), switches);
+  const overrides = await loadFeatureOverrides(client);
+  const view = applyOrder(await withCounts(client, read, await withGoods(client, read, buildPurchase(read), overrides), overrides), orderDataOf(read.buying, read), switches);
   return view.closed === null ? view : null;
+}
+
+/**
+ * The packaged goods a shop's minimum asks for, after the calculation. His own order's message has them in its list
+ * already. A failed read fails the job, as every other.
+ */
+async function packagedBlock(client: ServiceClient, read: AdviceInputs): Promise<{ es: string[]; en: string[] } | null> {
+  const overrides = await loadFeatureOverrides(client);
+  if (!isOn(overrides, "packaged_goods")) return null;
+  const rows = (await withGoods(client, read, buildPurchase(read), overrides)).rows.filter((r) => r.unit === "unit" && r.crates > 0);
+  if (rows.length === 0) return null;
+  const cases = rows.reduce((sum, r) => sum + r.crates, 0);
+  const lines = rows.map((r) => `• ${r.crates} × ${r.name}. ${r.reason}.`);
+  return { es: [`Envasados: ${casesPhrase(0, cases)}`, ...lines], en: [`Packaged goods: ${cases} ${cases === 1 ? "case" : "cases"}`, ...lines] };
 }
 
 /**
@@ -64,16 +80,19 @@ export function createMorningForecastJob(getClient: () => ServiceClient = getSer
       const order = await writtenOrder(getClient(), read);
       // His order's message has them in its view already.
       const odd = order || forecast.closed ? [] : (await loadOddLines(getClient(), read, await loadFeatureOverrides(getClient()))).map(oddSentence);
+      const goods = order || forecast.closed ? null : await packagedBlock(getClient(), read);
       // While he writes his orders: with no figure, closure, fiesta or last evening to tell, nothing is sent.
       const silent =
-        read.usual !== undefined && !order && !forecast.closed && forecast.products.length === 0 && forecast.closures.length === 0 && gaps.fiestas.length === 0 && !lastNight?.es.lines.length && odd.length === 0;
+        read.usual !== undefined && !order && !goods && !forecast.closed && forecast.products.length === 0 && forecast.closures.length === 0 && gaps.fiestas.length === 0 && !lastNight?.es.lines.length && odd.length === 0;
       return {
         payload: { forecast, gaps: { on_usual_order: gaps.onUsual, stock_unknown: gaps.stockUnknown } },
         silent,
         message: {
           text: (style, locale) => {
             const lines = lastNight?.[locale].lines ?? [];
-            const text = order ? formatOrderMessage(order, forecast, { style, locale, gaps }) : formatForecastMessage(forecast, { style, locale, gaps, odd });
+            const k = styleKit(style);
+            const made = order ? formatOrderMessage(order, forecast, { style, locale, gaps }) : formatForecastMessage(forecast, { style, locale, gaps, odd });
+            const text = goods ? `${made}\n\n${[k.bold(goods[locale][0]), ...goods[locale].slice(1).map((line) => k.text(line))].join("\n")}` : made;
             return lines.length === 0 ? text : `${text}\n\n${morningBlock(lines, locale, styleKit(style))}`;
           },
         },

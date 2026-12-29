@@ -6,10 +6,7 @@ import { dayId } from "./scale-day";
  * morning, so they are on its list: Tomate Daniela, Naranja and Aguacate with their codes, Plátano de Canarias
  * without one. The new price of each is the catalogue's own, so nothing else in the demo changes.
  *
- * To join it: call it once, for the shop on its scale, with the two moments (ISO; `confirmedAt` two opening days
- * before the demo's day at 09:05, `publishedAt` the demo's day at 08:30, or the engine's morning) and the
- * catalogue's prices. Load it after confirmedAndBudget() (evenings.ts), whose confirmation of every product is the
- * older one, with triggers off as the other rows are. The local seed can insert the same rows.
+ * The engine calls it once (evenings.ts, standingWords). The cola waits on the same list (packaged-goods.ts).
  *
  * For the guide: "A shop that sells on its own scale has no price sent to it: somebody keys each one in by hand.
  * Its tablet lists the new ones under «Precios nuevos», in figures to be read from across the counter, with a tick

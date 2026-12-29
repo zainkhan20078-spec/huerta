@@ -106,6 +106,36 @@ test("an evening closed after the copy was made stays closed", async ({ page }) 
   await shoot(page, "closed-stays-closed");
 });
 
+test("packaged goods without a network: three with an offer and one thrown away arrive once, in units", async ({ page }) => {
+  await openTill(page);
+  const inventory = async () => (await (await page.request.get("/api/pos/inventory?v=2&shop=1")).json()) as { products: { id: string; name: string; offer_units: number | null; offer_price: number | null; unit_price: number | null }[]; inventory: { shop_id: number; product_id: string; remaining_units?: number }[] };
+  const before = await inventory();
+  const cola = before.products.find((p) => p.offer_units === 2)!;
+  const unitsOf = (data: typeof before) => data.inventory.find((r) => r.shop_id === 1 && r.product_id === cola.id)!.remaining_units!;
+  gate.set("shut");
+  await page.reload();
+  await expect(line(page)).toBeVisible();
+  await page.getByRole("radiogroup", { name: "Categoría" }).getByRole("radio", { name: "Envasados" }).click();
+  const tile = page.locator("[data-till] button[data-initial]").filter({ hasText: cola.name });
+  for (let i = 0; i < 3; i += 1) await tile.click();
+  const cents = Math.round((cola.offer_price! + cola.unit_price!) * 100);
+  await ticket(page).getByRole("button", { name: "Cobrar" }).click();
+  await expect(ticket(page).getByText(/^Cobrado /)).toContainText((cents / 100).toFixed(2).replace(".", ","));
+
+  await page.getByRole("radio", { name: "Merma" }).click();
+  await tile.click();
+  await page.waitForTimeout(DEAF_MS);
+  await page.getByRole("dialog").getByRole("button", { name: /^Apuntar 1 / }).click();
+  await page.waitForTimeout(11_000); // the ten seconds of "Deshacer"
+  await page.reload();
+  await expect(line(page)).toBeVisible();
+  gate.set("open");
+  await expect.poll(() => gate.count("POST /api/pos/sales 200"), { timeout: 40_000 }).toBe(1);
+  await expect.poll(events, { timeout: 40_000 }).toBe(1);
+  await expect.poll(async () => unitsOf(await inventory())).toBe(unitsOf(before) - 4);
+  expect([gate.count("POST /api/pos/sales 200"), events()]).toEqual([1, 1]);
+});
+
 /** Makes what is stored `ms` older, for the page and for the worker: moves the difference between the two clocks. */
 const age = (page: Page, ms: number) =>
   page.evaluate(async (ms) => {

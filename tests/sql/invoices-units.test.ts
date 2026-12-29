@@ -138,7 +138,7 @@ describe("goods by the case", () => {
   describe("one product by the kilo and by the case", () => {
     const byHand = (o: object) =>
       value<Line>(db, "public.create_manual_item($1::jsonb)", [JSON.stringify({ product_name: "Cola", category_bracket: "Envasados", iva_percent: 21, markup_percent: 35, is_promo: false, ...o })]);
-    const KILO = { total_weight_grams: 10_000, cost_per_kg: 1, final_retail_price_per_kg: 2, crates_by_shop: { 1: 1 } };
+    const KILO = { category_bracket: "Otros", total_weight_grams: 10_000, cost_per_kg: 1, final_retail_price_per_kg: 2, crates_by_shop: { 1: 1 } };
     const CASE = { sold_by: "unit", units_per_case: 12, cost_per_unit: 1, final_unit_price: 1.5, crates_by_shop: { 2: 1 } };
 
     it("by hand it keeps the way of the draft that is waiting for its price, and nothing is left of the refused one", async () => {
@@ -157,7 +157,7 @@ describe("goods by the case", () => {
       const kilo = await byHand(KILO);
       // Two devices in the same second: neither saw the other's draft.
       await db.exec("set session_replication_role = replica");
-      await db.query("update public.products set sold_by = 'unit', current_retail_price_per_kg = 0 where id = $1", [kilo.product_id]);
+      await db.query("update public.products set sold_by = 'unit', category_bracket = 'Envasados', current_retail_price_per_kg = 0 where id = $1", [kilo.product_id]);
       await db.exec("set session_replication_role = origin");
       const unit = await byHand(CASE);
       const res = await publish([{ invoice_line_id: kilo.invoice_line_id, final_retail_price_per_kg: 2 }, { invoice_line_id: unit.invoice_line_id, final_unit_price: 1.5 }]);

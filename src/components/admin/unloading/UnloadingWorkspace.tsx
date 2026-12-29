@@ -9,15 +9,19 @@ import type { ScalePriceStatus } from "@/lib/closing/types";
 import type { DraftWorkspaceDto } from "@/lib/admin/types";
 import { cn } from "@/lib/cn";
 import { useFeature } from "@/lib/features/client";
+import { FEATURES } from "@/lib/features/registry";
 import { CorrectUnloadingModal } from "./CorrectUnloadingModal";
 import { CostModal } from "./CostModal";
 import { LeftoverList } from "./LeftoverList";
 import { LeftoverModal } from "./LeftoverModal";
+import { OfferMinModal } from "./OfferMinModal";
+import { SoldByModal } from "./SoldByModal";
+import { formatInt } from "@/lib/money";
 import { splitLeftovers } from "@/lib/admin/leftovers";
 import { madridToday } from "@/lib/time";
 import { DraftList } from "./DraftList";
 import { ManualItemModal } from "./ManualItemModal";
-import { PriceChangeModal } from "../products/PriceChangeModal";
+import { PriceChangeModal, type ChangedProduct } from "../products/PriceChangeModal";
 import { OpenPublishedList } from "./OpenPublishedList";
 import { PublishBar } from "./PublishBar";
 import { PublishConfirmModal } from "./PublishConfirmModal";
@@ -26,7 +30,7 @@ import { UnloadingHead } from "./UnloadingHead";
 import { useDraftPriceEdits } from "./useDraftPriceEdits";
 
 /** The one modal of the workspace that is open (the crate scan's AssignShopModal lives in UnloadingHead). */
-type OpenModal = { kind: "manual" } | { kind: "publish" } | { kind: "correct"; invoiceLineId: string } | { kind: "sum"; invoiceLineId: string } | { kind: "leftover"; invoiceLineId: string } | { kind: "price" } | null;
+type OpenModal = { kind: "manual" } | { kind: "publish" } | { kind: "correct"; invoiceLineId: string } | { kind: "sum"; invoiceLineId: string } | { kind: "leftover"; invoiceLineId: string } | { kind: "price" } | { kind: "terms"; invoiceLineId: string } | { kind: "soldBy"; invoiceLineId: string } | null;
 
 /**
  * /admin/unloading client root (§S3): scan facturas and crates, review and edit prices,
@@ -35,20 +39,28 @@ type OpenModal = { kind: "manual" } | { kind: "publish" } | { kind: "correct"; i
  * confirms each deletion inside the dialog. `openPublished` lines can still be
  * unloaded (crate scan) but are neither price cards nor part of the publish summary.
  */
-export function UnloadingWorkspace({ drafts, openPublished, shops, products, cleared, cratesEverScanned, scalePrices }: DraftWorkspaceDto & { scalePrices?: { statuses: ScalePriceStatus | null; now: string } }) {
+export function UnloadingWorkspace({ drafts: allDrafts, openPublished: allOpen, shops, products, cleared, cratesEverScanned, scalePrices }: DraftWorkspaceDto & { scalePrices?: { statuses: ScalePriceStatus | null; now: string } }) {
   // "Ya tienen precio en las tiendas" is not true of a shop that still has to key it into its scale.
   const onScales = (scalePrices?.statuses ?? []).length > 0;
   const crateScanOn = useFeature("crate_scan");
   const purchaseCheck = useFeature("purchase_check");
+  // With packaged goods off their lines wait, unseen.
+  const packaged = useFeature("packaged_goods");
+  const drafts = useMemo(() => (packaged ? allDrafts : allDrafts.filter((d) => !d.unit)), [packaged, allDrafts]);
+  const openPublished = useMemo(() => (packaged ? allOpen : allOpen.filter((d) => !d.unit)), [packaged, allOpen]);
+  const hidden = allDrafts.length - drafts.length;
   // Without the list of leftovers every open line is in the one table, as before.
   const open = useMemo(() => (purchaseCheck ? splitLeftovers(openPublished, madridToday()) : { today: openPublished, old: [] }), [purchaseCheck, openPublished]);
-  const { resolved, setPricing, setPromo, setIva } = useDraftPriceEdits(drafts);
+  const { resolved, setPricing, setPromo, setIva, setUnitTerms } = useDraftPriceEdits(drafts);
   const summary = useMemo(() => computePublishSummary(resolved), [resolved]);
   /** Every line that can receive crates: drafts first, then open published lines. */
   const unloadable = useMemo(() => [...drafts, ...openPublished], [drafts, openPublished]);
 
   const [toast, showToast, clearToast] = useTransient<string>(TOAST_MS);
   const [modal, setModal] = useState<OpenModal>(null);
+  // What he has just changed, until the page arrives with it: a form opened within that second must not start from the old price.
+  const [changed, setChanged] = useState<{ of: typeof products; rows: ChangedProduct[] }>({ of: products, rows: [] });
+  const book = changed.of === products ? changed.rows.reduce((list, one) => list.map((p) => (p.product_id === one.product_id ? { ...p, ...one } : p)), products) : products;
   // Said until the next publication: a toast is gone before it is read.
   const [unpublished, setUnpublished] = useState<readonly string[]>([]);
   const close = () => setModal(null);
@@ -59,6 +71,8 @@ export function UnloadingWorkspace({ drafts, openPublished, shops, products, cle
 
   const correctLine = modal?.kind === "correct" ? drafts.find((d) => d.invoice_line_id === modal.invoiceLineId) : undefined;
   const summed = modal?.kind === "sum" ? resolved.find((d) => d.line.invoice_line_id === modal.invoiceLineId) : undefined;
+  const termsDraft = modal?.kind === "terms" ? resolved.find((d) => d.line.invoice_line_id === modal.invoiceLineId) : undefined;
+  const soldByLine = modal?.kind === "soldBy" ? drafts.find((d) => d.invoice_line_id === modal.invoiceLineId) : undefined;
   const leftover = modal?.kind === "leftover" ? openPublished.find((d) => d.invoice_line_id === modal.invoiceLineId) : undefined;
   const pick = (invoiceLineId: string) => setModal({ kind: "leftover", invoiceLineId });
 
@@ -80,6 +94,16 @@ export function UnloadingWorkspace({ drafts, openPublished, shops, products, cle
         </div>
       )}
 
+      {hidden > 0 && (
+        <div className="max-w-[40rem]">
+          <Notice tone="warn">
+            <p className="num">
+              {formatInt(hidden)} {hidden === 1 ? "envasado espera" : "envasados esperan"}: enciende «{FEATURES.packaged_goods.name}» en Funciones.
+            </p>
+          </Notice>
+        </div>
+      )}
+
       {drafts.length > 0 && (
         <DraftList
           drafts={resolved}
@@ -89,6 +113,9 @@ export function UnloadingWorkspace({ drafts, openPublished, shops, products, cle
           onPricingChange={setPricing}
           onPromoChange={setPromo}
           onCorrect={(invoiceLineId) => setModal({ kind: "correct", invoiceLineId })}
+          onUnitsPerCase={(invoiceLineId, unitsPerCase) => setUnitTerms(invoiceLineId, { unitsPerCase })}
+          onTerms={(invoiceLineId) => setModal({ kind: "terms", invoiceLineId })}
+          onSoldBy={(invoiceLineId) => setModal({ kind: "soldBy", invoiceLineId })}
         />
       )}
 
@@ -101,8 +128,26 @@ export function UnloadingWorkspace({ drafts, openPublished, shops, products, cle
 
       {drafts.length > 0 && <PublishBar summary={summary} shops={shops} onOpen={() => setModal({ kind: "publish" })} />}
 
-      {modal?.kind === "manual" && <ManualItemModal shops={shops} products={products} onClose={close} onDone={closeWith} />}
-      {summed && <CostModal draft={summed} onIva={(rate) => setIva(summed.line.product_id, rate)} onClose={close} />}
+      {modal?.kind === "manual" && <ManualItemModal shops={shops} products={book} onClose={close} onDone={closeWith} />}
+      {summed && (
+        <CostModal
+          draft={summed}
+          onIva={(rate) => setIva(summed.line.product_id, rate)}
+          onClose={close}
+          onSoldBy={packaged && !summed.line.product_is_active ? () => setModal({ kind: "soldBy", invoiceLineId: summed.line.invoice_line_id }) : undefined}
+        />
+      )}
+      {termsDraft && (
+        <OfferMinModal
+          draft={termsDraft}
+          onClose={close}
+          onSave={(terms) => {
+            setUnitTerms(termsDraft.line.invoice_line_id, terms);
+            close();
+          }}
+        />
+      )}
+      {soldByLine && <SoldByModal line={soldByLine} onClose={close} onDone={closeWith} />}
       {modal?.kind === "publish" && (
         <PublishConfirmModal
           summary={summary}
@@ -115,7 +160,18 @@ export function UnloadingWorkspace({ drafts, openPublished, shops, products, cle
           }}
         />
       )}
-      {modal?.kind === "price" && <PriceChangeModal products={products} shops={shops} waiting={drafts} onClose={close} onDone={closeWith} />}
+      {modal?.kind === "price" && (
+        <PriceChangeModal
+          products={book}
+          shops={shops}
+          waiting={drafts}
+          onClose={close}
+          onDone={(message, one) => {
+            setChanged((now) => ({ of: products, rows: [...(now.of === products ? now.rows : []), one] }));
+            closeWith(message);
+          }}
+        />
+      )}
       {leftover && <LeftoverModal line={leftover} shops={shops} onClose={close} onDone={closeWith} />}
       {correctLine && <CorrectUnloadingModal line={correctLine} shops={shops} onClose={close} />}
     </div>

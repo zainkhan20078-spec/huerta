@@ -230,8 +230,9 @@ async function tidy(cache: Cache, stored: CopyMeta): Promise<void> {
   const pages = requests.filter((r) => !isFile(r)).map((request) => ({ request, meta: metaOf(request) }));
   const others = pages.filter(({ request }) => pathOf(request.url) !== stored.address);
   const purchases = [stored, ...others.map((p) => p.meta)].filter((m) => m?.kind === "purchase").sort((a, b) => b!.at - a!.at).slice(0, KEPT_PURCHASES);
-  const stays = others.filter(({ meta }) => meta !== null && meta.who === stored.who && (meta.kind === "till" || purchases.includes(meta)));
-  const needed = new Set([stored, ...stays.map((p) => p.meta!)].flatMap((m) => m.files ?? []));
+  // One that does not say which files it needs was stored by another version: it would lose them here, and then not work.
+  const stays = others.filter(({ meta }) => meta !== null && Array.isArray(meta.files) && meta.who === stored.who && (meta.kind === "till" || purchases.includes(meta)));
+  const needed = new Set([stored, ...stays.map((p) => p.meta!)].flatMap((m) => m.files));
   const gone = requests.filter((r) => (isFile(r) ? !needed.has(pathOf(r.url)) : pathOf(r.url) !== stored.address && !stays.some((p) => p.request === r)));
   await Promise.all(gone.map((request) => cache.delete(request)));
 }
@@ -249,7 +250,15 @@ export type Renewal =
 async function make(address: string): Promise<Renewal> {
   if (justFull(fullAt)) return "failed";
   const before = epoch();
-  const delivered = deliveredSoFar();
+  let delivered: number;
+  try {
+    delivered = deliveredSoFar();
+  } catch (err) {
+    // Written by another version, or damaged: nobody can say what an older copy lacks. All of it goes, and the next one is whole.
+    log.warn("offline_pages.deliveries_unreadable", {}, err);
+    await forgetCopies();
+    return "failed";
+  }
   const asked = Date.now();
   let html: string;
   let mark: CopyMark | null;

@@ -27,6 +27,7 @@ import {
   type StockFix,
   type Verdict,
 } from "./types";
+import type { OtherPriceDifference } from "@/lib/closing/types";
 import { reviewItems } from "./review";
 import { hasActivity, maskFigures, sumFigures } from "./view";
 
@@ -49,6 +50,8 @@ export interface LedgerStockRow {
   sold_grams: number;
   waste_grams: number;
   closing_grams: number;
+  /** The same figures for a product sold by unit (its grams are 0); null or left out for a weighed one. */
+  units?: { opening: number; received: number; transfer_in: number; transfer_out: number; sold: number; waste: number; count: number; closing: number } | null;
 }
 
 /** stock_currency(day): where the recorded stock is not current. */
@@ -63,6 +66,8 @@ export interface DayCloseRaw {
   costed: CostedRow[];
   spoilage: NightlySpoilageRow[];
   price_mismatches: PriceMismatchRow[];
+  /** Lines of the shop's scale, and goods by unit at the till, charged away from the published price. */
+  other_price_differences?: OtherPriceDifference[];
   price_differences: Array<{ shop_id: number; product_id: string; sold_price_per_kg: number; list_price_per_kg: number; difference: number }>;
   /** shop_day_sales(day, day): what is known of each shop's day, scale totals included. */
   days?: ShopDay[];
@@ -87,8 +92,8 @@ export interface DayCloseRaw {
   late_sales: Array<{ shop_id: number; tickets: number; total: number; later_day_tickets: number }>;
   stock: LedgerStockRow[];
   other_movements: Array<{ shop_id: number; product_id: string; kind: string; grams: number }>;
-  received_records: Array<{ shop_id: number; product_id: string; grams: number }>;
-  transfer_records: Array<{ shop_id: number; product_id: string; in_grams: number; out_grams: number }>;
+  received_records: Array<{ shop_id: number; product_id: string; grams: number; units?: number | null }>;
+  transfer_records: Array<{ shop_id: number; product_id: string; in_grams: number; out_grams: number; in_units?: number | null; out_units?: number | null }>;
   unpublished: Array<{ shop_id: number; product_id: string; crates: number }>;
   products: Array<{ id: string; name: string; category_bracket: string; default_crate_weight_grams: number }>;
 }
@@ -105,8 +110,6 @@ export function isSoldOut(f: Figures, unit: Unit): boolean {
   return f.closing >= 0 && f.closing <= SOLD_OUT_MAX[unit] && f.sold > 0;
 }
 
-/** Every product is weighed; the ledger counts grams. */
-const UNIT: Unit = "g";
 
 const key = (shopId: number, productId: string) => `${shopId}:${productId}`;
 
@@ -189,11 +192,31 @@ function stockFixesOf(shops: ReadonlyArray<{ id: number }>, raw: DayCloseRaw, da
 }
 
 export function buildDayClose(day: string, configured: readonly Shop[], rows: DayCloseRaw, { openDay = false, priceMismatches = true, now = new Date() }: DayCloseOptions = {}): DayCloseView {
-  const raw = priceMismatches ? rows : { ...rows, price_mismatches: [], price_differences: [] };
+  const raw = priceMismatches ? rows : { ...rows, price_mismatches: [], price_differences: [], other_price_differences: [] };
+  const records = new Map((raw.days ?? []).map((d) => [d.shop_id, d]));
+  const booked = (shopId: number) => (records.get(shopId)?.booking_id ?? null) !== null;
+  /** Goods sold by unit: their figures are units, and never stand beside grams. */
+  const unitSales = (raw.products_sold ?? []).filter((p) => p.sold_by === "unit");
+  /** What the tickets have of them. On a day with a scale's total as well, this is not all. */
+  const unitTickets = unitSales.flatMap((p) => (p.till_revenue === null ? [] : [{ ...p, units_sold: p.till_units, revenue: p.till_revenue }]));
+  const unitIds = new Set([...raw.stock.filter((r) => r.units).map((r) => r.product_id), ...unitSales.map((p) => p.product_id)]);
+  const soldRow = (p: (typeof unitSales)[number], sold: number): NightlySalesRow => ({
+    product_id: p.product_id,
+    product_name: p.product_name,
+    category_bracket: p.category_bracket,
+    shop_id: p.shop_id,
+    grams_sold: sold,
+    revenue: p.revenue,
+    cost_eur: p.cost_eur ?? 0,
+    gross_margin_eur: p.gross_margin_eur ?? 0,
+    lines_without_cost: p.lines_without_cost,
+    cost_known_revenue: p.cost_known_revenue ?? 0,
+  });
   const inputs = {
     date: day,
     shops: configured,
-    sales: raw.sales,
+    // Their money is in the tickets as any other's, whatever a scale sold beside them.
+    sales: [...raw.sales, ...unitTickets.map((p) => soldRow(p, 0))],
     inventory: raw.stock.map((r) => ({ shop_id: r.shop_id, product_id: r.product_id, remaining_grams: r.closing_grams, default_crate_weight_grams: null })),
     daily: raw.daily,
     costed: raw.costed,
@@ -209,13 +232,21 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
   const shopIndex = new Map(shops.map((s, i) => [s.id, i]));
   const indexOf = (shopId: number) => shopIndex.get(shopId) ?? 0;
 
-  const records = new Map((raw.days ?? []).map((d) => [d.shop_id, d]));
-  const booked = (shopId: number) => (records.get(shopId)?.booking_id ?? null) !== null;
-  const stock = index(raw.stock);
+  // A product sold by unit goes through the same sums, with its units where the grams stand.
+  const stock = index(
+    raw.stock.map((r) =>
+      r.units
+        ? { ...r, opening_grams: r.units.opening, received_grams: r.units.received, transfer_in_grams: r.units.transfer_in, transfer_out_grams: r.units.transfer_out, sold_grams: r.units.sold, waste_grams: r.units.waste, closing_grams: r.units.closing }
+        : r,
+    ),
+  );
   const sales = index(raw.sales);
+  // Of a day that stays a total only the tickets have sales by product.
+  for (const p of unitTickets) sales.set(key(p.shop_id, p.product_id), soldRow(p, p.units_sold ?? 0));
+  for (const p of unitSales) if (!booked(p.shop_id) || records.get(p.shop_id)?.state === "detail") sales.set(key(p.shop_id, p.product_id), soldRow(p, p.units_sold ?? 0));
   // A scale day with product rows has no tickets: without this its records would read as not adding up.
   for (const p of raw.products_sold ?? []) {
-    if (!booked(p.shop_id) || records.get(p.shop_id)?.state !== "detail") continue;
+    if (p.sold_by === "unit" || !booked(p.shop_id) || records.get(p.shop_id)?.state !== "detail") continue;
     sales.set(key(p.shop_id, p.product_id), {
       product_id: p.product_id,
       product_name: p.product_name,
@@ -229,14 +260,15 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
       cost_known_revenue: p.cost_known_revenue ?? 0,
     });
   }
-  const received = index(raw.received_records);
-  const transfers = index(raw.transfer_records);
+  const received = index(raw.received_records.map((r) => (unitIds.has(r.product_id) ? { ...r, grams: r.units ?? 0 } : r)));
+  const transfers = index(raw.transfer_records.map((r) => (unitIds.has(r.product_id) ? { ...r, in_grams: r.in_units ?? 0, out_grams: r.out_units ?? 0 } : r)));
   const unpublished = index(raw.unpublished);
   const other = new Map<string, Record<string, number>>();
   for (const m of raw.other_movements) {
     const k = key(m.shop_id, m.product_id);
     other.set(k, { ...other.get(k), [m.kind]: (other.get(k)?.[m.kind] ?? 0) + m.grams });
   }
+  for (const r of raw.stock) if (r.units && r.units.count !== 0) other.set(key(r.shop_id, r.product_id), { count: r.units.count });
   const info = new Map(raw.products.map((p) => [p.id, p]));
   const names = new Map(raw.sales.map((r) => [r.product_id, r]));
   const nameOf = (id: string) => info.get(id)?.name ?? names.get(id)?.product_name ?? id;
@@ -253,6 +285,11 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
     lines: m.lines,
     differenceCents: differences.get(differenceKey(m)) ?? 0,
   }));
+
+  // The scale's lines only: goods by unit at the till have no price of before to be explained with.
+  const scaleOffList = (raw.other_price_differences ?? [])
+    .filter((d) => d.source === "scale")
+    .map((d) => ({ ...d, shopIndex: indexOf(d.shop_id), name: nameOf(d.product_id) }));
 
   // A shop's state comes from its tickets and the calendar, never from a zero figure.
   const notOpened = new Set(raw.notOpened);
@@ -280,8 +317,9 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
   let rowsChecked = 0;
   let rowsWithDifference = 0;
   const differenceShops = new Set<number>();
-  const productIds = new Set([...raw.stock, ...raw.other_movements, ...raw.sales, ...raw.received_records, ...raw.transfer_records].map((r) => r.product_id));
-  const products: DayCloseProduct[] = [...productIds].map((id) => {
+  const productIds = new Set([...raw.stock, ...raw.other_movements, ...raw.sales, ...unitSales, ...raw.received_records, ...raw.transfer_records].map((r) => r.product_id));
+  const all: DayCloseProduct[] = [...productIds].map((id) => {
+    const unit: Unit = unitIds.has(id) ? "unit" : "g";
     const gaps: SourceGap[] = [];
     const perShop = shops.map((shop, i) => {
       const k = key(shop.id, id);
@@ -293,7 +331,8 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
         received: received.get(k)?.grams ?? 0,
         transferIn: transfer?.in_grams ?? 0,
         transferOut: transfer?.out_grams ?? 0,
-        sold: sale?.grams_sold ?? 0,
+        // A scale whose lines are kept on a day that stays a total: no sales by product, yet the stock fell by them.
+        sold: states[i] === "total" ? (ledger?.sold_grams ?? 0) : (sale?.grams_sold ?? 0),
         waste: ledger?.waste_grams ?? 0,
         closing: ledger?.closing_grams ?? 0,
         other: other.get(k) ?? {},
@@ -338,39 +377,48 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
     return {
       id,
       name: nameOf(id),
-      category: info.get(id)?.category_bracket ?? names.get(id)?.category_bracket ?? "Otros",
-      unit: UNIT,
+      category: unit === "unit" ? "Envasados" : (info.get(id)?.category_bracket ?? names.get(id)?.category_bracket ?? "Otros"),
+      unit,
       shops: perShop,
       stock: stockOf,
       total: sumFigures(perShop.map((f, i) => maskFigures(f, { sales: known[i], ...stockOf[i] }))),
       coverage: { opening: coverage("opening"), closing: coverage("closing") },
-      crateSize: crateGramsOrNull(info.get(id)?.default_crate_weight_grams ?? 0),
+      // day_close does not say a case size: goods by unit have no column in cases.
+      crateSize: unit === "unit" ? null : crateGramsOrNull(info.get(id)?.default_crate_weight_grams ?? 0),
       sum: sumFigures(perShop.filter((_, i) => summed(i))),
       sumLeftOut: where((f, i) => !summed(i) && hasActivity(f)),
       unpublishedCrates: shops.map((s) => unpublished.get(key(s.id, id))?.crates ?? 0),
       gaps,
       negative: where((f, i) => stockOf[i].closing && isNegative(f)),
-      highWaste: where((f, i) => stockOf[i].opening && isHighWaste(f, UNIT)),
-      soldOut: where((f, i) => stockOf[i].closing && known[i] && isSoldOut(f, UNIT)),
+      highWaste: where((f, i) => stockOf[i].opening && isHighWaste(f, unit)),
+      soldOut: where((f, i) => stockOf[i].closing && known[i] && isSoldOut(f, unit)),
       wasteUnjudged: where((f, i) => !stockOf[i].opening && f.waste > 0),
-      offList: [...new Set(offList.filter((o) => o.productId === id).map((o) => o.shopIndex))],
+      offList: [...new Set([...offList.filter((o) => o.productId === id), ...scaleOffList.filter((o) => o.product_id === id)].map((o) => o.shopIndex))],
     };
   });
-  products.sort((a, b) => b.total.revenueCents - a.total.revenueCents || a.name.localeCompare(b.name, "es"));
+  all.sort((a, b) => b.total.revenueCents - a.total.revenueCents || a.name.localeCompare(b.name, "es"));
+  const products = all.filter((p) => p.unit === "g");
+  const unitProducts = all.filter((p) => p.unit === "unit");
+  const unitDifferences = (priceMismatches ? (raw.other_price_differences ?? []) : [])
+    .filter((d) => d.source === "till" && d.units !== null)
+    .map((d) => ({ shopIndex: indexOf(d.shop_id), productId: d.product_id, name: nameOf(d.product_id), units: d.units!, amountCents: toCents(d.amount), listCents: toCents(d.list_amount) }));
 
+  // The margin of a day is shop_day_sales()'s too: kilos and goods by unit, tickets and scale, as Resumen has it.
   const bases = shops.map((s): MarginBase => {
     const d = records.get(s.id);
-    if (!d || !booked(s.id)) return shopMarginBase(inputs, s.id);
-    return { margin: d.margin ?? 0, takingsCents: toCents(d.cost_known_revenue ?? 0) };
+    return d ? { margin: d.margin ?? 0, takingsCents: toCents(d.cost_known_revenue ?? 0) } : shopMarginBase(inputs, s.id);
   });
-  const ticketSummaries = shops.map((s, i) =>
-    summary(
+  const ticketSummaries = shops.map((s, i) => {
+    const d = records.get(s.id);
+    const tickets = summary(
       s.name,
       report.shop_totals.find((t) => t.shop_id === s.id),
       bases[i],
       raw.payments.filter((p) => p.shop_id === s.id),
-    ),
-  );
+    );
+    // Of a day that stays a total there is no margin, so no line is missing in it.
+    return d ? { ...tickets, marginCents: toCents(d.gross_margin_eur ?? 0), linesWithoutCost: d.state === "total" ? 0 : d.lines_without_cost } : tickets;
+  });
   const moneyGaps: MoneyGap[] = ticketSummaries.flatMap((s, i) =>
     s.paidCents !== s.revenueCents || s.paidTickets !== s.tickets
       ? [{ shopIndex: i, revenueCents: s.revenueCents, paidCents: s.paidCents, tickets: s.tickets, paidTickets: s.paidTickets }]
@@ -401,7 +449,6 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
     return {
       ...s,
       revenueCents: s.revenueCents + scaleCents,
-      marginCents: d.booking_id !== null ? toCents(d.gross_margin_eur ?? 0) : s.marginCents,
       moneyKnown,
       splitKnown: moneyKnown && (s.paidTickets > 0 || d.booking_id === null),
       ticketsKnown: (salesKnown(d.state) && d.booking_id === null) || d.tickets !== null,
@@ -413,7 +460,10 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
   const total: ShopSummary = {
     ...combined,
     revenueCents: counted.reduce((acc, s) => acc + s.revenueCents, 0),
-    marginCents: shops.some((s) => booked(s.id)) ? shopSummaries.reduce((acc, s) => acc + s.marginCents, 0) : combined.marginCents,
+    marginCents: records.size > 0 ? shopSummaries.reduce((acc, s) => acc + s.marginCents, 0) : combined.marginCents,
+    linesWithoutCost: shopSummaries.reduce((acc, s) => acc + s.linesWithoutCost, 0),
+    // Only of the shops of which all of them are known: beside a scale's total, a shop's tickets are not its day.
+    tickets: shopSummaries.reduce((acc, s) => acc + (s.ticketsKnown ? s.tickets : 0), 0),
     moneyKnown: counted.length > 0,
     splitKnown: shopSummaries.some((s) => s.splitKnown),
     ticketsKnown: shopSummaries.some((s) => s.ticketsKnown),
@@ -439,6 +489,7 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
     products,
     otherKinds: [...new Set(raw.other_movements.map((m) => m.kind))].sort(),
     offList,
+    scaleOffList,
     unpublished: raw.unpublished.map((u) => ({ shopIndex: indexOf(u.shop_id), productId: u.product_id, name: nameOf(u.product_id), crates: u.crates })),
     lateSales: {
       tickets: raw.late_sales.reduce((acc, l) => acc + l.tickets, 0),
@@ -450,8 +501,11 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
     closingDaysUnset: closingDaysUnset(raw.closingDays),
     stockFixes: stockFixesOf(shops, raw, day, openDay),
     kilos: kiloSums(products, known),
+    // Left out on a day without goods by unit: the screen is then exactly as it was.
+    ...(unitProducts.length > 0 && { unitProducts, units: kiloSums(unitProducts, known) }),
+    ...(unitDifferences.length > 0 && { unitDifferences }),
   };
-  return { ...view, review: reviewItems(view) };
+  return { ...view, review: reviewItems({ ...view, products: all }) };
 }
 
 /** Each shop's day in kilos, and the shops whose sum is complete added up. */

@@ -52,11 +52,12 @@ function OrderRow({ row, money, ticked, onTick, onOpen }: { row: PurchaseRow; mo
   const under = [usual, note === null && row.reason !== NOTHING && row.reason !== "" ? row.reason : null].filter((t) => t !== null).join(". ");
   // Nothing to buy of it, so nothing to tick: the search found it to be ordered, and the row opens it.
   if (row.crates === 0 && !ticked) {
+    // Nothing to tick: what to count stands under the name.
     return (
       <li>
         <button type="button" onClick={onOpen} aria-label={`Ver ${row.name}`} className="flex min-h-16 w-full items-center gap-2 py-1 pl-4 text-left focus-visible:-outline-offset-4">
           <span className="w-8 shrink-0" />
-          <span className="cartel w-9 shrink-0 text-right text-2xl leading-7 text-ink-muted">{row.own?.calculated === null && row.own.mine === null ? NOTHING : int(row.crates)}</span>
+          <span className="cartel w-9 shrink-0 text-right text-2xl leading-7 text-ink-muted">{(row.own ? row.own.calculated === null && row.own.mine === null : row.unsure) ? NOTHING : int(row.crates)}</span>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="leading-5 font-semibold wrap-break-word">{row.name}</span>
             {note !== null && <span className={cn("text-sm font-semibold", note.amber ? "w-fit rounded-tag bg-warn-soft px-1 text-warn-ink" : "text-ink-muted")}>{note.text}</span>}
@@ -92,11 +93,12 @@ function OrderRow({ row, money, ticked, onTick, onOpen }: { row: PurchaseRow; mo
 }
 
 /** Bought crates of all, as a figure and a bar. */
-function Progress({ bought, total }: { bought: number; total: number }) {
+function Progress({ bought, total, packaged }: { bought: number; total: number; packaged?: { bought: number; total: number } }) {
   return (
     <div>
       <p className="flex items-baseline gap-2">
         <span className="cartel text-4xl">{formatInt(bought)}</span> de {formatInt(total)} {pluralWord(total, CRATE_WORDS)} {pluralWord(total, { one: "comprada", other: "compradas" })}
+        {packaged && packaged.total > 0 && `, y ${formatInt(packaged.bought)} de ${formatInt(packaged.total)} de envasados`}
       </p>
       <div role="progressbar" aria-label="Cajas compradas" aria-valuemin={0} aria-valuemax={total} aria-valuenow={bought} className="mt-1.5 h-2 rounded-full bg-line">
         <div className="h-2 rounded-full bg-primary" style={{ width: `${total === 0 ? 0 : (bought / total) * 100}%` }} />
@@ -142,14 +144,18 @@ export function MarketList({
   const order = view.order;
   const [showSkipped, setShowSkipped] = useState(false);
   // A line he set to 0 just now stays in sight.
-  const buy = rows.filter((r) => r.crates > 0 || (r.own?.listed ?? false));
-  const total = buy.reduce((acc, r) => acc + r.crates, 0);
-  const bought = buy.filter((r) => ticked.has(r.id)).reduce((acc, r) => acc + r.crates, 0);
+  const buy = rows.filter((r) => r.crates > 0 || (r.listed ?? false) || (r.own?.listed ?? false));
+  // Crates of weighed goods and cases of packaged ones are counted apart.
+  const casesOf = (unit: PurchaseRow["unit"], some: readonly PurchaseRow[]) => some.filter((r) => r.unit === unit).reduce((acc, r) => acc + r.crates, 0);
+  const tickedRows = buy.filter((r) => ticked.has(r.id));
+  const total = casesOf("g", buy);
+  const bought = casesOf("g", tickedRows);
+  const packaged = { total: casesOf("unit", buy), bought: casesOf("unit", tickedRows) };
   const searching = query.trim() !== "";
   const byName = (a: PurchaseRow, b: PurchaseRow) => a.name.localeCompare(b.name, "es");
   const listed = countOf(rows, "order");
-  const usual = rows.filter((r) => r.crates === 0 && !r.own?.listed && (r.usualCrates ?? 0) > 0).sort(byName);
-  const rest = rows.filter((r) => r.crates === 0 && !r.own?.listed && (r.usualCrates ?? 0) === 0).sort(byName);
+  const usual = rows.filter((r) => r.crates === 0 && !r.listed && !r.own?.listed && (r.usualCrates ?? 0) > 0).sort(byName);
+  const rest = rows.filter((r) => r.crates === 0 && !r.listed && !r.own?.listed && (r.usualCrates ?? 0) === 0).sort(byName);
 
   const skipped = (list: readonly PurchaseRow[]) => (
     <ul className={LIST}>
@@ -187,7 +193,7 @@ export function MarketList({
           </div>
           <KeyLink href="/admin" label="Volver al resumen" icon={<ArrowLeft className="size-7" aria-hidden />} />
         </div>
-        {total > 0 && <Progress bought={bought} total={total} />}
+        {total + packaged.total > 0 && <Progress bought={bought} total={total} packaged={packaged} />}
         {head}
         {order?.writing && !waiting && <p className="mt-1 text-sm text-ink-muted">{savedSentence(order.updatedAt, today) ?? "\u00a0"}</p>}
       </header>
