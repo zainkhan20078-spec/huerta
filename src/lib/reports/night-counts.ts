@@ -61,7 +61,8 @@ export async function loadOddCounts(client: ServiceClient, date: string, overvie
         shopId: c.shop_id,
         productId: c.product_id,
         counted: c.grams ?? 0,
-        record: tillOn ? record : record + (await unpricedAt(client, c.shop_id, c.product_id, c.counted_at)),
+        // Crates without a price are on the shelf too, so they are part of what there should be: as in Cierre.
+        record: record + (await unpricedAt(client, c.shop_id, c.product_id, c.counted_at)),
         tillOn,
         asked: answered.success && answered.data.items.some((i) => i.id === c.id && i.answers?.far_off === "yes"),
       };
