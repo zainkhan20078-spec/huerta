@@ -279,6 +279,19 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
+-- What Tienda 1 and 2 had before those sales, so that no stock is ever below zero: what they sold
+-- and one crate more, there since before the week. A second run adds nothing.
+-- -----------------------------------------------------------------------------
+insert into public.inventory_ledger (shop_id, product_id, grams_delta, movement_type, note, created_at)
+select l.shop_id, l.product_id, -sum(l.grams_delta) + p.default_crate_weight_grams, 'unloading', 'Demo: antes de la semana',
+       (((now() at time zone 'Europe/Madrid')::date - 8)::timestamp + time '07:00') at time zone 'Europe/Madrid'
+  from public.inventory_ledger l
+  join public.products p on p.id = l.product_id
+ where l.movement_type = 'sale' and l.shop_id in (1, 2)
+   and not exists (select 1 from public.inventory_ledger x where x.note = 'Demo: antes de la semana')
+ group by l.shop_id, l.product_id, p.default_crate_weight_grams;
+
+-- -----------------------------------------------------------------------------
 -- Tienda 3 charges on its own scales: no tickets, and their total typed at closing on the last eight evenings. On one of
 -- them nobody did: the last opening day at least four days back. A holiday has none and misses none. The tests of an update load this file into a schema that cannot take a total yet: then there is none.
 -- -----------------------------------------------------------------------------
