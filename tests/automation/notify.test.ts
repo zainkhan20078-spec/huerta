@@ -74,8 +74,12 @@ function db(opts: { status?: string; transfer?: "missing" | "error"; stockGrams?
               ],
               error: null,
             },
-      v_shop_live_inventory: () =>
-        opts.stockError ? { data: null, error: { message: "view down" } } : { data: opts.stockGrams === null ? null : { remaining_grams: opts.stockGrams ?? 50000 }, error: null },
+    },
+    rpc: {
+      product_stock: () =>
+        opts.stockError
+          ? { data: null, error: { message: "rpc down" } }
+          : { data: { basis: "current", grams: opts.stockGrams === null ? 0 : (opts.stockGrams ?? 50000) }, error: null },
     },
   });
 }
