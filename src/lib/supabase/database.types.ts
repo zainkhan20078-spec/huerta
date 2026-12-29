@@ -1327,6 +1327,142 @@ export type Database = {
           },
         ];
       };
+      shop_weekly_closings: {
+        Row: {
+          shop_id: number;
+          from_day: string;
+          weekdays: number[];
+        };
+        Insert: {
+          shop_id: number;
+          from_day: string;
+          weekdays: number[];
+        };
+        Update: {
+          shop_id?: number;
+          from_day?: string;
+          weekdays?: number[];
+        };
+        Relationships: [
+          {
+            foreignKeyName: "shop_weekly_closings_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      cash_movements: {
+        Row: {
+          id: string;
+          shop_id: number;
+          day: string;
+          direction: string;
+          reason: string;
+          amount: number;
+          occurred_at: string;
+          cancels: string | null;
+        };
+        Insert: {
+          id: string;
+          shop_id: number;
+          day: string;
+          direction: string;
+          reason: string;
+          amount: number;
+          occurred_at: string;
+          cancels?: string | null;
+        };
+        Update: {
+          id?: string;
+          shop_id?: number;
+          day?: string;
+          direction?: string;
+          reason?: string;
+          amount?: number;
+          occurred_at?: string;
+          cancels?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "cash_movements_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "cash_movements_cancels_fkey";
+            columns: ["cancels"];
+            isOneToOne: false;
+            referencedRelation: "cash_movements";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      cash_counts: {
+        Row: {
+          id: string;
+          shop_id: number;
+          day: string;
+          counted_at: string;
+          made_at: string;
+          received_at: string;
+          seq: number;
+          opening_float: number | null;
+          card_total: number | null;
+          bizum_total: number | null;
+          typed_takings: number | null;
+          counted: number;
+          float_left: number | null;
+          unsent_sales: number;
+          shown: Json | null;
+        };
+        Insert: {
+          id: string;
+          shop_id: number;
+          day: string;
+          counted_at: string;
+          made_at: string;
+          received_at?: string;
+          seq?: never;
+          opening_float?: number | null;
+          card_total?: number | null;
+          bizum_total?: number | null;
+          typed_takings?: number | null;
+          counted: number;
+          float_left?: number | null;
+          unsent_sales?: number;
+          shown?: Json | null;
+        };
+        Update: {
+          id?: string;
+          shop_id?: number;
+          day?: string;
+          counted_at?: string;
+          made_at?: string;
+          received_at?: string;
+          seq?: never;
+          opening_float?: number | null;
+          card_total?: number | null;
+          bizum_total?: number | null;
+          typed_takings?: number | null;
+          counted?: number;
+          float_left?: number | null;
+          unsent_sales?: number;
+          shown?: Json | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "cash_counts_shop_id_fkey";
+            columns: ["shop_id"];
+            isOneToOne: false;
+            referencedRelation: "shops";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       v_shop_live_inventory: {
@@ -1552,10 +1688,6 @@ export type Database = {
         Args: { p_changes: Json; p_expected_revision: number; p_changed_by: string; p_changed_from?: string };
         Returns: Json;
       };
-      till_snapshot: {
-        Args: Record<PropertyKey, never>;
-        Returns: Json;
-      };
       create_manual_item_once: {
         Args: { p_request_id: string; p_payload: Json };
         Returns: Json;
@@ -1606,6 +1738,30 @@ export type Database = {
       };
       submit_till_event: {
         Args: { p_event: Json };
+        Returns: Json;
+      };
+      day_counts: {
+        Args: { p_from: string; p_to: string };
+        Returns: Json;
+      };
+      void_stock_counts: {
+        Args: { p_count_ids: string[] };
+        Returns: Json;
+      };
+      cash_days: {
+        Args: { p_shop_id: number; p_from: string; p_to: string };
+        Returns: Json;
+      };
+      till_snapshot: {
+        Args: { p_shop_id?: number };
+        Returns: Json;
+      };
+      closing_info: {
+        Args: { p_shop_id: number; p_day: string };
+        Returns: Json;
+      };
+      closing_overview: {
+        Args: { p_day: string };
         Returns: Json;
       };
     };

@@ -1,7 +1,8 @@
 /**
- * Weekly closing days per shop (shops.closed_weekdays, migration 20261228100200). Weekdays
- * are 0 = Sunday .. 6 = Saturday, as weekdayOf() returns. null: the owner has not set them,
- * and every figure stays as it was. Client-safe.
+ * Weekly closing days per shop (shops.closed_weekdays, migration 20261228100200; what they were
+ * before a change: shop_weekly_closings, 20261230000000). Weekdays are 0 = Sunday .. 6 = Saturday,
+ * as weekdayOf() returns. null: the owner has not set them, and every figure stays as it was.
+ * Client-safe.
  */
 import type { CalendarEventRow } from "./forecast/advisor";
 import { addDays, weekdayOf } from "./time";
@@ -9,7 +10,10 @@ import { addDays, weekdayOf } from "./time";
 export interface ShopClosingDays {
   id: number;
   name: string;
+  /** As they are now. */
   weekdays: number[] | null;
+  /** From which day each choice holds, oldest first. A day before the first one follows it. */
+  history?: ReadonlyArray<{ from: string; weekdays: readonly number[] }>;
 }
 
 /** Where the owner sets them (ClosingDaysSettings in "Funciones"). */
@@ -25,8 +29,11 @@ export function isWeeklyClosure(affectedProductIds: readonly string[]): boolean 
   return affectedProductIds.length === 1 && affectedProductIds[0] === WEEKLY_CLOSURE_ID;
 }
 
+/** Whether that day was the shop's weekly day off, by what the owner had said then. */
 export function closesWeekly(settings: readonly ShopClosingDays[], shopId: number, day: string): boolean {
-  return settings.find((s) => s.id === shopId)?.weekdays?.includes(weekdayOf(day)) ?? false;
+  const shop = settings.find((s) => s.id === shopId);
+  const inForce = shop?.history?.findLast((h) => h.from <= day) ?? shop?.history?.[0];
+  return (inForce?.weekdays ?? shop?.weekdays)?.includes(weekdayOf(day)) ?? false;
 }
 
 const closure = (event_date: string, event_name: string): CalendarEventRow => ({ event_date, event_name, demand_multiplier: 1, affected_categories: [], affected_product_ids: [WEEKLY_CLOSURE_ID], shops_closed: true });

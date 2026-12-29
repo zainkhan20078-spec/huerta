@@ -22,7 +22,9 @@ describe("release 1 says nothing of a later one", () => {
   it("shows the four switches of this release in the menu, and none of a later one", () => {
     expect(FEATURE_KEYS).toEqual(expect.arrayContaining(["product_tax", "purchase_check", "direct_price", "keep_price"]));
     expect(FEATURE_KEYS.filter((key) => PENDING.includes(key))).toEqual([]);
-    const menu = [...FEATURE_KEYS.flatMap((key) => [FEATURES[key].name, FEATURES[key].description]), JSON.stringify(FEATURE_GROUPS)];
+    const menu = [...FEATURE_KEYS.flatMap((key) => [FEATURES[key].name, FEATURES[key].description]), 
+      // A group is drawn only when it holds a finished feature.
+      ...FEATURE_GROUPS.filter((group) => FEATURE_KEYS.some((key) => FEATURES[key].group === group.id)).map((group) => group.label)];
     expect(menu.filter((text) => WORDS.test(text))).toEqual([]);
   });
 

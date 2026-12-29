@@ -231,7 +231,9 @@ export const StockTransferSchema = z.object({
   to_shop_id: ShopIdSchema,
   product_id: UuidSchema,
   crates_requested: z.number().int(),
-  grams_amount: z.number().int(),
+  /** One of the two, by how the product is sold. */
+  grams_amount: z.number().int().nullable(),
+  units_amount: z.number().int().nullish(),
   status: z.enum(TRANSFER_STATUSES),
   requested_at: z.string(),
   resolved_at: z.string().nullable(),
@@ -286,6 +288,8 @@ const StockBasisFields = {
   counted_at: z.string().optional(),
   counted_grams: DbInt.optional(),
   counted_units: DbInt.optional(),
+  /** Quarters of a crate, as they were tapped; absent = counted in kilos or units. */
+  counted_quarters: DbInt.optional(),
   /** Something was delivered or transferred in after that count. */
   arrived_since: z.boolean().optional(),
 };

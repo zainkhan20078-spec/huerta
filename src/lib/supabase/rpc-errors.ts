@@ -22,6 +22,7 @@ import type { ServiceClient } from "./server";
 /** Exactly the codes the migrations raise (tests/lib/supabase/rpc-errors.test.ts checks it). */
 export const RPC_ERROR_CODES = [
   "ANSWER_NEEDED",
+  "CASH_MOVEMENT_NOT_FOUND",
   "COUNT_NOT_FOUND",
   "CRATES_EXCEED_REMAINING",
   "CRATE_WEIGHT_INVALID",
@@ -36,11 +37,14 @@ export const RPC_ERROR_CODES = [
   "INVOICE_LINE_PUBLISHED",
   "LEDGER_APPEND_ONLY",
   "OFFER_DEARER",
+  "OWNER_ONLY",
   "PIN_ATTEMPT_NOT_FOUND",
   "PRODUCT_UNIT_FIXED",
   "PRODUCT_UNIT_IN_DRAFT",
   "SALE_ID_CONFLICT",
   "SALE_TOO_OLD",
+  "SCALE_DAY_HAS_TICKETS",
+  "SCALE_TOTAL_IN_USE",
   "SETTINGS_CONFLICT",
   "SHOP_NOT_FOUND",
   "SPOILAGE_ID_CONFLICT",
@@ -61,7 +65,7 @@ export type RpcErrorCode = (typeof RPC_ERROR_CODES)[number];
 
 export interface RpcErrorEntry {
   /** 503 only for what a newer database would accept: the tablet keeps it and tries again. */
-  status: 404 | 409 | 422 | 503;
+  status: 403 | 404 | 409 | 422 | 503;
   message: string;
   /** The error's DETAIL is JSON for the client (AppError.details), not a line for the log. */
   detailForClient?: true;
@@ -70,6 +74,7 @@ export interface RpcErrorEntry {
 export const RPC_ERRORS = {
   /** details: QuestionSchema (src/lib/closing/events.ts). Nothing was written. */
   ANSWER_NEEDED: { status: 409, message: "Falta una respuesta antes de guardarlo.", detailForClient: true },
+  CASH_MOVEMENT_NOT_FOUND: { status: 404, message: "Ese apunte ya no existe. Actualiza la pantalla." },
   COUNT_NOT_FOUND: { status: 404, message: "Ese recuento ya no existe. Actualiza la pantalla." },
   CRATE_WEIGHT_INVALID: { status: 422, message: `El peso por caja tiene que estar ${CRATE_WEIGHT_RANGE}.` },
   CRATES_EXCEED_REMAINING: { status: 422, message: "No quedan tantas cajas pendientes en esa factura. Baja el número de cajas." },
@@ -84,11 +89,14 @@ export const RPC_ERRORS = {
   INVOICE_LINE_PUBLISHED: { status: 409, message: "Esa línea ya está publicada y no se puede cambiar." },
   LEDGER_APPEND_ONLY: { status: 409, message: "Los movimientos de stock no se pueden cambiar ni borrar." },
   OFFER_DEARER: { status: 422, message: "La oferta sale más cara que las unidades sueltas." },
+  OWNER_ONLY: { status: 403, message: "Ese total se guardó otro día: solo lo cambia el encargado." },
   PRODUCT_UNIT_FIXED: { status: 409, message: "Ya se ha publicado: no puede pasar de peso a unidades ni al revés." },
   PRODUCT_UNIT_IN_DRAFT: { status: 409, message: "Ese producto ya espera su precio y se vende de la otra forma. Elige la misma: por peso o por unidades." },
   PIN_ATTEMPT_NOT_FOUND: { status: 404, message: "Ese intento de PIN ya no existe. Vuelve a introducir el PIN." },
   SALE_ID_CONFLICT: { status: 409, message: "Este identificador de venta ya existe en otra tienda." },
   SALE_TOO_OLD: { status: 422, message: "La venta tiene más de 30 días y no se puede registrar." },
+  SCALE_DAY_HAS_TICKETS: { status: 409, message: "Ese día también vendió la tablet: el total de la balanza lo apunta el encargado." },
+  SCALE_TOTAL_IN_USE: { status: 409, message: "El cierre siguiente resta este total y saldría en negativo. Corrige primero el siguiente." },
   SETTINGS_CONFLICT: { status: 409, message: "Las funciones han cambiado en otro dispositivo. Revísalas y vuelve a intentarlo." },
   SHOP_NOT_FOUND: { status: 404, message: "La tienda no existe o está desactivada." },
   SPOILAGE_ID_CONFLICT: { status: 409, message: "Esta merma ya se registró con otros datos. Vuelve a pesar y regístrala de nuevo." },

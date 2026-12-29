@@ -26,7 +26,7 @@ import type { LedgerEvent, PosInventoryResponse } from "./schemas";
 export type InventoryGrams = Readonly<Record<string, number>>;
 
 /** What a row says when its stock is not current: show the last count and its date, or nothing. */
-export type StockBasis = Pick<InventoryRow, "basis" | "counted_at" | "counted_grams" | "counted_units" | "arrived_since">;
+export type StockBasis = Pick<InventoryRow, "basis" | "counted_at" | "counted_grams" | "counted_units" | "counted_quarters" | "arrived_since">;
 /**
  * The pairs of shop and product whose recorded stock is not current, keyed as InventoryGrams. A pair that
  * is not here is current. The grams of one that is are "at most this": show shownStockOf(), never them.
@@ -61,8 +61,8 @@ export function inventoryFromRows(rows: readonly InventoryRow[]): InventoryGrams
 
 export function notCurrentFromRows(rows: readonly InventoryRow[]): NotCurrentStock {
   const out: Record<string, StockBasis> = {};
-  for (const { shop_id, product_id, basis, counted_at, counted_grams, counted_units, arrived_since } of rows) {
-    if (basis !== undefined) out[inventoryKey(shop_id, product_id)] = { basis, counted_at, counted_grams, counted_units, arrived_since };
+  for (const { shop_id, product_id, basis, counted_at, counted_grams, counted_units, counted_quarters, arrived_since } of rows) {
+    if (basis !== undefined) out[inventoryKey(shop_id, product_id)] = { basis, counted_at, counted_grams, counted_units, counted_quarters, arrived_since };
   }
   return out;
 }
@@ -74,7 +74,7 @@ export function stockGrams(inventory: InventoryGrams, shopId: ShopId, productId:
 
 /**
  * What to show as the stock of a product in a shop: the quantity, the last count, or that nothing is known.
- *   stockLabel(shownStockOf(catalog, 3, product.id), product.default_crate_weight_grams)   // "contado ayer: 2,5 cajas"
+ *   stockLabel(shownStockOf(catalog, 3, product.id), product.default_crate_weight_grams)   // "2,5 cajas, contado ayer"
  */
 export function shownStockOf(state: Stock, shopId: ShopId, productId: string): ShownStock {
   // No row: it never arrived in this shop, so there is none.

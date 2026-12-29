@@ -3,8 +3,8 @@
 --
 -- Fictional suppliers (tax ids B00000001…), a ~23-product Zaragoza catalogue,
 -- one PUBLISHED factura (built with the real RPCs: ingest_parsed_invoice ->
--- record_unloading_event across shops -> publish_invoice_lines), a week of sales,
--- one DRAFT factura for the unloading screen, one pending stock transfer and
+-- record_unloading_event across shops -> publish_invoice_lines), a week of tickets in
+-- Tienda 1 and 2 and of scale totals in Tienda 3, one DRAFT factura for the unloading screen, one pending stock transfer and
 -- purchase baselines. The holiday calendar is production data: it lives in
 -- supabase/migrations/20261216000100_calendar.sql, not here.
 --
@@ -23,7 +23,7 @@ update public.shops set name = 'Tienda ' || id where name like 'Shop %';
 
 -- -----------------------------------------------------------------------------
 -- "Funciones" as this demo starts: Tienda 1 and 2 sell on the tablet, Tienda 3 on its
--- own scales, and every tablet has the simulated scale. Stored as an installation's own
+-- own scales, every tablet has the simulated scale, and the drawer is counted at closing. Stored as an installation's own
 -- defaults (the owner's choices win over them), so that the app and the functions of the
 -- database go by the same switches. The tests of an update load this file into a schema that
 -- has no switches yet: there the migration decides, as in a shop that was already selling.
@@ -33,7 +33,7 @@ begin
   if to_regclass('public.feature_settings') is not null then
     insert into public.feature_settings (key, shop_id, enabled, updated_by, baseline)
     select d.key, s.id, d.every_shop or s.id <= 2, 'demo', true
-      from public.shops s, (values ('till', false), ('scale_simulator', true)) as d (key, every_shop)
+      from public.shops s, (values ('till', false), ('scale_simulator', true), ('cash_count', true)) as d (key, every_shop)
     on conflict (key, shop_id, baseline) do update set enabled = excluded.enabled, updated_by = excluded.updated_by;
   end if;
 end;
@@ -230,7 +230,7 @@ end;
 $$;
 
 -- -----------------------------------------------------------------------------
--- Sales: 2 tickets per shop per day over the previous 7 days (fixed sale ids).
+-- Sales in Tienda 1 and 2: 2 tickets per shop per day over the previous 7 days (fixed sale ids).
 -- -----------------------------------------------------------------------------
 do $$
 declare
@@ -250,7 +250,7 @@ begin
    where p.name in (select product from demo_published_lines);
 
   for v_day in 1 .. 7 loop
-    for v_shop in 1 .. 3 loop
+    for v_shop in 1 .. 2 loop
       for v_ticket in 1 .. 2 loop
         v_items := '[]';
         for v_item in 1 .. 1 + (v_day + v_shop + v_ticket) % 3 loop
@@ -274,6 +274,39 @@ begin
         );
       end loop;
     end loop;
+  end loop;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- Tienda 3 charges on its own scales: no tickets, and their total typed at closing on the last eight evenings. On one of
+-- them nobody did. The tests of an update load this file into a schema that cannot take a total yet: then there is none.
+-- -----------------------------------------------------------------------------
+do $$
+declare
+  v_today date := (now() at time zone 'Europe/Madrid')::date;
+  v_totals numeric[] := array[566.20, 540.10, 575.00, 498.75, null, 701.15, 655.30, 612.40]; -- eight days ago to yesterday
+  v_day date;
+  v_closed_at timestamptz;
+  v_id uuid;
+begin
+  if not exists (select 1 from pg_proc p where p.pronamespace = 'private'::regnamespace and p.proname = 'apply_scale_sales') then
+    return;
+  end if;
+  if exists (select 1 from public.scale_bookings b where b.shop_id = 3) then
+    return;
+  end if;
+  for v_n in 1 .. 8 loop
+    continue when v_totals[v_n] is null;
+    v_day := v_today - 9 + v_n;
+    v_closed_at := (v_day + time '21:12') at time zone 'Europe/Madrid';
+    v_id := format('f1000000-0000-4000-8000-00000000000%s', v_n)::uuid;
+    perform public.submit_till_event(jsonb_build_object(
+      'event_id', v_id, 'kind', 'scale_sales', 'shop_id', 3, 'day', v_day, 'occurred_at', v_closed_at, 'actor', 'staff', 'device_id', 'demo-tablet-3',
+      'payload', jsonb_build_object('day_from', v_day, 'scales', jsonb_build_array(
+        jsonb_build_object('scale_no', 1, 'printed_total', v_totals[v_n], 'was_reset', true)))));
+    -- It arrived that evening, not now: else the oldest would be marked as late.
+    update public.till_events set received_at = v_closed_at + interval '3 seconds' where event_id = v_id;
   end loop;
 end;
 $$;
