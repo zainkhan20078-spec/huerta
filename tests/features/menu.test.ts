@@ -31,7 +31,7 @@ describe("switching a till on", () => {
 
 describe("switching a till off", () => {
   it("says what stops and what keeps working, and asks first", () => {
-    const plan = planChange(selling, "till", 2, false, shopName);
+    const plan = planChange([...selling, off("scale_sales", 2)], "till", 2, false, shopName);
     expect(plan).toMatchObject({ confirm: true, title: "¿Apagar «Caja de la tienda» en Tienda 2?", changes: [{ key: "till", shop_id: 2, enabled: false }] });
     expect(plan.stops).toEqual(["Caja de la tienda (Tienda 2)", "Cobro en efectivo (Tienda 2)", "Cobro con tarjeta (Tienda 2)", "Cobro con Bizum (Tienda 2)"]);
     expect(plan.keeps).toEqual(expect.arrayContaining(["Merma (Tienda 2)", "Stock de otras tiendas (Tienda 2)", "Traspasos entre tiendas (Tienda 2)", "Escanear facturas", "Cierre del día", "Informe de cierre (21:30)"]));

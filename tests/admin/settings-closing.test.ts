@@ -44,22 +44,15 @@ const shopName = (id: number) => `Tienda ${id}`;
 
 describe("turning a till off (test 20)", () => {
   it("keeps the released warning while totals are not typed", () => {
-    expect(planChange(tills, "till", 2, false, shopName).notes).toEqual([FEATURES.till.offWarning]);
+    expect(planChange([...tills, { key: "scale_sales", shop_id: 2, enabled: false }], "till", 2, false, shopName).notes).toEqual([FEATURES.till.offWarning]);
   });
 
   it("says where to put the total where totals are typed, and promises no counting before there is one", () => {
-    // Still unfinished: switched on here as it will be.
-    const unfinished = (["scale_sales"] as const).map((key) => FEATURES[key] as { pending?: true });
-    for (const spec of unfinished) delete spec.pending;
-    try {
-      const { notes } = planChange([...tills, on("close_shop", 2), on("scale_sales", 2)], "till", 2, false, shopName);
-      expect(notes).toEqual([
-        "Quien esté cobrando termina su ticket antes. Al cerrar, apunta el total de cada balanza. Sin las ventas producto a producto, Huerta no sabe cuánto queda de cada cosa.",
-        "Mejor con la tienda cerrada: si hoy ya se ha cobrado en la tablet, el total de hoy solo lo puedes apuntar tú.",
-      ]);
-    } finally {
-      for (const spec of unfinished) spec.pending = true;
-    }
+    const { notes } = planChange([...tills, on("close_shop", 2), on("scale_sales", 2)], "till", 2, false, shopName);
+    expect(notes).toEqual([
+      "Quien esté cobrando termina su ticket antes. Al cerrar, apunta el total de cada balanza. Sin las ventas producto a producto, Huerta no sabe cuánto queda de cada cosa.",
+      "Mejor con la tienda cerrada: si hoy ya se ha cobrado en la tablet, el total de hoy solo lo puedes apuntar tú.",
+    ]);
   });
 });
 

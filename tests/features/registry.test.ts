@@ -65,8 +65,8 @@ describe("feature registry", () => {
     }
   });
 
-  it("keeps existing behaviour by default, except the till and the scale simulator", () => {
-    expect(FEATURE_KEYS.filter((k) => !FEATURES[k].defaultOn)).toEqual(["till", "scale_simulator"]);
+  it("keeps existing behaviour by default, except the till, the scale simulator and counting the drawer", () => {
+    expect(FEATURE_KEYS.filter((k) => !FEATURES[k].defaultOn)).toEqual(["till", "scale_simulator", "cash_count"]);
     // Unreadable switches must never stop a sale.
     expect(FEATURE_KEYS.filter((k) => FEATURES[k].onWhenUnknown)).toEqual(["till"]);
     expect(FEATURES.scale_simulator.onWarning).toMatch(/pesos inventados/);
