@@ -1502,6 +1502,7 @@ export type Database = {
           first_seen_at: string;
           session: string | null;
           worked: boolean;
+          answered_at: string | null;
           retired_at: string | null;
         };
         Insert: {
@@ -1512,6 +1513,7 @@ export type Database = {
           first_seen_at?: string;
           session?: string | null;
           worked?: boolean;
+          answered_at?: string | null;
           retired_at?: string | null;
         };
         Update: {
@@ -1522,6 +1524,7 @@ export type Database = {
           first_seen_at?: string;
           session?: string | null;
           worked?: boolean;
+          answered_at?: string | null;
           retired_at?: string | null;
         };
         Relationships: [

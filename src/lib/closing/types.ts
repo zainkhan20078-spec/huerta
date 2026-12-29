@@ -20,7 +20,7 @@ export const CASH_MISSING = [
   "unsent_sales",
   /** A tablet still has a sale, a payment, a total or a count of that day. */
   "unsent_entries",
-  /** Another tablet that worked there that day, or the opening day before, has said nothing since the money was counted: see `silent`. */
+  /** Another tablet that worked there in the last seven days has said nothing since the money was counted: see `silent`. */
   "silent_tablet",
   /** Somebody paid between two figures of the same count. */
   "sold_meanwhile",

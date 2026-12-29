@@ -436,6 +436,23 @@ describe("a tablet that does not answer (decisions 81 to 83)", () => {
     expect(await said(2)).toEqual(SILENT);
   });
 
+  it("one without a network for days is asked about, until somebody answers; then not again unless something of it arrives", async () => {
+    await evening(0, "B");
+    await evening(1, "A", { others_used: true });
+    await evening(2, "A");
+    await evening(3, "A");
+    expect([await said(1), await said(2), await said(3)]).toEqual([SILENT, SILENT, SILENT]);
+    const count = await evening(4, "A", { others_used: false });
+    // Said once, it holds for the evenings before too, and for those to come.
+    expect([await said(1), await said(3), await said(4)]).toEqual([OK, OK, OK]);
+    expect(count).toEqual(expect.any(String));
+    await evening(5, "A");
+    expect(await said(5)).toEqual(OK);
+    await clock("22:00", day(5));
+    await sell(1, 5, "20:00", { day: day(4), device: "B" });
+    expect(await said(5)).toEqual(SILENT);
+  });
+
   it("«No» does not hold against the tablet itself: what it still sends is waited for", async () => {
     await evening(0, "B");
     await evening(1, "A", { others_used: false, counted: 170 });

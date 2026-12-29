@@ -56,7 +56,8 @@ it(`${HISTORIES} histories: «Cuadra», the true difference, or that something i
   if (process.env.DRAWER_HISTORIES) console.log(said);
   // It would be easy never to say anything.
   for (const what of ["server: ok", "server: short", "preview: ok", "preview: short", "tablet: ok", "tablet: short"]) expect(said[what] ?? 0, what).toBeGreaterThan(0);
-  expect(said["server: ok"] + said["server: short"] + (said["server: over"] ?? 0)).toBeGreaterThan(said["server: unknown"]);
+  // A tablet cut off for days keeps many evenings open; that each has its result in the end is proved by settle().
+  expect(2 * (said["server: ok"] + said["server: short"] + (said["server: over"] ?? 0))).toBeGreaterThan(said["server: unknown"]);
 });
 
 /** A function of the database with one expression changed. */
@@ -78,8 +79,9 @@ const FAULTS: readonly [string, Fault | null, (() => Promise<string>)?][] = [
   ["6. the drawer's day from midnight to midnight", null, async () => (await changed("private.cash_result_of", MIDNIGHT, midnight)) + (await changed("private.opening_float", MIDNIGHT, midnight))],
   ["8. what a tablet still has is not looked at", null, () => changed("private.cash_result_of", "w.day between", "false and w.day between")],
   ["another tablet that says nothing is not looked at", null, () => changed("private.cash_result_of", "v_silent.many > 0", "false")],
-  ["81. a tablet that worked here in the last seven days stands in the way, whatever is answered", null, async () =>
-    (await changed("private.silent_tablets", "private.drawer_day_before(c.shop_id, c.day)", "c.day - 7")).replace("case when c.others_used = false then c.others_at end", "null")],
+  ["81. a silent tablet stands in the way, whatever is answered", null, () => changed("private.silent_tablets", "case when c.others_used = false then c.others_at end", "null")],
+  ["84. a tablet without a network for days is not asked about", null, () => changed("private.silent_tablets", "c.day - 7", "private.drawer_day_before(c.shop_id, c.day)")],
+  ["84. the same tablet is asked about every evening", null, () => changed("private.silent_tablets", "d.answered_at >= d.seen_at", "false")],
   ["82. a shop on its scale counts yesterday at noon", null, () => changed("private.count_in_doubt", "or ((not exists", "or (false and (not exists")],
   ["82. the Bizum added at night waits for a tablet that is off by then", null, () => changed("private.silent_tablets", "d.seen_at < c.counted_at", "d.seen_at < greatest(c.counted_at, c.card_at, c.bizum_at)")],
   ["a sale between two figures of a count is not looked at", null, () => changed("private.count_in_doubt", "s.created_at > c.counting_from", "false")],

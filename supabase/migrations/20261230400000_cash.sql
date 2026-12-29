@@ -77,12 +77,13 @@ create table if not exists public.till_devices (
   first_seen_at timestamptz not null default now(),
   session text,
   worked boolean not null default false,
+  answered_at timestamptz,
   retired_at timestamptz,
   primary key (shop_id, device_id)
 );
 comment on table public.till_devices is
   'The last word of each tablet: what it made before seen_at is here, except what it still has of the days in waiting. '
-  'session: whose browser named it first. worked: it is kept, because it sold or noted something. retired_at: the owner said that it is not used any more.';
+  'session: whose browser named it first. worked: it is kept, because it sold or noted something. answered_at: somebody said that it had not been used after its last word. retired_at: the owner said that it is not used any more.';
 create index if not exists till_devices_session_idx on public.till_devices (session, first_seen_at) where session is not null;
 
 create or replace function public.till_seen(p_shop_id smallint, p_device_id text, p_as_of timestamptz, p_waiting date[], p_session text default null)
@@ -211,9 +212,9 @@ as $$
   end
 $$;
 
--- The other tablets that worked here on the drawer's day or on the last opening day before it, and have said nothing since the
--- money was counted. What they still have would be missing from the drawer, or too much in it. Not one of which somebody has
--- said since that it was not used after its last word, or not any more; unless something of it has arrived after all.
+-- The other tablets that worked here in the seven days before, and have said nothing since the money was counted. What they still have would be missing from the drawer, or too much in it. Not one of which somebody has
+-- said since that it was not used after its last word, or not any more; unless something of it has arrived after all. So each
+-- is asked about once, on whatever day.
 create or replace function private.silent_tablets(c public.cash_counts)
 returns setof public.till_devices
 language plpgsql
@@ -222,12 +223,11 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_from timestamptz;
+  v_from constant timestamptz := private.start_of_business(c.day - 7);
 begin
   if not exists (select 1 from public.till_devices d where d.shop_id = c.shop_id and d.seen_at < c.counted_at and d.device_id is distinct from c.device_id) then
     return;
   end if;
-  v_from := private.start_of_business(private.drawer_day_before(c.shop_id, c.day));
   return query
     select d.*
       from public.till_devices d
@@ -240,7 +240,7 @@ begin
              where x.device_id is not null
              group by x.device_id) w on w.device_id = d.device_id
      where d.shop_id = c.shop_id and d.seen_at < c.counted_at and d.device_id is distinct from c.device_id
-       and w.arrived > coalesce(greatest(d.retired_at, case when c.others_used = false then c.others_at end), '-infinity');
+       and w.arrived > coalesce(greatest(d.retired_at, case when c.others_used = false then c.others_at end, case when d.answered_at >= d.seen_at then d.answered_at end), '-infinity');
 end;
 $$;
 
@@ -512,6 +512,25 @@ begin
 end;
 $$;
 
+-- "No, después no" is about the tablets and not only about one count: they are not asked about again.
+create or replace function private.note_unused_tablets(c public.cash_counts)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_at constant timestamptz := c.others_at;
+begin
+  if c.others_used = false then
+    c.others_used := null;
+    update public.till_devices d set answered_at = greatest(d.answered_at, v_at)
+     where d.shop_id = c.shop_id and d.device_id in (select x.device_id from private.silent_tablets(c) x);
+  end if;
+end;
+$$;
+
 create or replace function private.apply_cash_count(p_event public.till_events)
 returns jsonb
 language plpgsql
@@ -528,6 +547,7 @@ begin
           c.unsent_sales, c.shown, c.device_id, c.opening_filled, c.bizum_by_tickets, c.card_at, c.bizum_at, c.counting_from, c.others_used, c.others_at,
           -- The owner has taken back a later one, and with it those before it: also one that was still on a tablet.
           case when exists (select 1 from public.cash_counts k where k.shop_id = c.shop_id and k.day = c.day and k.voided_at is not null and k.counted_at >= c.counted_at) then now() end);
+  perform private.note_unused_tablets(c);
   return private.cash_result(c.shop_id, c.day);
 end;
 $$;
@@ -653,7 +673,8 @@ begin
     update public.till_devices d set retired_at = now()
      where d.shop_id = c.shop_id and d.device_id in (select x.device_id from private.silent_tablets(c) x);
   elsif p_answer in ('unused', 'used') then
-    update public.cash_counts k set others_used = (p_answer = 'used'), others_at = now() where k.id = c.id;
+    update public.cash_counts k set others_used = (p_answer = 'used'), others_at = now() where k.id = c.id returning k.* into c;
+    perform private.note_unused_tablets(c);
   else
     perform private.invalid_payload('p_answer: unused, used o retired');
   end if;

@@ -62,6 +62,8 @@ export class DrawerWorld {
   readonly shop: 1 | 3;
   /** The second tablet's storage is emptied every night. */
   private readonly emptied: boolean;
+  /** The second tablet has no network from the first day to the last. */
+  private readonly cutOff: boolean;
   private owner!: Till;
   private devices = 0;
   now = START;
@@ -86,6 +88,7 @@ export class DrawerWorld {
     this.d = dice(seed);
     this.shop = this.d.chance(0.3) ? 3 : 1;
     this.emptied = this.d.chance(0.15);
+    this.cutOff = !this.emptied && this.d.chance(0.25);
   }
   private box = (till: Till) => till.tab.core.forShop(this.shop);
   private dev = (till: Till) => till.tablet.device!;
@@ -107,7 +110,8 @@ export class DrawerWorld {
     }
     this.owner = await this.newTill("O");
     this.owner.owner = true;
-    this.tell(`shop ${this.shop}${this.emptied ? ", B is emptied every night" : ""}`);
+    this.tell(`shop ${this.shop}${this.emptied ? ", B is emptied every night" : ""}${this.cutOff ? ", B has no network for days" : ""}`);
+    if (this.cutOff) this.tills[1].online = false;
   }
 
   private async newTill(name: string): Promise<Till> {
@@ -188,13 +192,13 @@ export class DrawerWorld {
         answer = await this.rpc(`public.record_sale(p_shop_id => ${this.shop}::smallint, p_payment_method => $1::public.payment_method, p_items => $2::jsonb, p_sale_id => $3::uuid, p_sold_at => $4::timestamptz, p_device_id => $5::text)`, [
           body.payment_method, JSON.stringify(body.items), body.sale_id, correctedTime(body.sold_at, body.sent_at, now), body.device_id,
         ]);
-        this.stored.add(body.sale_id);
+        this.stored.set(body.sale_id, this.now);
       } else {
         const { waiting, ...event } = body as TillEventRequest;
         if (waiting) await this.rpc(`public.till_seen(${this.shop}::smallint, $1, $2::timestamptz, $3::date[])`, [event.device_id, waiting.as_of, waiting.days]);
         if (url === CASH_PREVIEW_ENDPOINT) answer = await this.rpc("public.preview_cash_count($1::jsonb)", [JSON.stringify({ ...event, actor: till.owner ? "owner" : "staff" })]);
         else if (url === EVENTS_ENDPOINT) answer = await this.rpc("public.submit_till_event($1::jsonb)", [JSON.stringify({ ...event, actor: till.owner ? "owner" : "staff" })]);
-        if (url === EVENTS_ENDPOINT) this.stored.add(event.event_id);
+        if (url === EVENTS_ENDPOINT) this.stored.set(event.event_id, this.now);
       }
     } catch (err) {
       this.tell(`refused on ${till.name}: ${(err as Error).message}`);
@@ -385,6 +389,7 @@ export class DrawerWorld {
     // "¿Se ha usado después?", as it was.
     if (answer && answer.status !== "none" && answer.silent && answer.missing.join() === "silent_tablet") {
       await this.hear();
+      if (![...this.seen].some(([dev, at]) => at < c.at && dev !== this.dev(till) && !this.settled(dev))) this.fail(`preview of ${day} asks about a tablet of which somebody has said "No"`);
       const used = this.usedAfter(Date.parse(answer.silent.since), this.dev(till), c.at);
       this.count1(`asked: ${used ? "used" : "not used"}`);
       this.tell(`the other tablet since ${answer.silent.since}: ${used ? "used" : "not used"}`);
@@ -473,30 +478,40 @@ export class DrawerWorld {
     const silent = new Set([...this.seen].filter(([dev, at]) => at < countedAt && dev !== but).map(([dev]) => dev));
     return this.done.some((x) => x.at > since && silent.has(x.dev));
   }
+  /** Somebody has said "No" of it, and nothing of it has come since. */
+  private readonly answered = new Map<string, number>();
+  private settled(dev: string): boolean {
+    const at = this.answered.get(dev);
+    return at !== undefined && at >= (this.seen.get(dev) ?? 0) && !this.done.some((x) => x.dev === dev && (this.stored.get(x.id) ?? 0) > at);
+  }
   private count1 = (what: string) => void (this.said[what] = (this.said[what] ?? 0) + 1);
   private fail(what: string): never {
     throw new Error(`Seed ${this.seed}. ${what}.\n${this.story.join("\n")}`);
   }
   private async hear(): Promise<void> {
     await this.last;
-    const rows = await this.db.query<{ device_id: string; seen_at: Date }>("select device_id, seen_at from public.till_devices where shop_id = $1", [this.shop]);
-    for (const { device_id, seen_at } of rows.rows) this.seen.set(device_id, seen_at.getTime());
+    const rows = await this.db.query<{ device_id: string; seen_at: Date; answered_at: Date | null }>("select device_id, seen_at, answered_at from public.till_devices where shop_id = $1", [this.shop]);
+    for (const { device_id, seen_at, answered_at } of rows.rows) {
+      this.seen.set(device_id, seen_at.getTime());
+      if (answered_at) this.answered.set(device_id, answered_at.getTime());
+    }
   }
 
   // -- the books, and what is said ------------------------------------------
 
   /** What the server has, also where the tablet has not heard so. */
-  private readonly stored = new Set<string>();
+  private readonly stored = new Map<string, number>();
   /** What a note, or a count, that is still on a tablet cannot tell anybody: made after the tablet's last word. */
   private seen = new Map<string, number>();
   private unknowable = (n: { at: number; dev: string; id: string }) => n.at > (this.seen.get(n.dev) ?? 0) && !this.stored.has(n.id);
   /**
-   * Decision 81: only a tablet that is known to have worked here since the opening day before is asked about. What another one
-   * did without a network, and has said nothing of, nobody can miss.
+   * Decision 84: only a tablet that is known to have worked here in the last seven days is asked about, and once. What another
+   * one did without a network, or one after a true "No", and has said nothing of, nobody can miss.
    */
   private unmissed(x: { id: string; at: number; dev: string }, c: Pick<Count, "day" | "at">): boolean {
     if (!this.unknowable(x)) return false;
-    const from = Date.parse(`${addDays(c.day, -1)}T05:00:00Z`);
+    if (this.settled(x.dev)) return true;
+    const from = Date.parse(`${addDays(c.day, -7)}T05:00:00Z`);
     return !this.done.some((y) => y.dev === x.dev && this.stored.has(y.id) && y.at >= from && y.at <= c.at);
   }
 
@@ -572,12 +587,13 @@ export class DrawerWorld {
     else if (what < 66) {
       till.online = !till.online;
       this.tell(`${till.name} ${till.online ? "has a network again" : "loses the network"}`);
+      if (this.cutOff) this.tills[1].online = false;
     } else if (what < 70) {
       this.tell(`${till.name} starts anew`);
       till.tab.kill();
       till.tab = till.tablet.open();
       // What it showed stays only if the page could be loaded: then it has a network.
-      till.online = true;
+      till.online = !(this.cutOff && till === this.tills[1]);
       await till.tab.core.resume();
       await this.poll(till);
     } else if (what < 78) await this.correct(d.chance(0.5) ? this.owner : till);
