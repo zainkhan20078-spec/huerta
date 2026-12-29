@@ -2,10 +2,13 @@
 
 import { RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { Modal } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
+import { useMutation } from "@/hooks/useMutation";
+import { loginHref } from "@/lib/auth/login-href";
 import type { ActionResult, ShopId } from "@/lib/contracts";
 import { formatLongDayEs } from "@/lib/time";
 import { markShopNotOpened, restartShopStock } from "./actions";
@@ -37,21 +40,19 @@ function why({ day, canMarkClosed }: UnknownStock): string {
 export function StockFixes({ fixes, day, notOpened }: { fixes: readonly UnknownStock[]; day: string; notOpened: readonly NotOpenedShop[] }) {
   const router = useRouter();
   const [restarting, setRestarting] = useState<UnknownStock | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  // A write that never reached the server says so here, and the screen stays.
+  const { run: send, pending, error } = useMutation((call: () => Promise<ActionResult<null>>) => call());
 
-  const run = (call: () => Promise<ActionResult<null>>) =>
-    start(async () => {
-      const result = await call();
-      setError(result.ok ? null : result.error.message);
-      setRestarting(null);
-      if (result.ok) router.refresh();
-    });
+  const run = async (call: () => Promise<ActionResult<null>>) => {
+    const done = await send(call);
+    setRestarting(null);
+    if (done.ok) router.refresh();
+  };
 
   if (fixes.length === 0 && notOpened.length === 0 && error === null) return null;
   return (
     <div className="mt-3 flex max-w-[48rem] flex-col gap-2 print:hidden">
-      {error !== null && <Notice tone="error">{error}</Notice>}
+      {error !== null && <ErrorNotice error={error} signInHref={loginHref(`/admin/cierre?dia=${day}`)} />}
       {fixes.map((fix) => (
         <Notice key={fix.shopId} tone="warn" title={`No se sabe el stock de ${fix.shopName}`}>
           <p>{why(fix)}</p>

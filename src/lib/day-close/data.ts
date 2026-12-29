@@ -1,12 +1,13 @@
 import "server-only";
 import { z } from "zod";
 import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
-import { PaymentMethodSchema } from "@/lib/contracts";
-import type { FeatureOverride } from "@/lib/features/resolve";
+import { PaymentMethodSchema, SHOP_IDS } from "@/lib/contracts";
+import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { loadFeatureOverrides } from "@/lib/features/server";
 import { CostedRowsSchema, type NightlyDailyRow, type NightlySalesRow, type NightlySpoilageRow } from "@/lib/reports/nightly-data";
 import { PriceMismatchRowsSchema } from "@/lib/reports/price-mismatch";
 import type { Shop } from "@/lib/shops";
+import { ProductDaysSchema, ShopDaysSchema } from "@/lib/shop-day";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { loadShops } from "@/lib/supabase/shops";
@@ -48,7 +49,9 @@ const DailyRow: z.ZodType<NightlyDailyRow> = z.object({
 
 const SpoilageRow: z.ZodType<NightlySpoilageRow> = z.object({ shop_id: DbInt, product_id: DbId, product_name: z.string(), grams: DbInt });
 
-const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays" | "current" | "tillOff" | "partDays" | "notOpened">> = z.object({
+const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays" | "current" | "tillOff" | "partDays" | "notOpened" | "typesTotals">> = z.object({
+  days: ShopDaysSchema,
+  products_sold: ProductDaysSchema,
   sales: z.array(SalesRow),
   daily: z.array(DailyRow),
   costed: CostedRowsSchema,
@@ -106,6 +109,7 @@ export async function readDayClose(client: ServiceClient, day: string, { overrid
       current: current && { day: today, currency: current },
       closingDays,
       tillOff: tillOffShops(switches),
+      typesTotals: SHOP_IDS.filter((shop) => isOn(switches, "scale_sales", shop)),
       partDays,
       notOpened: notOpened.map((n) => n.shop_id),
       spoilage: raw.spoilage.filter((r) => r.grams > 0),

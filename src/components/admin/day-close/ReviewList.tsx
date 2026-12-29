@@ -44,7 +44,7 @@ function Item({ item, href }: { item: ReviewItem; href: string | undefined }) {
 }
 
 /** "Por revisar": every exception of the day, worst first, its figure on the right edge. */
-export function ReviewList({ items, links }: { items: readonly ReviewItem[]; links: ReviewLinks }) {
+export function ReviewList({ items, links, empty }: { items: readonly ReviewItem[]; links: ReviewLinks; empty: string }) {
   const row = (item: ReviewItem, i: number) => (
     <li key={`${item.kind}-${item.productId}-${item.shopIndex}-${i}`}>
       <Item item={item} href={item.goesTo === null ? undefined : links[item.goesTo]} />
@@ -58,7 +58,7 @@ export function ReviewList({ items, links }: { items: readonly ReviewItem[]; lin
         <CountPill count={items.length} />
       </h2>
       {items.length === 0 ? (
-        <p className="text-ink-muted">Nada por revisar: sin stock en negativo ni merma alta, y todo al precio de lista.</p>
+        <p className="text-ink-muted">{keepTogether(empty)}</p>
       ) : (
         <div className="rounded-card border border-line bg-surface">
           <ol className="divide-y divide-line">{items.slice(0, SHOWN).map(row)}</ol>

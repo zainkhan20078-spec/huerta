@@ -83,25 +83,27 @@ export function dayShopTable(view: DayCloseView): ShopTableGroup[] {
   const counted = view.kilos.total === null ? names.map((_, i) => i) : names.flatMap((_, i) => (view.kilos.leftOut.includes(i) ? [] : [i]));
 
   // A shop that gave only its total has its money and nothing else; one without data has nothing.
-  const missing = (i: number) => view.shops[i].state === "missing";
-  const detail = (i: number) => !missing(i) && view.shops[i].state !== "total";
   const { shops, total: all } = view.summary;
+  const missing = (i: number) => !shops[i].moneyKnown;
+  const detail = (i: number) => view.shops[i].state !== "missing" && view.shops[i].state !== "total";
   /** A shop without data already has "s/d" everywhere: only one that gave its total and no more needs to be told apart. */
   const suffix = (included: (i: number) => boolean) => (names.every((_, i) => included(i) || missing(i)) ? "" : coverage(names.filter((_, i) => included(i)), names.length));
-  const money = (label: string, sign: SumSign, cents: (s: (typeof shops)[number]) => number, result?: boolean): ShopTableRow => ({
+  const money = (label: string, sign: SumSign, cents: (s: (typeof shops)[number]) => number, result?: boolean, known: (s: (typeof shops)[number]) => boolean = (s) => s.moneyKnown): ShopTableRow => ({
     label,
     sign,
-    cells: shops.map((s, i) => (missing(i) ? UNKNOWN : figure(cents(s), eur))),
-    total: names.every((_, i) => missing(i)) ? UNKNOWN : figure(cents(all), eur),
+    cells: shops.map((s) => (known(s) ? figure(cents(s), eur) : UNKNOWN)),
+    total: shops.some(known) ? figure(cents(all), eur) : UNKNOWN,
     ...(result ? { result } : {}),
   });
+  const paid = (label: string, sign: SumSign, cents: (s: (typeof shops)[number]) => number) => money(label, sign, cents, false, (s) => s.splitKnown);
+  const unpaid = (s: (typeof shops)[number]) => s.revenueCents - s.cashCents - s.cardCents - s.bizumCents - s.scaleCents;
   /** A margin over sales none of which has a cost is unknown, not zero. */
   const margin = (s: (typeof shops)[number]) => (s.marginPercent === null && s.revenueCents > 0 ? null : s.marginCents);
-  const known = (text: (s: (typeof shops)[number]) => string, label: string): ShopTableRow => ({
-    label: `${label}${suffix(detail)}`,
+  const known = (text: (s: (typeof shops)[number]) => string, label: string, has: (i: number) => boolean = detail): ShopTableRow => ({
+    label: `${label}${suffix(has)}`,
     sign: "",
-    cells: shops.map((s, i) => (detail(i) ? text(s) : UNKNOWN)),
-    total: names.some((_, i) => detail(i)) ? text(all) : UNKNOWN,
+    cells: shops.map((s, i) => (has(i) ? text(s) : UNKNOWN)),
+    total: names.some((_, i) => has(i)) ? text(all) : UNKNOWN,
   });
 
   return [
@@ -110,24 +112,18 @@ export function dayShopTable(view: DayCloseView): ShopTableGroup[] {
       head: "Euros",
       totalHead: names.every((_, i) => missing(i)) ? total(() => true) : total((i) => !missing(i)),
       rows: [
-        money("Efectivo", "", (s) => s.cashCents),
-        money("Tarjeta", "+", (s) => s.cardCents),
-        money("Bizum", "+", (s) => s.bizumCents),
+        paid("Efectivo", "", (s) => s.cashCents),
+        paid("Tarjeta", "+", (s) => s.cardCents),
+        paid("Bizum", "+", (s) => s.bizumCents),
+        // Only when a scale gave money that day.
+        ...(all.scaleCents === 0 ? [] : [money("Balanza", "+", (s) => s.scaleCents)]),
         ...(view.checks.moneyGaps.length > 0
-          ? [
-              {
-                ...money("No coincide", "±", (s) => s.revenueCents - s.cashCents - s.cardCents - s.bizumCents),
-                cells: shops.map((s, i) => {
-                  const cents = s.revenueCents - s.cashCents - s.cardCents - s.bizumCents;
-                  return missing(i) ? UNKNOWN : cents === 0 ? NOTHING : signed(cents, eur);
-                }),
-              },
-            ]
+          ? [{ ...money("No coincide", "±", unpaid), cells: shops.map((s) => (!s.moneyKnown ? UNKNOWN : unpaid(s) === 0 ? NOTHING : signed(unpaid(s), eur))) }]
           : []),
         money("Ventas", "=", (s) => s.revenueCents, true),
         known((s) => figure(margin(s), eur), "Margen"),
         known((s) => (margin(s) === null ? UNKNOWN : s.marginPercent === null ? NOTHING : int(roundHalfUp(s.marginPercent, 0))), "Margen,\u00a0%"),
-        known((s) => figure(s.tickets, int), "Tickets"),
+        known((s) => figure(s.tickets, int), "Tickets", (i) => detail(i) && shops[i].ticketsKnown),
       ],
     },
   ];
