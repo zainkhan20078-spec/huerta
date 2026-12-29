@@ -138,6 +138,8 @@ export const CashCountPayloadSchema = z.object({
   /** Another tablet did not answer: was it used after its last word? And when that was said. */
   others_used: z.boolean().optional(),
   others_at: InstantSchema.optional(),
+  /** The owner's session in which that was said (actorOf). Without it the answer is the shop's. */
+  answered_in: UuidSchema.optional(),
   /** When the card's total and the Bizum were typed: what was paid that way later is not in them. */
   card_at: InstantSchema.optional(),
   bizum_at: InstantSchema.optional(),

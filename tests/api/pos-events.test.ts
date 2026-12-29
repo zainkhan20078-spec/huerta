@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/pos/events/route";
 import { getServiceClient } from "@/lib/supabase/server";
 import { createFakeSupabase, type FakeResult, type RpcCall } from "../support/fake-supabase";
-import { asOwner, asStaff, resetRequest } from "../support/session";
+import { SESSION_COOKIE, verifySessionToken } from "@/lib/auth/session-token";
+import { asOwner, asStaff, cookieJar, resetRequest, TEST_AUTH_SECRET } from "../support/session";
 
 const later = vi.hoisted(() => ({ work: [] as (() => Promise<void>)[], told: [] as unknown[] }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: (work: () => Promise<void>) => void later.work.push(work) }));
@@ -90,25 +91,28 @@ describe("POST /api/pos/events", () => {
     expect(submitted()[1]).toMatchObject({ shop_id: 3, actor: "owner" });
   });
 
-  it("an answer about the other tablet is the owner's only if he said it with his session: what waited here from before is the shop's", async () => {
-    const said = (others_at: string | undefined, more: object = {}) => ({
-      ...wasteAt("12:20"), day: "2026-12-28", occurred_at: "2026-12-28T11:20:00.000Z", kind: "cash_count",
-      payload: { opening_float: 100, card_total: 0, bizum_total: 0, float_left: 100, counted: 100, counted_at: "2026-12-28T11:19:00.000Z", others_used: true, ...(others_at ? { others_at } : {}), ...more },
+  it("an answer about the other tablet is the owner's only if it was given in this very session of his: in doubt it is the shop's", async () => {
+    const said = (others_at: string, more: object = {}) => ({
+      ...wasteAt("12:20"), occurred_at: others_at, kind: "cash_count",
+      payload: { opening_float: 100, card_total: 0, bizum_total: 0, float_left: 100, counted: 100, counted_at: "2026-12-28T11:19:00.000Z", others_used: true, others_at, ...more },
     });
+    const sid = async () => (await verifySessionToken(cookieJar.get(SESSION_COOKIE)!.value, TEST_AUTH_SECRET))!.sid;
     const actors = () => submitted().map((e) => (e as { actor: string }).actor);
     await asStaff(1);
-    await post({ ...said("2026-12-28T11:29:00.000Z"), actor: "owner" });
-    // He logs in at 12:30.
+    // The shop's session is no proof of anything.
+    await post({ ...said(NOW, { answered_in: await sid() }), actor: "owner" });
     await asOwner();
+    const before = await sid();
+    await asOwner();
+    // Tapped before he logged in, with the clock right, or ahead and put right since: no hour tells.
     await post(said("2026-12-28T11:29:00.000Z"));
-    await post(said(undefined));
-    vi.setSystemTime("2026-12-28T11:40:00.000Z");
-    await post({ ...said("2026-12-28T11:35:00.000Z"), sent_at: "2026-12-28T11:40:00.000Z" });
-    // On a tablet an hour ahead, said at 12:25.
-    await post({ ...said("2026-12-28T12:25:00.000Z"), sent_at: "2026-12-28T12:40:00.000Z" });
+    await post(said("2026-12-28T11:31:00.000Z"));
+    await post(said(NOW));
+    await post(said(NOW, { answered_in: before }));
+    await post(said(NOW, { answered_in: await sid() }));
     // Without an answer the entry is his, whenever it was made.
-    await post(said(undefined, { others_used: undefined }));
-    expect(actors()).toEqual(["staff", "staff", "staff", "owner", "staff", "owner"]);
+    await post(said("2026-12-28T11:20:00.000Z", { others_used: undefined, others_at: undefined }));
+    expect(actors()).toEqual(["staff", "staff", "staff", "staff", "staff", "owner", "owner"]);
   });
 
   it("403 for another shop, 400 for what is no entry", async () => {

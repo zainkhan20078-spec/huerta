@@ -7,6 +7,9 @@
 -- verdict on any evening. Of the shop's words the last one said stands, in whatever order they arrive.
 -- Who the owner is comes from his session (POST /api/pos/events, answer_silent_tablet), never from what a request claims.
 -- =============================================================================
+-- For the block at the end, which is for the first time only: afterwards everything is known to be whose it is.
+select set_config('huerta.first_owner_words', (not exists (select 1 from pg_catalog.pg_attribute a
+                    where a.attrelid = 'public.cash_counts'::regclass and a.attname = 'owner_at' and not a.attisdropped))::text, false);
 alter table public.cash_counts add column if not exists owner_used boolean;
 alter table public.cash_counts add column if not exists owner_at timestamptz;
 alter table public.till_devices add column if not exists used_at timestamptz;
@@ -404,15 +407,22 @@ comment on function public.answer_silent_tablet(uuid, text) is
   '(retired). used also takes an earlier "unused" back. Only he changes it again, or the tablet by sending something. Returns CashResult. For the owner. Errors: INVALID_PAYLOAD, CASH_COUNT_NOT_FOUND.';
 
 -- Until this release his answer was written over the shop's. One the shop gave is never later than the entry it came with; his
--- is. It becomes his, also in the versions that took it along, and of the tablets it was about.
+-- is. It becomes his, also in the versions that took it along, and of the tablets it was about. An older version that arrived
+-- after the shop's answer has that one, with a later hour too: the entry that brought the answer tells whose it was. Only once.
 do $$
 declare
   c public.cash_counts;
 begin
+  if current_setting('huerta.first_owner_words', true) is distinct from 'true' then
+    return;
+  end if;
   for c in
     select k.* from public.cash_counts k
      where k.owner_at is null and exists (select 1 from public.cash_counts x where x.shop_id = k.shop_id and x.day = k.day and x.others_used = k.others_used
                                              and x.others_at = k.others_at and x.others_at > x.made_at)
+       and not exists (select 1 from public.cash_counts x join public.till_events e on e.event_id = x.id
+                        where x.shop_id = k.shop_id and x.day = k.day and x.others_used = k.others_used and x.others_at = k.others_at
+                          and x.others_at <= x.made_at and jsonb_typeof(e.payload -> 'others_used') = 'boolean')
      order by k.others_at, k.seq
   loop
     c.owner_used := c.others_used;
@@ -422,6 +432,7 @@ begin
     update public.cash_counts k set owner_used = c.owner_used, owner_at = c.owner_at, others_used = null, others_at = null where k.id = c.id;
     perform private.note_unused_tablets(c);
   end loop;
+  perform set_config('huerta.first_owner_words', 'false', false);
 end;
 $$;
 

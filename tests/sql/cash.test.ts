@@ -693,6 +693,22 @@ describe("a tablet that does not answer (decisions 81 to 83)", () => {
         expect(await said(1)).toEqual(SHORT);
       });
 
+      it.each([true, false])("the shop's «No» stays the shop's, though an older version arrived after it: upgrade %s, or run once more", async (upgrade) => {
+        const first = await silent(150);
+        const counted = await at(day(1), "21:00");
+        await clock("22:00", day(1));
+        const no = await again(first, 1, [false, await at(day(1), "22:00")]);
+        await clock("22:30", day(1));
+        const late = { event_id: crypto.randomUUID(), kind: "cash_count", shop_id: 1, day: day(1), occurred_at: await at(day(1), "21:30"), sent_at: await at(day(1), "22:30"), actor: "staff", device_id: "C", payload: { ...filled, ...byTickets, card_total: 0, float_left: 100, counted: 150, counted_at: counted, corrects: no } };
+        await value(db, "public.submit_till_event($1::jsonb)", [JSON.stringify(late)]);
+        if (upgrade) await db.exec("alter table public.cash_counts drop column owner_at, drop column owner_used");
+        await db.exec(readSql(migrationFiles().find((f) => f.includes("20261231200000"))!));
+        expect([await said(1), (await who(1))!.owner]).toEqual([OK, null]);
+        await clock("22:40", day(1));
+        await again(first, 1, [true, await at(day(1), "22:40")]);
+        expect(await said(1)).toEqual(SILENT);
+      });
+
       it("of each side the word said last stands, in whatever order they arrive", async () => {
         const first = await silent(150);
         await clock("23:00", day(1));
@@ -731,6 +747,7 @@ describe("a tablet that does not answer (decisions 81 to 83)", () => {
         await db.query("update public.cash_counts set others_used = false, others_at = now() where id = $1", [first]);
         await db.query("update public.till_devices set answered_at = now() where device_id = 'B'");
         await db.query("insert into public.cash_counts (id, shop_id, day, counted_at, made_at, counted, opening_filled, card_total, bizum_by_tickets, float_left, device_id, others_used, others_at) select gen_random_uuid(), shop_id, day, counted_at, now() + interval '1 minute', counted, opening_filled, card_total, bizum_by_tickets, float_left, device_id, others_used, others_at from public.cash_counts where id = $1", [first]);
+        await db.exec("alter table public.cash_counts drop column owner_at, drop column owner_used");
         const release = readSql(migrationFiles().find((f) => f.includes("20261231200000"))!);
         for (let i = 0; i < 2; i += 1) {
           await db.exec(release);

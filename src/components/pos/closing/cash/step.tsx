@@ -133,7 +133,7 @@ function CashStep(props: ClosingStepProps<CashDraft>) {
   const sellsHere = on("till") || day.tickets.count > 0;
   /** Another version of the same count, with the answer. */
   const answer = async (used: boolean) => {
-    const form = sayOthers(formOf(cash, till.clock.wrongBy()), used, new Date());
+    const form = sayOthers(formOf(cash, till.clock.wrongBy()), used, new Date(), till.ownerSession);
     const reading = readForm(form, { day, sellsHere, scale });
     if (reading.missing.length > 0) return saveDraft(form);
     await submit(entryOf(countPayload(form, reading, form.counted_at ?? new Date().toISOString(), cash.float_left), `contado ${formatEur(cash.counted)}`));
@@ -256,7 +256,7 @@ function CountForm({ day, current, draft, saveDraft, correcting, submit, openSte
       <StepFrame act={<ActColumn screen="result" action={{ label: green, waitsFor: refused ?? (tooMuch ? `Se han contado ${formatEur(countedEur)}: no se puede dejar más.` : null), onPress: () => void save() }}>
             <div className="flex flex-col gap-3">
               {refused === null && <VerdictOf result={result} scale={scale} asks={asks} />}
-              {asksOfOthers(counted_) && <SilentQuestion cash={counted_} day={day.day} now={till.clock.now()} onAnswer={(used) => saveDraft(sayOthers(form, used, new Date()))} />}
+              {asksOfOthers(counted_) && <SilentQuestion cash={counted_} day={day.day} now={till.clock.now()} onAnswer={(used) => saveDraft(sayOthers(form, used, new Date(), till.ownerSession))} />}
               {/* One thing at a time: while something is asked, this row waits. */}
               <div className={cn("grid grid-cols-2 gap-2", asks && "hidden")}>
                 <Button size="lg" onClick={() => saveDraft(countAgain(form, result?.missing.includes("sold_meanwhile") ?? false))}>Contar otra vez</Button>
