@@ -15,7 +15,7 @@ import { buildNightlyReport } from "./nightly-report";
  * as released. A shop whose sales by product are not known is "s/d" in them, whatever its till says.
  */
 export async function composeNight(client: ServiceClient, night: Night, overrides: readonly FeatureOverride[]): Promise<CronComputation> {
-  const inputs = await loadNightlyInputs(client, night.date, { priceMismatches: isOn(overrides, "price_mismatch"), overrides });
+  const inputs = await loadNightlyInputs(client, night.date, { priceMismatches: isOn(overrides, "price_mismatch"), overrides, days: night.shops.flatMap((s) => s.day ?? []) });
   const unknown = night.shops.filter((s) => !s.shut && s.day?.state !== "detail").map((s) => s.id);
   const report = { ...buildNightlyReport(night.closes ? { ...inputs, unknownShops: unknown } : inputs), ...(night.closes ? { night } : {}) };
   return {

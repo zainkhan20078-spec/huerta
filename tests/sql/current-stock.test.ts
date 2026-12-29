@@ -140,7 +140,10 @@ describe("an empty day and rule 2.2", () => {
       await insertSale(db, { shop: 1, at: `${today}T12:30:00+01:00`, items: [{ product, grams: 100 }] });
       const inputs = await loadNightlyInputs(supabaseOver(db), today);
       expect(inputs.partDayShops).toEqual([2]);
-      expect(inputs.unknownShops).toEqual([2]);
+      // (Shop 3 has no ticket either: once the day is over nobody knows of it.)
+      expect(inputs.unknownShops).toContain(2);
+      expect(inputs.unknownShops).not.toContain(1);
+      expect(inputs.noTillShops).toEqual([2]);
       expect(inputs.unknownStock).toEqual([{ shop_id: 2, product_id: product }]);
     } finally {
       await db.close();

@@ -166,6 +166,11 @@ export const CashDaysSchema = z.array(
               of_day: z.string().optional(), amount: DbNum.optional(), used: z.boolean().optional(), changed: z.array(z.string()).optional(), waiting: z.boolean().optional(), direction: z.enum(["in", "out"]).optional(),
             }),
             by_owner: z.boolean(),
+            /** What it was worked out from; what nobody knew is not in it. */
+            figures: z
+              .object({ opening_float: DbNum, takings: DbNum, card_total: DbNum, bizum_total: DbNum, cash_in: DbNum, cash_out: DbNum, counted: DbNum })
+              .partial()
+              .optional(),
           }),
         )
         .default([]),

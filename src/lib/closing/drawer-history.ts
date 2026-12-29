@@ -98,20 +98,60 @@ export function historyLines(history: readonly Verdict[], day: string): string[]
   });
 }
 
+type Figure = keyof NonNullable<Verdict["figures"]>;
+const SIGN: Record<Figure, 1 | -1> = { counted: 1, card_total: 1, bizum_total: 1, cash_out: 1, opening_float: -1, takings: -1, cash_in: -1 };
+const known = (v: Verdict) => v.difference !== null;
+
 /**
- * The largest shortage of a saved count that the evening does not show any more, or shows smaller, and that was not changed by
- * the owner himself: he is told once. In cents, below zero. What was seen before saving is only in the drawer's own list: a
- * wrong key is nothing to be asked about.
+ * What each verdict would come to by its figures, also where nothing could be said: in cents. A figure that is not known any more
+ * counts as it was last known, so that forgetting one and changing another are told apart.
  */
-export function hiddenShortage(history: readonly Verdict[]): { cents: number; at: string } | null {
+function underneath(saved: readonly Verdict[]): number[] {
+  const last: Partial<Record<Figure, number>> = {};
+  let before = 0;
+  return saved.map((v) => {
+    Object.assign(last, v.figures);
+    const names = Object.keys(SIGN) as Figure[];
+    const whole = v.figures !== undefined && names.every((name) => last[name] !== undefined);
+    before = known(v) ? cents(v) : whole ? names.reduce((sum, name) => sum + SIGN[name] * toCents(last[name]!), 0) : before;
+    return before;
+  });
+}
+
+export interface HiddenShortage {
+  /** Below zero. */
+  cents: number;
+  at: string;
+  /** What hid it, last of all. */
+  by: Verdict;
+}
+
+/**
+ * The largest shortage of a saved count that the evening does not show any more, or shows smaller, where something other than the
+ * owner hid it: he is told once. A change hides a shortage when it stood until then and does not any more, and also when the
+ * result was unknown already and the figures under it came to less. Whose change it was is asked of every one of them, not of the
+ * first alone. What was seen before saving is only in the drawer's own list: a wrong key is nothing to be asked about.
+ */
+export function hiddenShortage(history: readonly Verdict[]): HiddenShortage | null {
   const saved = history.filter((v) => !v.preview);
-  const last = saved.at(-1);
-  if (last === undefined) return null;
+  const under = underneath(saved);
   const less = (v: Verdict, than: number) => v.status !== "short" || cents(v) > than;
-  const hidden = saved.filter((v, i) => v.status === "short" && less(last, cents(v)) && saved.slice(i + 1).find((x) => less(x, cents(v)))?.by_owner === false);
-  if (hidden.length === 0) return null;
-  const worst = hidden.reduce((a, b) => (cents(b) < cents(a) ? b : a));
-  return { cents: cents(worst), at: worst.at };
+  const found: HiddenShortage[] = [];
+  for (const [j, by] of saved.entries()) {
+    if (j === 0 || by.by_owner) continue;
+    const i = saved.slice(0, j).findLastIndex(known);
+    const short = saved[i];
+    if (short?.status !== "short") continue;
+    const amount = cents(short);
+    if (!less(by, amount) || !(i === j - 1 || Math.min(0, under[j]) > Math.min(0, under[j - 1]))) continue;
+    // It came back afterwards: then it is that one which was hidden, or not.
+    if (saved.slice(j + 1).some((v) => !less(v, amount))) continue;
+    found.push({ cents: amount, at: short.at, by });
+  }
+  if (found.length === 0) return null;
+  const most = Math.min(...found.map((h) => h.cents));
+  const same = found.filter((h) => h.cents === most);
+  return { cents: most, at: same[0].at, by: same[same.length - 1].by };
 }
 
 /** "A las 22:00 faltaban 50,00 €. Ahora no se puede comprobar." */
@@ -120,6 +160,6 @@ export function hiddenReason(history: readonly Verdict[], day: string): string |
   const last = history.filter((v) => !v.preview).at(-1);
   if (hidden === null || last === undefined) return null;
   const now = { short: `solo faltan ${eur(cents(last))}`, over: `sobran ${eur(cents(last))}`, ok: "cuadra", none: "está sin contar", unknown: "no se puede comprobar" }[last.status];
-  return `${capital(when(hidden.at, day))} faltaban ${eur(hidden.cents)}. Después, ${because(last, day)}. Ahora ${now}.`;
+  return `${capital(when(hidden.at, day))} faltaban ${eur(hidden.cents)}. Después, ${because(hidden.by, day)}. Ahora ${now}.`;
 }
 

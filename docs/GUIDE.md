@@ -732,7 +732,7 @@ yourself; only the last line rounds up to whole crates.
 **el lunes a las 21:40**, or the date.
 
 **Envasados.** Packaged goods are not averaged: a shop at or below its minimum gets cases until it is past
-it, and the line says why (**Tienda 1: quedan 5 uds, mínimo 6**). Where nobody knows what a shop has, it says
+it, and the line says why (**Tienda 1: quedan 5 uds, mínimo 6**), however long ago the last delivery was. Where nobody knows what a shop has, it says
 **Hace falta contar** and buys nothing for it. Cases are never added to crates: **74 cajas y 3 de
 envasados**. A product without a minimum is not listed; one line says how many there are.
 

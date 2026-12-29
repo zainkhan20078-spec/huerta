@@ -19,11 +19,13 @@ create table if not exists public.cash_verdicts (
   preview boolean not null default false,
   cause text not null,
   detail jsonb not null default '{}',
-  by_owner boolean not null default false
+  by_owner boolean not null default false,
+  figures jsonb not null default '{}'
 );
 comment on table public.cash_verdicts is
   'What a drawer came to, from its first "Faltan" or "Sobran" on, a row for every change. at: when it was worked out. preview: seen before '
-  'the count was saved ("Ver resultado"). cause, detail: what changed it; by_owner: he did. Never changed, never deleted, for the owner alone. '
+  'the count was saved ("Ver resultado"). cause, detail: what changed it; by_owner: he did. figures: what it was worked out from, so that '
+  'a change shows also while the result is not known. Never changed, never deleted, for the owner alone. '
   'No foreign key: writing a row must not wait for whoever has locked its shop.';
 create index if not exists cash_verdicts_shop_day_idx on public.cash_verdicts (shop_id, day, id);
 create index if not exists cash_counts_shop_counted_idx on public.cash_counts (shop_id, counted_at);
@@ -31,7 +33,20 @@ create index if not exists cash_counts_shop_received_idx on public.cash_counts (
 alter table public.cash_verdicts enable row level security;
 revoke all on public.cash_verdicts from public, anon, authenticated, service_role;
 
--- Whether what a drawer comes to now is not what was written last. Nothing is written before the first shortage or surplus.
+-- What a result is worked out from. A figure nobody knows is not in it.
+create or replace function private.drawer_figures(p_result jsonb)
+returns jsonb
+language sql
+immutable
+security definer
+set search_path = ''
+as $$
+  select jsonb_strip_nulls(jsonb_build_object('opening_float', p_result -> 'opening_float', 'takings', p_result -> 'takings', 'card_total', p_result -> 'card_total',
+                                              'bizum_total', p_result -> 'bizum_total', 'cash_in', p_result -> 'cash_in', 'cash_out', p_result -> 'cash_out', 'counted', p_result -> 'counted'))
+$$;
+
+-- Whether what a drawer comes to now is not what was written last. Nothing is written before the first shortage or surplus. While
+-- nothing can be said of it a changed figure is a change too: else whatever makes the result known again would stand as its cause.
 create or replace function private.verdict_changed(p_shop_id smallint, p_day date, p_result jsonb)
 returns boolean
 language plpgsql
@@ -46,7 +61,8 @@ begin
   if not found then
     return p_result ->> 'status' in ('short', 'over');
   end if;
-  return (v.status, v.difference) is distinct from (p_result ->> 'status', (p_result ->> 'difference')::numeric);
+  return (v.status, v.difference) is distinct from (p_result ->> 'status', (p_result ->> 'difference')::numeric)
+      or (v.status in ('unknown', 'none') and v.figures is distinct from private.drawer_figures(p_result));
 end;
 $$;
 
@@ -70,10 +86,10 @@ begin
   foreach v_day in array p_days loop
     r := private.cash_result(p_shop_id, v_day);
     if private.verdict_changed(p_shop_id, v_day, r) then
-      insert into public.cash_verdicts (shop_id, day, status, difference, missing, previous_day, cause, by_owner, detail)
+      insert into public.cash_verdicts (shop_id, day, status, difference, missing, previous_day, cause, by_owner, detail, figures)
       values (p_shop_id, v_day, r ->> 'status', (r ->> 'difference')::numeric,
               coalesce((select array_agg(m.x) from jsonb_array_elements_text(r -> 'missing') m (x)), '{}'), (r ->> 'previous_day')::date,
-              p_cause, coalesce(p_by_owner, false), jsonb_strip_nulls(coalesce(p_detail, '{}')));
+              p_cause, coalesce(p_by_owner, false), jsonb_strip_nulls(coalesce(p_detail, '{}')), private.drawer_figures(r));
     end if;
   end loop;
 exception when others then
@@ -130,6 +146,10 @@ as $$
 declare
   p constant jsonb := new.payload;
   v_from date := new.day - 3;
+  v_to date := new.day;
+  -- The day that changes: the entry's, but for a movement taken back.
+  v_of date := new.day;
+  v_since timestamptz := new.occurred_at;
   v_cause text := 'entry';
   v_detail jsonb := '{}';
   v_old jsonb;
@@ -148,15 +168,24 @@ begin
     end if;
     if jsonb_typeof(p -> 'others_used') = 'boolean' then
       v_detail := v_detail || jsonb_build_object('used', p -> 'others_used');
+      -- Said of the tablets, it holds for other evenings too, as the owner's answer does (below).
+      v_since := v_since - interval '8 days';
     end if;
   elsif new.kind = 'cash_movement' then
     v_cause := case when p ? 'cancels' then 'movement_back' else 'movement' end;
     v_detail := jsonb_build_object('direction', p -> 'direction', 'amount', p -> 'amount');
+    if p ? 'cancels' then
+      -- It may name any day: what it takes back is of the movement's own (private.apply_cash_movement).
+      select m.day into v_of from public.cash_movements m where m.id = (p ->> 'cancels')::uuid;
+      v_of := coalesce(v_of, new.day);
+      v_from := least(v_from, v_of);
+      v_to := greatest(v_to, v_of);
+    end if;
   elsif new.kind = 'scale_sales' then
     v_cause := 'total';
     v_from := least(v_from, (p ->> 'day_from')::date);
   end if;
-  perform private.note_drawers(new.shop_id, private.counted_days(new.shop_id, v_from, new.day, new.occurred_at), v_cause, new.actor = 'owner', v_detail || jsonb_build_object('of_day', new.day));
+  perform private.note_drawers(new.shop_id, private.counted_days(new.shop_id, v_from, v_to, v_since), v_cause, new.actor = 'owner', v_detail || jsonb_build_object('of_day', v_of));
   return null;
 exception when others then
   raise warning 'cash_verdicts, apunte %: %', new.event_id, sqlerrm;
@@ -262,8 +291,8 @@ volatile
 security definer
 set search_path = ''
 as $$
-  insert into public.cash_verdicts (shop_id, day, at, status, difference, cause)
-  select k.shop_id, k.day, k.made_at, r.result ->> 'status', (r.result ->> 'difference')::numeric, 'before'
+  insert into public.cash_verdicts (shop_id, day, at, status, difference, cause, figures)
+  select k.shop_id, k.day, k.made_at, r.result ->> 'status', (r.result ->> 'difference')::numeric, 'before', private.drawer_figures(r.result)
     from (select distinct on (x.shop_id, x.day) x.* from public.cash_counts x
            where x.voided_at is null and x.day between p_from and p_to and (p_shop_id is null or x.shop_id = p_shop_id)
              and not exists (select 1 from public.cash_verdicts v where v.shop_id = x.shop_id and v.day = x.day and not v.preview)
@@ -290,7 +319,7 @@ begin
     end if;
   end if;
   return (select coalesce(jsonb_agg(jsonb_build_object('at', v.at, 'status', v.status, 'difference', v.difference, 'missing', to_jsonb(v.missing), 'previous_day', v.previous_day,
-                                                       'preview', v.preview, 'cause', v.cause, 'detail', v.detail, 'by_owner', v.by_owner) order by v.id), '[]'::jsonb)
+                                                       'preview', v.preview, 'cause', v.cause, 'detail', v.detail, 'by_owner', v.by_owner, 'figures', v.figures) order by v.id), '[]'::jsonb)
             from public.cash_verdicts v where v.shop_id = p_shop_id and v.day = p_day);
 end;
 $$;

@@ -1,7 +1,7 @@
 import { buildCsv, csvEur, csvInt, csvQuantity, type CsvCell } from "@/lib/csv";
 import { unitLabel, type Unit } from "@/lib/quantity";
 import type { DayCloseProduct, DayCloseView, Figures } from "./types";
-import { hasActivity, isFiltered, knownOf, knownOfRows, maskFigures, otherKindWord, sumFigures, tableTotals, type Known, type Shown, type TableFilter } from "./view";
+import { allProducts, hasActivity, isFiltered, knownOf, knownOfRows, maskFigures, otherKindWord, sumFigures, tableTotals, type Known, type Shown, type TableFilter } from "./view";
 
 /**
  * The day-close download: one row per product shown on screen, each shop's columns and the
@@ -84,17 +84,24 @@ export function dayCloseCsv(view: DayCloseView, rows: readonly DayCloseProduct[]
   });
   // Every product is in the same unit; a second unit would need a TOTAL row of its own.
   const unit = rows[0]?.unit ?? "g";
-  // A scale's total has no products: it is in no row, only in the money of its shop.
-  const scale = view.summary.shops.map((s, i) => (isFiltered(filter) || view.shops[i].salesKnown ? 0 : s.scaleCents));
+  // Money without a product is in no row, only in the money of its shop: a scale's total with whatever was charged beside it, or
+  // what the products typed in from a scale leave out. It is in the file of the weighed goods; packaged goods have one of their own.
+  const rest = view.summary.shops.map((s, i) =>
+    isFiltered(filter) || unit === "unit" || !s.moneyKnown ? 0 : s.revenueCents - allProducts(view).reduce((acc, p) => acc + (view.shops[i].salesKnown ? p.shops[i].revenueCents : 0), 0),
+  );
+  const inTotal = (i: number) => (counted.length > 0 ? counted.includes(i) : view.shops[i].salesKnown);
+  const restOfTotal = rest.reduce((acc, cents, i) => acc + (inTotal(i) ? cents : 0), 0);
+  const restOf = [...rest, restOfTotal];
+  const onlyScale = rest.every((cents, i) => cents === 0 || view.summary.shops[i].paidCents === 0);
   const money = columns(kinds).indexOf("Ventas (€)");
-  const scaleRow: CsvCell[][] = scale.every((cents) => cents === 0)
+  const restRow: CsvCell[][] = rest.every((cents) => cents === 0)
     ? []
     : [
         [
-          "Balanza, sin detalle por producto",
+          onlyScale ? "Balanza, sin detalle por producto" : "Sin detalle por producto",
           null,
           null,
-          ...scopes.flatMap((_, scope) => columns(kinds).map((_, column) => (column === money && scale[scope] ? csvEur(scale[scope]) : null))),
+          ...scopes.flatMap((_, scope) => columns(kinds).map((_, column) => (column === money && restOf[scope] ? csvEur(restOf[scope]) : null))),
           null,
         ],
       ];
@@ -107,6 +114,8 @@ export function dayCloseCsv(view: DayCloseView, rows: readonly DayCloseProduct[]
     counted.length === 0 || counted.length === view.shops.length
       ? [tableTotals(view, rows, { ...filter, scope: "all" }).figures, knownOfRows(view.shops, rows, "all"), rows.reduce((acc, p) => acc + allCrates(p), 0)]
       : [totalOfRows(counted), { sales: "full", opening: "full", closing: "full" }, rows.reduce((acc, p) => acc + counted.reduce((n, i) => n + crates(p, i), 0), 0)];
+  const allCells = cells(allFigures, unit, kinds, allBoxes, allKnown);
+  if (restOfTotal !== 0) allCells[money] = csvEur(allFigures.revenueCents + restOfTotal);
   const total: CsvCell[] = [
     "TOTAL",
     null,
@@ -115,13 +124,13 @@ export function dayCloseCsv(view: DayCloseView, rows: readonly DayCloseProduct[]
       const figures = tableTotals(view, rows, { ...filter, scope: i }).figures;
       const known = knownOfRows(view.shops, rows, i);
       const out = cells(figures, unit, kinds, rows.reduce((acc, p) => acc + crates(p, i), 0), known);
-      if (scale[i]) out[money] = csvEur(figures.revenueCents + scale[i]);
+      if (rest[i]) out[money] = csvEur(figures.revenueCents + rest[i]);
       return out;
     }),
-    ...cells(allFigures, unit, kinds, allBoxes, allKnown),
+    ...allCells,
     null,
   ];
-  return buildCsv([header, ...body, ...scaleRow, total]);
+  return buildCsv([header, ...body, ...restRow, total]);
 }
 
 /** e.g. "cierre-2026-12-28.csv", "…-filtrado.csv" when rows were left out. */

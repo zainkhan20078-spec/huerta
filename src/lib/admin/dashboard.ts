@@ -157,7 +157,8 @@ export function marginPercentOf(days: readonly ShopDay[]): number | null {
 
 /** "El margen no cuenta 3 líneas sin coste.", or nothing. */
 function leftOutNote(days: readonly ShopDay[]): string[] {
-  const lines = days.reduce((acc, d) => acc + d.lines_without_cost, 0);
+  // Of a day that is only a total there is no margin at all: that is said apart.
+  const lines = days.reduce((acc, d) => acc + (d.state === "total" ? 0 : d.lines_without_cost), 0);
   return lines === 0 ? [] : [`El margen no cuenta ${formatCount(lines, { one: "línea sin coste", other: "líneas sin coste" })}.`];
 }
 
@@ -318,10 +319,25 @@ function knownNotes(sales: DashboardSales, days: readonly DashboardDay[]): strin
   const names = (test: (d: ShopDay) => boolean) => sales.shops.filter((_, i) => rows(i).some(test)).map((s) => s.name);
   const out: string[] = [];
 
-  const totalOnly = names((d) => d.state === "total" && d.tickets === null);
+  const isTotal = (d: ShopDay) => d.state === "total" && d.tickets === null;
+  // A shop may have its sales by product on some of the days: those do count, and are told apart from the others.
+  const some = sales.shops.flatMap((shop, i) => {
+    const [total, detail] = [rows(i).filter(isTotal), rows(i).filter((d) => d.state === "detail")];
+    return total.length > 0 && detail.length > 0 ? [{ name: shop.name, total, detail }] : [];
+  });
+  const totalOnly = names(isTotal).filter((n) => !some.some((s) => s.name === n));
   if (totalOnly.length === sales.shops.length && totalOnly.length > 1) out.push(`De las ${totalOnly.length} tiendas solo se sabe el total: no hay datos de tickets ni de margen.`);
   else if (totalOnly.length > 0) out.push(`De ${shopsObject(totalOnly)} solo se sabe el total: los tickets y el margen no ${totalOnly.length > 1 ? "las" : "la"} cuentan.`);
   const scaleRows = names((d) => d.state === "detail" && d.booking_id !== null && d.tickets === null).filter((n) => !totalOnly.includes(n));
+  for (const { name, total, detail } of some) {
+    const who = shopsObject([name]);
+    const list = (of: readonly ShopDay[]) => spanishList.format(of.map((d) => onDay(d.day)));
+    out.push(
+      detail.length < total.length
+        ? `De ${who} solo se sabe el total, menos ${list(detail)}: los demás días los tickets y el margen no la cuentan.`
+        : `De ${who} solo se sabe el total ${list(total)}: ${total.length > 1 ? "esos días" : "ese día"} los tickets y el margen no la cuentan.`,
+    );
+  }
   if (scaleRows.length > 0) out.push(`De ${shopsObject(scaleRows)} no se sabe el número de tickets.`);
 
   // Today's total of a scale shop is still to come: the line under the title and the sum say so.
