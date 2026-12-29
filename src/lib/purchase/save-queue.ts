@@ -92,7 +92,8 @@ export function overlay(order: PurchaseOrder, queue: Queue): PurchaseOrder {
 // On the device
 // ---------------------------------------------------------------------------
 
-const PREFIX = "huerta.pedido.";
+export const QUEUE_PREFIX = "huerta.pedido.";
+const PREFIX = QUEUE_PREFIX;
 
 export function readQueue(storage: Storage, day: string): Queue {
   try {
@@ -107,7 +108,9 @@ export function readQueue(storage: Storage, day: string): Queue {
 /** false = the device could not keep it (full, or storage off): the change then lives only on the open page. */
 export function writeQueue(storage: Storage, day: string, queue: Queue): boolean {
   try {
-    if (pendingCount(queue) === 0 && !queue.floor) storage.removeItem(PREFIX + day);
+    // A floor in the past holds nothing back any more.
+    const floors = Object.values(queue.floor ?? {}).some((at) => Date.parse(at) >= Date.now());
+    if (pendingCount(queue) === 0 && !floors) storage.removeItem(PREFIX + day);
     else storage.setItem(PREFIX + day, JSON.stringify(queue));
     return true;
   } catch (err) {

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PurchaseOrderChangesSchema, PurchaseOrderSchema, type PurchaseOrder } from "@/lib/buying";
 import { orderDay, PURCHASE_ORDER_COLUMNS } from "@/lib/public-demo/order-day";
 import { byOurClock, OrderRequestSchema, type OrderRequest } from "@/lib/purchase/order-api";
+import { keepLines } from "@/lib/purchase/order";
 import { addBudget, addLines, EMPTY, overlay, pendingCount, queuedDays, readQueue, requestOf, settled, writeQueue, type Queue } from "@/lib/purchase/save-queue";
 import { createProduct, createTestDb, madridInstant, setNow, value } from "../sql/helpers";
 import { MemoryStorage } from "../support/memory-storage";
@@ -175,5 +176,20 @@ describe("the public demo's order", () => {
     const [day, budget, set, at] = made.purchase_orders[0];
     await db.query(`insert into public.purchase_orders (${PURCHASE_ORDER_COLUMNS.purchase_orders}) values ($1, $2, $3, $4)`, [day, budget, set, at]);
     expect(Number(budget)).toBeGreaterThanOrEqual(500);
+  });
+});
+
+describe("a screen that was read before another device wrote", () => {
+  it("'Dejar el pedido así' does not replace what it never showed", async () => {
+    await reset();
+    const id = await createProduct(db, { name: "Uva vieja pantalla", category: "Fruta", crateWeightGrams: 5000 });
+    const [laptop, phone] = [new Device(0), new Device(7 * MINUTE)];
+    const read = await at("21:30");
+    laptop.write(id, 12, await at("21:40"));
+    await arrive(requestOf(laptop.queue, DAY, laptop.clock(await at("21:40"))), await at("21:40"));
+    // The phone, still showing what it read at 21:30, keeps the order at 21:50: the calculated 4.
+    phone.queue = addLines(phone.queue, keepLines([{ id, crates: 4, own: { mine: null, calculated: 4 } } as never], () => phone.clock(read)));
+    const after = await arrive(requestOf(phone.queue, DAY, phone.clock(await at("21:50"))), await at("21:50"));
+    expect(stored(after, id)).toBe(12);
   });
 });

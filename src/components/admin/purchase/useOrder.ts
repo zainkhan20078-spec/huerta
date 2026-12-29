@@ -6,7 +6,7 @@ import { requestJson } from "@/lib/client/request";
 import { log } from "@/lib/log";
 import { applyOrder, keepLines, removeLines, type OrderData, type OrderLine, type Switches } from "@/lib/purchase/order";
 import { ORDER_URL, OrderResponseSchema } from "@/lib/purchase/order-api";
-import { addBudget, addLines, EMPTY, overlay, pendingCount, queuedDays, readQueue, requestOf, settled, writeQueue, type Queue } from "@/lib/purchase/save-queue";
+import { addBudget, addLines, EMPTY, QUEUE_PREFIX, overlay, pendingCount, queuedDays, readQueue, requestOf, settled, writeQueue, type Queue } from "@/lib/purchase/save-queue";
 import type { PurchaseView } from "@/lib/purchase/types";
 
 /**
@@ -41,7 +41,8 @@ function put(day: string, queue: Queue): void {
 }
 
 /** Another tab of this device wrote. */
-function forget(): void {
+function forget(event: StorageEvent): void {
+  if (event.key !== null && !event.key.startsWith(QUEUE_PREFIX)) return;
   queues.clear();
   for (const listener of listeners) listener();
 }
@@ -89,6 +90,9 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
   const [save, setSave] = useState<SaveState>({ kind: "idle" });
   const [arrived, setArrived] = useState<Ordered["arrived"]>(null);
   const inFlight = useRef(false);
+  /** When the order on the screen was read, by this device's clock, and what it wrote since, by product. */
+  const readAt = useRef(0);
+  const wrote = useRef(new Map<string, number>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Figures that waited from before the screen was opened: day, product -> crates. */
   const late = useRef<Map<string, number | null> | null>(null);
@@ -99,6 +103,11 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
     () => (data && stored ? applyOrder(base, { ...data, order: overlay(stored, queue) }, switches, touched) : base),
     [base, data, stored, queue, switches, touched],
   );
+
+  useEffect(() => {
+    readAt.current = Date.now();
+  }, [data, answered]);
+  const seenAt = (productId: string) => new Date(Math.max(readAt.current, (wrote.current.get(productId) ?? -1) + 1)).toISOString();
 
   const send = useCallback(
     async (keepalive = false) => {
@@ -167,6 +176,7 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
   const write = useCallback(
     (productId: string, crates: number | null) => {
       const calculated = view.rows.find((r) => r.id === productId)?.own?.calculated ?? null;
+      wrote.current.set(productId, Date.now());
       writeLines([{ product_id: productId, crates, calculated, written_at: new Date().toISOString() }], true);
     },
     [view, writeLines],
@@ -203,8 +213,8 @@ export function useOrder(base: PurchaseView, data: OrderData | null, switches: S
     arrived,
     write,
     setBudget: (value) => change(addBudget(get(day), value, new Date().toISOString()), []),
-    keep: () => writeLines(keepLines(view.rows, new Date().toISOString())),
-    removeMine: () => writeLines(removeLines(view.rows, new Date().toISOString())),
+    keep: () => writeLines(keepLines(view.rows, seenAt)),
+    removeMine: () => writeLines(removeLines(view.rows, seenAt)),
     send: () => void send(),
   };
 }

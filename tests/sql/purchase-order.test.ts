@@ -109,7 +109,7 @@ describe("one number everywhere", () => {
     await clock("2026-12-28", "21:52");
     const at = evening.toISOString();
     const lines = before.rows.flatMap((r) => (r.name.startsWith(`Mundo ${seed} `) && d(2) === 0 ? [{ product_id: r.id, crates: d(15), calculated: r.own!.calculated, written_at: at }] : []));
-    if (d(3) === 0) lines.push(...keepLines(before.rows, at).filter((k) => !lines.some((l) => l.product_id === k.product_id)).map((k) => ({ ...k, crates: k.crates! })));
+    if (d(3) === 0) lines.push(...keepLines(before.rows, () => at).filter((k) => !lines.some((l) => l.product_id === k.product_id)).map((k) => ({ ...k, crates: k.crates! })));
     if (lines.length === 0) lines.push({ product_id: products[6].id, crates: 2, calculated: null, written_at: at });
     await value(db, "public.save_purchase_order($1, $2::jsonb)", [DAY, JSON.stringify({ lines, budget: 100 + d(900) })]);
 
@@ -130,4 +130,13 @@ describe("one number everywhere", () => {
     expect(text).toContain(`${total.crates} caja`);
     if (total.priced > 0) expect(text).toContain((total.cents / 100).toLocaleString("es-ES", { minimumFractionDigits: 2, useGrouping: true }));
   }, 60_000);
+});
+
+describe("O17: nothing to tell", () => {
+  it("sends nothing and says no 0", async () => {
+    await db.exec("delete from public.purchase_order_lines; delete from public.purchase_orders; update public.products set is_active = false");
+    const now = await clock("2027-02-10", "04:30");
+    const computed = await createMorningForecastJob(() => supabaseOver(db), () => now).compute("2027-02-10");
+    expect(computed.silent).toBe(true);
+  });
 });

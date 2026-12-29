@@ -60,8 +60,12 @@ export function createMorningForecastJob(getClient: () => ServiceClient = getSer
       const forecast = advice.result;
       const gaps = gapsOf(advice);
       const order = await writtenOrder(getClient(), read);
+      // While he writes his orders: with no figure, closure, fiesta or last evening to tell, nothing is sent.
+      const silent =
+        read.buying !== undefined && !order && !forecast.closed && forecast.products.length === 0 && forecast.closures.length === 0 && gaps.fiestas.length === 0 && !lastNight?.es.lines.length;
       return {
         payload: { forecast, gaps: { on_usual_order: gaps.onUsual, stock_unknown: gaps.stockUnknown } },
+        silent,
         message: {
           text: (style, locale) => {
             const lines = lastNight?.[locale].lines ?? [];

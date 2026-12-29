@@ -126,6 +126,8 @@ export interface CronComputation {
   payload: Record<string, unknown>;
   /** What to send to the owner (rendered per channel style/locale). */
   message: OwnerMessage;
+  /** There is nothing to tell: nothing is sent, and the run is done. */
+  silent?: boolean;
   /** Compact summary stored in cron_runs.details. */
   summary: { [key: string]: Json | undefined };
 }
@@ -200,6 +202,10 @@ export async function runCronJob(request: Request, job: CronJobDefinition, deps:
     throw err;
   }
 
+  if (computation.silent) {
+    await finish("ok", { ...computation.summary, sent: false, nothing_to_say: true });
+    return jsonOk({ ...base, sent: false, skipped: "NOTHING_TO_SAY", ...computation.payload });
+  }
   const text = renderOwnerText(computation.message, "plain", deps.locale());
   if (dryRun) return jsonOk({ ...base, dry_run: true, sent: false, ...computation.payload, text });
 

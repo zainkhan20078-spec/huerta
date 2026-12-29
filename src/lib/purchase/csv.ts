@@ -62,7 +62,7 @@ export function purchaseCsv(rows: readonly PurchaseRow[], { adjusted = false, vi
       r.name,
       r.category,
       unitLabel(r.unit),
-      csvInt(r.crates),
+      noFigure && r.own?.mine === null ? null : csvInt(r.crates),
       calculated(quantity(r.needed)),
       quantity(r.crateSize),
       r.usualCrates === null ? null : csvInt(r.usualCrates),

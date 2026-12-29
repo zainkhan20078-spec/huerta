@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PurchaseOrder } from "@/lib/buying";
+import { purchaseCsv } from "@/lib/purchase/csv";
 import { orderingDay } from "@/lib/purchase/day";
 import { lineCents, moneyWords, parseBudget } from "@/lib/purchase/money";
 import { applyOrder, keepLines, removeLines, type OrderData } from "@/lib/purchase/order";
@@ -135,8 +136,8 @@ describe("his number over the calculation", () => {
 
   it("'Dejar el pedido así' writes what is not his, zeros included; 'Quitar mis cantidades' takes only his", () => {
     const v = applyOrder(view([row(1, "Tomate Daniela", 4)]), data({ order: order([line(3, 2, null)]) }), BOTH);
-    expect(keepLines(v.rows, "t").map((l) => [l.product_id, l.crates, l.calculated])).toEqual([[id(1), 4, 4], [id(2), 0, null]]);
-    expect(removeLines(v.rows, "t").map((l) => [l.product_id, l.crates])).toEqual([[id(3), null]]);
+    expect(keepLines(v.rows, () => "t").map((l) => [l.product_id, l.crates, l.calculated])).toEqual([[id(1), 4, 4], [id(2), 0, null]]);
+    expect(removeLines(v.rows, () => "t").map((l) => [l.product_id, l.crates])).toEqual([[id(3), null]]);
   });
 });
 
@@ -157,5 +158,13 @@ describe("the usual order on his screen", () => {
     const v = view([row(1, "Tomate Daniela", 9), row(2, "Lechuga", 3)], { gaps: { nothingKnown: true } as PurchaseView["gaps"] });
     const out = applyOrder(v, data({ usual: { [id(1)]: { crates: 9, average: 9, bought: 4, of: 4 } }, byHand: { [id(2)]: 3 } }), BOTH);
     expect([by(out, "Tomate Daniela").reason, by(out, "Lechuga").reason]).toEqual(["Lo de siempre, 4 de 4 martes", "Lo de siempre, puesto por ti"]);
+  });
+});
+
+describe("no data", () => {
+  it("is an empty cell in the CSV, never 'buy 0'", () => {
+    const v = applyOrder(view([], { counted: [], stockUnknownIn: [], adjusted: false }), data(), BOTH);
+    const cells = purchaseCsv(v.rows, { view: v }).split(/\r?\n/)[1].split(";");
+    expect([cells[3], cells[4], cells[11], cells[13]]).toEqual(["", "", "", ""]);
   });
 });

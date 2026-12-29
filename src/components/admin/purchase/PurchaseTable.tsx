@@ -17,6 +17,9 @@ export function categoryNote(group: PurchaseGroup, view: PurchaseView): string {
   return `${formatCount(group.crates, CRATE_WORDS)}${fiesta ? `. ${fiesta.name} ${onDay(fiesta.date, view.today)}: ${fiesta.effect}` : ""}`;
 }
 
+/** Nobody has a figure for it and he wrote none: "–", never "buy 0". */
+export const noFigure = (row: PurchaseRow) => row.own?.calculated === null && row.own.mine === null;
+
 /** In the column "Coste, €" the unit stands in the head. */
 const euros = (cents: number) => eurOf(cents).replace(/\s€$/, "");
 
@@ -92,7 +95,7 @@ export function PurchaseTable({ view, groups, changeTotal, selected, onSelect }:
             const note = ownNote(row);
             return (
               <tr key={row.id} onClick={() => onSelect(row)} className={cn("cursor-pointer", active && "bg-canvas")}>
-                <td className={cn(CELL, "cartel text-right text-2xl", row.crates === 0 && "text-ink-muted")}>{int(row.crates)}</td>
+                <td className={cn(CELL, "cartel text-right text-2xl", row.crates === 0 && "text-ink-muted")}>{noFigure(row) ? NOTHING : int(row.crates)}</td>
                 <th scope="row" className={cn(CELL, "py-0 text-left font-semibold")}>
                   {/* The row takes the tap; the key is for the keyboard and for screen readers. */}
                   <button

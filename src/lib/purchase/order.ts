@@ -170,12 +170,17 @@ function stateOf(rows: readonly PurchaseRow[], order: PurchaseOrder, switches: S
 
 export type OrderLine = { product_id: string; crates: number | null; calculated: number | null; written_at: string };
 
+/**
+ * The two keys that write many lines at once are dated by when he saw those figures (`seenAt`), not by
+ * the tap: a number written on another device since this screen was read is not theirs to replace.
+ */
+
 /** "Dejar el pedido así": every figure that is not his yet, zeros included, so nothing appears on the list afterwards unmarked. */
-export function keepLines(rows: readonly PurchaseRow[], writtenAt: string): OrderLine[] {
-  return rows.flatMap((r) => (r.own && r.own.mine === null ? [{ product_id: r.id, crates: r.crates, calculated: r.own.calculated, written_at: writtenAt }] : []));
+export function keepLines(rows: readonly PurchaseRow[], seenAt: (productId: string) => string): OrderLine[] {
+  return rows.flatMap((r) => (r.own && r.own.mine === null ? [{ product_id: r.id, crates: r.crates, calculated: r.own.calculated, written_at: seenAt(r.id) }] : []));
 }
 
 /** "Quitar mis cantidades": back to the calculation. */
-export function removeLines(rows: readonly PurchaseRow[], writtenAt: string): OrderLine[] {
-  return rows.flatMap((r) => (r.own && r.own.mine !== null ? [{ product_id: r.id, crates: null, calculated: r.own.calculated, written_at: writtenAt }] : []));
+export function removeLines(rows: readonly PurchaseRow[], seenAt: (productId: string) => string): OrderLine[] {
+  return rows.flatMap((r) => (r.own && r.own.mine !== null ? [{ product_id: r.id, crates: null, calculated: r.own.calculated, written_at: seenAt(r.id) }] : []));
 }

@@ -50,6 +50,25 @@ function OrderRow({ row, money, ticked, onTick, onOpen }: { row: PurchaseRow; mo
   const note = ownNote(row);
   const usual = row.usualCrates !== null && row.usualCrates !== row.crates ? `Sueles ${int(row.usualCrates)}` : null;
   const under = [usual, note === null && row.reason !== NOTHING && row.reason !== "" ? row.reason : null].filter((t) => t !== null).join(". ");
+  // Nothing to buy of it, so nothing to tick: the search found it to be ordered, and the row opens it.
+  if (row.crates === 0 && !ticked) {
+    return (
+      <li>
+        <button type="button" onClick={onOpen} aria-label={`Ver ${row.name}`} className="flex min-h-16 w-full items-center gap-2 py-1 pl-4 text-left focus-visible:-outline-offset-4">
+          <span className="w-8 shrink-0" />
+          <span className="cartel w-9 shrink-0 text-right text-2xl leading-7 text-ink-muted">{row.own?.calculated === null && row.own.mine === null ? NOTHING : int(row.crates)}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="leading-5 font-semibold wrap-break-word">{row.name}</span>
+            {note !== null && <span className={cn("text-sm font-semibold", note.amber ? "w-fit rounded-tag bg-warn-soft px-1 text-warn-ink" : "text-ink-muted")}>{note.text}</span>}
+            {under !== "" && <span className="text-sm text-ink-muted">{under}</span>}
+          </span>
+          <span className="grid w-16 shrink-0 place-items-center">
+            <ChevronRight className="size-7" aria-hidden />
+          </span>
+        </button>
+      </li>
+    );
+  }
   return (
     <li className={cn("flex min-h-16 items-stretch", ticked && "bg-canvas")}>
       <button type="button" role="checkbox" aria-checked={ticked} aria-label={`${row.name}: comprado`} onClick={onTick} className="flex min-w-0 flex-1 items-center gap-2 py-1 pl-4 text-left focus-visible:-outline-offset-4">

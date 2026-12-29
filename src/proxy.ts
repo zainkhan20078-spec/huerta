@@ -13,7 +13,8 @@ import { log } from "@/lib/log";
  * server action and page re-checks authorization itself (defense in depth): this only
  * keeps unauthenticated traffic away early, with the same codes and messages.
  *
- *  /admin/*, /api/ai/*        -> owner session
+ *  /admin/*, /api/ai/*,
+ *  /api/admin/*               -> owner session
  *  /pos/<1|2|3>/*             -> owner, or staff paired to that shop
  *  /pos/<anything else>       -> 404 with the not-found page, whoever asks
  *  /api/pos/*                 -> any valid session (shop checked in the handler)
@@ -51,7 +52,7 @@ async function gate(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
   const session = await verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value, getAuthSecret());
 
-  if (pathname.startsWith("/admin") || pathname.startsWith("/api/ai/")) {
+  if (pathname.startsWith("/admin") || pathname.startsWith("/api/ai/") || pathname.startsWith("/api/admin/")) {
     if (!session) return deny(request, sessionExpired());
     if (session.role !== "owner") return deny(request, ownerOnly());
     return NextResponse.next();
@@ -90,5 +91,5 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/pos/:path*", "/api/ai/:path*", "/api/pos/:path*", "/api/notifications/:path*"],
+  matcher: ["/admin/:path*", "/pos/:path*", "/api/ai/:path*", "/api/admin/:path*", "/api/pos/:path*", "/api/notifications/:path*"],
 };
