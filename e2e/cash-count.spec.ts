@@ -144,6 +144,18 @@ test("the owner: the column in Cierre and the month, with its gaps", async ({ ow
   await owner.goto("/admin/cierre/dinero?tienda=3");
   await expect(owner.getByRole("heading", { level: 1, name: /^Dinero de la Tienda 3/ })).toBeVisible();
   await pictures(owner, "G-17-month");
+  // The chosen shop must be read: what is written on it is not the colour behind it.
+  for (const shop of [1, 2, 3]) {
+    await owner.goto(`/admin/cierre/dinero?tienda=${shop}`);
+    const chosen = owner.getByRole("navigation", { name: "Tienda" }).getByRole("link", { name: `Tienda ${shop}` });
+    await expect(chosen).toHaveAttribute("aria-current", "page");
+    const [ink, behind] = await chosen.evaluate((a) => [getComputedStyle(a).color, getComputedStyle(a).backgroundColor]);
+    expect([shop, ink]).toEqual([shop, "rgb(255, 255, 255)"]);
+    expect(behind).not.toBe(ink);
+    await pictures(owner, `G-20-month-tienda-${shop}`);
+  }
+  await owner.goto("/admin/cierre/dinero?tienda=3");
+  await expect(owner.getByRole("heading", { level: 1, name: /^Dinero de la Tienda 3/ })).toBeVisible();
   await owner.locator("details summary").first().click();
   await pictures(owner, "G-18-month-day");
   await owner.goto("/admin/cierre/dinero?tienda=1&mes=2026-06");

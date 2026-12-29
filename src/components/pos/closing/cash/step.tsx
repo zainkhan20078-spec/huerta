@@ -141,7 +141,8 @@ function CashStep({ day, current, draft, saveDraft, correcting, submit, openStep
   const [reason, say] = useTransient<string>(3_000);
 
   const scale = on("scale_sales");
-  const sellsHere = day.tickets.count > 0;
+  // The day as last received may not have a single ticket yet and the tablet have charged all morning.
+  const sellsHere = on("till") || day.tickets.count > 0;
   const cash = day.cash.status === "none" ? null : day.cash;
 
   /** The form filled with a count that is there already: the Bizum is added, or a figure put right. */
@@ -395,7 +396,7 @@ function CashStep({ day, current, draft, saveDraft, correcting, submit, openStep
       }
     >
       {unknownFloat && float.day && <p className="text-lg font-semibold">No se sabe cuánto dinero quedó el {shortDay(float.day)}. Hoy no se puede comprobar. Cuenta igual y mañana ya saldrá.</p>}
-      {!float.counted_before && <p className="text-lg">¿Con cuánto dinero se abrió? Desde mañana se rellena solo.</p>}
+      {!float.counted_before && cash === null && <p className="text-lg">¿Con cuánto dinero se abrió? Desde mañana se rellena solo.</p>}
       <RowGroup>
         {row("opening", float.counted_before && float.day ? `quedó el ${shortDay(float.day)}${(float.after_cash ?? 0) > 0 ? `, con ${formatEur(float.after_cash ?? 0)} cobrados después de contar` : ""}` : undefined)}
         {typedNeeded ? (
