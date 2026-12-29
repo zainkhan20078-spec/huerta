@@ -702,6 +702,9 @@ What Huerta does not do, and what nobody has tried. The [README](../README.md#st
 - **No real scale has been connected.** Every weight so far came from the simulator.
 - **No scale's paper has been seen.** The total of the scale is typed from it, and which line of it is the
   right one has not been checked.
+- **The drawer can still give a wrong difference** until these reconnect: a tablet used without a network
+  after somebody answered that it was not used, a tablet that has delivered nothing for seven days, and a card
+  payment taken on a tablet that is offline, after the count. **Count after the last customer.**
 - **Closing a shop and counting a drawer have not been tried in a shop.** Ask the labour adviser before
   counting the drawer with staff.
 - **No invoice or crate has been read from a real photo, and no message has been sent.** The accounts for

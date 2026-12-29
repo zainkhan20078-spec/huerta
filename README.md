@@ -497,6 +497,9 @@ e2e badges at the top show the latest result.
 - **A real scale.** Only the simulator has been used. The frame parser and the scale driver are
   covered by unit tests, not yet by hardware. No paper of a scale's day total has been seen either.
 - **Closing a shop in a shop.** The evening and the drawer have only run with invented figures.
+- **The drawer can still give a wrong difference** until these reconnect: a tablet used without a network
+  after somebody answered that it was not used, a tablet that has delivered nothing for seven days, and a card
+  payment taken on a tablet that is offline, after the count. **Count after the last customer.**
 - **Real keys for Gemini, Telegram and Twilio.** Never used. In the demos the invoice and crate
   scans return invented results, and no bot message has been sent.
 - **The shops' own installation.** Only the demo is on a server. The shops' system, with its database,
