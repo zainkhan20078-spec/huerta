@@ -99,6 +99,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   const [closingStart, setClosingStart] = useState<ClosingStart & { no: number }>({ day: null, part: null, ...closing, no: 0 });
   const [stepOpen, setStepOpen] = useState(false);
   const [moneyOpen, setMoneyOpen] = useState(false);
+  /** Merma was opened from "Cerrar tienda": there is more than one thing to throw away, and it stays on. */
+  const [binning, setBinning] = useState(false);
   const [category, setCategory] = useState<SaleTab>("top");
   const [ticket, dispatch] = useReducer(ticketReducer, EMPTY_TICKET);
   const [payment, setPayment] = useState<PaymentMethod>("cash");
@@ -195,6 +197,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   const toggleSpoilage = () => {
     unlockAudio();
     clearNotice();
+    setBinning(false);
     spoilage.toggle();
   };
 
@@ -207,7 +210,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
     const line = `Apuntado: ${text}`;
     if (held) showToast({ text: line, key: { label: "Deshacer", onPress: () => void undoWaste(id) } }, UNDO_MS);
     else showToast(line);
-    spoilage.finish();
+    if (binning) spoilage.cancel();
+    else spoilage.finish();
   };
 
   const openClosing = (start: ClosingStart = { day: null, part: null }) => {
@@ -217,6 +221,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   const openWasteScreen = () => {
     clearNotice();
     setTab("venta");
+    setBinning(true);
     if (tillOn && !spoilage.active) spoilage.toggle();
   };
 

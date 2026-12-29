@@ -212,6 +212,8 @@ export interface DayCloseView {
   offList: OffListSale[];
   unpublished: UnpublishedDelivery[];
   /** Tickets that reached the server after the closing report's time; laterDay = after midnight. */
+  /** When the night's message read its figures, "21:50"; null: none went out, so none left anything out. */
+  reportTime?: string | null;
   lateSales: { tickets: number; totalCents: number; laterDayTickets: number; shopIndexes: number[] };
   checks: {
     /** Unbalanced when any shop with sales data is; else unchecked when a shop lacks it. */

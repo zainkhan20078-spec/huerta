@@ -1,9 +1,33 @@
 import "server-only";
+import { styleKit } from "@/lib/bot/format";
+import { isOn } from "@/lib/features/resolve";
+import { loadFeatureOverrides } from "@/lib/features/server";
+import { log } from "@/lib/log";
 import type { CronJobDefinition } from "@/lib/reports/cron";
+import { loadNight, loadRuns } from "@/lib/reports/night-data";
+import { morningBlock, morningLines, type MorningLines } from "@/lib/reports/night-format";
+import { daysToTell } from "@/lib/reports/told";
 import { getServiceClient, type ServiceClient } from "@/lib/supabase/server";
+import { addDays } from "@/lib/time";
 import { adviceFor, gapsOf } from "./advice";
 import { readAdvice } from "./data";
 import { formatForecastMessage } from "./format";
+
+/**
+ * What the night's message could not say, or said otherwise. The buying advice never waits for it, nor fails with it.
+ * Both languages are made: the message's is known only when it is written.
+ */
+async function lastNightLines(client: ServiceClient, today: string): Promise<{ es: MorningLines; en: MorningLines } | null> {
+  try {
+    const overrides = await loadFeatureOverrides(client);
+    if (!isOn(overrides, "nightly_report") || !isOn(overrides, "close_shop")) return null;
+    const days = await Promise.all(daysToTell(await loadRuns(client, today), today).map(async ({ day, told }) => ({ told, night: await loadNight(client, day, overrides) })));
+    return { es: morningLines(days, addDays(today, -1), "es"), en: morningLines(days, addDays(today, -1), "en") };
+  } catch (err) {
+    log.error("morning.last_night_unavailable", { date: today }, err);
+    return null;
+  }
+}
 
 /**
  * GET /api/cron/morning-forecast job: JSON { date, sent, forecast, gaps } + the owner message. The
@@ -14,12 +38,19 @@ export function createMorningForecastJob(getClient: () => ServiceClient = getSer
     name: "morning-forecast",
     feature: "buying_advice",
     async compute(date) {
-      const advice = adviceFor(await readAdvice(getClient(), date, clock()));
+      const [read, lastNight] = await Promise.all([readAdvice(getClient(), date, clock()), lastNightLines(getClient(), date)]);
+      const advice = adviceFor(read);
       const forecast = advice.result;
       const gaps = gapsOf(advice);
       return {
         payload: { forecast, gaps: { on_usual_order: gaps.onUsual, stock_unknown: gaps.stockUnknown } },
-        message: { text: (style, locale) => formatForecastMessage(forecast, { style, locale, gaps }) },
+        message: {
+          text: (style, locale) => {
+            const lines = lastNight?.[locale].lines ?? [];
+            const text = formatForecastMessage(forecast, { style, locale, gaps });
+            return lines.length === 0 ? text : `${text}\n\n${morningBlock(lines, locale, styleKit(style))}`;
+          },
+        },
         summary: {
           closed: forecast.closed?.event_name ?? null,
           products: forecast.products.length,
@@ -27,6 +58,8 @@ export function createMorningForecastJob(getClient: () => ServiceClient = getSer
           skipped: forecast.skipped,
           on_usual_order: gaps.onUsual.length,
           stock_unknown: gaps.stockUnknown.length,
+          // What the owner knows of those evenings from now on.
+          ...(lastNight && lastNight.es.lines.length > 0 ? { told: lastNight.es.told } : {}),
         },
       };
     },

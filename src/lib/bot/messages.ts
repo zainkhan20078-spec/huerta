@@ -247,8 +247,8 @@ export function resultLine(locale: BotLocale, kind: ResultLineKind): string {
 /** Reply to free-text messages the owner sends to the Telegram bot. */
 export function telegramHelpText(locale: BotLocale): string {
   return locale === "es"
-    ? "Hola. Los avisos de traspaso llegan aquí con los botones ✅ Aprobar y ❌ Rechazar. El cierre se envía a las 21:30 y la previsión de compras a las 04:30."
-    : "Hi. Transfer requests arrive here with the ✅ Aprobar and ❌ Rechazar buttons. The closing report is sent at 21:30 and the buying advice at 04:30.";
+    ? "Hola. Los avisos de traspaso llegan aquí con los botones ✅ Aprobar y ❌ Rechazar. El cierre se envía entre las 21:30 y las 22:30, cuando cierra la última tienda, y la previsión de compras a las 04:30."
+    : "Hi. Transfer requests arrive here with the ✅ Aprobar and ❌ Rechazar buttons. The closing report is sent between 21:30 and 22:30, when the last shop closes, and the buying advice at 04:30.";
 }
 
 export function whatsappHelpText(locale: BotLocale): string {

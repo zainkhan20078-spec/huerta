@@ -34,7 +34,7 @@ describe("switching a till off", () => {
     const plan = planChange(selling, "till", 2, false, shopName);
     expect(plan).toMatchObject({ confirm: true, title: "¿Apagar «Caja de la tienda» en Tienda 2?", changes: [{ key: "till", shop_id: 2, enabled: false }] });
     expect(plan.stops).toEqual(["Caja de la tienda (Tienda 2)", "Cobro en efectivo (Tienda 2)", "Cobro con tarjeta (Tienda 2)", "Cobro con Bizum (Tienda 2)"]);
-    expect(plan.keeps).toEqual(expect.arrayContaining(["Merma (Tienda 2)", "Stock de otras tiendas (Tienda 2)", "Traspasos entre tiendas (Tienda 2)", "Escanear facturas", "Cierre del día", "Informe de cierre (21:30)"]));
+    expect(plan.keeps).toEqual(expect.arrayContaining(["Merma (Tienda 2)", "Stock de otras tiendas (Tienda 2)", "Traspasos entre tiendas (Tienda 2)", "Escanear facturas", "Cierre del día", "Informe de cierre"]));
     expect(plan.notes.join(" ")).toContain("Lo que vendas en tus balanzas no queda en Huerta");
     expect(plan.notes.join(" ")).not.toContain("Ninguna tienda podrá vender");
   });
@@ -47,7 +47,7 @@ describe("switching a till off", () => {
   it("does not promise what is already off", () => {
     const plan = planChange([...selling, off("waste", 2), off("nightly_report")], "till", 2, false, shopName);
     expect(plan.keeps).not.toContain("Merma (Tienda 2)");
-    expect(plan.keeps).not.toContain("Informe de cierre (21:30)");
+    expect(plan.keeps).not.toContain("Informe de cierre");
   });
 });
 
@@ -64,7 +64,7 @@ describe("other switches", () => {
 
   it("names what stops with it", () => {
     const plan = planChange(NO_OVERRIDES, "owner_messages", null, false, shopName);
-    expect(plan).toMatchObject({ confirm: true, stops: ["Avisos por Telegram o WhatsApp", "Consejo de compra (04:30)", "Informe de cierre (21:30)"] });
+    expect(plan).toMatchObject({ confirm: true, stops: ["Avisos por Telegram o WhatsApp", "Consejo de compra (04:30)", "Informe de cierre"] });
   });
 
   it("switches on what a feature needs, and says so", () => {

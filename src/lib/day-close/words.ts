@@ -266,11 +266,11 @@ export function smallPrint(view: DayCloseView): string[] {
   const partDay = view.shops.filter((s) => s.partDay && s.state === "detail");
   if (partDay.length > 0) out.push(`La caja de ${shortShops(named(partDay))} estuvo apagada parte del día: faltan ventas.`);
   const { lateSales, summary } = view;
-  if (lateSales.tickets > 0) {
+  if (lateSales.tickets > 0 && view.reportTime !== null) {
     const shops = lateSales.shopIndexes.map((i) => view.shops[i]);
     const one = lateSales.tickets === 1;
     out.push(
-      `Incluye ${formatCount(lateSales.tickets, TICKET_WORDS)} de ${shopsObject(named(shops))} (${eur(lateSales.totalCents)} €) que ${one ? "llegó" : "llegaron"} después de las ${REPORT_TIME}: el mensaje de cierre no ${one ? "lo" : "los"} incluía.`,
+      `Incluye ${formatCount(lateSales.tickets, TICKET_WORDS)} de ${shopsObject(named(shops))} (${eur(lateSales.totalCents)} €) que ${one ? "llegó" : "llegaron"} después de las ${view.reportTime ?? REPORT_TIME}: el mensaje de cierre no ${one ? "lo" : "los"} incluía.`,
     );
     if (lateSales.laterDayTickets > 0) out.push(`${formatCount(lateSales.laterDayTickets, { one: "llegó", other: "llegaron" })} ya otro día, de una venta sin conexión.`);
   }
