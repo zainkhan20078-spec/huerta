@@ -69,7 +69,6 @@ function said(rows: readonly ChangedPrice[], time = "08:52", state: Entry["state
     event: { event_id: id, shop_id: 3, day, occurred_at: at(time, day), kind: "prices_set", payload: { prices: rows.map(shownPrice) } },
   };
 }
-const names = (rows: readonly ChangedPrice[]) => rows.map((r) => r.name);
 const onScreen = (draft: PriceDraft, list: readonly ChangedPrice[], entries: readonly Entry[] = []) => seenOnScreen(draft, list, waitingRows(list, entries), at("08:50"));
 
 describe("which rows are still to be keyed in", () => {
@@ -174,6 +173,13 @@ describe("«Ya están puestos» asks", () => {
     const sixty = Array.from({ length: 60 }, (_, i) => row(100 + i, `P${i}`));
     const draft = toggleTick(onScreen(EMPTY_DRAFT, sixty), sixty[0]);
     expect(doubtWords(doubtBefore(shown(sixty), draft)!, 60).question).toBe("Quedan 59 sin marcar, entre ellos P1, P2 y P3. ¿Están puestos también?");
+  });
+
+  it("a price that went and came back under somebody's eyes is said to have come back", () => {
+    const back = { ...ORANGE, price_per_kg: 1.65 };
+    const moved = onScreen(EMPTY_DRAFT, [{ ...ORANGE, price_per_kg: 1.45 }]);
+    expect(changedFrom(moved, back)).not.toBeNull();
+    expect(doubtBefore(shown([back]), moved)).toMatchObject({ back: [back], changed: [] });
   });
 
   it("names a change, an arrival and a price that came back, even with nothing ticked", () => {

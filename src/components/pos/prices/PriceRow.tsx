@@ -13,8 +13,8 @@ const KEYED = "num cartel text-readout whitespace-nowrap";
 /** Columns from 46rem of rows: tick, code, product, before, now. Narrower: the figures go under the name. */
 export function priceColumns(withCode: boolean): string {
   return withCode
-    ? "grid-cols-[2rem_minmax(0,1fr)] @min-[46rem]:grid-cols-[2rem_7.5rem_minmax(0,1fr)_6rem_15rem]"
-    : "grid-cols-[2rem_minmax(0,1fr)] @min-[46rem]:grid-cols-[2rem_minmax(0,1fr)_6rem_15rem]";
+    ? "grid-cols-[2rem_minmax(0,1fr)] @min-[46rem]:grid-cols-[2rem_7rem_minmax(0,1fr)_5.5rem_14rem]"
+    : "grid-cols-[2rem_minmax(0,1fr)] @min-[46rem]:grid-cols-[2rem_minmax(0,1fr)_5.5rem_14rem]";
 }
 
 /** The new price on its card: dark = key this in, grey = done. */
@@ -39,7 +39,8 @@ export interface PriceRowProps {
 export function PriceRow({ row, withCode, done, added = false, changed = null, shopConfirmed, onToggle }: PriceRowProps) {
   const view = viewOf(row);
   const { offer } = view;
-  const alerts = done ? null : changed ? changedUnderYou(row, changed.main) : cameBack(row) ? cameBackLine(row) : null;
+  // Back at the confirmed price says more than what it said a moment ago: the scale may have either.
+  const alerts = done ? null : cameBack(row) ? cameBackLine(row) : changed ? changedUnderYou(row, changed.main) : null;
   const newHere = newHereLine(row, shopConfirmed);
   const offerText = offer === null ? null : offerNote(offer);
   const notes = [added ? "Nuevo" : null, alerts, newHere, offerText].filter((n) => n !== null);

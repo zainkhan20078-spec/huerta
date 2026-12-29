@@ -168,8 +168,8 @@ export function doubtBefore(shown: readonly OpenedRow[], draft: PriceDraft): Dou
   if (open.length === 0) return null;
   if (open.length < shown.length) return { kind: "unticked", rows: open.map((o) => o.row) };
   const added = open.filter((o) => o.added).map((o) => o.row);
-  const changed = open.filter((o) => !o.added && changedFrom(draft, o.row) !== null).map((o) => o.row);
-  const back = open.filter((o) => !o.added && changedFrom(draft, o.row) === null && cameBack(o.row)).map((o) => o.row);
+  const back = open.filter((o) => !o.added && cameBack(o.row)).map((o) => o.row);
+  const changed = open.filter((o) => !o.added && !cameBack(o.row) && changedFrom(draft, o.row) !== null).map((o) => o.row);
   return added.length + changed.length + back.length === 0 ? null : { kind: "moved", changed, added, back };
 }
 
