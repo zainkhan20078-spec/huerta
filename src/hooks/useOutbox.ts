@@ -49,6 +49,7 @@ export function useOutbox(shopId: ShopId): Outbox {
       remove: (id) => live().remove(id),
       entries: (kind, day) => (empty ? [] : live().entries(kind, day)),
       all: () => (empty ? [] : live().all()),
+      previewCount: (day, payload) => live().previewCount(day, payload),
       get unsent() {
         return empty ? 0 : live().unsent;
       },

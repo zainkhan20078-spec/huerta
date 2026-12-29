@@ -26,6 +26,14 @@ export class TillClock {
     return clockOffsetMs(new Date(0).toISOString(), new Date(this.behindBy));
   }
 
+  /**
+   * The server's time as this tablet knows it, less two seconds for what is just being stored: never ahead of it. For
+   * "everything made before this has been sent", where the two minutes of wrongBy() are too coarse.
+   */
+  asOf(): string {
+    return new Date(this.device() + this.behindBy - 2_000).toISOString();
+  }
+
   /** The time in the shop. */
   now(): Date {
     return new Date(this.device() + this.wrongBy());

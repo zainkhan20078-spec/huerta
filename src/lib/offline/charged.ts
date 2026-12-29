@@ -15,7 +15,7 @@ import type { QueuedSale } from "./sale-store";
 
 const KEEP_MS = 2 * 24 * 60 * 60_000;
 
-const ChargedSaleSchema = z.object({ id: z.string(), at: z.number(), total: z.number(), cash: z.boolean() });
+const ChargedSaleSchema = z.object({ id: z.string(), at: z.number(), total: z.number(), cash: z.boolean(), bizum: z.boolean().optional() });
 type ChargedSale = z.infer<typeof ChargedSaleSchema>;
 const LogSchema = z.array(ChargedSaleSchema);
 
@@ -23,6 +23,7 @@ export interface Charged {
   count: number;
   total: number;
   cash: number;
+  bizum: number;
 }
 
 export function chargedKey(shopId: number): string {
@@ -30,7 +31,7 @@ export function chargedKey(shopId: number): string {
 }
 
 function entryOf(sale: RecordSaleRequest): ChargedSale {
-  return { id: sale.sale_id, at: Date.parse(sale.sold_at), total: sumEur(sale.items.map(saleItemTotal)), cash: sale.payment_method === "cash" };
+  return { id: sale.sale_id, at: Date.parse(sale.sold_at), total: sumEur(sale.items.map(saleItemTotal)), cash: sale.payment_method === "cash", bizum: sale.payment_method === "bizum" };
 }
 
 export class ChargedLog {
@@ -74,7 +75,7 @@ export class ChargedLog {
     for (const { shop, sale } of this.unsaved.values()) if (shop === shopId) sales.set(sale.id, sale);
     for (const { request } of unsent) if (request.shop_id === shopId) sales.set(request.sale_id, entryOf(request));
     const charged = [...sales.values()].filter((s) => s.at >= time.getTime());
-    return { count: charged.length, total: sumEur(charged.map((s) => s.total)), cash: sumEur(charged.filter((s) => s.cash).map((s) => s.total)) };
+    return { count: charged.length, total: sumEur(charged.map((s) => s.total)), cash: sumEur(charged.filter((s) => s.cash).map((s) => s.total)), bizum: sumEur(charged.filter((s) => s.bizum).map((s) => s.total)) };
   }
 }
 

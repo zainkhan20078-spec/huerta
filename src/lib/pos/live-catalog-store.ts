@@ -74,6 +74,8 @@ export interface LiveCatalogDeps {
 }
 
 export interface PollListener {
+  /** What the tablet says of itself with the poll, to add to its address: "&device=…". */
+  words?(shopId: ShopId): string;
   started(): number;
   arrived(started: number, poll: TillPoll): void;
 }
@@ -314,7 +316,7 @@ export class LiveCatalogStore {
     const { shopId, day, polls } = this.deps;
     const started = polls?.started() ?? 0;
     const sentAt = (this.deps.now ?? Date.now)();
-    const result = await requestJson(shopId === undefined ? INVENTORY_ENDPOINT : `${INVENTORY_ENDPOINT}?v=2&shop=${shopId}${day === undefined ? "" : `&day=${day}`}`, {
+    const result = await requestJson(shopId === undefined ? INVENTORY_ENDPOINT : `${INVENTORY_ENDPOINT}?v=2&shop=${shopId}${day === undefined ? "" : `&day=${day}`}${polls?.words?.(shopId) ?? ""}`, {
       method: "GET",
       schema: TillPollResponseSchema,
       timeoutMs: FETCH_TIMEOUT_MS,
