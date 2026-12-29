@@ -8,6 +8,7 @@ import type { DayCloseProduct, Figures } from "@/lib/day-close/types";
 import { filterProducts, NO_FILTER, sortProducts, sumFigures, tableTotals, type TableFilter } from "@/lib/day-close/view";
 import { normalizeShops } from "@/lib/shops";
 import { A, B, raw, sale, stock, view } from "../support/day-close-view";
+import { typedTotal } from "../support/day-close-view";
 
 const byName = (products: readonly DayCloseProduct[], name: string) => products.find((p) => p.name === name) as DayCloseProduct;
 
@@ -215,18 +216,18 @@ describe("the day in kilos and the review list", () => {
     const rows = raw({
       stock: [...raw().stock, stock(3, A, { opening_grams: 500, closing_grams: 500 })],
       currency: { ...raw().currency, shops: raw().currency.shops.map((s) => (s.shop_id === 3 ? { ...s, gap_on_day: true } : s)) },
-      day_totals: [{ shop_id: 3, cash: 2.5, card: 3, bizum: 0.5 }],
+      days: [typedTotal(3, "2027-02-01", 6)],
     });
     const v = view(rows);
     expect(v.shops[2]).toMatchObject({ state: "total", salesKnown: false, verdict: "unchecked" });
-    expect(v.summary.shops[2]).toMatchObject({ revenueCents: 600, cashCents: 250, cardCents: 300, bizumCents: 50, tickets: 0 });
+    expect(v.summary.shops[2]).toMatchObject({ revenueCents: 600, scaleCents: 600, splitKnown: false, ticketsKnown: false });
     expect(v.summary.total).toMatchObject({ revenueCents: 1_000, tickets: 3, marginCents: 100 });
     // Money from a typed total has no tickets behind it: that is not a mismatch.
     expect(v.checks.moneyGaps).toEqual([]);
     expect(v.kilos.leftOut).toEqual([2]);
     expect(v.kilos.shops[2]).toMatchObject({ sold: null, closing: null });
-    expect(v.review[0]).toMatchObject({ kind: "no_detail", title: "Shop 3: faltan las ventas por producto" });
-    expect(v.review[0].reason).toContain("La balanza solo ha dado el total");
+    // A total is all this shop gives: nothing to look at.
+    expect(v.review.filter((r) => r.kind === "no_detail")).toEqual([]);
   });
 
   it("lists what needs a look, worst first, each with its reason", () => {
@@ -248,7 +249,7 @@ describe("the day in kilos and the review list", () => {
     const below = view({ stock: [stock(2, A, { opening_grams: -500, sold_grams: 100, closing_grams: -600 })], sales: [sale(2, A, 100, 1, 0)] });
     expect(below.review.find((r) => r.kind === "negative")?.reason).toBe("Ya empezó el día en negativo y se vendieron 0,100. Puede faltar una entrada.");
     expect(v.review.filter((r) => r.kind !== "money").map((r) => [r.kind, r.title])).toEqual([
-      ["no_detail", "Shop 3: faltan las ventas por producto"],
+      ["no_detail", "Shop 3: sin datos de ventas"],
       ["negative", "Limón, Shop 2"],
       ["high_waste", "=Melón, Delicias"],
       ["off_list", "Limón, Delicias"],

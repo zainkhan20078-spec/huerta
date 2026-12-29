@@ -11,7 +11,7 @@ import { MoreRows } from "../MoreRows";
 const SHOWN = 10;
 
 /** Today's sales charged at another price than the list's at the moment they were recorded. */
-export function PriceMismatches({ mismatches, shops, sold }: { mismatches: readonly PriceMismatchDto[]; shops: readonly Shop[]; sold: boolean }) {
+export function PriceMismatches({ mismatches, shops, sold, everyShop }: { mismatches: readonly PriceMismatchDto[]; shops: readonly Shop[]; sold: boolean; everyShop: boolean }) {
   const rows = (list: readonly PriceMismatchDto[]) => (
     <ul className="divide-y divide-line">
       {list.map((m) => (
@@ -31,7 +31,7 @@ export function PriceMismatches({ mismatches, shops, sold }: { mismatches: reado
         <CountPill count={mismatches.length} />
       </h2>
       {mismatches.length === 0 ? (
-        <p className="text-ink-muted">{sold ? "Todo se ha cobrado al precio de lista." : "Sin ventas que comparar todavía."}</p>
+        <p className="text-ink-muted">{!sold ? "Sin ventas que comparar todavía." : everyShop ? "Todo se ha cobrado al precio de lista." : "En las tablets todo se ha cobrado al precio de lista."}</p>
       ) : (
         <div className="rounded-card border border-line bg-surface">
           {rows(mismatches.slice(0, SHOWN))}

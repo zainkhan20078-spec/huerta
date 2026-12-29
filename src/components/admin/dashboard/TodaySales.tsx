@@ -1,13 +1,13 @@
 import { Boxes, Scale } from "lucide-react";
 import { ButtonLink } from "@/components/ui/ButtonLink";
-import { beforeFirstSale, dayMeasures, daySum, todayNotes, todaySentence, todayState, type DashboardSales, type Measure } from "@/lib/admin/dashboard";
+import { beforeFirstSale, dayMeasures, daySum, firstRecord, todayNotes, todaySentence, todayState, togetherHead, type DashboardSales, type Measure } from "@/lib/admin/dashboard";
 import { keepTogether } from "@/lib/admin/figures";
-import { totalOf } from "@/lib/admin/shop-words";
 import { formatLongDayEs } from "@/lib/time";
 import { RefreshButton } from "../RefreshButton";
 import { ScreenHead } from "../ScreenHead";
 import { SCREENS_IN_ENGLISH } from "../screens-in-english";
 import { SlateSum } from "../sum/SlateSum";
+import { FirstDay } from "./FirstDay";
 import { MeasureTable } from "./MeasureTable";
 
 /** Where closing the day goes on; a screen that is switched off is not offered. */
@@ -21,7 +21,21 @@ export interface NextSteps {
  * evening. Before the first sale there is no sum: last week's figures and yesterday's. On a
  * closed day, why, and the last day of trade.
  */
-export function TodaySales({ sales, next }: { sales: DashboardSales; next: NextSteps }) {
+export function TodaySales({ sales, next, draftCount, scanning }: { sales: DashboardSales; next: NextSteps; draftCount: number; scanning: boolean }) {
+  const head = {
+    title: `Hoy, ${formatLongDayEs(sales.today)}`,
+    titleId: "today-heading",
+    english: SCREENS_IN_ENGLISH.dashboard,
+    wideKeys: <RefreshButton />,
+  };
+  if (firstRecord(sales) === null) {
+    return (
+      <section aria-labelledby="today-heading">
+        <ScreenHead {...head} />
+        <FirstDay draftCount={draftCount} scanning={scanning} />
+      </section>
+    );
+  }
   const state = todayState(sales);
   const day = state.kind === "sold" ? state.day : state.kind === "closed" ? state.last : null;
   const measures: Measure[] = state.kind === "not_yet" ? beforeFirstSale(sales) : day === null ? [] : dayMeasures(sales, day);
@@ -33,13 +47,7 @@ export function TodaySales({ sales, next }: { sales: DashboardSales; next: NextS
 
   return (
     <section aria-labelledby="today-heading">
-      <ScreenHead
-        title={`Hoy, ${formatLongDayEs(sales.today)}`}
-        titleId="today-heading"
-        lead={<p className="num text-ink-muted">{keepTogether(todaySentence(sales))}</p>}
-        english={SCREENS_IN_ENGLISH.dashboard}
-        wideKeys={<RefreshButton />}
-      />
+      <ScreenHead {...head} lead={<p className="num text-ink-muted">{keepTogether(todaySentence(sales))}</p>} />
       {day !== null && (
         <div className="mt-4">
           <SlateSum label={state.kind === "sold" ? "Ventas de hoy" : "Ventas del último día"} sums={[daySum(sales, day)]} />
@@ -47,10 +55,10 @@ export function TodaySales({ sales, next }: { sales: DashboardSales; next: NextS
       )}
       {measures.length > 0 && (
         <div className="mt-3">
-          <MeasureTable caption="Las ventas por tienda" shops={names} together={totalOf(names, names.length)} measures={measures} />
+          <MeasureTable caption="Las ventas por tienda" shops={names} together={togetherHead(sales)} measures={measures} />
         </div>
       )}
-      {notes.length > 0 && <p className="mt-2 text-sm text-ink-muted">{notes.join(" ")}</p>}
+      {notes.length > 0 && <p className="num mt-2 text-sm text-ink-muted">{keepTogether(notes.join(" "))}</p>}
       {(dayClose !== null || buying !== null) && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
           {dayClose !== null && <p className="text-ink-muted max-sm:w-full sm:mr-1">Al cerrar las tiendas:</p>}

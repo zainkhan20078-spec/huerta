@@ -7,6 +7,8 @@ export interface SumTerm {
   /** "" for the first term. */
   sign: SumSign;
   value: string;
+  /** The value is words ("total al cerrar"), not a figure: said quietly. */
+  words?: boolean;
 }
 
 export interface Sum {

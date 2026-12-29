@@ -124,7 +124,7 @@ it("one cola delivered, sold, binned and moved, and one in a draft: every report
   // Cierre as it is adds up the kilos; what the shop took, units included, is in `days`.
   expect((await loadDayClose(client, DAY, { now, openDay: true })).summary.shops[0].revenueCents).toBe(200);
   expect(ShopDaysSchema.parse((await close(DAY)).days).find((d) => d.shop_id === 1)).toMatchObject({ state: "detail", revenue: 5.4 });
-  expect((await loadDashboard(now)).days[0].shops[0].revenueCents).toBe(540);
+  expect((await loadDashboard(now)).days[0].shops[0].revenue).toBe(5.4);
   expect((await loadTransfers(now)).transfers).toEqual([]);
   // A till page opened before goods by unit existed could read neither the product nor its transfers.
   expect(JSON.stringify(await loadPosInventory(client, { role: "owner" } as Session, now))).not.toContain(cola);

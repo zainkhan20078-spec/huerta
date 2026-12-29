@@ -38,6 +38,7 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
       now={now}
       problem={problem}
       buying={buying}
+      switchedOn={(["close_shop", "cash_count"] as const).filter((key) => isOn(overrides, key))}
       links={{ unloading: "/admin/unloading", closing_days: CLOSING_DAYS_HREF, ...(buying ? { buying: buying.href } : {}) }}
     />
   );

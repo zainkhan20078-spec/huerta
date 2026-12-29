@@ -11,7 +11,7 @@ const STORAGE_KEY = "huerta.cierre.visto";
 /** Days remembered; older ones are forgotten. */
 const KEPT_DAYS = 14;
 
-const SeenSchema = z.record(z.string(), z.object({ at: z.string(), shops: z.array(z.object({ name: z.string(), tickets: z.number(), grams: z.number(), cents: z.number() })) }));
+const SeenSchema = z.record(z.string(), z.object({ at: z.string(), shops: z.array(z.object({ name: z.string(), tickets: z.number(), grams: z.number(), cents: z.number(), typed: z.boolean().optional() })) }));
 
 /** What had been seen when this page was opened: read once, so writing today's figures does not hide the notice. */
 const opened = new Map<string, SeenDay | null>();

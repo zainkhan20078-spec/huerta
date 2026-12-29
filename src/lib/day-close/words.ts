@@ -1,9 +1,10 @@
-import { eur, figure, kg } from "@/lib/admin/figures";
+import { eur, figure, kg, UNKNOWN } from "@/lib/admin/figures";
 import { shopsObject, shortShops, theOthers, theShops, totalOf } from "@/lib/admin/shop-words";
 import { signedTerm, type Sum, type SumTerm } from "@/lib/admin/sum";
 import { closureReason } from "@/lib/calendar-names";
 import { NOT_OPENED_NAME } from "@/lib/closing-days";
 import { formatCount, formatPercentWhole } from "@/lib/money";
+import { bookedLater, totalAtClosing } from "@/lib/shop-day";
 import { REPORT_TIME, type DayCloseShop, type DayCloseView, type Source } from "./types";
 
 /**
@@ -15,6 +16,41 @@ import { REPORT_TIME, type DayCloseShop, type DayCloseView, type Source } from "
 const TICKET_WORDS = { one: "ticket", other: "tickets" } as const;
 
 const named = (shops: readonly DayCloseShop[]) => shops.map((s) => s.name);
+
+/** A shop on its scale that day: nothing of it can be checked product by product, and that is no fault. */
+export const onScale = (s: DayCloseShop): boolean => s.record.sells_on === "scale" && (s.state === "total" || s.state === "missing");
+
+/** A day that is over on which a scale shop's total was to be typed, and was not. */
+export function totalForgotten(s: DayCloseShop, openDay: boolean): boolean {
+  const { record } = s;
+  if (openDay || !s.typesTotals || !onScale(s) || bookedLater(record) || record.revenue !== null) return false;
+  return record.first_record !== null && record.day >= record.first_record;
+}
+
+/** Every open shop sells on its scale: the headline has the money, or why there is none. */
+function scaleVerdict(view: DayCloseView, asOf: string): Verdict {
+  const { shops } = view;
+  const open = shops.filter((s) => s.state !== "closed");
+  const given = open.filter((s) => s.record.revenue !== null);
+  const rest = open.filter((s) => !given.includes(s));
+  const all = (list: readonly DayCloseShop[]) => list.length === shops.length && list.length > 1;
+  const who = (list: readonly DayCloseShop[]) => (all(list) ? `Las ${list.length} tiendas` : theShops(named(list)));
+  const parts: string[] = [];
+  if (given.length > 0) {
+    const cents = given.reduce((acc, s) => acc + view.summary.shops[shops.indexOf(s)].revenueCents, 0);
+    parts.push(`${all(given) ? `Las ${given.length}` : theShops(named(given))} ${given.length === 1 ? "ha" : "han"} cerrado: ${eur(cents)} €.`);
+  }
+  const waiting = rest.filter((s) => totalAtClosing(s.record, s.typesTotals));
+  const untyped = rest.filter((s) => s.record.today && !s.typesTotals);
+  const without = rest.filter((s) => !waiting.includes(s) && !untyped.includes(s));
+  if (waiting.length > 0) parts.push(`${who(waiting)} ${waiting.length === 1 ? "vende" : "venden"} en la balanza: su total se apunta al cerrar.`);
+  if (untyped.length > 0) parts.push(`${who(untyped)} ${untyped.length === 1 ? "vende" : "venden"} en la balanza: no hay datos de sus ventas.`);
+  if (without.length > 0) parts.push(`De ${all(without) ? `las ${without.length}` : shortShops(named(without))} no hay datos de ventas.`);
+  const closed = shops.filter((s) => s.state === "closed");
+  if (closed.length > 0) parts.push(...closedParts(closed));
+  if (view.openDay) parts.push(`Datos hasta las ${asOf}.`);
+  return { tone: open.some((s) => totalForgotten(s, view.openDay)) ? "warn" : "none", text: parts.join(" ") };
+}
 
 export interface Verdict {
   /** "ok" gets the check, "warn" the triangle, "none" neither (nothing was there to check). */
@@ -88,10 +124,17 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
   const { shops } = view;
   if (isQuietClosedDay(view)) return { tone: "none", text: `${closedSentence(shops)} No hay nada que cuadrar.` };
 
+  const open = shops.filter((s) => s.state !== "closed");
+  const differs0 = differenceSentences(view).length > 0;
+  if (!differs0 && open.length > 0 && open.every(onScale)) return scaleVerdict(view, asOf);
+
+  const scale = shops.filter(onScale);
   const waiting = shops.filter((s) => s.state === "not_yet" && s.verdict !== "unbalanced");
-  const unchecked = shops.filter((s) => s.verdict === "unchecked");
+  // What a shop on its scale sold is in its row and in the sum: it is not something that could not be checked.
+  const unchecked = shops.filter((s) => s.verdict === "unchecked" && !onScale(s));
   // Records that add up say nothing about stock nobody knows: those shops are named apart.
-  const hidden = shops.filter((s, i) => s.verdict !== "unchecked" && view.kilos.shops[i].unknownStock > 0);
+  // A shop on its scale has no stock to be known: that is how it sells, not something to report.
+  const hidden = shops.filter((s, i) => s.verdict !== "unchecked" && s.record.sells_on !== "scale" && view.kilos.shops[i].unknownStock > 0);
   const restarted = hidden.filter((s) => s.restarted);
   const unknown = hidden.filter((s) => !s.restarted);
   const balanced = shops.filter((s) => s.verdict === "balanced" && s.state !== "closed" && s.state !== "not_yet" && !hidden.includes(s));
@@ -103,7 +146,9 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
     // The short form stands for every shop: not while one's stock is unknown.
     const everyOpenShop = balanced.length === shops.length - closed.length && !differs && hidden.length === 0;
     const verb = balanced.length === 1 ? "cuadra" : "cuadran";
-    parts.push(everyOpenShop ? "Cuadra al gramo, según lo registrado." : `${theShops(named(balanced))} ${verb} al gramo, según lo registrado.`);
+    // Beside a shop that sells on its scale: "los kilos", which its money is not.
+    const some = scale.length > 0 ? `Los kilos cuadran al gramo en ${shopsObject(named(balanced))}` : `${theShops(named(balanced))} ${verb} al gramo`;
+    parts.push(everyOpenShop ? "Cuadra al gramo, según lo registrado." : `${some}, según lo registrado.`);
   }
   if (unchecked.length === shops.length) parts.push("No se puede comprobar: ninguna tienda tiene ventas por producto ese día.");
   else if (unchecked.length > 0) parts.push(`${theOthers(named(unchecked))} no se ${unchecked.length === 1 ? "puede" : "pueden"} comprobar.`);
@@ -118,9 +163,12 @@ export function dayVerdict(view: DayCloseView, asOf: string): Verdict {
     const stock = parts.length > 0 ? shortShops(named(restarted)) : shopsObject(named(restarted));
     parts.push(`El stock de ${stock} se cuenta desde ${view.openDay ? "hoy" : "ese día"}.`);
   }
+  const forgotten = scale.filter((s) => totalForgotten(s, view.openDay));
+  if (forgotten.length > 0) parts.push(`De ${shortShops(named(forgotten))} no hay datos de ventas.`);
   if (view.openDay) parts.push(`Datos hasta las ${asOf}.`);
 
-  const tone = differs || unchecked.length > 0 || unknown.length > 0 ? "warn" : balanced.length > 0 ? "ok" : "none";
+  // The check is for every open shop: one on its scale was not checked.
+  const tone = differs || unchecked.length > 0 || unknown.length > 0 || forgotten.length > 0 ? "warn" : balanced.length > 0 && scale.every((s) => s.state === "closed") ? "ok" : "none";
   return { tone, text: parts.join(" ") };
 }
 
@@ -158,20 +206,29 @@ export function daySums(view: DayCloseView): Sum[] {
     sums.push({ terms, result: { label: "Queda", value: kg(kilos.closing ?? 0), unit: "kg" } });
   }
 
-  const withMoney = view.shops.filter((s) => s.state !== "missing");
-  const { cashCents, cardCents, bizumCents, revenueCents } = view.summary.total;
-  if (withMoney.length > 0 && revenueCents + cashCents + cardCents + bizumCents !== 0) {
-    const covered = named(withMoney);
-    const same = kilos !== null && covered.join() === counted.join();
+  const { shops } = view.summary;
+  const { cashCents, cardCents, bizumCents, revenueCents, scaleCents, paidCents } = view.summary.total;
+  if (shops.some((s) => s.moneyKnown) && revenueCents + cashCents + cardCents + bizumCents !== 0) {
+    const without = names.filter((_, i) => !shops[i].moneyKnown);
+    const result = { label: without.length === 0 ? "Ventas" : `Ventas, sin ${shortShops(without)}`, value: eur(revenueCents), unit: "€" };
     const euros = (cents: number) => figure(cents, eur);
+    // With no ticket in any shop there is nothing to split by how it was paid: the sum is by shop.
+    if (paidCents === 0 && scaleCents !== 0) {
+      sums.push({ terms: names.map((label, i) => ({ label, sign: i === 0 ? "" : "+", value: shops[i].moneyKnown ? euros(shops[i].revenueCents) : UNKNOWN })), result });
+      return sums;
+    }
+    const covered = names.filter((_, i) => shops[i].splitKnown);
+    // Beside the scale's term, "Efectivo" alone would read as every shop's.
+    const same = kilos !== null && scaleCents === 0 && covered.join() === counted.join();
     const terms: SumTerm[] = [
       { label: same || (kilos === null && covered.length === names.length) ? "Efectivo" : `Efectivo en ${shortTotal(covered, names.length)}`, sign: "", value: euros(cashCents) },
       { label: "Tarjeta", sign: "+", value: euros(cardCents) },
       { label: "Bizum", sign: "+", value: euros(bizumCents) },
     ];
-    const unpaid = revenueCents - cashCents - cardCents - bizumCents;
+    if (scaleCents !== 0) terms.push(signedTerm(`Balanza de ${shortShops(names.filter((_, i) => shops[i].scaleCents !== 0))}`, scaleCents, eur));
+    const unpaid = revenueCents - cashCents - cardCents - bizumCents - scaleCents;
     if (unpaid !== 0) terms.push(signedTerm("No coincide", unpaid, eur));
-    sums.push({ terms, result: { label: "Ventas", value: eur(revenueCents), unit: "€" } });
+    sums.push({ terms, result });
   }
   return sums;
 }
@@ -183,7 +240,7 @@ function shortTotal(names: readonly string[], all: number): string {
 
 /** Phones have no column for the shops together: their tickets and margin in a sentence. */
 export function togetherSentence(view: DayCloseView): string | null {
-  const selling = view.shops.filter((s) => s.state === "detail");
+  const selling = view.shops.filter((s) => s.state === "detail" && s.record.booking_id === null);
   const { tickets, marginCents, marginPercent } = view.summary.total;
   if (selling.length < 2) return null;
   const margin = marginPercent === null ? "margen sin datos" : `${eur(marginCents)} € de margen, el ${formatPercentWhole(marginPercent)}`;
@@ -197,6 +254,8 @@ export function smallPrint(view: DayCloseView): string[] {
     out.push("Comprobado con tickets, descargas publicadas y traspasos aprobados.");
     out.push(view.otherKinds.length > 0 ? "La merma y los otros movimientos no tienen otro registro y no se ha contado el género." : "La merma no tiene otro registro y no se ha contado el género.");
   }
+  const open = view.shops.filter((s) => s.state !== "closed");
+  if (open.length > 0 && open.every(onScale)) out.push("Producto a producto no se sabe: venden en la balanza.");
   const partDay = view.shops.filter((s) => s.partDay && s.state === "detail");
   if (partDay.length > 0) out.push(`La caja de ${shortShops(named(partDay))} estuvo apagada parte del día: faltan ventas.`);
   const { lateSales, summary } = view;
@@ -215,4 +274,14 @@ export function smallPrint(view: DayCloseView): string[] {
     out.push("«s/d» es sin datos: el stock solo se da cuando hay ventas de todos los días desde que llegó el género.");
   }
   return out;
+}
+
+/** The list with nothing in it claims only what was looked at. */
+export function nothingToReview(view: DayCloseView): string {
+  const open = view.shops.filter((s) => s.state !== "closed");
+  const unchecked = open.filter((s) => !s.salesKnown);
+  if (unchecked.length === 0) return "Nada por revisar: sin stock en negativo ni merma alta, y todo al precio de lista.";
+  const checked = named(open.filter((s) => s.salesKnown));
+  const rest = `${theOthers(named(unchecked))} no se ${unchecked.length === 1 ? "puede" : "pueden"} comprobar.`;
+  return checked.length === 0 ? "Nada por revisar. No hay ventas por producto que comprobar." : `Nada por revisar en ${shopsObject(checked)}. ${rest}`;
 }
