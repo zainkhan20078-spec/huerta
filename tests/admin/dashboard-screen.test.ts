@@ -104,7 +104,7 @@ describe("a week with one shop on its scale (test 1)", () => {
       "Margen, € | 243,72 | 223,53 | s/d | 467,25",
       "Margen, % | 30 | 30 | s/d | 30",
     ]);
-    expect(togetherHead(view, view.days[0])).toBe("Total");
+    expect(togetherHead(view)).toBe("Total");
   });
 
   it("says under the week, in each of its views and only there, what the scale's total does not tell", () => {
@@ -126,7 +126,9 @@ describe("today still running (test 2)", () => {
     expect(terms(view)).toEqual(["Tienda 1 449,36", "+Tienda 2 446,03", "+Tienda 3 total al cerrar"]);
     expect(daySum(view, view.days[0]).terms[2].words).toBe(true);
     expect(sum(view)).toEqual({ label: "Hoy, sin la 3", value: "895,39", unit: "€" });
-    expect(togetherHead(view, view.days[0])).toBe("Total 1 y 2");
+    // Every column of the last line adds the same two shops, last week's too.
+    expect(togetherHead(view)).toBe("Total 1 y 2");
+    expect(dayMeasures(view, view.days[0]).at(-1)).toMatchObject({ cells: ["812,40", "745,10", "592,40"], total: "1.557,50" });
     expect(todaySentence(view)).toBe("Hasta las 14:30.");
     expect(row(view, TODAY)).toBe("449,36 | 446,03 | total al cerrar | 895,39 | 331,22");
     expect(row(view, TODAY, "margin")).toBe("166,61 | 164,61 | s/d | 331,22 | 37");
@@ -156,6 +158,12 @@ describe("before anything is sold", () => {
     const view = morning([unsold(1, TODAY), unsold(2, TODAY), scale(TODAY)]);
     expect(todaySentence(view)).toBe("Todavía no hay ventas hoy en las tiendas 1 y 2. La Tienda 3 vende en la balanza: su total se apunta al cerrar.");
     expect(beforeFirstSale(view).map(spoken)).toEqual(["El lunes pasado, € | 812,40 | 745,10 | 592,40 | 2.149,90", "Ayer, domingo, € | – | – | – | –"]);
+  });
+
+  it("adds up the same shops in both columns, and says which", () => {
+    const view = morning([unsold(1, TODAY), unsold(2, TODAY), scale(TODAY), scale("2026-12-21")]);
+    expect(togetherHead(view)).toBe("Total 1 y 2");
+    expect(beforeFirstSale(view).map((m) => m.total)).toEqual(["1.557,50", "–"]);
   });
 
   it("keeps the released sentence with every till on", () => {

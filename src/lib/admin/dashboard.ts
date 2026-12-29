@@ -254,9 +254,24 @@ function headOf(sales: DashboardSales, counted: readonly string[]): string {
   return every ? "Total" : `Total ${totalOf(counted, all.length)}`;
 }
 
-export function togetherHead(sales: DashboardSales, day: DashboardDay): string {
-  const without = totalShopDays(day.shops).revenueWithout;
-  return headOf(sales, namesOf(sales, day.shops.map((d) => d.shop_id).filter((id) => !without.includes(id))));
+/**
+ * The last line of the table of shops adds one set of them, the same in every column, and is named
+ * after it: those whose money is known on each of the days the table sets side by side.
+ */
+function countedShops(sales: DashboardSales, days: readonly DashboardDay[]): number[] {
+  const without = new Set(days.flatMap((day) => totalShopDays(day.shops).revenueWithout));
+  return sales.shops.map((s) => s.id).filter((id) => !without.has(id));
+}
+
+/** The days a table of `day` sets side by side: today stands beside the same weekday last week. */
+const beside = (sales: DashboardSales, day: DashboardDay) => (day.day === sales.today ? [day, sales.days[WEEK_DAYS]] : [day]);
+/** Before the first sale: that weekday and yesterday. */
+const earlier = (sales: DashboardSales) => [sales.days[WEEK_DAYS], sales.days[1]];
+
+export function togetherHead(sales: DashboardSales): string {
+  const state = todayState(sales);
+  const days = state.kind === "not_yet" ? earlier(sales) : beside(sales, state.kind === "sold" ? state.day : (state.last ?? sales.days[0]));
+  return headOf(sales, namesOf(sales, countedShops(sales, days)));
 }
 
 /** One figure of every shop, then of the shops together. Its unit is in the label. */
@@ -266,36 +281,30 @@ export interface Measure {
   total: string;
 }
 
-const measure = (label: string, day: DashboardDay, pick: (days: readonly ShopDay[]) => number | null, format: (value: number) => string): Measure => ({
+const measure = (label: string, day: DashboardDay, counted: readonly number[], pick: (days: readonly ShopDay[]) => number | null, format: (value: number) => string): Measure => ({
   label,
   cells: day.shops.map((d) => figure(pick([d]), format)),
-  total: figure(pick(day.shops), format),
+  total: figure(pick(day.shops.filter((d) => counted.includes(d.shop_id))), format),
 });
 
 /** What the sales of a day are made of; today's, beside the same weekday last week. */
 export function dayMeasures(sales: DashboardSales, day: DashboardDay): Measure[] {
   const lastWeek = sales.days[WEEK_DAYS];
+  const counted = countedShops(sales, beside(sales, day));
   return [
-    measure("Tickets", day, ticketsOf, int),
-    measure("Ticket medio, €", day, averageOf, eur),
-    measure("Margen, €", day, marginOf, eur),
-    measure("Margen, %", day, marginPercentOf, int),
-    ...(day.day === sales.today ? [measure(`${capital(weekdayName(lastWeek.day))} pasado, todo el día, €`, lastWeek, revenueOf, eur)] : []),
+    measure("Tickets", day, counted, ticketsOf, int),
+    measure("Ticket medio, €", day, counted, averageOf, eur),
+    measure("Margen, €", day, counted, marginOf, eur),
+    measure("Margen, %", day, counted, marginPercentOf, int),
+    ...(day.day === sales.today ? [measure(`${capital(weekdayName(lastWeek.day))} pasado, todo el día, €`, lastWeek, counted, revenueOf, eur)] : []),
   ];
 }
 
 /** Before the first sale: what the shops took a week ago and yesterday. */
 export function beforeFirstSale(sales: DashboardSales): Measure[] {
-  const [, yesterday] = sales.days;
-  const lastWeek = sales.days[WEEK_DAYS];
-  return [measure(`El ${weekdayName(lastWeek.day)} pasado, €`, lastWeek, revenueOf, eur), measure(`Ayer, ${weekdayName(yesterday.day)}, €`, yesterday, revenueOf, eur)];
-}
-
-/** What the sum of an earlier day beside today leaves out. Nothing when nobody is known: then there is no sum. */
-function comparedNote(sales: DashboardSales, day: DashboardDay, when: string): string[] {
-  const without = totalShopDays(day.shops).revenueWithout;
-  if (without.length === 0 || revenueOf(day.shops) === null) return [];
-  return [`${when} no cuenta ${shopsObject(namesOf(sales, without))}: sin datos de ventas.`];
+  const [lastWeek, yesterday] = earlier(sales);
+  const counted = countedShops(sales, [lastWeek, yesterday]);
+  return [measure(`El ${weekdayName(lastWeek.day)} pasado, €`, lastWeek, counted, revenueOf, eur), measure(`Ayer, ${weekdayName(yesterday.day)}, €`, yesterday, counted, revenueOf, eur)];
 }
 
 const UNKNOWN_NOTE = "«s/d» es sin datos: el total solo suma las tiendas que los tienen.";
@@ -354,12 +363,9 @@ export function todayNotes(sales: DashboardSales, measures: readonly Measure[]):
   const state = todayState(sales);
   const out: string[] = [];
   const shut = (name: string) => (name === NOT_OPENED_NAME ? "no abrió ninguna tienda" : `se cerró por ${closureReason(name)}`);
-  const last = `El ${weekdayName(lastWeek.day)} pasado`;
-  if (today.closed === null && lastWeek.closed !== null) out.push(`${last} ${shut(lastWeek.closed)}.`);
+  if (today.closed === null && lastWeek.closed !== null) out.push(`El ${weekdayName(lastWeek.day)} pasado ${shut(lastWeek.closed)}.`);
   if (state.kind === "not_yet" && yesterday.closed !== null) out.push(`Ayer ${shut(yesterday.closed)}.`);
   if (measures.length === 0) return out;
-  if (state.kind !== "closed") out.push(...comparedNote(sales, lastWeek, last));
-  if (state.kind === "not_yet") out.push(...comparedNote(sales, yesterday, "Ayer"));
   // With a week under it, the week says what today does not tell.
   if (weekDays(sales).length === 0) out.push(...knownNotes(sales, [today]));
   if (state.kind !== "not_yet" && marginUnknown((state.kind === "sold" ? state.day : (state.last ?? today)).shops)) out.push(UNKNOWN_NOTE);

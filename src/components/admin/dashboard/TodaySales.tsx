@@ -41,7 +41,6 @@ export function TodaySales({ sales, next, draftCount, scanning }: { sales: Dashb
   const measures: Measure[] = state.kind === "not_yet" ? beforeFirstSale(sales) : day === null ? [] : dayMeasures(sales, day);
   const notes = todayNotes(sales, measures);
   const names = sales.shops.map((s) => s.name);
-  const shown = state.kind === "not_yet" ? sales.days[0] : day;
   // Before the first sale neither is the next step; on a closed day there is nothing to close.
   const dayClose = state.kind === "sold" ? next.dayClose : null;
   const buying = state.kind === "not_yet" ? null : next.buying;
@@ -56,7 +55,7 @@ export function TodaySales({ sales, next, draftCount, scanning }: { sales: Dashb
       )}
       {measures.length > 0 && (
         <div className="mt-3">
-          <MeasureTable caption="Las ventas por tienda" shops={names} together={togetherHead(sales, shown ?? sales.days[0])} measures={measures} />
+          <MeasureTable caption="Las ventas por tienda" shops={names} together={togetherHead(sales)} measures={measures} />
         </div>
       )}
       {notes.length > 0 && <p className="num mt-2 text-sm text-ink-muted">{keepTogether(notes.join(" "))}</p>}
