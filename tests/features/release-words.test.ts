@@ -7,8 +7,8 @@ import { isOn } from "@/lib/features/resolve";
 
 /** "Cerrar tienda", the scale's total and the drawer are live. What is agreed and not finished has no word in the menu, on a tablet or in a message. */
 
-const PENDING: readonly FeatureKey[] = ["scale_price_list", "shelf_count", "packaged_goods", "buy_order", "buy_budget"];
-const WORDS = /Añadir productos|Precios nuevos para la balanza|Qué queda\b|Envasados por|Recuento|Tu pedido\b(?! habitual)|[Pp]resupuesto|sale la lista/;
+const PENDING: readonly FeatureKey[] = ["shelf_count", "packaged_goods", "buy_order", "buy_budget"];
+const WORDS = /Añadir productos|Qué queda\b|Envasados por|Recuento|Tu pedido\b(?! habitual)|[Pp]resupuesto/;
 
 /** Every text a file can show: its source without the comments. */
 const code = (file: string) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
@@ -42,8 +42,8 @@ describe("release 2 says nothing of a later one", () => {
     expect(files.filter((file) => WORDS.test(code(file)))).toEqual([]);
   });
 
-  it("promises no list for the scales when a price goes out, whatever is stored", () => {
-    const stored = [{ key: "scale_price_list", shop_id: 3, enabled: true }];
-    expect(reachSentence([{ id: 3, till: false }], "Sale", isOn(stored, "scale_price_list"))).not.toMatch(WORDS);
+  it("promises the list for the scales only where it is switched on", () => {
+    const sentence = (enabled: boolean) => reachSentence([{ id: 3, till: false }], "Sale", isOn([{ key: "scale_price_list", shop_id: 3, enabled }], "scale_price_list", 3));
+    expect([sentence(true), sentence(false)].map((s) => s.includes("sale la lista"))).toEqual([true, false]);
   });
 });
