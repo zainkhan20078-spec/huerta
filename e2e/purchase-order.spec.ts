@@ -26,7 +26,7 @@ async function open(page: Page) {
   const remove = page.getByRole("button", { name: "Quitar mis cantidades" }).first();
   if (await remove.isVisible()) {
     await remove.click();
-    const gone = page.waitForResponse((r) => r.url().includes("/api/admin/purchase-order") && r.ok());
+    const gone = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/api/admin/purchase-order") && r.ok());
     await page.getByRole("dialog").getByRole("button", { name: "Quitar mis cantidades" }).click();
     await gone;
   }
@@ -41,7 +41,8 @@ test("at the desk: his number stands, the order is kept, the budget says how it 
   await sum(owner).getByRole("button", { name: "Sumar 1" }).click();
   await sum(owner).getByRole("button", { name: "Sumar 1" }).click();
   await expect(field).toHaveValue(String(before + 2));
-  await expect(sum(owner).getByText(`Calculado ${before}`)).toBeVisible();
+  // "Estimado" where a shop is in it by its usual part or its counts.
+  await expect(sum(owner).getByText(new RegExp(`^(Calculado|Estimado) ${before}$`))).toBeVisible();
   await expect(owner.getByText("1 la has puesto tú. Las demás aún pueden cambiar.").first()).toBeVisible();
   await expect(owner.getByText(/^Guardado a las/).first()).toBeVisible();
   await picture(owner, "desk-1280-written");
@@ -116,7 +117,7 @@ test("at the market: a tick needs no signal; a changed number waits in sight and
   await list.getByRole("button", { name: "Actualizar" }).click();
   await expect(owner.getByText("Sin conexión. Esta lista sigue aquí.")).toBeVisible();
 
-  const answered = owner.waitForResponse((r) => r.url().includes("/api/admin/purchase-order") && r.ok());
+  const answered = owner.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/api/admin/purchase-order") && r.ok());
   posts.length = 0;
   await context.setOffline(false);
   await answered;
