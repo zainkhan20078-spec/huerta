@@ -293,11 +293,10 @@ const definitions = {
 
   purchase_check: {
     name: "Último coste y cajas pendientes",
-    description: "Enseña al poner precio lo que costó la última vez, y las cajas que faltan por llegar.",
+    description: "Al poner precio, lo que costó la última vez; y las cajas que faltan, hasta que las quites.",
     group: "compras",
     defaultOn: true,
     perShop: false,
-    pending: true,
   },
   product_tax: {
     name: "IVA de cada producto",
@@ -306,24 +305,21 @@ const definitions = {
     defaultOn: true,
     perShop: false,
     locked: "Sin él, el margen de lo que no lleva el 4 % saldría mal.",
-    pending: true,
   },
   keep_price: {
     name: "Mantener el precio de venta",
-    description: "Con una entrega nueva, un producto a la venta empieza con el precio que ya tiene. Apagado: coste más 35 %.",
+    description: "Con una entrega nueva, un producto a la venta empieza con el precio que ya tiene.",
     group: "compras",
     defaultOn: true,
     perShop: false,
-    pending: true,
   },
   direct_price: {
     name: "Cambiar un precio",
-    description: "Cambia un precio publicado sin esperar a la próxima entrega.",
+    description: "Cambia el precio de un producto sin que llegue mercancía.",
     group: "compras",
     defaultOn: true,
     perShop: false,
     affectsTills: true,
-    pending: true,
   },
   buy_order: {
     name: "Tu pedido",

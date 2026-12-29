@@ -22,7 +22,7 @@ import {
   type InvoiceExtraction,
 } from "./invoice-extraction";
 import { buildExistingNameIndex, mergeInvoicePages, processExtractedLine, type FileExtraction, type MergedInvoice, type ProcessedLine } from "./invoice-postprocess";
-import { ingestParsedInvoice, loadExistingProductNames } from "./repository";
+import { ingestParsedInvoice, loadExistingProducts } from "./repository";
 
 /**
  * POST /api/ai/parse-invoices orchestration (spec §S2.1):
@@ -121,6 +121,8 @@ function toResponseInvoice(invoice: MergedInvoice, lines: readonly ProcessedLine
         product_id: stored.product_id,
         needs_review: stored.needs_review || line.needs_review,
         review_reasons: line.review_reasons,
+        iva_percent: line.iva_percent,
+        iva_printed: line.iva_printed,
       };
     });
   } else {
@@ -205,7 +207,9 @@ export async function parseInvoiceFiles(files: readonly File[], options: { deadl
 
   const client = getServiceClient();
   const uploads = Promise.all(accepted.map((f) => uploadOriginal(client, f, now)));
-  const existingNames = await loadExistingProductNames(client);
+  const products = await loadExistingProducts(client);
+  const existingNames = products.map((p) => p.name);
+  const rates = new Map(products.flatMap((p) => (p.iva === null ? [] : [[p.name, p.iva] as const])));
   const extractions = await mapWithConcurrency(accepted, GEMINI_CONCURRENCY, (f) => extractDocument(f, existingNames, options.deadlineAt));
   const refs = await uploads;
 
@@ -226,7 +230,7 @@ export async function parseInvoiceFiles(files: readonly File[], options: { deadl
     const invoiceReasons = invoice.supplier_identified ? [] : ["Proveedor no identificado en el documento."];
     const lines: ProcessedLine[] = [];
     for (const item of invoice.items) {
-      const outcome = processExtractedLine(item, nameIndex, invoiceReasons);
+      const outcome = processExtractedLine(item, nameIndex, invoiceReasons, rates);
       if (outcome.ok) lines.push(outcome.line);
       else {
         errors.push({

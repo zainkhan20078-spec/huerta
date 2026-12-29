@@ -4,7 +4,7 @@ import { Search } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
-import { candidateChoices, otherChoices, pickLineNotice, type LineChoice } from "@/lib/admin/drafts";
+import { candidateChoices, invoiceDayWords, otherChoices, pickLineNotice, type LineChoice } from "@/lib/admin/drafts";
 import type { DraftLineDto } from "@/lib/admin/types";
 import type { AnalyzeCratePhotoResponse } from "@/lib/contracts";
 import { formatInt } from "@/lib/money";
@@ -27,7 +27,13 @@ function ChoiceRow({ choice, onPick }: { choice: LineChoice; onPick: (id: string
         <span className="min-w-0">
           <span className="block text-lg font-semibold">{choice.product_name}</span>
           <span className="block text-sm text-ink-muted">
-            {[choice.brand_name && `Marca ${choice.brand_name}`, choice.supplier_name && `${choice.brand_name ? "de" : "De"} ${choice.supplier_name}`].filter(Boolean).join(", ")}
+            {[
+              choice.brand_name && `Marca ${choice.brand_name}`,
+              choice.supplier_name && `${choice.brand_name ? "de" : "De"} ${choice.supplier_name}`,
+              invoiceDayWords(choice.invoice_date).replace(/^f/, choice.brand_name || choice.supplier_name ? "f" : "F"),
+            ]
+              .filter(Boolean)
+              .join(", ")}
           </span>
           {choice.published && <span className="block text-sm text-ink-muted">Ya publicado</span>}
         </span>

@@ -15,16 +15,18 @@ import { draftEditsStore } from "@/lib/client/draft-edits-store";
 export function usePublish(drafts: readonly DraftLineDto[]) {
   const mutation = useMutation(publishDrafts);
 
-  const publish = async (items: PublishItem[]): Promise<string | null> => {
+  /** `changed`: the lines that stayed because the shops' price is another one now, with both prices. */
+  const publish = async (items: PublishItem[]): Promise<{ message: string; changed: string[] } | null> => {
     const outcome = await mutation.run({ items });
     if (!outcome.ok) return null;
     const { published, skipped } = outcome.data;
     draftEditsStore.remove(published.map((p) => p.invoice_line_id));
     const names = new Map(drafts.map((d) => [d.invoice_line_id, d.product_name]));
-    return publishedMessage(
-      published.length,
-      skipped.map((s) => ({ product_name: names.get(s.invoice_line_id) ?? "Producto", message: s.message })),
-    );
+    const named = skipped.map((s) => ({ reason: s.reason, product_name: names.get(s.invoice_line_id) ?? "Producto", message: s.message }));
+    return {
+      message: publishedMessage(published.length, named),
+      changed: named.filter((s) => s.reason === "PRICE_CHANGED").map((s) => `${s.product_name}: ${s.message}.`),
+    };
   };
 
   return { publish, pending: mutation.pending, error: mutation.error };

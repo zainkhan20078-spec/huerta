@@ -18,7 +18,7 @@ import { makeAnalysis, makeDraft, makeEvent } from "./fixtures";
 /** /admin/unloading: one row per product, what is common said once, and no word of the machine behind the scans. */
 
 vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }) }));
-vi.mock("@/app/admin/unloading/actions", () => ({ confirmUnloading: vi.fn(), undoUnloading: vi.fn(), createManualItem: vi.fn(), publishDrafts: vi.fn() }));
+vi.mock("@/app/admin/unloading/actions", () => ({ confirmUnloading: vi.fn(), undoUnloading: vi.fn(), createManualItem: vi.fn(), publishDrafts: vi.fn(), closeLeftovers: vi.fn(), changePrice: vi.fn() }));
 
 const shops = normalizeShops([1, 2, 3].map((id) => ({ id, name: `Tienda ${id}` })));
 const off = (key: string): FeatureOverride => ({ key, shop_id: null, enabled: false });
@@ -26,7 +26,7 @@ const off = (key: string): FeatureOverride => ({ key, shop_id: null, enabled: fa
 const withFeatures = (element: ReactElement, overrides: FeatureOverride[]) => createElement(FeaturesProvider, { overrides, children: element });
 const render = (element: ReactElement, overrides: FeatureOverride[] = []) => renderToStaticMarkup(withFeatures(element, overrides));
 const text = (page: string) => page.replace(/<[^>]+>/g, "\n").replaceAll("\u00a0", " ").replace(/\n+/g, "\n");
-const workspace = (over: Partial<DraftWorkspaceDto>, overrides: FeatureOverride[] = []) => render(createElement(UnloadingWorkspace, { drafts: [], openPublished: [], shops, ...over }), overrides);
+const workspace = (over: Partial<DraftWorkspaceDto>, overrides: FeatureOverride[] = []) => render(createElement(UnloadingWorkspace, { drafts: [], openPublished: [], shops, products: [], cleared: [], cratesEverScanned: true, ...over }), overrides);
 const times = (page: string, words: string) => page.split(words).length - 1;
 
 const invoice = { invoice_id: "11111111-1111-4111-8111-111111111111", brand_name: null };
@@ -34,12 +34,13 @@ const tomato = makeDraft(invoice);
 const lettuce = makeDraft({ ...invoice, product_name: "Lechuga", category_bracket: "Verdura", raw_product_name: "LECHUGA ROMANA 8 UDS", product_is_active: false, needs_review: true, events: [makeEvent({ shop_id: 1, confirmed_crates: 3, ai_detected_crates: 4 })] });
 
 describe("the list to publish", () => {
-  it("is one row per product by category, with the delivery and the tax said once", () => {
+  it("is one row per product by category, with the delivery said once", () => {
     const page = workspace({ drafts: [tomato, lettuce] });
     expect([...page.matchAll(/<h3[^>]*>([^<]+)/g)].map((m) => m[1].trim())).toEqual(["Verdura", "Hortaliza"]);
-    expect([...page.matchAll(/<h4[^>]*>([^<]+)/g)].map((m) => m[1])).toEqual(["Lechuga", "Tomate Daniela"]);
+    expect([...page.matchAll(/<h4[\s\S]*?<span[^>]*>([^<]+)/g)].map((m) => m[1])).toEqual(["Lechuga", "Tomate Daniela"]);
     expect(times(text(page), "Frutas Ebro SL, factura A-100, del 16 de diciembre.")).toBe(1);
-    expect(times(text(page), "recargo de equivalencia")).toBe(1);
+    // The rate is in each product's sum, not over the list.
+    expect(times(text(page), "recargo")).toBe(0);
   });
 
   it("repeats a word of the invoice only when it says something else", () => {
@@ -81,7 +82,7 @@ describe("the one green key", () => {
   it("is the next step: publish, scan an invoice, or unload what is still on the van", () => {
     expect(green(workspace({ drafts: [tomato] }))).toEqual(["Publicar en las 3 tiendas"]);
     expect(green(workspace({}))).toEqual(["Escanear facturas"]);
-    expect(green(workspace({ openPublished: [makeDraft({ status: "published" })] }))).toEqual(["Escanear cajas"]);
+    expect(green(workspace({ openPublished: [makeDraft({ status: "published", published_at: new Date().toISOString() })] }))).toEqual(["Escanear cajas"]);
     expect(green(workspace({}, [off("invoice_scan"), off("crate_scan")]))).toEqual(["Añadir a mano"]);
   });
 
@@ -93,7 +94,7 @@ describe("the one green key", () => {
 });
 
 describe("crates still on the van", () => {
-  const line = (name: string, over: Partial<DraftLineDto> = {}) => makeDraft({ product_name: name, status: "published", ...over });
+  const line = (name: string, over: Partial<DraftLineDto> = {}) => makeDraft({ product_name: name, status: "published", published_at: new Date().toISOString(), ...over });
 
   it("are a table with their total, and the delivery once", () => {
     const page = text(workspace({ openPublished: [line("Kiwi", { crates_bought: 5 }), line("Limón", { crates_bought: 4, events: [makeEvent({ shop_id: 2, confirmed_crates: 1 })] })] }));
@@ -105,7 +106,7 @@ describe("crates still on the van", () => {
 });
 
 describe("before publishing", () => {
-  const dialog = (drafts: DraftLineDto[]) => text(render(createElement(PublishConfirmModal, { summary: computePublishSummary(drafts.map((d) => resolveDraft(d, undefined))), drafts, shops, onClose: () => undefined, onDone: () => undefined })));
+  const dialog = (drafts: DraftLineDto[]) => text(render(createElement(PublishConfirmModal, { summary: computePublishSummary(drafts.map((d) => resolveDraft(d, undefined, false))), drafts, shops, onClose: () => undefined, onDone: () => undefined })));
 
   it("says what enters each shop in one table, what changes in one sentence, and one notice for the doubts", () => {
     const page = dialog([tomato, lettuce]);
@@ -113,7 +114,7 @@ describe("before publishing", () => {
     expect(page).toMatch(/Tienda 2\n–\n–\n–\n/);
     expect(page).toContain("Cambia 1 precio. Hay 1 producto nuevo.");
     expect(page).toContain("17 cajas");
-    expect(page).toContain("Revisa estos, no se leyeron bien: Lechuga.");
+    expect(page).toContain("Revisa estos antes de publicar: Lechuga.");
   });
 });
 
@@ -165,5 +166,37 @@ describe("the words of the scans", () => {
     expect(page).toContain("1 factura con 1 línea, 1 por revisar.");
     expect(page).toContain("Esta factura ya estaba registrada: no se ha duplicado.");
     expect(page).toMatch(/Lechuga\nEl peso no cuadra con las cajas\n10\n80,000\n0,95\n/);
+  });
+});
+
+describe("the cost and the leftovers on screen (CDN)", () => {
+  const kiwi = makeDraft({
+    product_name: "Kiwi",
+    category_bracket: "Fruta",
+    cost_per_kg: 2.56,
+    product_current_price_per_kg: 3.65,
+    last_purchase: { cost_per_kg: 2.17, supplier_name: "Frutas Ebro SL", invoice_date: "2026-12-14" },
+  });
+  const forgotten = makeDraft({ product_name: "Cebolla", status: "published", published_at: "2026-12-07T08:00:00+00:00", crates_bought: 1 });
+
+  it("says in the row how the cost moved and starts at the price the shops have", () => {
+    const page = workspace({ drafts: [kiwi] });
+    expect(text(page)).toContain("sube 18 %");
+    expect(text(page)).toContain("Antes, 2,17 el 14 de diciembre.");
+    expect(page).toContain('value="3,65"');
+    expect(page).toContain('value="36,44"');
+  });
+
+  it("folds old crates into one line, which is not the next step (D5)", () => {
+    const page = workspace({ openPublished: [forgotten] });
+    expect(text(page)).toContain("Cajas de otros días sin descargar");
+    expect(text(page)).toContain("Escanea las facturas");
+    expect(page).not.toContain("Cajas por descargar de productos ya publicados");
+  });
+
+  it("shows no cost change and no folded line with the switch off (D6)", () => {
+    const off_ = [off("purchase_check")];
+    expect(text(workspace({ drafts: [kiwi] }, off_))).not.toContain("sube 18 %");
+    expect(text(workspace({ openPublished: [forgotten] }, off_))).not.toContain("Cajas de otros días");
   });
 });

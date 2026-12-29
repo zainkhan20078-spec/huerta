@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, ClipboardPlus, FileScan } from "lucide-react";
+import { Camera, ClipboardPlus, FileScan, PencilLine } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useRef, useTransition, type ChangeEvent } from "react";
 import { flushSync } from "react-dom";
@@ -11,7 +11,7 @@ import { keepTogether } from "@/lib/admin/figures";
 import type { DraftLineDto } from "@/lib/admin/types";
 import { cn } from "@/lib/cn";
 import { useFeatures } from "@/lib/features/client";
-import { COST_SURCHARGE_PERCENT, formatPercent } from "@/lib/money";
+
 import type { Shop } from "@/lib/shops";
 import { ScreenHead } from "../ScreenHead";
 import { SCREENS_IN_ENGLISH } from "../screens-in-english";
@@ -26,7 +26,10 @@ export interface UnloadingHeadProps {
   shops: readonly Shop[];
   /** Something waits to be published: that is the next step, and not another scan. */
   hasDrafts: boolean;
+  /** Drafts and today's published lines still on the van: old leftovers do not count for the next step. */
+  waiting: number;
   onAddManual: () => void;
+  onChangePrice: () => void;
   /** A crate scan was unloaded: the parent shows `message` as a toast. */
   onDone: (message: string) => void;
 }
@@ -36,7 +39,7 @@ export interface UnloadingHeadProps {
  * into draft lines), "Escanear cajas" (AI counts the crates, then AssignShopModal records the
  * unloading) and "Añadir a mano". Owns both scan pipelines and their notices.
  */
-export function UnloadingHead({ lines, shops, hasDrafts, onAddManual, onDone }: UnloadingHeadProps) {
+export function UnloadingHead({ lines, shops, hasDrafts, waiting, onAddManual, onChangePrice, onDone }: UnloadingHeadProps) {
   const router = useRouter();
   const [, startRefresh] = useTransition();
   const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
@@ -46,6 +49,8 @@ export function UnloadingHead({ lines, shops, hasDrafts, onAddManual, onDone }: 
   const invoiceOn = on("invoice_scan");
   const crateOn = on("crate_scan");
   const manualOn = on("manual_items");
+  const priceOn = on("direct_price");
+  const keys = [invoiceOn, crateOn, manualOn, priceOn].filter(Boolean).length;
   const invoiceInputRef = useRef<HTMLInputElement>(null);
   const crateInputRef = useRef<HTMLInputElement>(null);
 
@@ -72,7 +77,7 @@ export function UnloadingHead({ lines, shops, hasDrafts, onAddManual, onDone }: 
 
   const scanBusy = invoiceScan.busy || crateScan.busy;
   // One green key: with nothing to publish, the goods that arrive (an invoice), or those still to unload.
-  const next = hasDrafts ? null : invoiceOn && lines.length === 0 ? "invoice" : crateOn && lines.length > 0 ? "crates" : invoiceOn ? "invoice" : "manual";
+  const next = hasDrafts ? null : invoiceOn && waiting === 0 ? "invoice" : crateOn && waiting > 0 ? "crates" : invoiceOn ? "invoice" : "manual";
   const variant = (key: "invoice" | "crates" | "manual") => (next === key ? "primary" : "secondary");
 
   return (
@@ -81,22 +86,20 @@ export function UnloadingHead({ lines, shops, hasDrafts, onAddManual, onDone }: 
       <input ref={invoiceInputRef} type="file" accept="image/*,application/pdf" multiple className="sr-only" tabIndex={-1} aria-hidden onChange={onInvoiceFiles} />
       <input ref={crateInputRef} type="file" accept="image/*" capture="environment" className="sr-only" tabIndex={-1} aria-hidden onChange={onCratePhoto} />
 
+      {/* From 1280 px the four keys fit beside the title; below that they go under it. */}
       <ScreenHead
+        className="lg:max-xl:grid"
         title="Descarga y precios"
         lead={
-          <p className="num text-ink-muted">
+          hasDrafts ? undefined : <p className="num text-ink-muted">
             {keepTogether(
-              hasDrafts
-                ? `Los márgenes son sobre el coste con IVA y recargo de equivalencia (${formatPercent(COST_SURCHARGE_PERCENT)}).`
-                : lines.length > 0
-                  ? "No hay productos por publicar."
-                  : "No hay productos pendientes. Escanea las facturas del proveedor o añade un producto a mano para empezar la descarga.",
+              waiting > 0 ? "No hay productos por publicar." : "No hay productos pendientes. Escanea las facturas del proveedor o añade un producto a mano para empezar la descarga.",
             )}
           </p>
         }
         english={SCREENS_IN_ENGLISH.unloading}
         wideKeys={
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3 lg:justify-end">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-3 xl:justify-end">
             {invoiceOn && (
               <Button
                 variant={variant("invoice")}
@@ -115,8 +118,13 @@ export function UnloadingHead({ lines, shops, hasDrafts, onAddManual, onDone }: 
               </Button>
             )}
             {manualOn && (
-              <Button variant={variant("manual")} size="lg" icon={<ClipboardPlus className="size-6" aria-hidden />} onClick={onAddManual} className={cn(invoiceOn === crateOn && "max-sm:col-span-2")}>
+              <Button variant={variant("manual")} size="lg" icon={<ClipboardPlus className="size-6" aria-hidden />} onClick={onAddManual} className={cn(keys % 2 === 1 && "max-sm:col-span-2")}>
                 Añadir a mano
+              </Button>
+            )}
+            {priceOn && (
+              <Button size="lg" icon={<PencilLine className="size-6" aria-hidden />} onClick={onChangePrice} className={cn(keys % 2 === 1 && !manualOn && "max-sm:col-span-2")}>
+                Cambiar un precio
               </Button>
             )}
           </div>

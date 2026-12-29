@@ -76,6 +76,9 @@ export function buildIngestPayload(invoice: MergedInvoice, lines: readonly Proce
       markup_percent: SUGGESTED_MARKUP_PERCENT,
       final_retail_price_per_kg: l.suggested_retail_price,
       needs_review: l.needs_review,
+      // Always sent: null = asked and the paper does not say, so the product keeps its own rate.
+      iva_percent: l.iva_percent,
+      iva_printed: l.iva_printed,
     })),
   };
 }
