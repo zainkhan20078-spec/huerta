@@ -168,3 +168,44 @@ test("on a phone the weight is whole, with a scale and without one", async ({ pa
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   }
 });
+
+test("an ordinary count of packaged goods asks nothing, and binned units leave the tile with the next poll", async ({ page }) => {
+  await till(page, 1);
+  const response = await page.request.get("/api/pos/inventory?v=2&shop=1");
+  const data = (await response.json()) as { products: Array<{ id: string; name: string; units_per_case?: number }>; inventory: Array<{ shop_id: number; product_id: string; remaining_units?: number }> };
+  const water = data.products.find((p) => p.name.startsWith("Agua Demo"))!;
+  const there = data.inventory.find((r) => r.shop_id === 1 && r.product_id === water.id)!.remaining_units!;
+  const size = water.units_per_case!;
+  // More than the case or so that the till would take where it knew of no stock at all.
+  expect(there).toBeGreaterThan(2 * size);
+
+  await page.getByRole("radio", { name: "Otras tiendas" }).click();
+  await page.getByRole("button", { name: "Contar envasados" }).click();
+  await page.waitForTimeout(DEAF_MS);
+  await page.getByRole("button", { name: new RegExp(`^Cajas de ${water.name}`) }).click();
+  const pad = page.getByRole("group", { name: "Teclado de números" });
+  const type = async (figure: number) => {
+    for (const digit of String(figure)) await pad.getByRole("button", { name: digit, exact: true }).click();
+    await pad.getByRole("button", { name: "Siguiente" }).click();
+  };
+  await type(Math.floor(there / size));
+  await type(there % size);
+  // Leaving the row is when an odd figure is asked about.
+  await expect(page.getByRole("button", { name: "Sí, es así" })).toBeHidden();
+  await page.getByRole("button", { name: "Listo" }).click();
+  await expect(page.getByRole("button", { name: "Contar envasados" })).toBeVisible();
+
+  await page.getByRole("radio", { name: "Venta" }).click();
+  await category(page, "Envasados");
+  const beans = page.getByRole("button", { name: /Judías Demo/ }).first();
+  const left = async () => Number(/(\d+) uds?/.exec((await beans.textContent()) ?? "")?.[1]);
+  await expect.poll(left).toBeGreaterThan(1);
+  const before = await left();
+  await page.getByRole("radio", { name: "Merma" }).click();
+  await beans.click();
+  const sheet = page.getByRole("dialog", { name: /^Se tira: Judías/ });
+  await page.waitForTimeout(DEAF_MS);
+  await sheet.getByRole("button", { name: /^Apuntar 1 unidad/ }).click();
+  await expect(sheet).toBeHidden();
+  await expect.poll(left, { timeout: 45_000 }).toBe(before - 1);
+});

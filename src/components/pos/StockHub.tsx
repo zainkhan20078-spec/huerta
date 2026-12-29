@@ -81,7 +81,7 @@ export function StockHub({
   products,
   popular,
   inventory,
-  units = {},
+  units,
   notCurrent,
   transfers,
   shopId,
@@ -94,7 +94,7 @@ export function StockHub({
   /** Ids for "Más vendidos", as on the till. */
   popular: readonly string[];
   inventory: InventoryGrams;
-  units?: InventoryUnits;
+  units: InventoryUnits;
   notCurrent: NotCurrentStock;
   transfers: readonly StockTransfer[];
   shopId: ShopId;
@@ -202,7 +202,7 @@ export function StockHub({
           target={transferTarget}
           toShopId={shopId}
           shops={shops}
-          available={(soldByUnit(transferTarget.product) ? shownUnitsOf({ inventory, units, notCurrent }, transferTarget.fromShopId, transferTarget.product.id) : shownStockOf({ inventory, notCurrent }, transferTarget.fromShopId, transferTarget.product.id))}
+          available={(soldByUnit(transferTarget.product) ? shownUnitsOf({ inventory, units, notCurrent }, transferTarget.fromShopId, transferTarget.product.id) : shownStockOf({ inventory, units, notCurrent }, transferTarget.fromShopId, transferTarget.product.id))}
           today={today}
           onClose={() => setTransferTarget(null)}
           onDone={(message) => {

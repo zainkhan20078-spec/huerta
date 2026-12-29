@@ -70,7 +70,6 @@ function showsNoData(stock: ShownStock): boolean {
   return stock.kind === "unknown" || (stock.kind === "counted" && stock.arrivedSince && stock.quantity.amount <= 0);
 }
 
-const NO_UNITS: InventoryUnits = {};
 
 /**
  * Live stock of every product in the 3 shops side by side; a tap on another shop's stock asks
@@ -80,7 +79,7 @@ const NO_UNITS: InventoryUnits = {};
 export function StockTable({
   products,
   inventory,
-  units = NO_UNITS,
+  units,
   notCurrent,
   today,
   shopId,
@@ -90,7 +89,7 @@ export function StockTable({
 }: {
   products: readonly Product[];
   inventory: InventoryGrams;
-  units?: InventoryUnits;
+  units: InventoryUnits;
   notCurrent: NotCurrentStock;
   /** The shop's day, for "ayer" (till clock). */
   today: string;
@@ -101,7 +100,7 @@ export function StockTable({
   empty: string;
 }) {
   const transfers = useFeature("transfers");
-  const stockOf = (id: ShopId, p: Product) => (soldByUnit(p) ? shownUnitsOf({ inventory, units, notCurrent }, id, p.id) : shownStockOf({ inventory, notCurrent }, id, p.id));
+  const stockOf = (id: ShopId, p: Product) => (soldByUnit(p) ? shownUnitsOf({ inventory, units, notCurrent }, id, p.id) : shownStockOf({ inventory, units, notCurrent }, id, p.id));
   /** Grams of a crate, or units of a case; null when the stored crate weight is a mistake. */
   const caseOf = (p: Product) => (soldByUnit(p) ? (p.units_per_case ?? null) : crateGramsOrNull(p.default_crate_weight_grams));
   const levelOf = (p: Product, amount: number) => (soldByUnit(p) ? unitLevel(amount, p) : stockLevel(amount, caseOf(p) ?? 0));

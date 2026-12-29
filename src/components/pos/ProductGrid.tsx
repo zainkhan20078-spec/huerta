@@ -146,7 +146,6 @@ const ProductCard = memo(function ProductCard({
   );
 });
 
-const NO_UNITS: InventoryUnits = {};
 
 /**
  * Large touch cards, all one height (the 4:3 picture and one line). Memoised and never
@@ -156,7 +155,7 @@ const NO_UNITS: InventoryUnits = {};
 export const ProductGrid = memo(function ProductGrid({
   products,
   inventory,
-  units = NO_UNITS,
+  units,
   notCurrent,
   today,
   shopId,
@@ -166,7 +165,7 @@ export const ProductGrid = memo(function ProductGrid({
 }: {
   products: readonly Product[];
   inventory: InventoryGrams;
-  units?: InventoryUnits;
+  units: InventoryUnits;
   notCurrent: NotCurrentStock;
   /** The shop's day, for "ayer" (till clock). */
   today: string;
@@ -184,7 +183,7 @@ export const ProductGrid = memo(function ProductGrid({
           ? NO_STOCK
           : soldByUnit(p)
             ? unitTileStock(shownUnitsOf({ inventory, units, notCurrent }, shopId, p.id), p, today)
-            : tileStock(shownStockOf({ inventory, notCurrent }, shopId, p.id), p.default_crate_weight_grams, today);
+            : tileStock(shownStockOf({ inventory, units, notCurrent }, shopId, p.id), p.default_crate_weight_grams, today);
         const flashing = flashProductId === p.id;
         return <ProductCard key={p.id} product={p} stockText={stock.text} stockSpoken={stock.spoken} out={stock.out} flashing={flashing} held={flashing ? flashUnits : 0} onSelect={onSelect} />;
       })}
