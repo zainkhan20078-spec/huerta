@@ -69,8 +69,7 @@ function newOnSale(history: StockHistory, week: { from: string; to: string }): M
   const held = new Set(history.opening.filter((o) => o.grams > 0).map((o) => o.product_id));
   const first = new Map<string, string>();
   for (const d of history.days) {
-    // A count alone brings nothing in.
-    if (d.sold_grams <= 0 && d.net_grams - (d.count_grams ?? 0) <= 0) continue;
+    // A count too: whatever was counted was there.
     if (d.day < (first.get(d.product_id) ?? "9999")) first.set(d.product_id, d.day);
   }
   const earlier = history.days.filter((d) => d.sold_grams > 0 && d.day >= week.from).reduce((min, d) => (d.day < min ? d.day : min), "9999");

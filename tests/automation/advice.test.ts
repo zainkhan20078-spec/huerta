@@ -456,6 +456,8 @@ describe("what a row says beside its figure", () => {
     expect(rows([...days, ...before])).toBe("En venta desde el sábado: la media aún es baja");
     // It was on the shelf when the history begins: it is not new, however little it sold.
     expect(rows([...days, ...before], [{ shop_id: 1, product_id: GRAPE, grams: 4_000 }])).not.toMatch(/En venta/);
+    // Counted on an earlier day: it was there.
+    expect(rows([...days, ...before, { shop_id: 1, product_id: GRAPE, day: addDays(TODAY, -8), net_grams: 4_000, sold_grams: 0, count_grams: 4_000 }]) ?? "").not.toMatch(/En venta/);
     // A new installation: no shop sold anything before it, so no day dilutes the average.
     expect(rows(days) ?? "").not.toMatch(/En venta/);
     // Sold all week.
