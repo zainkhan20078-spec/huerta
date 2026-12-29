@@ -30,7 +30,8 @@ create schema demo;
 create table demo.products (
   product_id uuid primary key default gen_random_uuid(),
   name text not null unique, category public.product_category not null, crate_grams integer not null, price numeric(10, 2) not null,
-  cost numeric(10, 4) not null, daily_grams integer not null, basket_grams integer not null, months integer[]
+  cost numeric(10, 4) not null, daily_grams integer not null, basket_grams integer not null, months integer[],
+  iva smallint not null default 4 -- IVA %: 10 for the toasted nuts, set below
 );
 insert into demo.products (name, category, crate_grams, price, cost, daily_grams, basket_grams, months) values
   ('Naranja', 'Fruta', 10000, 1.45, 0.83, 19000, 2000, null),
@@ -176,8 +177,10 @@ insert into demo.products (name, category, crate_grams, price, cost, daily_grams
   ('Judía pinta', 'Otros', 2000, 4.35, 2.63, 300, 700, null),
   ('Judía de Embún', 'Otros', 2000, 8.45, 5.37, 300, 500, '{9,10,11,12,1,2,3}');
 
-insert into public.products (id, name, category_bracket, default_crate_weight_grams, current_retail_price_per_kg, is_promo)
-select d.product_id, d.name, d.category, d.crate_grams, d.price, d.name in ('Mandarina', 'Borraja', 'Aguacate', 'Calabaza', 'Castaña')
+update demo.products set iva = 10 where name in ('Almendra Largueta tostada', 'Avellana tostada', 'Pistacho tostado');
+
+insert into public.products (id, name, category_bracket, default_crate_weight_grams, current_retail_price_per_kg, iva_percent, is_promo)
+select d.product_id, d.name, d.category, d.crate_grams, d.price, d.iva, d.name in ('Mandarina', 'Borraja', 'Aguacate', 'Calabaza', 'Castaña')
   from demo.products d;
 
 -- The usual order (crates, all shops) for 9 products in 10: a day's sales less what is usually
@@ -190,7 +193,27 @@ select d.product_id, w.day,
  cross join generate_series(0, 6) as w (day)
  where abs(hashtext(d.name)) % 10 < 9;
 
--- A delivery waiting to be unloaded and priced, with one product that is new.
+-- One crate of kiwi that no shop has unloaded, from nine days ago (engine.ts dates it): published, and so
+-- without a ledger row. "Descarga" lists it under the cajas that are left over.
+select public.publish_invoice_lines(jsonb_build_array(jsonb_build_object(
+         'invoice_line_id', l.value ->> 'invoice_line_id',
+         'markup_percent', (select round((d.price / private.true_cost_per_kg(d.cost) - 1) * 100, 2) from demo.products d where d.name = 'Kiwi'),
+         'final_retail_price_per_kg', (select d.price from demo.products d where d.name = 'Kiwi'), 'is_promo', false)))
+  from jsonb_array_elements(public.ingest_parsed_invoice((
+    select jsonb_build_object(
+             'supplier_name', 'Frutas Valdecierzo S.L.',
+             'invoice_number', '0', -- engine.ts gives it the number of its day
+             'lines', jsonb_build_array(jsonb_build_object(
+               'raw_product_name', upper(d.name), 'normalized_product_name', d.name,
+               'category_bracket', d.category, 'crates_bought', 1,
+               'total_weight_grams', d.crate_grams, 'cost_per_kg', d.cost,
+               'final_retail_price_per_kg', d.price)))
+      from demo.products d
+     where d.name = 'Kiwi')
+  ) -> 'lines') as l;
+
+-- A delivery waiting to be unloaded and priced, with one product that is new. Its kiwi costs 18 % more
+-- than the last one (2,56 after 2,17): the price stays, and the margin beside it says what that does.
 select public.record_unloading_event((l.value ->> 'invoice_line_id')::uuid, 1::smallint, 3, 3)
   from jsonb_array_elements(public.ingest_parsed_invoice(jsonb_build_object(
     'supplier_name', 'Frutas Valdecierzo S.L.',
@@ -202,7 +225,7 @@ select public.record_unloading_event((l.value ->> 'invoice_line_id')::uuid, 1::s
                'total_weight_grams', x.crates * x.crate_grams, 'cost_per_kg', x.cost,
                'markup_percent', round((x.price / private.true_cost_per_kg(x.cost) - 1) * 100, 2),
                'final_retail_price_per_kg', x.price, 'needs_review', x.is_new))
-        from (select d.name, d.category, d.crate_grams, d.price, d.cost, 8 as crates, false as is_new
+        from (select d.name, d.category, d.crate_grams, d.price, case d.name when 'Kiwi' then 2.56 else d.cost end as cost, 8 as crates, false as is_new
                 from demo.products d
                where d.name in ('Kiwi', 'Pera Conferencia', 'Manzana Golden', 'Limón')
               union all
