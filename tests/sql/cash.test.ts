@@ -465,6 +465,59 @@ describe("a tablet that does not answer (decisions 81 to 83)", () => {
     expect(await said(1)).toEqual(OK);
   });
 
+  describe("a wrong «No» put right by the owner (decision 85)", () => {
+    const answer = (count: string, what: "used" | "unused") => value(db, "public.answer_silent_tablet($1::uuid, $2)", [count, what]);
+    const answered = async (n: number) => ((await result(1, day(n))) as { answered?: { count: number } | null }).answered?.count ?? null;
+
+    it("said by the staff with the count: «Sí» takes it back, on this evening and on those it covered", async () => {
+      await evening(0, "B");
+      const wrong = await evening(1, "A", { others_used: false });
+      await evening(2, "A");
+      expect([await said(1), await answered(1), await said(2), await answered(2)]).toEqual([OK, 1, OK, 1]);
+      await answer(wrong, "used");
+      expect([await said(1), await answered(1), await said(2), await answered(2)]).toEqual([SILENT, null, SILENT, null]);
+      expect(await result(1, day(1))).toMatchObject({ others_used: true, silent: { count: 1 } });
+      // And right again once the tablet has spoken.
+      await seen("B");
+      expect([await said(1), await answered(1)]).toEqual([OK, null]);
+    });
+
+    it("can be done from an evening on which nobody was asked, and «No» again brings the result back", async () => {
+      await evening(0, "B");
+      await evening(1, "A", { others_used: false });
+      const covered = await evening(2, "A");
+      await answer(covered, "used");
+      expect(await said(2)).toEqual(SILENT);
+      await answer(covered, "unused");
+      expect([await said(2), await answered(2)]).toEqual([OK, 1]);
+    });
+
+    it("the Bizum the tablet adds the next morning does not bring the wrong «No» back", async () => {
+      await evening(0, "B");
+      const first = await evening(1, "A", { others_used: false });
+      const counted = new Date(await value<string>(db, "(select counted_at::text from public.cash_counts where id = $1)", [first])).toISOString();
+      await answer(first, "used");
+      await clock("08:00", day(2));
+      await on(1, "A", { ...filled, bizum_total: 0, counted: 150, others_used: false, others_at: counted, corrects: first }, { day: day(1), counted });
+      expect([await said(1), (await result(1, day(1)) as { versions: number }).versions]).toEqual([SILENT, 2]);
+    });
+
+    it("a «No» of another evening, said before and arriving after, or said later, leaves his word on this one", async () => {
+      await evening(0, "B");
+      const count = await evening(1, "A");
+      await clock("22:00", day(1));
+      await answer(count, "used");
+      const at21 = await at(day(1), "21:30");
+      await clock("21:00", day(2));
+      await on(1, "A", { ...filled, ...byTickets, counted: 100, others_used: false, others_at: at21 }, { day: day(2) });
+      // The old word covers only the count it came with.
+      await evening(3, "A");
+      expect([await said(1), await said(3)]).toEqual([SILENT, SILENT]);
+      await evening(4, "A", { others_used: false });
+      expect([await said(1), await said(3), await said(4)]).toEqual([SILENT, OK, OK]);
+    });
+  });
+
   it("2. a shop on its scale that counts the next day at noon: neither «over» nor, that evening, «short»", async () => {
     const total = (d: string, eur: number) => submitEntry(db, "scale_sales", 3, d, { day_from: d, scales: [{ scale_no: 1, printed_total: eur, was_reset: true }] });
     await clock("21:20");

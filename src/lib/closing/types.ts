@@ -83,6 +83,11 @@ export const CashResultSchema = z.discriminatedUnion("status", [
     /** What was said of them, and when; null = nobody was asked. */
     others_used: z.boolean().nullable().optional(),
     others_at: z.string().nullable().optional(),
+    /**
+     * The tablets of which somebody said that they had not been used after their last word, here or at another count. The
+     * owner can put a wrong "No" right: rpc answer_silent_tablet(count_id, 'used') asks about them again. null = none.
+     */
+    answered: z.object({ since: z.string(), count: DbInt }).nullable().optional(),
     /** When those figures were typed, and the first pile was counted; null = not said. */
     card_at: z.string().nullable().optional(),
     bizum_at: z.string().nullable().optional(),
@@ -245,7 +250,10 @@ export const ChangedPriceSchema = z.object({
   old_unit_price: DbNum.nullable(),
   old_offer_units: DbInt.nullable(),
   old_offer_price: DbNum.nullable(),
+  /** When the price of now was published. */
   changed_at: z.string().nullable(),
+  /** Since when the scale may be wrong: the first price that was not the confirmed one, also if it has come back since. */
+  since: z.string(),
 });
 export type ChangedPrice = z.infer<typeof ChangedPriceSchema>;
 
@@ -270,10 +278,31 @@ export const ClosingInfoSchema = z.object({
   days_without_total: z.array(z.string()).nullable(),
   /** The last 30 days, newest first. */
   scale_totals: z.array(ScaleTotalSchema),
-  /** Comes with the list of prices for the scale (base step 3); until then it is absent. */
+  /**
+   * What this shop's scale may not have yet, as one looks for it there: by code, those without one last. Never null; absent
+   * only if it could not be read, and then the tablet keeps the last list it had. Of a shop that never confirmed: what was
+   * published since its last opening day.
+   */
   prices: z.array(ChangedPriceSchema).nullable().optional(),
+  /** The last time somebody said here that prices were in the scale; null = never. */
+  prices_confirmed_at: z.string().nullable().optional(),
 });
 export type ClosingInfo = z.infer<typeof ClosingInfoSchema>;
+
+/** jsonb of rpc scale_price_status(), for the owner: each shop whose till is off. */
+export const ScalePriceStatusSchema = z.array(
+  z.object({
+    shop_id: DbInt,
+    /** null = never. */
+    confirmed_at: z.string().nullable(),
+    prices: z.array(ChangedPriceSchema),
+    /** Older prices that nobody ever compared with those scales. */
+    unchecked: DbInt,
+    /** A price has been waiting since before today, and the shop has opened since. */
+    overdue: z.boolean(),
+  }),
+);
+export type ScalePriceStatus = z.infer<typeof ScalePriceStatusSchema>;
 
 /** jsonb of rpc closing_overview(p_day). */
 export const ClosingOverviewSchema = z.object({
