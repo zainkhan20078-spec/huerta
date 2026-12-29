@@ -122,7 +122,7 @@ export function MoneyDialog({ day: evening, onClose, say }: { day?: string; onCl
             )}
           </div>
         </div>
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3 low-pad:gap-2">
           {asking ? (
             <AskPanel
               question={`Los ${formatEur(taken / 100)} que se sacaron al contar ya están apuntados. ¿Es otro dinero, de antes?`}
@@ -133,12 +133,15 @@ export function MoneyDialog({ day: evening, onClose, say }: { day?: string; onCl
             />
           ) : (
             <>
-              <p className="num cartel text-right text-4xl">{ready ? formatEur(cents / 100) : "– €"}</p>
+              {/* Side by side: at 600 px of height the key under the pad must be seen whole. */}
+              <div className="flex items-baseline justify-between gap-3">
+                <p role="status" className="min-w-0 font-semibold text-ink-muted">
+                  {failed ?? refused ?? (ready ? null : "Escribe cuánto es.")}
+                </p>
+                <p className="num cartel text-4xl whitespace-nowrap low-pad:text-3xl">{ready ? formatEur(cents / 100) : "– €"}</p>
+              </div>
               <NumberPad kind="eur" plus value={text} onChange={setText} max={1_000_000} onEnter={press} onRefused={warn} />
-              <p role="status" className="font-semibold text-ink-muted empty:hidden">
-                {failed ?? refused ?? (ready ? null : "Escribe cuánto es.")}
-              </p>
-              <Button variant="primary" size="xl" fullWidth disabled={!ready} loading={busy} onClick={press}>
+              <Button variant="primary" size="xl" fullWidth className="low-pad:min-h-16" disabled={!ready} loading={busy} onClick={press}>
                 {ready ? `Apuntar ${formatEur(cents / 100)}` : "Apuntar"}
               </Button>
             </>

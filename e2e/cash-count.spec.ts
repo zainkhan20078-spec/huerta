@@ -74,15 +74,24 @@ test("«No lo sé» and a missing Bizum give no verdict", async () => {
   await look("G-04-comma");
   await key(/^Poner 310,15/);
   await key("Siguiente");
+  // An answer moves on to the count by itself, and "Escribir el total" types into the count.
   await key("No lo sé");
-  await key(/^Dinero contado/);
-  if (await tablet.getByRole("button", { name: /^50 €/ }).isVisible()) await key("Escribir el total");
-  await key(/^Dinero contado/);
+  await expect(tablet.getByText("¿Cuántos billetes de 50 €?")).toBeVisible();
+  await typeAmount(tablet, "300+150+22");
+  await expect(tablet.getByRole("button", { name: /^50 €/ })).toContainText("472");
+  await look("G-04b-long-sum");
+  for (let i = 0; i < 10; i += 1) await tablet.getByRole("button", { name: /^borrar$/i }).click();
+  await key("Escribir el total");
+  await expect(tablet.getByRole("button", { name: /^Dinero contado/ })).toHaveAttribute("aria-pressed", "true");
   await typeAmount(tablet, "290,85");
   await pressGreen(tablet, "Ver resultado");
   await expect(tablet.getByText("Falta el Bizum.")).toBeVisible();
   await look("G-05-only-bizum-missing");
   await key("Corregir");
+  // Everything is answered: a key changes nothing until a figure is chosen.
+  await typeAmount(tablet, "7");
+  await expect(tablet.getByText("Toca primero lo que quieras cambiar.")).toBeVisible();
+  await expect(tablet.getByRole("button", { name: /^Tarjeta/ })).toContainText("310,15");
   await key(/^Tarjeta/);
   await key(/^Bizum/);
   await look("G-06-form-filled");
@@ -102,7 +111,7 @@ test("counted by notes and coins, the result, the change, saved", async () => {
   await key("Apuntar un pago");
   await pictures(tablet, "G-09-money-from-result");
   await tablet.getByRole("dialog").getByRole("button", { name: "Cerrar" }).click();
-  await key("Otra cantidad");
+  await key("Dejar otra cantidad");
   await look("G-10-leave");
   await pressGreen(tablet, "Ver resultado");
   await pressGreen(tablet, /^Guardar y dejar/);
@@ -135,6 +144,29 @@ test("offline: the result at once, saved, and sent later; refused is said", asyn
   await pressGreen(tablet, "Revisar");
   await look("G-15-refused");
   await tablet.unroute("**/api/pos/events");
+});
+
+test("a payment noted while an earlier evening is counted is of that evening", async ({ owner }) => {
+  const day = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+  const sent: { kind: string; day: string }[] = [];
+  owner.on("request", (r) => {
+    if (r.url().endsWith("/api/pos/events")) sent.push(r.postDataJSON());
+  });
+  await owner.goto(`/pos/3?cerrar=${day}&paso=dinero`);
+  await expect(owner.getByRole("heading", { level: 1, name: "Contar el dinero" })).toBeVisible();
+  await owner.waitForTimeout(DEAF_MS);
+  const correct = owner.getByRole("button", { name: "Corregir" });
+  if (await correct.isVisible()) await correct.click();
+  await owner.getByRole("button", { name: "Apuntar", exact: true }).click();
+  const dialog = owner.getByRole("dialog", { name: /^Dinero del / });
+  await expect(dialog.getByRole("button", { name: "Otra salida" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Otra entrada" })).toBeVisible();
+  await pictures(owner, "G-22-money-earlier-day");
+  // The form behind it has a pad of its own.
+  for (const digit of "12") await dialog.getByRole("button", { name: digit, exact: true }).click();
+  await dialog.getByRole("button", { name: /^Apuntar 12,00/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => sent.map((e) => [e.kind, e.day])).toEqual([["cash_movement", day]]);
 });
 
 test("the owner: the column in Cierre and the month, with its gaps", async ({ owner }) => {

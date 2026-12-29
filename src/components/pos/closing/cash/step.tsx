@@ -39,6 +39,8 @@ const empty = (): CashDraft => emptyForm(typeof window !== "undefined" && window
 
 /** What the day as last received lacks of this tablet's sales, or has of those charged after the count. For the tablet's own sum. */
 function ownSales(till: Till, day: StepContext["day"], current: boolean, countedAt: string): OwnSales {
+  // The page may open on this step: what is in the tablet's storage only the browser knows.
+  if (typeof window === "undefined") return { notInDay: 0, afterInDay: 0, bizum: { notInDay: 0, afterInDay: 0 } };
   const counted = Date.parse(countedAt);
   const polled = till.polledAt ?? Date.now();
   const unsent = getBrowserSaleQueue()
@@ -308,7 +310,7 @@ function CountForm({ day, current, draft, saveDraft, correcting, submit, openSte
                 ref={(element) => {
                   if (p === piece) element?.scrollIntoView({ block: "nearest" });
                 }}
-                className={cn("flex min-h-24 flex-col items-center justify-center rounded-key border-2 border-line bg-surface shadow-key select-none tall:lg:min-h-28", p === piece && "border-ink")}
+                className={cn("flex min-h-24 flex-col items-center justify-center rounded-key border-2 border-line bg-surface shadow-key select-none tall:lg:min-h-28", p === piece && "border-ink!")}
               >
                 <span className="text-lg font-semibold">{pieceName(p)}</span>
                 <span className="num cartel text-3xl">{pieces === null ? "–" : formatInt(pieces)}</span>
