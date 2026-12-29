@@ -220,7 +220,7 @@ describe("the public demo's order", () => {
     expect(made).toEqual(orderDay({ marketDay: DAY, at: "2026-12-28T20:00:00.000Z" }));
     const [day, budget, set, at] = made.purchase_orders[0];
     await db.query(`insert into public.purchase_orders (${PURCHASE_ORDER_COLUMNS.purchase_orders}) values ($1, $2, $3, $4)`, [day, budget, set, at]);
-    expect(Number(budget)).toBeGreaterThanOrEqual(500);
+    expect(Number(budget)).toBeGreaterThanOrEqual(850);
   });
 });
 

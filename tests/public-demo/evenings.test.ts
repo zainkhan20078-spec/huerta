@@ -143,5 +143,5 @@ it("Tienda 3 finds four new prices to key into its scales, and the next order ha
   );
   const { budget, ...list } = state;
   expect(list).toEqual({ prices: 4, unchecked: 0, overdue: false, set: true });
-  expect([Number(budget) >= 500, Number(budget) <= 650]).toEqual([true, true]);
+  expect([Number(budget) >= 850, Number(budget) <= 1000]).toEqual([true, true]);
 });

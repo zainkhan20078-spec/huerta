@@ -151,8 +151,11 @@ export function PurchaseWorkspace({
           }
         />
         {order && <SaveStatus ordered={ordered} />}
-        <PurchaseWarnings warnings={warnings} className="mt-3" />
-        <DoubtfulCounts view={view} />
+        {/* What can be put right, side by side where there is room: one above the other, both push the order off the screen. */}
+        <div className="flex flex-wrap items-start gap-x-3 empty:hidden *:flex-1 *:basis-96">
+          <PurchaseWarnings warnings={warnings} className="mt-3" />
+          <DoubtfulCounts view={view} />
+        </div>
         {rows.length > 0 && (
           <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3 min-[68.75rem]:gap-x-10">
             {figures && <OrderSum sum={orderSum(rows, view.day)} />}
