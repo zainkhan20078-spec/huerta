@@ -31,6 +31,7 @@ export interface LiveCatalog extends LiveCatalogSnapshot {
 
 /** Every poll sets the till's clock right, and tells the outbox which of its entries the day now has. */
 const OUTBOX_POLLS: PollListener = {
+  words: (shopId) => getBrowserOutbox().pollWords(shopId),
   started: () => getBrowserOutbox().pollStarted(),
   arrived: (started, poll) => {
     getBrowserOutbox().clock.observe(poll.server_time);

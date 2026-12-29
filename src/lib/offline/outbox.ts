@@ -1,4 +1,5 @@
 import { requestJson, type FetchLike } from "@/lib/client/request";
+import { closingDayAt } from "@/lib/closing/closing-day";
 import {
   classifyEventAnswer,
   dependsOn,
@@ -10,10 +11,14 @@ import {
   type TillEventKind,
   type TillEventPayload,
   type TillEventRequest,
+  type Waiting,
 } from "@/lib/closing/events";
+import { CashResultSchema, type CashResult } from "@/lib/closing/types";
 import type { ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
 import { getDeviceId, randomUuid } from "@/lib/pos/device";
+import { isPublicDemo } from "@/lib/public-demo/config";
+import { addDays } from "@/lib/time";
 import { IdbOutboxStore, StoredEntrySchema, type OutboxStore, type StoreAnswer, type StoreChange, type StoredEntries, type StoredEntry } from "./outbox-store";
 import { backoffDelay, getBrowserSaleQueue, waitIsOver, type FlushResult, type SaleQueueSnapshot } from "./sale-queue";
 import type { QueuedSale } from "./sale-store";
@@ -32,6 +37,9 @@ import { TillClock } from "./till-clock";
  */
 
 export const EVENTS_ENDPOINT = "/api/pos/events";
+export const CASH_PREVIEW_ENDPOINT = "/api/pos/cash-preview";
+/** Nobody waits longer than this for a result: then the tablet says that it has none. */
+const PREVIEW_TIMEOUT_MS = 4_000;
 export const OUTBOX_LOCK = "huerta-outbox";
 const CHANNEL = "huerta-outbox";
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -107,6 +115,8 @@ export interface Outbox {
   entries(kind?: TillEventKind, day?: string): readonly Entry[];
   /** Every shop's: a tablet that has changed shops still shows what it kept. */
   all(): readonly Entry[];
+  /** What the server makes of a count before it is saved; null = it could not be asked. Send what waits first. */
+  previewCount(day: string, payload: TillEventPayload<"cash_count">): Promise<CashResult | null>;
   /** Sales and entries that are not on the server yet, of any shop. */
   readonly unsent: number;
   readonly status: OutboxStatus;
@@ -154,6 +164,8 @@ export interface OutboxOptions {
   channel: ChannelLike | null;
   now?: () => number;
   deviceId?: () => string | undefined;
+  /** Says with a count, and with every poll, what this tablet has not sent. Not in the public demo: nobody has a second tablet there. */
+  tellsWaiting?: boolean;
 }
 
 export interface OutboxSnapshot extends OutboxStatus {
@@ -195,6 +207,15 @@ export interface OutboxListener {
   pollWanted?(): void;
 }
 
+/** What the drawer of a day rests on, besides the sales. */
+const MONEY: ReadonlySet<TillEventKind> = new Set(["cash_movement", "cash_count", "scale_sales"]);
+
+function daysOf(event: TillEvent): string[] {
+  const days = [event.day];
+  if (event.kind === "scale_sales") for (let d = event.payload.day_from; d < event.day && days.length < 8; d = addDays(d, 1)) days.push(d);
+  return days;
+}
+
 const isHeld = (e: StoredEntry) => e.state === "held";
 const released = (e: StoredEntry): StoredEntry => ({ ...withoutHold(e), state: "pending" });
 
@@ -221,6 +242,7 @@ export class EntryOutbox {
   private readonly channel: ChannelLike | null;
   private readonly now: () => number;
   private readonly deviceId: () => string | undefined;
+  private readonly tellsWaiting: boolean;
 
   private snapshot: OutboxSnapshot = EMPTY_OUTBOX;
   private readonly subscribers = new Set<() => void>();
@@ -262,6 +284,7 @@ export class EntryOutbox {
     this.channel = options.channel;
     this.now = options.now ?? Date.now;
     this.deviceId = options.deviceId ?? (() => undefined);
+    this.tellsWaiting = options.tellsWaiting ?? true;
     if (this.channel) this.channel.onmessage = (event) => this.onMessage(event.data);
     let salesOffline = this.sales.getSnapshot().offline;
     this.offSales = this.sales.subscribe(() => {
@@ -338,7 +361,15 @@ export class EntryOutbox {
 
   /** Another tab may have changed something. */
   async refresh(): Promise<void> {
+    await this.readSales();
     await this.ask(() => this.store.read());
+  }
+
+  /** Once: from then on the queue itself keeps its list. */
+  private async readSales(): Promise<void> {
+    if (this.salesKnown) return;
+    await this.sales.refresh();
+    this.salesKnown = true;
   }
 
   private async putBack(): Promise<void> {
@@ -400,6 +431,7 @@ export class EntryOutbox {
       remove: (id) => this.remove(id),
       entries: (kind, day) => all().filter(({ event }) => event.shop_id === shopId && (kind === undefined || event.kind === kind) && (day === undefined || event.day === day)),
       all,
+      previewCount: (day, payload) => this.previewCount(shopId, day, payload),
       get unsent() {
         return unsent();
       },
@@ -411,6 +443,53 @@ export class EntryOutbox {
 
   unsent(): number {
     return this.snapshot.waiting + this.sales.unsentSales().length;
+  }
+
+  /** The evening a sale of this tablet belongs to: the drawer's day ends at 06:00. */
+  private eveningOf(soldAt: string): string {
+    return closingDayAt(new Date(Date.parse(soldAt) + this.clock.wrongBy()));
+  }
+
+  /**
+   * The days of which this tablet still has money the server lacks: sales, refused ones too, and entries in any state.
+   * `but`: the count that is just being sent, and with it any other one of the same evening, which it takes the place of.
+   */
+  waiting(shopId: ShopId, but?: TillEvent): Waiting {
+    const as_of = this.clock.asOf();
+    const days = new Set(this.sales.unsentSales().filter((s) => s.request.shop_id === shopId).map((s) => this.eveningOf(s.request.sold_at)));
+    for (const { event } of this.here()) {
+      if (event.shop_id !== shopId || !MONEY.has(event.kind) || (but && (event.event_id === but.event_id || (event.kind === but.kind && event.day === but.day)))) continue;
+      for (const day of daysOf(event)) days.add(day);
+    }
+    // Nobody can tell here what they are about.
+    if (this.stored.unreadable.length > 0) days.add(closingDayAt(this.clock.now()));
+    return { as_of, days: [...days].sort().slice(-60) };
+  }
+
+  /** What a poll adds to its address; "" = nothing to say. */
+  pollWords(shopId: ShopId): string {
+    const device = this.deviceId();
+    // Before the storage has been read once nobody knows what is in it.
+    if (!this.tellsWaiting || device === undefined || !this.salesKnown || this.answered === 0 || this.snapshot.storageFailed) return "";
+    const { as_of, days } = this.waiting(shopId);
+    return `&device=${encodeURIComponent(device)}&as_of=${encodeURIComponent(as_of)}&waiting=${days.join(",")}`;
+  }
+
+  /** What only this moment knows of an entry. */
+  private attempt(event: TillEvent): Omit<TillEventRequest, keyof TillEvent> {
+    return {
+      sent_at: new Date(this.now()).toISOString(),
+      unsent_sales: this.sales.unsentSales().filter(({ request }) => request.shop_id === event.shop_id && this.eveningOf(request.sold_at) === event.day).length,
+      ...(event.kind === "cash_count" && this.tellsWaiting ? { waiting: this.waiting(event.shop_id, event) } : {}),
+    };
+  }
+
+  private async previewCount(shopId: ShopId, day: string, payload: TillEventPayload<"cash_count">): Promise<CashResult | null> {
+    const device_id = this.deviceId();
+    const event = TillEventSchema.safeParse({ event_id: randomUuid(), shop_id: shopId, day, occurred_at: new Date(this.now()).toISOString(), ...(device_id === undefined ? {} : { device_id }), kind: "cash_count", payload });
+    if (!event.success) return null;
+    const answer = await requestJson(CASH_PREVIEW_ENDPOINT, { method: "POST", json: { ...event.data, ...this.attempt(event.data) }, schema: CashResultSchema, timeoutMs: PREVIEW_TIMEOUT_MS, fetchImpl: this.fetchImpl });
+    return answer.ok ? answer.data : null;
   }
 
   private async submit(shopId: ShopId, entry: AnyEntry): Promise<Entry> {
@@ -721,10 +800,7 @@ export class EntryOutbox {
    * their own wait, and sales never wait for entries.
    */
   private async salesFirst(force: boolean): Promise<Stop> {
-    if (!this.salesKnown) {
-      await this.sales.refresh();
-      this.salesKnown = true;
-    }
+    await this.readSales();
     for (let round = 0; round < 3 && this.sales.getSnapshot().pendingCount > 0; round++) {
       const result = await this.sales.flush({ force: force && round === 0 });
       const { authError, offline } = this.sales.getSnapshot();
@@ -742,10 +818,9 @@ export class EntryOutbox {
 
   private async send(entry: StoredEntry): Promise<Outcome> {
     const { event } = entry;
-    const unsent_sales = this.sales.unsentSales().filter(({ request }) => request.shop_id === event.shop_id && this.clock.day(new Date(request.sold_at)) === event.day).length;
     const answer = await requestJson(EVENTS_ENDPOINT, {
       method: "POST",
-      json: { ...event, sent_at: new Date(this.now()).toISOString(), unsent_sales } satisfies TillEventRequest,
+      json: { ...event, ...this.attempt(event) } as TillEventRequest,
       schema: TillEventAnswerSchema,
       timeoutMs: REQUEST_TIMEOUT_MS,
       fetchImpl: this.fetchImpl,
@@ -829,6 +904,7 @@ export function getBrowserOutbox(): EntryOutbox {
       locks: "locks" in navigator ? navigator.locks : null,
       channel: typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(CHANNEL),
       deviceId: getDeviceId,
+      tellsWaiting: !isPublicDemo(),
     });
   }
   return browserOutbox;

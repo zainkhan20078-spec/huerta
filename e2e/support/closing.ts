@@ -38,6 +38,8 @@ export async function openClosing(page: Page): Promise<void> {
 
 export async function pressGreen(page: Page, label: string | RegExp): Promise<void> {
   await expect(greenKey(page)).toHaveText(label);
+  // It may have appeared only now: a result comes when the server has answered.
+  await page.waitForTimeout(DEAF_MS);
   await greenKey(page).click();
   await page.waitForTimeout(DEAF_MS);
 }

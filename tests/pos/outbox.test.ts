@@ -463,3 +463,49 @@ it("keeps what belongs to another shop, and shows it only in all()", async () =>
   expect(tab.outbox.all().map((e) => e.id)).toEqual([A]);
   expect(tab.outbox.unsent).toBe(1);
 });
+
+describe("what a count and a poll say of the tablet", () => {
+  const counted = (id: string, day = "2026-12-28") => ({ kind: "cash_count", id, day, payload: { opening_float: 100, card_total: 0, bizum_total: 0, float_left: 100, counted: 60, counted_at: `${day}T11:00:00.000Z` }, label: { title: "Contar el dinero", detail: "" } }) as const;
+
+  it("a payment the server always fails on is stepped over, and the count behind it says that something of the day is missing", async () => {
+    server.broken.add(A);
+    await tab.outbox.submit(paidOut(40, A));
+    await pass(10);
+    await tab.outbox.submit(counted(B));
+    await pass(120_000);
+    expect(states()).toEqual({ [A]: "pending", [B]: "delivered" });
+    expect(server.bodies.find((b) => b.event_id === B)).toMatchObject({ unsent_sales: 0, waiting: { days: ["2026-12-28"] } });
+    // Refused is not sent either.
+    server.broken.clear();
+    server.judge = () => refusal(422, "ENTRY_DAY_NOT_ALLOWED");
+    await pass(120_000);
+    expect(states()[A]).toBe("refused");
+    expect(tab.core.waiting(1).days).toEqual(["2026-12-28"]);
+    expect(tab.core.waiting(3).days).toEqual([]);
+    await tab.outbox.remove(A);
+    expect(tab.core.waiting(1).days).toEqual([]);
+  });
+
+  it("not the count itself nor the one it takes the place of, but yesterday's; and a sale is of the evening until 06:00", async () => {
+    server.online = false;
+    vi.setSystemTime(Date.parse("2026-12-28T23:10:00.000Z")); // 00:10 in Madrid
+    await tab.queue.enqueue(saleOf(50));
+    await tab.outbox.submit(counted(A));
+    await tab.outbox.submit(counted(B, "2026-12-27"));
+    await pass(10);
+    server.online = true;
+    server.broken.add(uuid(50)).add(A).add(B);
+    await tab.outbox.submit(counted(C));
+    await pass(300_000);
+    expect(server.bodies.filter((b) => b.event_id === C).at(-1)).toMatchObject({ unsent_sales: 1, waiting: { days: ["2026-12-27", "2026-12-28"] } });
+    expect(tab.core.waiting(1).as_of < new Date().toISOString()).toBe(true);
+  });
+
+  it("a poll names the tablet once its storage has been read", async () => {
+    tablet.device = "pos-1";
+    const words = new URLSearchParams(tab.core.pollWords(1));
+    expect([words.get("device"), words.get("waiting")]).toEqual(["pos-1", ""]);
+    const other = tablet.open();
+    expect(other.core.pollWords(1)).toBe("");
+  });
+});

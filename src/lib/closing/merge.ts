@@ -1,5 +1,5 @@
 import type { Entry } from "@/lib/offline/outbox";
-import { mergeCashCount, mergeCashMovement } from "./cash";
+import { carefulDay, mergeCashCount, mergeCashMovement } from "./cash";
 import { closingDayAt, dayIn, withOwnFloat } from "./closing-day";
 import { mergeCounts } from "./count-draft";
 import type { TillEvent, TillEventKind } from "./events";
@@ -37,6 +37,12 @@ export function concerns({ event }: Pick<Entry, "event">, day: string): boolean 
   return event.kind === "scale_sales" ? event.payload.day_from <= day && day <= event.day : event.day === day;
 }
 
+/** What the drawer of `day` rests on and the server's answer does not have yet, in whatever state: also what was refused or asked about. */
+function moneyOnItsWay(own: readonly Entry[], { day, float }: ClosingDay): boolean {
+  const from = float.day ?? day;
+  return own.some(({ event }) => (event.kind === "cash_movement" || event.kind === "cash_count" || event.kind === "scale_sales") && event.day >= from && (event.kind === "scale_sales" ? event.payload.day_from : event.day) <= day);
+}
+
 /** The entry with the shop's time instead of the tablet's: TillClock.wrongBy(). */
 function inShopTime(event: TillEvent, wrongBy: number): TillEvent {
   const right = (time: string) => new Date(Date.parse(time) + wrongBy).toISOString();
@@ -44,11 +50,32 @@ function inShopTime(event: TillEvent, wrongBy: number): TillEvent {
   if (event.kind === "counts") {
     return { ...event, occurred_at, payload: { ...event.payload, items: event.payload.items.map((i) => ({ ...i, counted_at: right(i.counted_at) })) } };
   }
-  if (event.kind === "cash_count") return { ...event, occurred_at, payload: { ...event.payload, counted_at: right(event.payload.counted_at) } };
+  if (event.kind === "cash_count") {
+    const { counted_at, card_at, bizum_at, counting_from } = event.payload;
+    const times = Object.fromEntries(Object.entries({ card_at, bizum_at, counting_from }).flatMap(([name, at]) => (at === undefined ? [] : [[name, right(at)]])));
+    return { ...event, occurred_at, payload: { ...event.payload, ...times, counted_at: right(counted_at) } };
+  }
   return { ...event, occurred_at };
 }
 
-export function mergedDay(info: ClosingInfo, day: string, own: readonly Entry[], wrongBy = 0): ClosingDay {
+/** `connected`: false = the server's answer may be an old one, and the drawer then has no "Faltan" and no "Sobran". */
+export function mergedDay(info: ClosingInfo, day: string, own: readonly Entry[], wrongBy = 0, connected = true): ClosingDay {
+  const merged = ownDay(info, day, own, wrongBy);
+  const sure = moneyOnItsWay(own.filter((e) => !hasIt(info, e)), merged) ? carefulDay(merged, "unsent_entries") : merged;
+  return connected ? sure : carefulDay(sure, "no_connection");
+}
+
+/** The server's answer has it already, or has the later one that took its place: the tablet only has not forgotten it yet. */
+function hasIt(info: ClosingInfo, { id, state, event }: Entry): boolean {
+  const later = (at: string | undefined) => state === "delivered" && at !== undefined && Date.parse(at) >= Date.parse(event.occurred_at);
+  return info.days.some((d) => {
+    if (event.kind === "cash_movement") return d.movements.some((m) => m.id === id);
+    if (event.kind !== "cash_count") return event.kind === "scale_sales" && d.booking !== null && (d.booking.id === id || (event.day === d.booking.day_to && later(d.booking.made_at)));
+    return d.day === event.day && d.cash.status !== "none" && (d.cash.count_id === id || later(d.cash.made_at) || (state === "delivered" && Date.parse(d.cash.counted_at) > Date.parse(event.payload.counted_at)));
+  });
+}
+
+function ownDay(info: ClosingInfo, day: string, own: readonly Entry[], wrongBy: number): ClosingDay {
   const saved = own.filter(isSaved).sort((a, b) => a.seq - b.seq);
   const known = withOwnFloat(info, dayIn(info, day), saved.map((e) => e.event));
   const entries = saved

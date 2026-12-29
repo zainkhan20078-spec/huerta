@@ -39,7 +39,7 @@ describe("what this tablet has charged since a time", () => {
     await queue.enqueue(sale(2, "21:06", 5.2, "cash"));
     await queue.enqueue(sale(3, "21:08", 3, "card"));
     await queue.enqueue(sale(4, "21:09", 7, "cash", 2)); // another shop
-    const expected = { count: 2, total: 8.2, cash: 5.2 };
+    const expected = { count: 2, total: 8.2, cash: 5.2, bizum: 0 };
     expect(since()).toEqual(expected);
     connect();
     await queue.flush({ force: true });
@@ -54,7 +54,7 @@ describe("what this tablet has charged since a time", () => {
     log.add(request);
     log.add(request);
     const waiting = { sale_id: request.sale_id, request, enqueued_at: "", attempts: 0, last_error: null };
-    expect(log.since(1, nine, [waiting])).toEqual({ count: 1, total: 5.2, cash: 5.2 });
+    expect(log.since(1, nine, [waiting])).toEqual({ count: 1, total: 5.2, cash: 5.2, bizum: 0 });
   });
 
   it("forgets after two days, and survives a full or spoilt storage", () => {
@@ -67,7 +67,7 @@ describe("what this tablet has charged since a time", () => {
     expect(JSON.parse(storage.getItem(chargedKey(1)) ?? "")).toHaveLength(1);
     storage.full = true;
     log.add(sale(3, "21:07", 3, "card"));
-    expect(log.since(1, nine, [])).toEqual({ count: 2, total: 5, cash: 2 });
+    expect(log.since(1, nine, [])).toEqual({ count: 2, total: 5, cash: 2, bizum: 0 });
     vi.restoreAllMocks();
   });
 });

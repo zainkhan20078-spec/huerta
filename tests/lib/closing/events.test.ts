@@ -101,3 +101,17 @@ describe("a tablet whose clock is wrong", () => {
     expect(clockOffsetMs("nonsense", now)).toBe(0);
   });
 });
+
+it("no entry carries more than its figures: `shown` is eight of them, and a time is no longer than a time", () => {
+  const event = (payload: object, more: object = {}) => ({ event_id: "44444444-4444-4444-8444-444444444444", shop_id: 1, day: "2026-12-28", occurred_at: "2026-12-28T20:00:00Z", sent_at: "2026-12-28T20:00:00Z", unsent_sales: 0, kind: "cash_count", payload: { opening_float: 1, card_total: 1, bizum_total: 1, float_left: 1, counted: 1, counted_at: "2026-12-28T20:00:00Z", ...payload }, ...more });
+  const shown = { status: "ok", missing: [], takings: 1, cash_in: 0, cash_out: 0, expected: 1, difference: 0, without_bizum: null };
+  const size = (e: object) => JSON.stringify(TillEventRequestSchema.parse(e)).length;
+  expect(size(event({ shown }))).toBeLessThan(700);
+  const big = "a".repeat(3_000_000);
+  expect(TillEventRequestSchema.safeParse(event({ shown: { x: big } })).success).toBe(false);
+  // What it does not know it drops.
+  expect(size(event({ shown: { ...shown, x: big }, y: big }, { z: big }))).toBeLessThan(700);
+  expect(TillEventRequestSchema.safeParse(event({ shown: { ...shown, missing: Array(10_000).fill("card") } })).success).toBe(false);
+  const long = `2026-12-28T20:00:00.${"0".repeat(3_000_000)}Z`;
+  for (const bad of [event({ counted_at: long }), event({ card_at: long }), event({}, { occurred_at: long }), event({}, { sent_at: long }), event({}, { waiting: { as_of: long, days: [] } })]) expect(TillEventRequestSchema.safeParse(bad).success).toBe(false);
+});

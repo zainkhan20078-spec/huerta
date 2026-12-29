@@ -28,17 +28,23 @@ const key = async (page: Page, name: string | RegExp) => {
   await page.getByRole("button", { name, exact: typeof name === "string" }).first().click();
   await page.waitForTimeout(DEAF_MS);
 };
-const sell = async (page: Page, grams: number) => {
+const sell = async (page: Page, grams: number, pay?: "Bizum") => {
   await weighAndTap(page, "Naranja", grams);
+  if (pay) await ticket(page).getByRole("radio", { name: pay }).click();
   await ticket(page).getByRole("button", { name: "Cobrar" }).click();
   await expect(ticket(page).getByText(/^Cobrado /)).toBeVisible();
 };
 const euros = (text: string) => Number(/([\d.]+,\d\d)\s€/.exec(text)![1].replace(/\./g, "").replace(",", "."));
 const typed = (eur: number) => eur.toFixed(2).replace(".", ",");
 const cobrado = async (page: Page) => euros(await page.getByText("Cobrado", { exact: true }).locator("xpath=ancestor::div[2]").innerText());
+/** What the tickets say was paid by Bizum; 0 where it is not filled in. */
+const byBizum = async (page: Page) => {
+  const row = await page.getByRole("button", { name: /^Bizum/ }).innerText();
+  return row.includes("según los tickets") ? euros(row) : 0;
+};
 
 /** Opening 100, card and Bizum as they are, and the total counted. */
-async function count(page: Page, counted: (takings: number) => number): Promise<void> {
+async function count(page: Page, counted: (takings: number, bizum: number) => number): Promise<void> {
   const first = page.getByText("¿Con cuánto dinero se abrió?", { exact: false });
   await expect(page.getByText("Cobrado", { exact: true })).toBeVisible();
   if (await first.isVisible()) {
@@ -46,12 +52,12 @@ async function count(page: Page, counted: (takings: number) => number): Promise<
     await key(page, "Siguiente");
   }
   await key(page, /^Tarjeta/);
+  const [takings, bizum] = [await cobrado(page), await byBizum(page)];
   await key(page, "Nada");
-  const takings = await cobrado(page);
-  await key(page, /^Dinero contado/);
+  // Where the Bizum is known the cursor is at the count already.
   if (await page.getByRole("button", { name: /^50 €/ }).isVisible()) await key(page, "Escribir el total");
-  await key(page, /^Dinero contado/);
-  await typeAmount(page, typed(counted(takings)));
+  else await key(page, /^Dinero contado/);
+  await typeAmount(page, typed(counted(takings, bizum)));
 }
 
 test("a shop that sells on the tablet: one sale still unsent, and one charged after the count", async ({ till }) => {
@@ -60,14 +66,15 @@ test("a shop that sells on the tablet: one sale still unsent, and one charged af
   await enableScaleSimulator(till);
   await sell(till, 1_000);
   await till.context().setOffline(true);
-  await sell(till, 2_000);
+  // By Bizum, and only this tablet knows of it: it is in the takings and in the Bizum, or in neither.
+  await sell(till, 2_000, "Bizum");
   await openClosing(till);
   await key(till, /^Contar el dinero/);
   let takings = 0;
-  await count(till, (t) => 100 + (takings = t));
+  await count(till, (t, bizum) => 100 + (takings = t) - bizum);
   await pictures(till, "T1-01-form-offline");
   await pressGreen(till, "Ver resultado");
-  // Both sales are in, the unsent one too: whatever was sold by Bizum in the seed is taken off.
+  // Both sales are in, the unsent one too.
   await pictures(till, "T1-02-result-offline");
   const off = await till.getByRole("status").filter({ hasText: /Cuadra|Faltan|Sobran/ }).first().innerText();
   await pressGreen(till, /^Guardar/);
@@ -82,6 +89,7 @@ test("a shop that sells on the tablet: one sale still unsent, and one charged af
   await key(till, /^Contar el dinero/);
   await expect(till.getByText(`Después de contar se cobraron ${typed(late)}`, { exact: false })).toBeVisible({ timeout: 45_000 });
   await pictures(till, "T1-03-saved-with-a-late-sale");
+  expect(off).toContain("Cuadra");
   // The server's answer is the one the tablet gave: the late sale changed nothing.
   await expect(till.getByRole("status").filter({ hasText: /Cuadra|Faltan|Sobran/ }).first()).toHaveText(off);
   console.info(`takings ${takings}, verdict "${off.trim()}", charged after the count ${late}`);

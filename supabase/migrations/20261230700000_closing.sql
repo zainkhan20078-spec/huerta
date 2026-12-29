@@ -54,6 +54,7 @@ declare
   v_day date;
   k public.cash_counts;
   v_moved numeric;
+  v_left numeric;
 begin
   if not exists (select 1 from public.cash_counts x where x.shop_id = p_shop_id and x.day < p_day and x.voided_at is null) then
     return '{"amount": null, "day": null, "after_cash": null, "moved": null, "counted_before": false}'::jsonb;
@@ -64,12 +65,14 @@ begin
     v_moved := (select coalesce(sum(case m.direction when 'in' then m.amount else -m.amount end), 0)
                   from private.standing_cash_movements(p_shop_id, v_day + 1, p_day - 1) m);
   end if;
+  -- Money of the next day, or taken while it was counted, may be in what that count left: then nobody can say.
+  v_left := case when private.count_in_doubt(k) is null then k.float_left + v_moved end;
   return jsonb_build_object(
-    'amount', case when k.float_left + v_moved >= 0 then k.float_left + v_moved end, 'moved', v_moved, 'day', v_day,
+    'amount', case when v_left >= 0 then v_left end, 'moved', v_moved, 'day', v_day,
     'after_cash', case when k.id is not null then (
       select coalesce(sum(s.total_amount), 0) from public.sales s
        where s.shop_id = p_shop_id and s.payment_method = 'cash' and s.created_at > k.counted_at
-         and s.created_at < ((v_day + 1)::timestamp at time zone 'Europe/Madrid')) end,
+         and s.created_at < private.start_of_business(v_day + 1)) end,
     'counted_before', true);
 end;
 $$;
@@ -131,8 +134,8 @@ as $$
     'movements', private.cash_movements_of(p_shop_id, p_day),
     'tickets', (
       select jsonb_build_object('count', count(*), 'total', coalesce(sum(s.total_amount), 0), 'bizum', coalesce(sum(s.total_amount) filter (where s.payment_method = 'bizum'), 0))
-        from public.sales s where s.shop_id = p_shop_id
-         and s.created_at >= (p_day::timestamp at time zone 'Europe/Madrid') and s.created_at < ((p_day + 1)::timestamp at time zone 'Europe/Madrid')))
+        -- The drawer's day, from 06:00 to 06:00.
+        from public.sales s where s.shop_id = p_shop_id and s.created_at >= private.start_of_business(p_day) and s.created_at < private.start_of_business(p_day + 1)))
     from (select 1) one
     left join public.shop_closings c on c.shop_id = p_shop_id and c.day = p_day
 $$;

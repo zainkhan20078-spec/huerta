@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AnsweredEurSchema, EurSchema, GramsSchema, PricePerKgSchema, ShopIdSchema, UnitsSchema, UuidSchema } from "@/lib/contracts";
 import type { FeatureKey } from "@/lib/features/registry";
+import { ShownSchema } from "./types";
 
 /**
  * Everything a tablet queues, except sales: waste, counts, scale totals, the drawer, prices put
@@ -13,7 +14,8 @@ import type { FeatureKey } from "@/lib/features/registry";
  */
 
 const DaySchema = z.iso.date();
-const InstantSchema = z.iso.datetime({ offset: true });
+/** The format alone allows any number of decimals. */
+const InstantSchema = z.iso.datetime({ offset: true }).max(40);
 
 /** Exactly one of grams and units, by how the product is sold. */
 const oneQuantity = (v: { grams?: number; units?: number }) => (v.grams === undefined) !== (v.units === undefined);
@@ -125,8 +127,19 @@ export const ScaleSalesPayloadSchema = z.object({
 });
 
 export const CashCountPayloadSchema = z.object({
-  /** Each one must be there: an amount, or null for "No lo sé". */
+  /** Each one must be there: an amount, or null for "No lo sé" and for the two answers that are no number. */
   opening_float: AnsweredEurSchema,
+  /** Filled in, not typed: it follows the count of the evening before. opening_float is null. */
+  opening_filled: z.literal(true).optional(),
+  /** "Según los tickets": the server adds them up at every look. bizum_total is null. */
+  bizum_by_tickets: z.literal(true).optional(),
+  /** Another version of that count, with the same money counted: the Bizum is added. counted_at is then that count's. */
+  corrects: UuidSchema.optional(),
+  /** When the card's total and the Bizum were typed: what was paid that way later is not in them. */
+  card_at: InstantSchema.optional(),
+  bizum_at: InstantSchema.optional(),
+  /** The first pile: cash taken between it and counted_at may be in the count or not. */
+  counting_from: InstantSchema.optional(),
   card_total: AnsweredEurSchema,
   bizum_total: AnsweredEurSchema,
   float_left: AnsweredEurSchema,
@@ -139,7 +152,7 @@ export const CashCountPayloadSchema = z.object({
   /** Only in a shop with neither till nor scale totals. */
   typed_takings: EurSchema.optional(),
   /** The sum as the person saw it. */
-  shown: z.record(z.string(), z.unknown()).optional(),
+  shown: ShownSchema.optional(),
 });
 
 export const CASH_REASONS = {
@@ -179,11 +192,17 @@ const envelope = {
   device_id: z.string().trim().min(1).max(64).optional(),
 };
 
+/** What a tablet says of itself: everything it made before `as_of` (the shop's time) is on the server, except what it still has of `days`. */
+export const WaitingSchema = z.object({ as_of: InstantSchema, days: z.array(DaySchema).max(60) });
+export type Waiting = z.infer<typeof WaitingSchema>;
+
 /** Known only when sending, so never stored and never part of what a retry must repeat. */
 const attempt = {
   sent_at: InstantSchema,
   /** Sales still waiting on this tablet: with any, the drawer gets no verdict. */
   unsent_sales: z.number().int().min(0).max(100_000),
+  /** With a count: besides itself. The route tells the database (rpc till_seen). */
+  waiting: WaitingSchema.optional(),
 };
 
 const wasteEvent = z.object({ ...envelope, kind: z.literal("waste"), payload: WastePayloadSchema });
@@ -219,6 +238,9 @@ export const TillEventRequestSchema = z.discriminatedUnion("kind", [
   dayFinishEvent.extend(attempt),
 ]);
 export type TillEventRequest = z.infer<typeof TillEventRequestSchema>;
+
+/** Body of POST /api/pos/cash-preview: the count as it would be sent. The answer is a CashResult, and nothing is stored. */
+export const CashPreviewRequestSchema = cashCountEvent.extend(attempt);
 
 /**
  * The switch an entry belongs to. For the route:

@@ -55,7 +55,7 @@ export interface ClosingShellProps {
   backTo?: string;
   /** The till's own waste screen. */
   onWaste: (() => void) | null;
-  onMoney: (() => void) | null;
+  onMoney: ((day: string) => void) | null;
   /** A way out was tapped without a network. */
   onStay: () => void;
   /** A step is open: switches changed meanwhile wait. */
@@ -75,6 +75,8 @@ const PlaceSchema = z.object({ on: z.string(), day: z.string(), part: z.enum(["c
 /** Longest the owner waits for his entry to arrive before he sees Cierre again. */
 const SETTLE_MS = 5_000;
 const CLOCK_MS = 30_000;
+/** Polls come every 8 to 30 s: an answer older than this is an old one. */
+const FRESH_MS = 60_000;
 
 /** The screen follows the clock also while no poll comes. */
 function useClockTick(): void {
@@ -94,7 +96,7 @@ const rowOf = (part: ClosingPart | null) => (part === "waste" ? WASTE_ROW : part
  * reload, a restart and midnight.
  */
 export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, onLeave, backTo, onWaste, onMoney, onStay, onBusy }: ClosingShellProps) {
-  const { shop, clock, closing: info, outbox, sales, settle, products, chargedSince } = useTill();
+  const { shop, clock, closing: info, polledAt, outbox, sales, settle, products, chargedSince } = useTill();
   const on = useFeatures();
   const leaveTo = useLeaveTill(onStay);
   useClockTick();
@@ -193,12 +195,15 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
   }
 
   const entries = outbox.entries();
-  const day = mergedDay(info, place.day, entries, clock.wrongBy());
+  const offline = !sales.online || sales.offline || outbox.status.offline;
+  // The drawer says "Faltan" only on an answer of this moment.
+  const connected = !offline && polledAt !== null && Math.abs(clock.now().getTime() - clock.wrongBy() - polledAt) < FRESH_MS;
+  const day = mergedDay(info, place.day, entries, clock.wrongBy(), connected);
   const context: StepContext = { day, info, actor, current };
   const wordsOf = (s: AnyClosingStep, draft: unknown) => (draft === null || draft === undefined ? null : s.unsaved(draft));
   const typed = Object.fromEntries(STEPS.map((s, i) => [s.id, wordsOf(s, drafts[i])])) as Partial<Record<ClosingStepId, string | null>>;
   const read = (own: readonly Entry[], words: Partial<Record<ClosingStepId, string | null>>, from: ClosingInfo = info): Evening =>
-    eveningOf(mergedDay(from, place.day, own, clock.wrongBy()), { steps: switchedOn, actor, current, tillOn, entries: own, drafts: words });
+    eveningOf(mergedDay(from, place.day, own, clock.wrongBy(), connected), { steps: switchedOn, actor, current, tillOn, entries: own, drafts: words });
   const evening = read(entries, typed);
 
   // -- what is typed, as it is at this moment -------------------------------
@@ -357,7 +362,6 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
   const closed = evening.finishedAt !== null;
   const doubted = evening.steps.find((s) => s.trouble !== null);
   const next = evening.steps.find((s) => evening.missing.includes(s.id));
-  const offline = !sales.online || sales.offline || outbox.status.offline;
   const waiting = outbox.unsent;
   const lead: FrameAction | undefined = doubted
     ? { label: doubted.trouble === "question" ? "Responder" : "Revisar", onPress: () => go(doubted.id) }
@@ -428,7 +432,7 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
       {header(current || closed ? "Cerrar tienda" : `Terminar el ${shortDay(place.day)}`, where, status)}
       <StepFrame act={act}>
         {failure}
-        <ClosingList thrown={{ lines: wasteLines(day.waste, entries), nameOf: (id) => products.find((p) => p.id === id)?.name ?? "Producto", actor }} day={day} evening={evening} current={current} lit={lit} onOpen={closed && !changing ? null : (id) => go(id)} onWaste={backTo === undefined ? onWaste : null} onMoney={backTo === undefined ? onMoney : null}>
+        <ClosingList thrown={{ lines: wasteLines(day.waste, entries), nameOf: (id) => products.find((p) => p.id === id)?.name ?? "Producto", actor }} day={day} evening={evening} current={current} lit={lit} onOpen={closed && !changing ? null : (id) => go(id)} onWaste={backTo === undefined ? onWaste : null} onMoney={backTo === undefined && onMoney ? () => onMoney(place.day) : null}>
           {backTo === undefined && (unfinished || !current) && (
             <SegmentedControl
               label="Día"
