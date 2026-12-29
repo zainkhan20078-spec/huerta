@@ -72,9 +72,10 @@ the dev server and run `npm run demo:reset` ([DEMO.md, Start over](DEMO.md#start
 
 Two workflows run on every push to `main` and on every pull request:
 
-- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): job **check** runs `npm run check`
-  and then fails if the build of a shop contains anything of the public demo. Job **public demo**
-  builds that demo and tests it as it is hosted. Job **migrations are append-only** (pull requests only) fails if an existing file in
+- [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): job **npm run check** runs that command
+  and then fails if the build of a shop contains anything of the public demo. Job **locking on PostgreSQL 15** tests the
+  stock ledger with several connections at once, which no test on your machine does. Job **check** is green only when both
+  are: it is the one to require. Job **public demo** builds that demo and tests it as it is hosted. Job **migrations are append-only** (pull requests only) fails if an existing file in
   `supabase/migrations/` was edited, renamed or deleted, or if a new migration does not sort after
   the last one.
 - [`.github/workflows/e2e.yml`](../.github/workflows/e2e.yml): the Playwright suite in Chromium,

@@ -251,8 +251,9 @@ class Simulation {
     const before = await this.lastLedgerId();
     await this.db.query("select public.record_spoilage($1, $2::smallint, $3, $4)", [eventId, shop, product.id, grams]);
     if (this.random.chance(0.2)) await this.db.query("select public.record_spoilage($1, $2::smallint, $3, $4)", [eventId, shop, product.id, grams]);
+    // When it happened decides its day, not when it was posted.
     await this.stamp(async (at) => {
-      await this.db.query("update public.inventory_ledger set created_at = $2 where id > $1", [before, at]);
+      await this.db.query("update public.inventory_ledger set created_at = $2, happened_at = $2 where id > $1", [before, at]);
     });
     this.model.at(this.day, shop, product.id).waste += grams;
   }
@@ -274,7 +275,7 @@ class Simulation {
     await this.db.query(outcome > 7 ? "select public.reject_stock_transfer($1)" : "select public.approve_stock_transfer($1)", [id]);
     await this.stamp(async (at) => {
       await this.db.query("update public.stock_transfers set requested_at = $2, resolved_at = $2 where id = $1", [id, at]);
-      await this.db.query("update public.inventory_ledger set created_at = $2 where id > $1", [before, at]);
+      await this.db.query("update public.inventory_ledger set created_at = $2, happened_at = $2 where id > $1", [before, at]);
     });
     if (outcome > 7) return;
     this.model.at(this.day, from, product.id).transferOut += grams_amount;

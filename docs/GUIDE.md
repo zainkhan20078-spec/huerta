@@ -318,41 +318,68 @@ owner. The menu is at the top: **Resumen**, **Descarga**, **Cierre**, **Compra**
 ### Descarga y precios (deliveries and prices)
 
 **What it is for.** Entering what arrived, saying in which shop each crate is, and setting the price.
-Nothing reaches a till before you publish it.
+Nothing from a delivery reaches a till before you publish it.
 
 <p align="center">
-  <img src="screenshots/09-unloading.jpg" width="700" alt="Descarga y precios: products of an invented invoice waiting for a price, each with its cost, its crates, three keys for the margin, the margin and the price; Kumquat is marked Revisar">
+  <img src="screenshots/09-unloading.jpg" width="700" alt="Descarga y precios: kiwi first, with its cost of 2,56 euros marked sube 18 %, the earlier cost and date, three keys for the margin, the margin and the price of 3,65 euros that it keeps">
 </p>
 
 1. Tap **Escanear facturas** (scan invoices), and take a photo of the supplier's invoice or choose a
    picture or a PDF. Its products appear under **Por publicar** (to be published).
 2. Tap **Escanear cajas** (scan crates), and take a photo of the crates you unload. Check the product and
    the number, then tap the shop where they stay. Do it again in the next shop.
-3. Set the margin of each product with a quick key, or type the margin or the price. One follows the other.
+3. Look at the price of each product. One that is already on sale **keeps its price**, and the margin beside
+   it shows what the new cost does to it. A new one starts at a margin of 35 %. To change it, use a quick
+   key, or type the margin or the price. One follows the other.
 4. Tap **Publicar en las 3 tiendas** (publish in the three shops). Read what will enter each shop, and tap
    **Publicar**. The prices are on the tills at once, and the crates in the stock.
 
 Without an invoice, tap **Añadir a mano** (add by hand). Type the product, its kind, the cost, the weight
 in all, the crates for each shop and the price. Then publish it like the others.
 
+**What it cost last time.** Under a cost that has moved you read **sube 18 %** (up) or **baja 7 %** (down),
+and the earlier cost with its date. From 10 % the words are amber. Tap the product's name for the sum: the
+cost on the invoice, plus IVA (VAT) and the *recargo de equivalencia* (the surcharge these shops pay), is
+what a kilo costs you; what is left up to the price is what you gain. A price below the cost says
+**Pierdes … por kilo.** (you lose so much a kilo).
+
+**IVA.** Each product has its rate: 4, 10 or 21 %, and the surcharge that goes with it (0,5, 1,4 or 5,2 %).
+Fruit and vegetables have 4 %. For a new product of another kind the screen asks, and until you answer there
+is no price and it cannot be published. It also asks when the invoice prints another rate.
+
+**Changing one price with no delivery.** Tap **Cambiar un precio**, pick the product, type the new price or
+margin and tap **Cambiar a … €/kg**. The tablets have it at once. No stock and no invoice changes. A shop
+whose till is off charges on its own scale, and Huerta does not change that scale.
+
 | Key | What it does |
 | --- | --- |
-| **20 % oferta**, **35 % normal**, **50 % premium** | Sets that margin. It is counted on the cost with IVA (VAT) and surcharge, 4,5 % together. |
+| **20 % oferta**, **35 % normal**, **50 % premium** | Sets that margin. It is counted on the cost with IVA and surcharge. |
 | **OFERTA** | Marks the product as an offer on the tills. |
 | **Corregir** (correct) | Shows the crates already unloaded. **Deshacer** (undo) takes an unloading back. |
 | **Repetir foto**, **Cambiar producto** | After a photo of crates: another photo, or another product. |
 | **Publicar en las 3 tiendas** | Shows the summary. Only **Publicar** in the summary does it. |
+| **Cambiar un precio** | One new price, without a delivery. |
+
+**Crates left over.** Crates of other days that were never unloaded are listed under **Cajas de otros días
+sin descargar**. If you have scanned crates before, tap the line to open it, then a product, and say why it
+will not be unloaded: **No llegó** (it never came) or **Error al apuntar** (noted wrongly). **Quitarlas
+todas** takes them all off after asking once. None of this changes the stock, and for seven days
+**Volver a la lista** brings them back.
 
 **Special cases**
 
 - **Revisar** (check) beside a product: its figures looked wrong when they were read. Compare them with
   the invoice.
+- **A price changed meanwhile,** on another device or in another tab: publishing leaves that line waiting and
+  says **el precio cambió de … a … €/kg**. The line, scanned or added by hand, then shows the price the
+  shops have now, and the one you had typed is dropped.
+  Another device does not know this: there a line added by hand still shows its typed price, so look at it
+  before you publish.
 - **A margin under 15 %** turns red: **Por debajo del 15 %**. The summary names it again. You can publish it
   all the same.
-- **Crates that stay in the van.** You can publish before every crate has a shop. The rest is listed as
-  **Cajas por descargar**, and **Escanear cajas** can still unload it for seven days.
-- **No Wi-Fi.** The margins and prices you have typed stay on this device until you publish. Scanning and
-  publishing need the network.
+- **Crates that stay in the van.** You can publish before every crate has a shop.
+- **No Wi-Fi.** The margins and prices you have typed stay on this device until you publish. Scanning,
+  publishing and changing a price need the network.
 - **A double tap on Publicar** publishes once.
 - **Nothing to do:** **No hay productos por publicar.**
 - **In the demo** no photo is really read. Any photo gives an invented answer, and none is kept.
@@ -483,7 +510,7 @@ on again, everything is as it was.
 **Con cambios** marks what is not as it was at the start. **Cambios recientes** lists the latest changes, when
 they were made, and from which device.
 
-Nineteen functions have a switch:
+Twenty-two functions have a switch:
 
 | Function | For | What it does | What happens when it is off |
 | --- | --- | --- | --- |
@@ -497,6 +524,9 @@ Nineteen functions have a switch:
 | **Merma** (waste) | Each shop | Recording what is thrown away. | The key is gone. What is thrown away stays in the stock record. |
 | **Stock de otras tiendas** | Each shop | The screen **Otras tiendas**. | The key is gone, and asking for crates with it. |
 | **Traspasos entre tiendas** (transfers) | Each shop | Asking another shop for crates. | That shop cannot ask. Off in all three, **Resumen** shows no requests. |
+| **Último coste y cajas pendientes** | All three | What a product cost last time, beside its price, and the list of crates left over. | Neither is shown. Crates of a delivery can be unloaded for seven days after it is published. |
+| **Cambiar un precio** | All three | A new price without a delivery. | The key is gone. Prices change when a delivery is published. |
+| **Mantener el precio de venta** | All three | A product on sale starts with the price it has. | A new delivery proposes the cost plus 35 %. |
 | **Añadir mercancía a mano** | All three | **Añadir a mano** in **Descarga y precios**. | The key is gone. |
 | **Consejo de compra (04:30)** | All three | The buying advice as a message. | No message at 04:30. The screen **Compra** goes on. |
 | **Compra para mañana** | All three | The screen **Compra**. | It is in no menu and does not open. The message at 04:30 goes on. |
@@ -507,9 +537,10 @@ Nineteen functions have a switch:
 | **Escanear facturas** | All three | Reads photos of invoices. | The key is gone. Goods are added by hand. |
 | **Escanear cajas (descarga)** | All three | Counts the crates in a photo, and notes in which shop they are. | The key is gone. The crates of an invoice then belong to no shop: publishing sets the prices and adds no stock. |
 
-Four more are always on, because the rest depends on them. They say **No se puede apagar** (cannot be
+Five more are always on, because the rest depends on them. They say **No se puede apagar** (cannot be
 switched off): **Acceso con PIN**, **Guardar y enviar las ventas** (keeping and sending the sales), **Registro del
-stock** (the stock record) and **Menú de funciones** (this screen).
+stock** (the stock record), **IVA de cada producto** (each product's IVA rate) and **Menú de funciones** (this
+screen).
 
 **Special cases**
 
@@ -562,6 +593,7 @@ What Huerta does not do, and what nobody has tried. The [README](../README.md#st
   the accountant about receipts. The app says so when a till is switched on. Nothing has been certified.
 - **Mistakes cannot be taken back.** A sale that is charged and waste that is recorded stay. There is no
   screen to correct the stock after counting the shelves, only to start a shop's stock from zero.
-- **Only goods with 4 % IVA.** The margin of goods with 10 % would come out wrong.
+- **A wrong IVA rate is corrected with the next delivery,** not before. Sales until then keep the rate they
+  had. Goods bought from a grower who charges a compensation instead of the surcharge are not handled.
 - **The holidays are known until 31 December 2027.** Somebody has to add the next ones.
 - **The screens are in Spanish only.** The demo adds a line in English to each.

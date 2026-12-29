@@ -3,7 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { QuestionSchema, TillEventAnswerSchema } from "@/lib/closing/events";
 import { addDays, madridToday, weekdayOf } from "@/lib/time";
-import { createTestDb, EVERY_DAY, expectRpcError, madridInstant, one, setOpeningDays, value } from "./helpers";
+import { createProduct, createTestDb, EVERY_DAY, expectRpcError, madridInstant, one, recordSale, setOpeningDays, value } from "./helpers";
 
 /**
  * submit_till_event (migration 20261229000500): the one door for what a tablet queues. What each
@@ -84,6 +84,44 @@ describe("which day, judged by when it was made and never by when it arrives", (
     await submit(body({ ...(await made(-6, "21:00")), day: day(-6) }));
     await submit(body({ ...(await made(-2, "08:00")), day: day(-6) }));
     await expectRpcError(submit(body({ ...(await made(-2, "08:00")), day: day(-7) })), "ENTRY_DAY_NOT_ALLOWED");
+    // The evening's entry counts for its evening also when it was made after midnight.
+    await submit(body({ shop_id: 2, ...(await made(-4, "00:30")), day: day(-5) }));
+    await submit(body({ shop_id: 2, ...(await made(-2, "08:00")), day: day(-5) }));
+  });
+
+  it("an entry opens no day: not its own, and not a closed one for those that come after it", async () => {
+    const monday = await made(-2, "08:00");
+    // Nothing was ever recorded here: only the day before.
+    await expectRpcError(submit(body({ ...monday, day: day(-6) })), "ENTRY_DAY_NOT_ALLOWED");
+    expect(await stored()).toBe(0);
+    await submit(body({ ...monday, day: day(-3) }));
+
+    // Closed on that day of the week, on a holiday, and because it "did not open". Before it, an ordinary day.
+    const [saturday, sunday] = [day(-4), day(-3)];
+    const closed: Record<string, () => Promise<unknown>> = {
+      "day off": () => setOpeningDays(db, 3, EVERY_DAY.filter((w) => w !== weekdayOf(sunday)), day(-60)),
+      holiday: async () => {
+        await setOpeningDays(db, 3, EVERY_DAY, day(-60));
+        await db.query("insert into public.calendar_events (event_date, event_name, shops_closed) values ($1, 'Fiesta', true)", [sunday]);
+      },
+      "did not open": async () => {
+        await db.exec("delete from public.calendar_events");
+        await db.query("insert into public.shop_closed_days (shop_id, day) values (3, $1)", [sunday]);
+      },
+    };
+    for (const [why, close] of Object.entries(closed)) {
+      await close();
+      for (const actor of ["staff", "owner"]) {
+        await db.exec("delete from public.till_events");
+        await submit(body({ ...monday, actor, day: sunday }));
+        await submit(body({ ...monday, day: saturday }));
+        await expectRpcError(submit(body({ ...monday, day: day(-5) })), "ENTRY_DAY_NOT_ALLOWED");
+        expect([why, actor, await stored()]).toEqual([why, actor, 2]);
+      }
+    }
+    // A ticket does: then the shop was open.
+    await recordSale(db, { shopId: 3, soldAt: await madridInstant(db, sunday, "11:00"), items: [{ product_id: await createProduct(db, { name: "Manzana" }), grams_sold: 100, price_per_kg: 1 }] });
+    await expectRpcError(submit(body({ ...monday, day: saturday })), "ENTRY_DAY_NOT_ALLOWED");
   });
 
   it("takes an entry up to 30 days on its way, and marks it as late after a week; the owner goes back 30 days", async () => {
@@ -100,12 +138,14 @@ describe("which day, judged by when it was made and never by when it arrives", (
 });
 
 describe("the tablet's clock", () => {
+  // The day of the oldest entry below: just after midnight that is yesterday.
+  const thatDay = madridToday(new Date(Date.now() - 12 * 60_000));
   const minutesAgo = (minutes: number, slow = 0) => new Date(Date.now() - minutes * 60_000 - slow).toISOString();
   const at = async (id: string) => Math.round((Date.now() - Date.parse((await one<{ at: string }>(db, "select to_json(occurred_at) #>> '{}' as at from public.till_events where event_id = $1", [id])).at)) / 60_000);
 
   it("is put right when it is off by more than 2 minutes, in either direction, and left alone below", async () => {
     for (const [slow, expected] of [[3 * 3_600_000, 10], [-26 * 3_600_000, 10], [60_000, 11]] as const) {
-      const event = body({ occurred_at: minutesAgo(10, slow), sent_at: minutesAgo(0, slow) });
+      const event = body({ day: thatDay, occurred_at: minutesAgo(10, slow), sent_at: minutesAgo(0, slow) });
       await submit(event);
       expect(await at(event.event_id), `clock ${slow} ms behind`).toBe(expected);
     }

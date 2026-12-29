@@ -4,11 +4,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
 import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { z } from "zod";
-import { SHOP_IDS } from "../contracts";
+import { IvaRateSchema, SHOP_IDS } from "../contracts";
 import type { DemoDb } from "../demo/db";
 import { handleRest, type RestRequest } from "../demo/postgrest";
 import { isOn, type FeatureOverride } from "../features/resolve";
 import { log } from "../log";
+import { addDays } from "../time";
 import { copyText, currentTradingDay, emptyRows, HISTORY_DAYS, invoiceNumberOn, TRADE_COLUMNS, tradeUpTo, type DemoShopData, type TradeSlot, type TradeTable } from "./trade";
 import { costOf, VISITOR_RPCS, VisitorCodec, type Change, type VisitorRpc } from "./visitor";
 
@@ -88,7 +89,7 @@ const CatalogueSchema = z.object({
   events: z.array(z.object({ date: z.string(), multiplier: z.number(), categories: z.array(z.string()), productIds: z.array(z.string()), closed: z.boolean() })),
 });
 const ProductsSchema = z.array(
-  z.object({ id: z.string(), name: z.string(), category: z.string(), priceCents: z.number(), crateGrams: z.number(), cost: z.number(), dailyGrams: z.number(), basketGrams: z.number(), isPromo: z.boolean(), months: z.array(z.number()).nullable() }),
+  z.object({ id: z.string(), name: z.string(), category: z.string(), priceCents: z.number(), crateGrams: z.number(), cost: z.number(), dailyGrams: z.number(), basketGrams: z.number(), isPromo: z.boolean(), months: z.array(z.number()).nullable(), iva: IvaRateSchema }),
 );
 
 export class DemoShop {
@@ -162,6 +163,13 @@ export class DemoShop {
     // The season, and the delivery that waits to be unloaded, belong to the current day.
     await pg.exec("set session_replication_role = replica");
     await pg.query("update public.products p set is_active = d.months is null or $1 = any (d.months) from demo.products d where d.product_id = p.id", [Number(day.slice(5, 7))]);
+    // The kiwi crate that was left over is nine days old.
+    const left = addDays(day, -9);
+    const leftAt = `${left}T07:00:00Z`;
+    await pg.query("update public.invoices set invoice_date = $1::date, created_at = $2, updated_at = $2, invoice_number = $3 where id in (select invoice_id from public.invoice_lines where status = 'published' and crates_left > 0)", [left, leftAt, `${left.slice(0, 4)}/${invoiceNumberOn(left)}`]);
+    await pg.query("update public.invoice_lines set created_at = $1, updated_at = $1, published_at = $1 where status = 'published' and crates_left > 0", [leftAt]);
+    // The prices were written when the shop was built: they are older than the history it shows.
+    await pg.query("update public.product_prices set valid_from = $1", [`${from}T07:00:00Z`]);
     await pg.query("update public.invoices set invoice_date = $1::date, created_at = $2, updated_at = $2, invoice_number = $3 where status = 'draft'", [day, morning, `${day.slice(0, 4)}/${invoiceNumberOn(day)}`]);
     await pg.query("update public.invoice_lines set created_at = $1, updated_at = $1 where status = 'draft'", [morning]);
     await pg.query("update public.unloading_events set created_at = $1 where posted_to_ledger_at is null", [morning]);
@@ -170,7 +178,7 @@ export class DemoShop {
       (
         await pg.query(
           `select p.id, p.name, p.category_bracket as category, (p.current_retail_price_per_kg * 100)::int as "priceCents", p.default_crate_weight_grams as "crateGrams",
-                  d.cost::float8 as cost, d.daily_grams as "dailyGrams", d.basket_grams as "basketGrams", p.is_promo as "isPromo", d.months
+                  d.cost::float8 as cost, d.daily_grams as "dailyGrams", d.basket_grams as "basketGrams", p.is_promo as "isPromo", d.months, d.iva
              from public.products p join demo.products d on d.product_id = p.id order by p.name`,
         )
       ).rows,

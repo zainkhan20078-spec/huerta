@@ -1,4 +1,6 @@
+import { ChevronRight } from "lucide-react";
 import { crateSplit, deliveryLabel, remainingCrates } from "@/lib/admin/drafts";
+import { cn } from "@/lib/cn";
 import type { DraftLineDto } from "@/lib/admin/types";
 import { formatInt } from "@/lib/money";
 import type { Shop } from "@/lib/shops";
@@ -8,7 +10,7 @@ import type { Shop } from "@/lib/shops";
  * listed so the owner knows "Escanear cajas" can still unload them (the crates go into the shop's
  * inventory as soon as they are confirmed).
  */
-export function OpenPublishedList({ lines, shops }: { lines: readonly DraftLineDto[]; shops: readonly Shop[] }) {
+export function OpenPublishedList({ lines, shops, onPick }: { lines: readonly DraftLineDto[]; shops: readonly Shop[]; onPick?: (invoiceLineId: string) => void }) {
   const pending = lines.reduce((acc, l) => acc + remainingCrates(l), 0);
   const deliveries = new Set(lines.map(deliveryLabel));
   const several = deliveries.size > 1;
@@ -43,9 +45,16 @@ export function OpenPublishedList({ lines, shops }: { lines: readonly DraftLineD
         </thead>
         <tbody>
           {lines.map((l) => (
-            <tr key={l.invoice_line_id} className="[&>*]:h-10 [&>*]:border-t [&>*]:border-line [&>*]:py-1">
+            <tr key={l.invoice_line_id} className={cn("[&>*]:border-t [&>*]:border-line [&>*]:py-1", onPick ? "[&>*]:h-16" : "[&>*]:h-10")}>
               <th scope="row" className="pl-4 text-left font-semibold">
-                {l.product_name}
+                {onPick ? (
+                  <button type="button" onClick={() => onPick(l.invoice_line_id)} className="flex min-h-14 w-full items-center gap-1 text-left font-semibold">
+                    {l.product_name}
+                    <ChevronRight className="size-5 shrink-0 text-ink-muted" aria-hidden />
+                  </button>
+                ) : (
+                  l.product_name
+                )}
               </th>
               {several && <td className="px-3 text-sm text-ink-muted max-md:hidden">{deliveryLabel(l)}</td>}
               <td className="px-3 text-sm text-ink-muted max-sm:hidden">{l.crates_unloaded === 0 ? "–" : crateSplit({ ...l, crates_bought: l.crates_unloaded }, shops)}</td>

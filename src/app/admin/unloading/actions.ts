@@ -14,14 +14,15 @@ import {
   type PublishSkipReason,
 } from "@/lib/admin/rpc-results";
 import { PublishDraftsActionSchema, UndoUnloadingInputSchema, type UndoUnloadingInput } from "@/lib/admin/schemas";
-import { ConfirmUnloadingInputSchema, UuidSchema, type ActionResult, type ConfirmUnloadingInput, type ManualItemInput, type PublishDraftsInput, type ShopId } from "@/lib/contracts";
-import { parseInput } from "@/lib/errors";
+import { ConfirmUnloadingInputSchema, PricePerKgSchema, UuidSchema, type ActionResult, type ConfirmUnloadingInput, type ManualItemInput, type PublishDraftsInput, type ShopId } from "@/lib/contracts";
+import { AppError, parseInput } from "@/lib/errors";
 import { featureOn, requireFeature } from "@/lib/features/server";
 import { log } from "@/lib/log";
+import { formatPriceNumber } from "@/lib/money";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc, rpcAppError } from "@/lib/supabase/rpc-errors";
 import { getServiceClient, STORAGE_BUCKETS, type ServiceClient } from "@/lib/supabase/server";
-import { DbId } from "@/lib/supabase/values";
+import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
 
 /**
  * Owner-only mutations of /admin/unloading (ARCHITECTURE.md §4 "Admin server actions").
@@ -122,6 +123,58 @@ async function keepOfferFlags(db: ServiceClient, items: PublishDraftsInput["item
   return items.map((item) => ({ ...item, is_promo: flags.get(item.invoice_line_id.toLowerCase()) ?? false }));
 }
 
+const ChangePriceSchema = z.object({ product_id: UuidSchema, price_per_kg: PricePerKgSchema, is_promo: z.boolean().optional() });
+
+/** "Cambiar un precio" -> set_product_price: the price and nothing else, no invoice, cost or stock. */
+export async function changePrice(input: z.input<typeof ChangePriceSchema>): Promise<ActionResult<{ product_id: string }>> {
+  return action("admin/changePrice", "owner", async () => {
+    await requireFeature("direct_price");
+    const { product_id, price_per_kg, is_promo } = parseInput(ChangePriceSchema, input);
+    if (!(price_per_kg > 0)) throw new AppError(400, "INVALID_PRICE", "El precio de venta debe ser mayor que 0.");
+    const offer = is_promo !== undefined && (await featureOn("offers")) ? { is_promo } : {};
+    await callRpc(getServiceClient(), "set_product_price", { p_product_id: product_id, p_price: { price_per_kg, ...offer } }, z.unknown());
+
+    revalidateAdmin();
+    return { product_id };
+  });
+}
+
+const CloseLeftoversSchema = z.object({
+  invoice_line_ids: z.array(UuidSchema).min(1).max(1000),
+  /** null brings them back into the list. */
+  reason: z.enum(["not_arrived", "entry_error", "cleared"]).nullable(),
+});
+
+/** Takes crates off the list of those still to unload, or brings them back. The stock never changes. */
+export async function closeLeftovers(input: z.input<typeof CloseLeftoversSchema>): Promise<ActionResult<{ changed: number }>> {
+  return action("admin/closeLeftovers", "owner", async () => {
+    await requireFeature("purchase_check");
+    const v = parseInput(CloseLeftoversSchema, input);
+    const changed = await callRpc(getServiceClient(), "close_leftover_lines", { p_invoice_line_ids: v.invoice_line_ids, p_reason: v.reason as string }, DbInt);
+    // Nothing changed: unloaded or gone meanwhile.
+    if (changed === 0) throw rpcAppError("INVOICE_LINE_NOT_FOUND");
+
+    revalidateAdmin();
+    return { changed };
+  });
+}
+
+const LinePriceRowsSchema = z.array(z.object({ id: DbId, products: z.object({ current_retail_price_per_kg: DbNum }).nullable() }));
+
+/** A line skipped as PRICE_CHANGED says the price the screen had and the one the shops have now. */
+async function priceChangeWords(db: ServiceClient, ids: readonly string[], items: ReadonlyArray<{ invoice_line_id: string; price_was?: number | null }>): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const query = db.from("invoice_lines").select("id, products(current_retail_price_per_kg)").in("id", [...ids]);
+  const rows = readRows("invoice_lines.current_prices", LinePriceRowsSchema, await query);
+  return new Map(
+    rows.flatMap((row) => {
+      const was = items.find((item) => item.invoice_line_id === row.id)?.price_was;
+      const now = row.products?.current_retail_price_per_kg;
+      return was == null || now === undefined ? [] : [[row.id, `el precio cambió de ${formatPriceNumber(was)} a ${formatPriceNumber(now)} €/kg`] as const];
+    }),
+  );
+}
+
 /** "Corregir" -> delete one unposted unloading event. */
 export async function undoUnloading(input: UndoUnloadingInput): Promise<ActionResult<{ invoice_line_id: string; crates_unloaded: number }>> {
   return action("admin/undoUnloading", "owner", async () => {
@@ -140,16 +193,18 @@ export interface PublishDraftsResult {
 }
 
 /** "Approve & Push to All 3 Cajas" -> publish_invoice_lines (prices, OFERTA, images, ledger intake). */
-export async function publishDrafts(input: PublishDraftsInput): Promise<ActionResult<PublishDraftsResult>> {
+export async function publishDrafts(input: z.input<typeof PublishDraftsActionSchema>): Promise<ActionResult<PublishDraftsResult>> {
   return action("admin/publishDrafts", "owner", async () => {
     const v = parseInput(PublishDraftsActionSchema, input, "Hay precios no válidos. Revisa las tarjetas marcadas.");
     const items = (await featureOn("offers")) ? v.items : await keepOfferFlags(getServiceClient(), v.items);
     const r = await callRpc(getServiceClient(), "publish_invoice_lines", { p_items: items }, PublishResultSchema);
 
+    const changed = r.skipped.filter((s) => s.reason === "PRICE_CHANGED").map((s) => s.invoice_line_id);
+    const words = await priceChangeWords(getServiceClient(), changed, v.items);
     revalidateAdmin();
     return {
       published: r.published.map((p) => ({ invoice_line_id: p.invoice_line_id, product_id: p.product_id, grams_posted: p.grams_posted })),
-      skipped: r.skipped.map((s) => ({ invoice_line_id: s.invoice_line_id, reason: s.reason, message: PUBLISH_SKIP_MESSAGES[s.reason] })),
+      skipped: r.skipped.map((s) => ({ invoice_line_id: s.invoice_line_id, reason: s.reason, message: words.get(s.invoice_line_id) ?? PUBLISH_SKIP_MESSAGES[s.reason] })),
     };
   });
 }

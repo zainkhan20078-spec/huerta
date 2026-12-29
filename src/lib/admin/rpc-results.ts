@@ -24,8 +24,11 @@ export const DeleteUnloadingResultSchema = z.object({
   crates_unloaded: DbInt,
 });
 
-/** The only reasons publish_invoice_lines skips a line. The last two leave it a draft: the case size and the rate are never guessed. */
-export const PUBLISH_SKIP_REASONS = ["NOT_FOUND", "ALREADY_PUBLISHED", "CASE_SIZE_MISSING", "IVA_MISSING"] as const;
+/**
+ * The only reasons publish_invoice_lines skips a line. All but the first two leave it a draft: the case size and the rate
+ * are never guessed, a price nobody saw is never replaced, and kilos never enter the stock of a product sold by unit.
+ */
+export const PUBLISH_SKIP_REASONS = ["NOT_FOUND", "ALREADY_PUBLISHED", "CASE_SIZE_MISSING", "IVA_MISSING", "PRICE_CHANGED", "UNIT_CHANGED"] as const;
 export type PublishSkipReason = (typeof PUBLISH_SKIP_REASONS)[number];
 
 /** Short Spanish phrase shown after the line name ("Naranja: ya estaba publicada"). */
@@ -34,6 +37,8 @@ export const PUBLISH_SKIP_MESSAGES: Record<PublishSkipReason, string> = {
   ALREADY_PUBLISHED: "ya estaba publicada",
   CASE_SIZE_MISSING: "falta cuántas unidades trae la caja",
   IVA_MISSING: "falta el IVA",
+  PRICE_CHANGED: "el precio cambió mientras tanto",
+  UNIT_CHANGED: "ahora se vende de otra forma, por peso o por unidades",
 };
 
 export const PublishResultSchema = z.object({

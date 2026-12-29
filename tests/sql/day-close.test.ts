@@ -14,6 +14,7 @@ import {
   expectRpcError,
   ingest,
   invoicePayload,
+  madridInstant,
   publish,
   recordSale,
   rows,
@@ -370,9 +371,11 @@ describe("agreement with the nightly report", () => {
       await seeded.query("select public.record_spoilage(gen_random_uuid(), 3::smallint, $1, 250)", [lettuce.id]);
 
       const client = supabaseOver(seeded);
+      // As seen when the message goes out, whatever the hour of this run: before 06:00 the shop on its scale has not begun to sell.
+      const now = new Date(await madridInstant(seeded, today, "21:30"));
       for (const day of [today, addDays(today, -1)]) {
         const report = buildNightlyReport(await loadNightlyInputs(client, day));
-        const v = await loadDayClose(client, day, { openDay: day === today });
+        const v = await loadDayClose(client, day, { openDay: day === today, now });
 
         for (const [i, total] of report.shop_totals.entries()) {
           expect(v.summary.shops[i], `${day} ${total.shop_name}`).toMatchObject({
@@ -405,8 +408,8 @@ describe("agreement with the nightly report", () => {
           report.price_mismatches.flatMap((s) => s.items.map((i) => [i.product_name, toCents(i.sold_price_per_kg), toCents(i.list_price_per_kg), i.lines])),
         );
         // The demo seed posts its delivery "today" and its sales before: still no unexplained gap.
-        // Shop 3 has no sales today, only merma: it cannot be checked, which is not a difference.
-        expect(v.checks, day).toMatchObject({ verdict: day === today ? "unchecked" : "balanced", rowsWithDifference: 0 });
+        // Shop 3 charges on its scale, so there are no sales per product to check it against: that is not a difference.
+        expect(v.checks, day).toMatchObject({ verdict: "unchecked", rowsWithDifference: 0 });
       }
     } finally {
       await seeded.close();

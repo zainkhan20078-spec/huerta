@@ -170,6 +170,11 @@ are added.
 4. **For the next update,** add the migrations you have just published to `PUBLISHED` in
    `tests/sql/upgrade.test.ts`. It proves that a shop with sales keeps every row and figure.
 
+The release "Precios" adds seven migrations, `20261229000000` to `20261229000600`. No published one is
+changed. They must be in the database before the new version goes live: the new screens call functions that
+only they create. What happens to the data is tested on PostgreSQL in memory
+(`tests/sql/upgrade.test.ts`), never yet on a Supabase project.
+
 ## Rollback
 
 - **App**: Vercel → Deployments → the last good deployment → **Promote to Production** (instant).

@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { madridToday } from "@/lib/time";
+import type { IvaRate } from "@/lib/contracts";
+
 import { deliveryLabel, groupDraftsByCategory, type ResolvedDraft } from "@/lib/admin/drafts";
 import type { PricingState } from "@/lib/admin/pricing";
 import { cn } from "@/lib/cn";
@@ -20,6 +23,8 @@ const SEARCH_FROM = 60;
 export interface DraftListProps {
   drafts: readonly ResolvedDraft[];
   shops: readonly Shop[];
+  onIva: (productId: string, rate: IvaRate) => void;
+  onOpen: (invoiceLineId: string) => void;
   onPricingChange: (invoiceLineId: string, next: PricingState) => void;
   onPromoChange: (invoiceLineId: string, isPromo: boolean) => void;
   onCorrect: (invoiceLineId: string) => void;
@@ -52,8 +57,10 @@ function ColumnHeads() {
 }
 
 /** What waits to be published, one row each, by category. The delivery is said once when it is one. */
-export function DraftList({ drafts, shops, onPricingChange, onPromoChange, onCorrect }: DraftListProps) {
+export function DraftList({ drafts, shops, onIva, onOpen, onPricingChange, onPromoChange, onCorrect }: DraftListProps) {
   const [query, setQuery] = useState("");
+
+  const today = madridToday();
   const deliveries = [...new Set(drafts.map((d) => deliveryLabel(d.line)))];
   const needle = searchText(query.trim());
   const shown = needle === "" ? drafts : drafts.filter((d) => searchText(d.line.product_name).includes(needle));
@@ -90,6 +97,10 @@ export function DraftList({ drafts, shops, onPricingChange, onPromoChange, onCor
                   draft={d}
                   shops={shops}
                   withDelivery={deliveries.length > 1}
+
+                  today={today}
+                  onIva={(rate) => onIva(d.line.product_id, rate)}
+                  onOpen={onOpen}
                   onPricingChange={onPricingChange}
                   onPromoChange={onPromoChange}
                   onCorrect={onCorrect}

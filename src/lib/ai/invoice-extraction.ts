@@ -33,8 +33,10 @@ export const ExtractedLineItemSchema = z.object({
   total_weight_kg: z.number(),
   cost_per_kg: z.number(),
   line_total_eur: z.number().nullable(),
+  /** The IVA rate printed on this line, whatever it is; null = none. An answer without it reads as none. */
+  iva_percent: z.number().nullable().catch(null),
 });
-export type ExtractedLineItem = z.infer<typeof ExtractedLineItemSchema>;
+export type ExtractedLineItem = Omit<z.infer<typeof ExtractedLineItemSchema>, "iva_percent"> & { iva_percent?: number | null };
 
 export const MAX_LINES_PER_DOCUMENT = 200;
 
@@ -48,7 +50,7 @@ export const InvoiceExtractionSchema = z.object({
   invoice_date: z.string().nullable(),
   line_items: z.array(ExtractedLineItemSchema).max(MAX_LINES_PER_DOCUMENT),
 });
-export type InvoiceExtraction = z.infer<typeof InvoiceExtractionSchema>;
+export type InvoiceExtraction = Omit<z.infer<typeof InvoiceExtractionSchema>, "line_items"> & { line_items: ExtractedLineItem[] };
 
 const nullableString = (description: string): GeminiJsonSchema => ({ type: ["string", "null"], description });
 
@@ -66,6 +68,7 @@ export const INVOICE_LINE_JSON_SCHEMA: GeminiJsonSchema = objectSchema(
     total_weight_kg: { type: "number", description: "NET weight of the line in kg (kg netos), never gross weight." },
     cost_per_kg: { type: "number", description: "Price per kg in EUR excluding IVA." },
     line_total_eur: { type: ["number", "null"], description: "Line amount (importe) in EUR excluding IVA, or null if not printed." },
+    iva_percent: { type: ["number", "null"], description: "IVA rate printed for this line (\"% IVA\" column or a code the document explains), or null." },
   },
   "One purchased product line.",
 );
@@ -105,6 +108,7 @@ LINES — one line_item per purchased product line
 - Column vocabulary: "Bultos", "Cajas", "Cjs", "Uds", "B." = number of crates/boxes/packages -> crates_bought (integer). "Kilos", "Kg", "Kg netos", "Neto", "Peso neto" = net weight -> total_weight_kg. Use NET weight; never "bruto" (gross) or "tara". "Precio", "€/kg", "P. unit." = cost_per_kg. "Importe", "Total" (per line) = line_total_eur. All amounts exclude IVA.
 - Spanish number format: "1.234,56" means 1234.56 and "12,5" means 12.5. Output plain JSON numbers with a dot decimal separator.
 - If the price is per crate/box ("€/caja", "€/bulto") or per unit instead of per kg: cost_per_kg = line amount ÷ net kg. If net kg is not printed but the kg per crate is (e.g. "caja 10 kg", "10K"), total_weight_kg = crates × kg per crate.
+- iva_percent: the IVA rate printed ON THAT LINE, as a plain number (4, 10, 21 or whatever it says). A code (1, A, R) counts only if the document says which rate it means. null when the line prints none. Never take it from the rows at the foot of the document, from the recargo de equivalencia, or from what you know about the product.
 - supplier_name on each line repeats the document supplier_name.
 - raw_product_name: the description exactly as printed, abbreviations included.
 - normalized_product_name: generic Spanish retail name, sentence case, product + variety only: "Tomate daniela", "Tomate rama", "Naranja navel", "Manzana golden", "Patata agria", "Plátano de Canarias", "Uva blanca". Remove brands, sizes/calibres ("cal. 3", "AA", "G", "80/90"), categories ("cat. I", "1ª"), packaging ("caja 10 kg", "malla 5 kg", "granel"), origin and lot codes. Expand abbreviations: "TOM." -> "Tomate", "PAT." -> "Patata", "MANZ." -> "Manzana", "NAR." -> "Naranja", "PIM." -> "Pimiento", "CEB." -> "Cebolla". 'Daniela' is a tomato variety (Tomate daniela), not a person or a brand.

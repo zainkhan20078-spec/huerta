@@ -114,7 +114,7 @@ describe("catalog state", () => {
     const inventory = [...snapshot.inventory, { shop_id: 2 as const, product_id: A, remaining_grams: 180_000, remaining_crates: 18, basis: "none" as const }];
     let s = catalogFromSnapshot({ ...snapshot, inventory: inventory.map((r) => (r.shop_id === 3 ? { ...r, ...counted } : r)) });
     const shown = () => ([1, 2, 3] as const).map((shop) => shownStockOf(s, shop, A));
-    const lastCount = { kind: "counted", quantity: { amount: 25_000, unit: "g" }, at: "2026-12-15T20:30:00Z", arrivedSince: true };
+    const lastCount = { kind: "counted", quantity: { amount: 25_000, unit: "g" }, quarters: null, at: "2026-12-15T20:30:00Z", arrivedSince: true };
     expect(shown()).toEqual([{ kind: "current", quantity: { amount: 5_000, unit: "g" } }, { kind: "unknown" }, lastCount]);
     // A sale heard live changes the record, not what is known of it.
     s = applyLedgerToCatalog(applyLedgerToCatalog(s, ev(101, -1_000)), ev(102, -1_000, 3));

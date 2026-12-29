@@ -6,7 +6,8 @@ import { Notice } from "@/components/ui/Notice";
 import { eur, kg } from "@/lib/admin/figures";
 import { cn } from "@/lib/cn";
 import type { ParseInvoicesResponse } from "@/lib/contracts";
-import { formatCount, formatInt, kgToGrams, toCents } from "@/lib/money";
+import { isIvaRate } from "@/lib/admin/rates";
+import { formatCount, formatInt, formatPercent, kgToGrams, toCents } from "@/lib/money";
 
 type ScanIssue = ParseInvoicesResponse["errors"][number];
 type ScannedInvoice = ParseInvoicesResponse["invoices"][number];
@@ -53,6 +54,9 @@ function InvoiceTable({ invoice }: { invoice: ScannedInvoice }) {
               <th scope="row" className={cn(CELL, "py-1 text-left font-semibold")}>
                 {l.normalized_product_name}
                 {l.brand_on_invoice && <span className="text-sm font-normal text-ink-muted max-sm:block sm:ml-2">Marca {l.brand_on_invoice}</span>}
+                {l.iva_printed != null && !isIvaRate(l.iva_printed) && (
+                  <span className="block text-sm font-normal text-warn-ink">La factura dice {formatPercent(l.iva_printed)}. ¿Qué IVA lleva?</span>
+                )}
                 {l.needs_review && (
                   <span className="block text-sm font-normal text-warn-ink">{l.review_reasons.length > 0 ? l.review_reasons.join(". ") : "Revisa esta línea"}</span>
                 )}
