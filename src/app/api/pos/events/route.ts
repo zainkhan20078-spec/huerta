@@ -1,0 +1,24 @@
+import { assertShopAccess, requireSession } from "@/lib/auth/session";
+import { correctedTime } from "@/lib/closing/clock";
+import { eventFeature, TillEventAnswerSchema, TillEventRequestSchema } from "@/lib/closing/events";
+import { requireFeatureAt } from "@/lib/features/server";
+import { jsonOk, parseBody, route } from "@/lib/http";
+import type { Json } from "@/lib/supabase/database.types";
+import { callRpc } from "@/lib/supabase/rpc-errors";
+import { getServiceClient } from "@/lib/supabase/server";
+
+/**
+ * POST /api/pos/events — one entry of the tablet's outbox (waste, a count, a scale total, the drawer, prices
+ * put in the scales, "Terminar") -> rpc submit_till_event -> TillEventAnswer (200; duplicate: true when the
+ * entry was here already). Whether its switch was on is judged by when it was made, not by when it arrives.
+ */
+export const POST = route("pos/events", async (request) => {
+  const session = await requireSession();
+  const event = await parseBody(request, TillEventRequestSchema, "Apunte no válido");
+  assertShopAccess(session, event.shop_id);
+  const db = getServiceClient();
+  await requireFeatureAt(eventFeature(event), event.shop_id, new Date(correctedTime(event.occurred_at, event.sent_at)), db);
+  // The database puts the times right itself. Who is asking comes from the session, never from the tablet.
+  const answer = await callRpc(db, "submit_till_event", { p_event: { ...event, actor: session.role } as Json }, TillEventAnswerSchema);
+  return jsonOk(answer);
+});

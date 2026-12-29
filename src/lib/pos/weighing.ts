@@ -1,4 +1,4 @@
-import { kgToGrams, lineTotal, parseDecimalInput } from "@/lib/money";
+import { lineTotal } from "@/lib/money";
 import type { ScaleStatus } from "@/lib/scale/types";
 import { MAX_LINE_GRAMS } from "./ticket";
 
@@ -55,26 +55,6 @@ export function checkScaleWeight(scale: WeighingInput, { simulator = false }: We
   if (!scale.stable) return fail("unstable");
   if (scale.grams > MAX_LINE_GRAMS) return fail("too-heavy");
   return { ok: true, grams: scale.grams };
-}
-
-/** No live reading to use: a merma may then be typed in kilos instead (never a sale). */
-export function isScaleUnavailable(check: WeighingCheck): boolean {
-  return !check.ok && (check.problem === "no-scale" || check.problem === "no-signal" || check.problem === "simulator-off");
-}
-
-export type TypedWeight = { ok: true; grams: number } | { ok: false; message: string };
-
-/** A weight typed in kilos ("0,350"): 1 g to 100 kg, at most grams. A dot also works as decimal mark. */
-export function parseTypedWeight(raw: string): TypedWeight {
-  const text = raw.trim();
-  if (text === "") return { ok: false, message: "Escribe el peso en kilos, por ejemplo 0,350." };
-  const kg = parseDecimalInput(text);
-  if (kg === null) return { ok: false, message: "Escribe solo números, con coma para los decimales: 0,350." };
-  if (/[.,]\d{4,}$/.test(text)) return { ok: false, message: "Como mucho tres decimales: los gramos." };
-  if (kg <= 0) return { ok: false, message: "El peso tiene que ser mayor que cero." };
-  const grams = kgToGrams(kg);
-  if (grams > MAX_LINE_GRAMS) return { ok: false, message: "Máximo 100 kg de una vez." };
-  return { ok: true, grams };
 }
 
 /** Selling also needs a price, and an amount: there is no line and no sale of 0,00 €. */

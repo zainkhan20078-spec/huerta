@@ -19,6 +19,12 @@ export interface QueuedSale {
   enqueued_at: string;
   attempts: number;
   last_error: string | null;
+  /** How often the server has answered this sale with a fault of its own. No answer at all says nothing about it. */
+  server_errors?: number;
+  /** What the server said the last time, in Spanish. */
+  last_message?: string;
+  /** Others have reached the server while it failed on this one. */
+  passed?: boolean;
 }
 
 export interface FailedSale extends QueuedSale {
@@ -36,6 +42,9 @@ export const QueuedSaleSchema = z.object({
   enqueued_at: z.string(),
   attempts: z.number().int().nonnegative(),
   last_error: z.string().nullable(),
+  server_errors: z.number().int().nonnegative().optional(),
+  last_message: z.string().optional(),
+  passed: z.boolean().optional(),
 });
 
 export const FailedSaleSchema = QueuedSaleSchema.extend({
@@ -137,6 +146,14 @@ export class LocalStorageSaleStore implements SaleStore {
     }
   }
 
+  /**
+   * Everything but this sale, also what this version cannot read (a sale by unit, after a step back to an older
+   * one): it is written back as it was, or the next sale would erase it.
+   */
+  private others(key: string, saleId: string): unknown[] {
+    return this.read(key).filter((v) => (v as { sale_id?: unknown } | null)?.sale_id !== saleId);
+  }
+
   private readPending(): QueuedSale[] {
     return parseAll(QueuedSaleSchema, this.read(LS_PENDING_KEY), "pending");
   }
@@ -151,31 +168,24 @@ export class LocalStorageSaleStore implements SaleStore {
   }
 
   async put(sale: QueuedSale): Promise<void> {
-    const rest = this.readPending().filter((s) => s.sale_id !== sale.sale_id);
-    this.write(LS_PENDING_KEY, [...rest, sale]);
+    this.write(LS_PENDING_KEY, [...this.others(LS_PENDING_KEY, sale.sale_id), sale]);
   }
   async list(): Promise<QueuedSale[]> {
     return this.readPending();
   }
   async remove(saleId: string): Promise<void> {
-    this.write(
-      LS_PENDING_KEY,
-      this.readPending().filter((s) => s.sale_id !== saleId),
-    );
+    this.write(LS_PENDING_KEY, this.others(LS_PENDING_KEY, saleId));
   }
   async moveToFailed(sale: FailedSale): Promise<void> {
     // Failed first: a crash between the two writes leaves a duplicate (harmless, idempotent), never a loss.
-    this.write(LS_FAILED_KEY, [...this.readFailed().filter((s) => s.sale_id !== sale.sale_id), sale]);
+    this.write(LS_FAILED_KEY, [...this.others(LS_FAILED_KEY, sale.sale_id), sale]);
     await this.remove(sale.sale_id);
   }
   async listFailed(): Promise<FailedSale[]> {
     return this.readFailed();
   }
   async removeFailed(saleId: string): Promise<void> {
-    this.write(
-      LS_FAILED_KEY,
-      this.readFailed().filter((s) => s.sale_id !== saleId),
-    );
+    this.write(LS_FAILED_KEY, this.others(LS_FAILED_KEY, saleId));
   }
   async requeueFailed(saleId: string): Promise<QueuedSale | null> {
     const f = this.readFailed().find((s) => s.sale_id === saleId);

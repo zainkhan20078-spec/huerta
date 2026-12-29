@@ -219,7 +219,7 @@ const definitions = {
   },
   sales_sync: {
     name: "Guardar y enviar las ventas",
-    description: "Guarda cada venta en la tablet y la envía cuando hay conexión.",
+    description: "Guarda en la tablet cada venta y cada apunte, y los envía cuando hay conexión.",
     group: "caja",
     defaultOn: true,
     perShop: false,
