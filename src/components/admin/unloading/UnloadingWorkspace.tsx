@@ -5,6 +5,7 @@ import { Notice } from "@/components/ui/Notice";
 import { Toast, TOAST_MS } from "@/components/ui/Toast";
 import { useTransient } from "@/hooks/useTransient";
 import { computePublishSummary } from "@/lib/admin/publish-summary";
+import type { ScalePriceStatus } from "@/lib/closing/types";
 import type { DraftWorkspaceDto } from "@/lib/admin/types";
 import { cn } from "@/lib/cn";
 import { useFeature } from "@/lib/features/client";
@@ -20,6 +21,7 @@ import { PriceChangeModal } from "../products/PriceChangeModal";
 import { OpenPublishedList } from "./OpenPublishedList";
 import { PublishBar } from "./PublishBar";
 import { PublishConfirmModal } from "./PublishConfirmModal";
+import { ScalePriceLists } from "./ScalePriceLists";
 import { UnloadingHead } from "./UnloadingHead";
 import { useDraftPriceEdits } from "./useDraftPriceEdits";
 
@@ -33,7 +35,9 @@ type OpenModal = { kind: "manual" } | { kind: "publish" } | { kind: "correct"; i
  * confirms each deletion inside the dialog. `openPublished` lines can still be
  * unloaded (crate scan) but are neither price cards nor part of the publish summary.
  */
-export function UnloadingWorkspace({ drafts, openPublished, shops, products, cleared, cratesEverScanned }: DraftWorkspaceDto) {
+export function UnloadingWorkspace({ drafts, openPublished, shops, products, cleared, cratesEverScanned, scalePrices }: DraftWorkspaceDto & { scalePrices?: { statuses: ScalePriceStatus | null; now: string } }) {
+  // "Ya tienen precio en las tiendas" is not true of a shop that still has to key it into its scale.
+  const onScales = (scalePrices?.statuses ?? []).length > 0;
   const crateScanOn = useFeature("crate_scan");
   const purchaseCheck = useFeature("purchase_check");
   // Without the list of leftovers every open line is in the one table, as before.
@@ -88,7 +92,9 @@ export function UnloadingWorkspace({ drafts, openPublished, shops, products, cle
         />
       )}
 
-      {crateScanOn && open.today.length > 0 && <OpenPublishedList lines={open.today} shops={shops} onPick={purchaseCheck ? pick : undefined} />}
+      {scalePrices && <ScalePriceLists {...scalePrices} shops={shops} onCopied={showToast} />}
+
+      {crateScanOn && open.today.length > 0 && <OpenPublishedList onScales={onScales} lines={open.today} shops={shops} onPick={purchaseCheck ? pick : undefined} />}
       {crateScanOn && purchaseCheck && (open.old.length > 0 || cleared.length > 0) && (
         <LeftoverList lines={open.old} cleared={cleared} canOpen={cratesEverScanned} onPick={pick} onDone={showToast} />
       )}

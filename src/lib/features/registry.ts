@@ -206,7 +206,6 @@ const definitions = {
     defaultOn: true,
     perShop: true,
     affectsTills: true,
-    pending: true,
   },
   pin_access: {
     name: "Acceso con PIN",

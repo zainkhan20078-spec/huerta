@@ -119,8 +119,9 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
   const { publish, pending, error } = usePublish(drafts);
   const offers = useFeature("offers");
   const crateScanOn = useFeature("crate_scan");
-  const scaleList = useFeature("scale_price_list");
   const on = useFeatures();
+  // The list comes out where a shop sells on its own scale and has it switched on.
+  const scaleList = shops.some((s) => !on("till", s.id) && on("scale_price_list", s.id));
   // Without the list of leftovers, crates can be unloaded for a few days only.
   const windowDays = useFeature("purchase_check") ? null : OPEN_PUBLISHED_WINDOW_DAYS;
 
@@ -170,6 +171,7 @@ export function PublishConfirmModal({ summary, drafts, shops, onClose, onDone }:
             shops.map((s) => ({ id: s.id, till: on("till", s.id) })),
             `Los precios${offers ? ", las ofertas" : ""} y las fotos nuevas salen`,
             scaleList,
+            summary.priceChanges + summary.newProducts,
           )}
           {summary.priceChanges > 0 && ` ${SIGN_SENTENCE}`}
         </p>
