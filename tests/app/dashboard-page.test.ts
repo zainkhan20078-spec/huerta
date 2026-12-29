@@ -2,6 +2,7 @@ import { renderToReadableStream } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildDashboardDays, type DashboardDto, type TransferDto } from "@/lib/admin/dashboard";
 import { normalizeShops } from "@/lib/shops";
+import type { ShopDay } from "@/lib/shop-day";
 import { asOwner, resetRequest } from "../support/session";
 
 /**
@@ -28,8 +29,12 @@ vi.mock("next/navigation", async (original) => ({ ...(await original<typeof impo
 const { default: DashboardPage } = await import("@/app/admin/page");
 
 function dashboard(): DashboardDto {
-  const sales = [1, 2, 3].map((shop_id) => ({ day: "2026-12-28", shop_id: shop_id as 1 | 2 | 3, tickets: 3, revenue: 30, avg_basket: 10, gross_margin_eur: 9 }));
-  return { today: "2026-12-28", asOf: "2026-12-28T12:42:00Z", shops: SHOPS, days: buildDashboardDays({ today: "2026-12-28", shops: SHOPS, sales, costed: [], closures: new Map(), closingDays: [] }), priceMismatches: [], draftCount: 5 };
+  const days = [1, 2, 3].map((shop_id): ShopDay => ({
+    shop_id, day: "2026-12-28", state: "detail", opening: "open", today: true, first_record: "2026-12-01", part_day: false, sells_on: "till",
+    revenue: 30, tickets: 3, booking_id: null, covers_from: null, covers_to: null, scale_unused: false, lines: 3,
+    gross_margin_eur: 9, margin: 9, cost_known_revenue: 30, lines_without_cost: 0,
+  }));
+  return { today: "2026-12-28", asOf: "2026-12-28T12:42:00Z", shops: SHOPS, days: buildDashboardDays({ today: "2026-12-28", shops: SHOPS, days, closures: new Map(), closingDays: [] }), typesTotals: [], closingDaysUnset: false, priceMismatches: [], draftCount: 5 };
 }
 
 /** The page's HTML as it is sent: what comes first, and then the rest. */

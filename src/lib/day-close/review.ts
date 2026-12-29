@@ -2,7 +2,8 @@ import { eur, kg } from "@/lib/admin/figures";
 import { shortShops } from "@/lib/admin/shop-words";
 import { CRATE_WORDS, formatCount, formatPercent } from "@/lib/money";
 import type { Unit } from "@/lib/quantity";
-import type { DayCloseProduct, DayCloseView, Figures, Source } from "./types";
+import { bookedLater } from "@/lib/shop-day";
+import type { DayCloseProduct, DayCloseShop, DayCloseView, Figures, Source } from "./types";
 
 /**
  * "Por revisar": every exception of the day as one list, worst first, each with its reason
@@ -54,6 +55,22 @@ export function offListReason({ lines, soldPriceCents, listPriceCents }: { lines
   return `${formatCount(lines, { one: "venta", other: "ventas" })} a ${eur(soldPriceCents)} €/kg. En la lista, a ${eur(listPriceCents)}.`;
 }
 
+/**
+ * Why a shop without sales needs a look; null when it does not: its total is there, it sells on its
+ * scale and nothing is owed yet, or Huerta was not there that day. A shop with its till on that has
+ * not sold yet today is "not_yet", not missing.
+ */
+function whyNoSales({ record, state, partDay, typesTotals }: DayCloseShop, openDay: boolean): string | null {
+  if (record.first_record === null || record.day < record.first_record) return null;
+  if (state === "total") {
+    return record.revenue === null && !bookedLater(record) ? "El total apuntado incluía otro día, que se cambió después: apúntalo otra vez." : null;
+  }
+  if (state !== "missing") return null;
+  if (partDay) return "La caja estuvo apagada parte del día: lo vendido entonces no está apuntado. Sin ello no se sabe qué queda.";
+  if (record.sells_on === "scale") return typesTotals && !openDay ? "No se apuntó el total de la balanza." : null;
+  return "No hay ningún ticket ese día.";
+}
+
 export function reviewItems(view: Input): ReviewItem[] {
   const shop = (i: number) => view.shops[i].name;
   const item = (kind: ReviewKind, tone: ReviewItem["tone"], h: Hit, reason: string, amount: ReviewItem["amount"], goesTo: ReviewTarget | null = null): ReviewItem => ({
@@ -94,30 +111,10 @@ export function reviewItems(view: Input): ReviewItem[] {
       return item("difference", "error", h, reason.charAt(0).toUpperCase() + reason.slice(1), difference === 0 ? null : quantity(h, difference));
     });
 
-  // A shop with its till on that has not sold yet today is "not_yet", not missing.
-  const noDetail: ReviewItem[] = view.shops.flatMap((s, i) =>
-    s.state === "total" || s.state === "missing"
-      ? [
-          {
-            kind: "no_detail" as const,
-            tone: "warn" as const,
-            title: `${s.name}: faltan las ventas por producto`,
-            reason:
-              s.state === "total"
-                ? "La balanza solo ha dado el total. Sin ellas no se sabe qué queda."
-                : s.tillOff
-                  ? "Con la caja apagada no se registran sus ventas. Sin ellas no se sabe qué queda."
-                  : s.partDay
-                    ? "La caja estuvo apagada parte del día: lo vendido entonces no está apuntado. Sin ello no se sabe qué queda."
-                    : "No hay ventas registradas ese día. Sin ellas no se sabe qué queda.",
-            amount: null,
-            productId: null,
-            shopIndex: i,
-            goesTo: null,
-          },
-        ]
-      : [],
-  );
+  const noDetail: ReviewItem[] = view.shops.flatMap((s, i) => {
+    const reason = whyNoSales(s, view.openDay);
+    return reason === null ? [] : [{ kind: "no_detail" as const, tone: "warn" as const, title: `${s.name}: sin datos de ventas`, reason, amount: null, productId: null, shopIndex: i, goesTo: null }];
+  });
 
   const negative = hits(view, (p) => p.negative)
     .sort((a, b) => a.f.closing - b.f.closing)

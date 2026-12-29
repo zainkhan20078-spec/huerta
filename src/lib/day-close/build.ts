@@ -7,7 +7,7 @@ import type { PaymentMethod } from "@/lib/contracts";
 import type { CostedRow, NightlyDailyRow, NightlySalesRow, NightlySpoilageRow } from "@/lib/reports/nightly-data";
 import { buildNightlyReport, shopMarginBase, type MarginFigures } from "@/lib/reports/nightly-report";
 import type { PriceMismatchRow } from "@/lib/reports/price-mismatch";
-import { salesKnown, shopDayState } from "@/lib/shop-day";
+import { salesKnown, shopDayState, type ProductDay, type ShopDay } from "@/lib/shop-day";
 import { SCALE_SELLS_FROM_HOUR, stockKnownAtEnd, stockKnownAtStart, withGapDays, type ShopGaps } from "@/lib/stock-currency";
 import { shopLabel, type Shop } from "@/lib/shops";
 import { madridParts } from "@/lib/time";
@@ -64,8 +64,12 @@ export interface DayCloseRaw {
   spoilage: NightlySpoilageRow[];
   price_mismatches: PriceMismatchRow[];
   price_differences: Array<{ shop_id: number; product_id: string; sold_price_per_kg: number; list_price_per_kg: number; difference: number }>;
-  /** Day totals given without sales per product. No source yet: day_close returns none. */
-  day_totals?: Array<{ shop_id: number; cash: number; card: number; bizum: number }>;
+  /** shop_day_sales(day, day): what is known of each shop's day, scale totals included. */
+  days?: ShopDay[];
+  /** product_day_sales(day): needed where a scale's products were typed in (no tickets). */
+  products_sold?: ProductDay[];
+  /** Shops where "Ventas de la balanza" is on. */
+  typesTotals?: number[];
   payments: Array<{ shop_id: number; payment_method: PaymentMethod; tickets: number; total: number }>;
   /** Calendar holidays of the day that close the shops. */
   closures: string[];
@@ -117,7 +121,9 @@ function marginCents(sale: NightlySalesRow | undefined): number | null {
   return toCents(sale.gross_margin_eur);
 }
 
-function summary(name: string, figures: MarginFigures | undefined, base: MarginBase, payments: DayCloseRaw["payments"]): ShopSummary {
+type Paid = Omit<ShopSummary, "moneyKnown" | "splitKnown" | "ticketsKnown" | "scaleCents">;
+
+function summary(name: string, figures: MarginFigures | undefined, base: MarginBase, payments: DayCloseRaw["payments"]): Paid {
   const paid = (method: PaymentMethod) => payments.filter((p) => p.payment_method === method).reduce((acc, p) => acc + toCents(p.total), 0);
   const cash = paid("cash");
   const card = paid("card");
@@ -203,8 +209,26 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
   const shopIndex = new Map(shops.map((s, i) => [s.id, i]));
   const indexOf = (shopId: number) => shopIndex.get(shopId) ?? 0;
 
+  const records = new Map((raw.days ?? []).map((d) => [d.shop_id, d]));
+  const booked = (shopId: number) => (records.get(shopId)?.booking_id ?? null) !== null;
   const stock = index(raw.stock);
   const sales = index(raw.sales);
+  // A scale day with product rows has no tickets: without this its records would read as not adding up.
+  for (const p of raw.products_sold ?? []) {
+    if (!booked(p.shop_id) || records.get(p.shop_id)?.state !== "detail") continue;
+    sales.set(key(p.shop_id, p.product_id), {
+      product_id: p.product_id,
+      product_name: p.product_name,
+      category_bracket: p.category_bracket,
+      shop_id: p.shop_id,
+      grams_sold: p.grams_sold ?? 0,
+      revenue: p.revenue,
+      cost_eur: p.cost_eur ?? 0,
+      gross_margin_eur: p.gross_margin_eur ?? 0,
+      lines_without_cost: p.lines_without_cost,
+      cost_known_revenue: p.cost_known_revenue ?? 0,
+    });
+  }
   const received = index(raw.received_records);
   const transfers = index(raw.transfer_records);
   const unpublished = index(raw.unpublished);
@@ -237,15 +261,15 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
   // With its till off a shop's scale sells without a record from 06:00.
   const scaleIdle = madridParts(now).hour < SCALE_SELLS_FROM_HOUR;
   const partDay = new Set((raw.partDays ?? []).filter((p) => p.day === day).map((p) => p.shop_id));
-  const dayTotals = new Map((raw.day_totals ?? []).map((t) => [t.shop_id, t]));
-  const states = shops.map((s, i) =>
-    shopDayState({
-      tickets: report.shop_totals.find((t) => t.shop_id === s.id)?.tickets ?? 0,
-      closed: closures[i] !== null,
-      totalOnly: dayTotals.has(s.id),
-      // No ticket is nothing sold only where the till was on all day.
-      running: openDay && !tillOff.has(s.id) && !partDay.has(s.id),
-    }),
+  const states = shops.map(
+    (s, i) =>
+      records.get(s.id)?.state ??
+      shopDayState({
+        tickets: report.shop_totals.find((t) => t.shop_id === s.id)?.tickets ?? 0,
+        closed: closures[i] !== null,
+        // No ticket is nothing sold only where the till was on all day.
+        running: openDay && !tillOff.has(s.id) && !partDay.has(s.id),
+      }),
   );
   const known = states.map(salesKnown);
   const gapsOf = gapsByShop(raw.currency, raw.partDays, day);
@@ -334,7 +358,11 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
   });
   products.sort((a, b) => b.total.revenueCents - a.total.revenueCents || a.name.localeCompare(b.name, "es"));
 
-  const bases = shops.map((s) => shopMarginBase(inputs, s.id));
+  const bases = shops.map((s): MarginBase => {
+    const d = records.get(s.id);
+    if (!d || !booked(s.id)) return shopMarginBase(inputs, s.id);
+    return { margin: d.margin ?? 0, takingsCents: toCents(d.cost_known_revenue ?? 0) };
+  });
   const ticketSummaries = shops.map((s, i) =>
     summary(
       s.name,
@@ -355,22 +383,42 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
   });
   const verdict: Verdict = verdicts.includes("unbalanced") ? "unbalanced" : verdicts.includes("unchecked") ? "unchecked" : "balanced";
 
-  // A shop with only a day total has its money, not its tickets or margin.
-  const typed = shops.map((s, i) => (states[i] === "total" ? dayTotals.get(s.id) : undefined));
-  const shopSummaries = ticketSummaries.map((s, i) => {
-    const t = typed[i];
-    if (!t) return s;
-    const [cashCents, cardCents, bizumCents] = [toCents(t.cash), toCents(t.card), toCents(t.bizum)];
-    return { ...s, revenueCents: cashCents + cardCents + bizumCents, cashCents, cardCents, bizumCents };
+  // Where a shop has no row (never in a real read), only its tickets speak.
+  const recordOf = (i: number): ShopDay =>
+    records.get(shops[i].id) ?? {
+      shop_id: shops[i].id, day, state: states[i], opening: "unset", today: openDay, first_record: day, part_day: partDay.has(shops[i].id),
+      sells_on: tillOff.has(shops[i].id) ? "scale" : "till",
+      revenue: states[i] === "missing" ? null : ticketSummaries[i].revenueCents / 100,
+      tickets: states[i] === "missing" ? null : ticketSummaries[i].tickets,
+      booking_id: null, covers_from: null, covers_to: null, scale_unused: false, lines: 0,
+      gross_margin_eur: null, margin: null, cost_known_revenue: null, lines_without_cost: 0,
+    };
+  // The money of a day is shop_day_sales()'s: the tickets, and what a scale gave on top of them.
+  const shopSummaries = ticketSummaries.map((s, i): ShopSummary => {
+    const d = recordOf(i);
+    const moneyKnown = d.state === "closed" || d.revenue !== null;
+    const scaleCents = d.booking_id !== null && d.revenue !== null ? toCents(d.revenue) - s.paidCents : 0;
+    return {
+      ...s,
+      revenueCents: s.revenueCents + scaleCents,
+      marginCents: d.booking_id !== null ? toCents(d.gross_margin_eur ?? 0) : s.marginCents,
+      moneyKnown,
+      splitKnown: moneyKnown && (s.paidTickets > 0 || d.booking_id === null),
+      ticketsKnown: (salesKnown(d.state) && d.booking_id === null) || d.tickets !== null,
+      scaleCents,
+    };
   });
-  const total = summary("Total", report.combined, addMarginBases(bases), raw.payments);
-  shopSummaries.forEach((s, i) => {
-    if (!typed[i]) return;
-    total.revenueCents += s.revenueCents;
-    total.cashCents += s.cashCents;
-    total.cardCents += s.cardCents;
-    total.bizumCents += s.bizumCents;
-  });
+  const combined = summary("Total", report.combined, addMarginBases(bases), raw.payments);
+  const counted = shopSummaries.filter((s) => s.moneyKnown);
+  const total: ShopSummary = {
+    ...combined,
+    revenueCents: counted.reduce((acc, s) => acc + s.revenueCents, 0),
+    marginCents: shops.some((s) => booked(s.id)) ? shopSummaries.reduce((acc, s) => acc + s.marginCents, 0) : combined.marginCents,
+    moneyKnown: counted.length > 0,
+    splitKnown: shopSummaries.some((s) => s.splitKnown),
+    ticketsKnown: shopSummaries.some((s) => s.ticketsKnown),
+    scaleCents: counted.reduce((acc, s) => acc + s.scaleCents, 0),
+  };
 
   const view = {
     day,
@@ -384,6 +432,8 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
       tillOff: tillOff.has(s.id),
       restarted: gapsOf.get(s.id)?.restarted ?? false,
       partDay: partDay.has(s.id),
+      record: recordOf(i),
+      typesTotals: raw.typesTotals?.includes(s.id) ?? false,
     })),
     summary: { shops: shopSummaries, total },
     products,

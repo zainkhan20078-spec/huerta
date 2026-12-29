@@ -94,7 +94,7 @@ describe("margin %", () => {
     for (let start = 0; start < DAYS; start += 8) {
       const now = new Date(`${addDays(LAST, -start)}T20:00:00Z`);
       const dashboard = await loadDashboard(now);
-      const sales: DashboardSales = { today: dashboard.today, asOf: dashboard.asOf, shops: dashboard.shops, days: dashboard.days };
+      const sales: DashboardSales = { today: dashboard.today, asOf: dashboard.asOf, shops: dashboard.shops, days: dashboard.days, typesTotals: dashboard.typesTotals };
       for (const day of dashboard.days) {
         const resumen = dayMeasures(sales, day).find((m) => m.label === "Margen, %");
         const view = await loadDayClose(supabaseOver(db), day.day, { openDay: day.day === dashboard.today });

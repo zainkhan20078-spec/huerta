@@ -30,7 +30,7 @@ describe("saveClosingDays", () => {
       ["set_shop_closed_weekdays", { p_shop_id: 1, p_weekdays: [0] }],
       ["set_shop_closed_weekdays", { p_shop_id: 2, p_weekdays: [] }],
     ]);
-    expect(mocks.revalidatePath.mock.calls).toEqual([["/admin/compra"], ["/admin/cierre"]]);
+    expect(mocks.revalidatePath.mock.calls).toEqual([["/admin"], ["/admin/compra"], ["/admin/cierre"]]);
   });
 
   it("is the owner's only, and refuses a shop that never opens before writing anything", async () => {

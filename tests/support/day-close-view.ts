@@ -1,4 +1,5 @@
 import { buildDayClose, type DayCloseRaw } from "@/lib/day-close/build";
+import type { ShopDay } from "@/lib/shop-day";
 import { normalizeShops } from "@/lib/shops";
 
 /** A day for the day-close tests: the rows day_close() answers with, and the view built from them. */
@@ -31,6 +32,13 @@ export const sale = (shop_id: number, product_id: string, grams: number, revenue
   lines_without_cost: 0,
   cost_known_revenue: revenue,
   ...over,
+});
+
+/** A shop's day as shop_day_sales() answers it, for a shop on its scale whose total was typed. */
+export const typedTotal = (shop_id: number, day: string, revenue: number | null, over: Partial<ShopDay> = {}): ShopDay => ({
+  shop_id, day, state: "total", opening: "open", today: false, first_record: "2027-01-01", part_day: false, sells_on: "scale",
+  revenue, tickets: null, booking_id: "00000000-0000-4000-8000-0000000000bb", covers_from: day, covers_to: day, scale_unused: false,
+  lines: 0, gross_margin_eur: null, margin: null, cost_known_revenue: null, lines_without_cost: 0, ...over,
 });
 
 /** Two products: A sells in shops 1 and 2 with a known margin; B has no cost. */

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CategoryBracketSchema, SoldBySchema } from "@/lib/contracts";
 import { sumEur } from "@/lib/money";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
+import { weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
 
 /**
  * What is known about one shop's day. Missing is never zero: a day without sales per product
@@ -123,8 +124,8 @@ export interface ShopDaysTotal {
   /** null when no shop's money is known. */
   revenue: number | null;
   /**
-   * Shops whose money is not in it, or not all of it. A closed shop is not missing. Nor is a day whose total stands on
-   * another of the days added up; on its own it is.
+   * Shops whose money is not in it, or not all of it: named unless the day that holds it is among those added up and has
+   * it. A total typed for several days stands on the last one, so the others are missing on their own. A closed shop never is.
    */
   revenueWithout: number[];
   tickets: number | null;
@@ -142,13 +143,58 @@ export function totalShopDays(days: readonly ShopDay[]): ShopDaysTotal {
   const known = open.flatMap((d) => (d.revenue === null ? [] : [d.revenue]));
   const tickets = open.flatMap((d) => (d.tickets === null ? [] : [d.tickets]));
   const margins = open.flatMap((d) => (d.gross_margin_eur === null ? [] : [d.gross_margin_eur]));
-  const bookedElsewhere = (d: ShopDay) => d.booking_id !== null && open.some((other) => other.booking_id === d.booking_id && other.revenue !== null);
+  const hasItsMoney = (d: ShopDay) => open.some((other) => other.shop_id === d.shop_id && other.day === (d.covers_to ?? d.day) && other.revenue !== null);
   return {
     revenue: known.length === 0 ? null : sumEur(known),
-    revenueWithout: shops(open.filter((d) => d.revenue === null && !bookedElsewhere(d))),
+    revenueWithout: shops(open.filter((d) => !hasItsMoney(d))),
     tickets: tickets.length === 0 ? null : tickets.reduce((sum, n) => sum + n, 0),
     ticketsWithout: shops(open.filter((d) => d.tickets === null)),
     grossMargin: margins.length === 0 ? null : sumEur(margins),
     marginWithout: shops(open.filter((d) => d.gross_margin_eur === null)),
   };
+}
+
+/** A day of the scale whose money stands on a later day: the two were typed together. */
+export function bookedLater(day: Pick<ShopDay, "day" | "state" | "revenue" | "covers_to">): boolean {
+  return day.state === "total" && day.revenue === null && day.covers_to !== null && day.covers_to > day.day;
+}
+
+/** Today in a shop that sells on its scale and types its totals: the money comes when it closes. */
+export function totalAtClosing(day: Pick<ShopDay, "state" | "today" | "sells_on">, typesTotals: boolean): boolean {
+  return typesTotals && day.state === "missing" && day.today && day.sells_on === "scale";
+}
+
+/**
+ * What stands in a money cell of a table instead of a figure. null: the figure itself, "–" for a
+ * real zero and "s/d" for one nobody knows.
+ */
+export function shopDayWords(day: ShopDay, typesTotals: boolean): string | null {
+  if (day.state === "closed") return "cerrada";
+  if (totalAtClosing(day, typesTotals)) return "total al cerrar";
+  return bookedLater(day) ? `con el ${Number(day.covers_to?.slice(8, 10))}` : null;
+}
+
+/**
+ * The line under a shop's name in Cierre; null for a normal day, which says nothing.
+ * `closedBecause`: "descanso semanal" or the holiday's name; null when the owner said it did not open.
+ */
+export function shopDayLine(day: ShopDay, typesTotals: boolean, closedBecause: string | null): string | null {
+  const dayName = (iso: string) => `${WEEKDAY_NAMES_ES[weekdayOf(iso)]} ${Number(iso.slice(8, 10))}`;
+  switch (day.state) {
+    case "closed":
+      return closedBecause === null ? "no abrió" : `cerrada, ${closedBecause}`;
+    case "not_yet":
+      return "sin ventas todavía";
+    case "missing":
+      return totalAtClosing(day, typesTotals) ? "total al cerrar" : "sin datos de ventas";
+    case "detail":
+      if (day.part_day) return "faltan ventas: la caja estuvo apagada parte del día";
+      return day.booking_id === null ? null : "apuntado producto a producto";
+    case "total":
+      if (bookedLater(day)) return `su total está en el ${dayName(day.covers_to as string)}`;
+      if (day.scale_unused) return "la balanza no se usó";
+      // An earlier total was taken off this one, and that one was replaced since.
+      if (day.revenue === null) return "sin datos de ventas";
+      return day.covers_from !== null && day.covers_from < day.day ? `total de dos días, con el ${dayName(day.covers_from)}` : "solo el total en euros";
+  }
 }

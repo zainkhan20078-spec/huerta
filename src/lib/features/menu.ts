@@ -64,6 +64,14 @@ export interface ChangePlan {
   done: string;
 }
 
+/** What the owner reads before turning a till off where the scales' totals are typed. */
+function tillOffWithTotals(counts: boolean): string[] {
+  return [
+    `Quien esté cobrando termina su ticket antes. Al cerrar, apunta el total de cada balanza. Sin las ventas producto a producto, Huerta no sabe cuánto queda de cada cosa${counts ? " hasta que se cuente" : ""}.`,
+    "Mejor con la tienda cerrada: si hoy ya se ha cobrado en la tablet, el total de hoy solo lo puedes apuntar tú.",
+  ];
+}
+
 export function planChange(overrides: readonly FeatureOverride[], key: FeatureKey, shopId: ShopId | null, enabled: boolean, shopName: ShopNames): ChangePlan {
   const spec = FEATURES[key];
   let changes: FeatureChange[] = [{ key, shop_id: shopId, enabled }];
@@ -87,7 +95,8 @@ export function planChange(overrides: readonly FeatureOverride[], key: FeatureKe
         .map(label);
   const alsoOn = changes.slice(1).map((c) => featureLabel(c.key, c.shop_id, shopName));
   const notes: string[] = [];
-  if (!enabled && spec.offWarning) notes.push(spec.offWarning);
+  if (!enabled && key === "till" && shopId !== null && isOn(overrides, "scale_sales", shopId)) notes.push(...tillOffWithTotals(isOn(overrides, "shelf_count", shopId)));
+  else if (!enabled && spec.offWarning) notes.push(spec.offWarning);
   if (enabled && spec.onWarning) notes.push(spec.onWarning);
   for (const needed of waitsFor) notes.push(`Funcionará cuando enciendas «${featureLabel(needed.key, needed.shopId, shopName)}».`);
   if (!enabled && key === "till" && !isOn(next, "till")) notes.push("Ninguna tienda podrá vender en las tablets.");
@@ -119,6 +128,14 @@ export function waitingFor(overrides: readonly FeatureOverride[], key: FeatureKe
     const { name, off } = FEATURES[needed].neededAs ?? { name: `«${FEATURES[needed].name}»`, off: "sin encender" };
     return `Necesita ${name}, ${off} ${shops.length === 0 ? "ahora" : `en ${shopsObject(shops.map(shopName))}`}.`;
   });
+}
+
+/**
+ * A feature of the till while no shop has one: nothing it does can happen, so the menu folds it
+ * away. It stays in reach, and its stored switches stay as they are.
+ */
+export function cannotApply(overrides: readonly FeatureOverride[], key: FeatureKey): boolean {
+  return (FEATURES[key].requires ?? []).includes("till") && !isOn(overrides, "till");
 }
 
 /** Why the switch cannot be turned off now (the last payment method of a till that is on). */

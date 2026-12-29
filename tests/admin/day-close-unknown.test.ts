@@ -63,7 +63,9 @@ describe("a shop whose till is off", () => {
     const view = build(tillOff, options);
     expect(view.shops[2].state).toBe("missing");
     const text = dayVerdict(view, "15:00").text;
-    expect(text).toContain("La 3 no se puede comprobar.");
+    // It sells on its scale: the headline says only what adds up, and claims nothing of it.
+    expect(text).toContain("Los kilos cuadran al gramo en las tiendas 1 y 2, según lo registrado.");
+    expect(dayVerdict(view, "15:00").tone).toBe("none");
     expect(text).not.toContain("vendido nada");
     for (const label of ["Ventas", "Tickets", "Margen", "Vendido", "Queda"]) expect(cells(view, label)?.[2], label).toBe("s/d");
     expect(heads(view)).toEqual(["1 y 2", "1 y 2"]);
