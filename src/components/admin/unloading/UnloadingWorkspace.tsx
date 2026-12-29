@@ -21,7 +21,7 @@ import { splitLeftovers } from "@/lib/admin/leftovers";
 import { madridToday } from "@/lib/time";
 import { DraftList } from "./DraftList";
 import { ManualItemModal } from "./ManualItemModal";
-import { PriceChangeModal } from "../products/PriceChangeModal";
+import { PriceChangeModal, type ChangedProduct } from "../products/PriceChangeModal";
 import { OpenPublishedList } from "./OpenPublishedList";
 import { PublishBar } from "./PublishBar";
 import { PublishConfirmModal } from "./PublishConfirmModal";
@@ -58,6 +58,9 @@ export function UnloadingWorkspace({ drafts: allDrafts, openPublished: allOpen, 
 
   const [toast, showToast, clearToast] = useTransient<string>(TOAST_MS);
   const [modal, setModal] = useState<OpenModal>(null);
+  // What he has just changed, until the page arrives with it: a form opened within that second must not start from the old price.
+  const [changed, setChanged] = useState<{ of: typeof products; rows: ChangedProduct[] }>({ of: products, rows: [] });
+  const book = changed.of === products ? changed.rows.reduce((list, one) => list.map((p) => (p.product_id === one.product_id ? { ...p, ...one } : p)), products) : products;
   // Said until the next publication: a toast is gone before it is read.
   const [unpublished, setUnpublished] = useState<readonly string[]>([]);
   const close = () => setModal(null);
@@ -125,7 +128,7 @@ export function UnloadingWorkspace({ drafts: allDrafts, openPublished: allOpen, 
 
       {drafts.length > 0 && <PublishBar summary={summary} shops={shops} onOpen={() => setModal({ kind: "publish" })} />}
 
-      {modal?.kind === "manual" && <ManualItemModal shops={shops} products={products} onClose={close} onDone={closeWith} />}
+      {modal?.kind === "manual" && <ManualItemModal shops={shops} products={book} onClose={close} onDone={closeWith} />}
       {summed && (
         <CostModal
           draft={summed}
@@ -157,7 +160,18 @@ export function UnloadingWorkspace({ drafts: allDrafts, openPublished: allOpen, 
           }}
         />
       )}
-      {modal?.kind === "price" && <PriceChangeModal products={products} shops={shops} waiting={drafts} onClose={close} onDone={closeWith} />}
+      {modal?.kind === "price" && (
+        <PriceChangeModal
+          products={book}
+          shops={shops}
+          waiting={drafts}
+          onClose={close}
+          onDone={(message, one) => {
+            setChanged((now) => ({ of: products, rows: [...(now.of === products ? now.rows : []), one] }));
+            closeWith(message);
+          }}
+        />
+      )}
       {leftover && <LeftoverModal line={leftover} shops={shops} onClose={close} onDone={closeWith} />}
       {correctLine && <CorrectUnloadingModal line={correctLine} shops={shops} onClose={close} />}
     </div>

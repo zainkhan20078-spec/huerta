@@ -169,8 +169,7 @@ test("a skipped line added by hand takes the shop's price, and publishing again 
     await publishAll(owner);
   }
   await changePrice(owner, BY_HAND, stale);
-  // The dialog closes before the page has the new price: a form filled at once would keep the old one.
-  await openUnloading(owner);
+  // At once: the dialog closes before the page has the new price, and the form starts from it all the same.
   await addByHand(owner);
   await expect(drafts.getByLabel(/^Precio/)).toHaveValue(stale);
 

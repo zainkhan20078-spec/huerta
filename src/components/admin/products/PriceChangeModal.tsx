@@ -34,9 +34,12 @@ export interface PriceChangeModalProps {
   shops: readonly Shop[];
   waiting: readonly WaitingDelivery[];
   onClose: () => void;
-  /** Changed: the parent closes the dialog and shows `message` as a toast. */
-  onDone: (message: string) => void;
+  /** Changed: the parent closes the dialog, shows `message` as a toast and keeps what changed until the page has it. */
+  onDone: (message: string, changed: ChangedProduct) => void;
 }
+
+/** What was just saved of a product. */
+export type ChangedProduct = Pick<PriceBookRow, "product_id"> & Partial<PriceBookRow>;
 
 /** "desde hoy a las 09:12", "desde ayer a las 09:12", "desde el 19 de diciembre" */
 function sinceWords(iso: string, today: string): string {
@@ -87,7 +90,7 @@ function ChangeForm({ product, shops, waiting, onBack, onClose, onDone }: Omit<P
     if (!ready || price === null || saving.current) return;
     saving.current = true;
     const outcome = await change.run({ product_id: product.product_id, price_per_kg: price, ...(offers && promo !== product.is_promo ? { is_promo: promo } : {}) });
-    if (outcome.ok) onDone(changedMessage(product.name, price));
+    if (outcome.ok) onDone(changedMessage(product.name, price), { product_id: product.product_id, price_per_kg: price, is_promo: promo });
     else saving.current = false;
   };
 
@@ -199,7 +202,10 @@ function UnitChangeForm({ product, shops, onBack, onClose, onDone }: Pick<PriceC
     if (!ready || saving.current) return;
     saving.current = true;
     const outcome = await change.run({ product_id: product.product_id, ...patch });
-    if (outcome.ok) onDone(`${product.name}: guardado.`);
+    if (outcome.ok) {
+      const { offer, ...rest } = patch;
+      onDone(`${product.name}: guardado.`, { product_id: product.product_id, ...rest, ...(offer !== undefined && { offer_units: offer?.units ?? null, offer_price: offer?.price ?? null }) });
+    }
     else saving.current = false;
   };
 
