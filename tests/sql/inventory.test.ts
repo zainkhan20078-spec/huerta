@@ -169,10 +169,14 @@ describe("the tills' poll", () => {
       // As after a new shop's first day, or a rebuild: the last ANALYZE saw no rows, or one.
       for (const seen of [0, 1]) {
         await own.exec(`delete from public.stock_levels where product_id not in (select id from public.products order by id limit ${seen}); analyze public.stock_levels; select private.rebuild_stock_levels()`);
+        // In one transaction: between two of them PostgreSQL may put its counters back to zero.
+        await own.exec("begin");
         const before = await asked();
         await own.exec("select public.inventory_snapshot()");
-        // Three questions for each of the three shops, and not for each of their 180 products.
-        expect([seen, (await asked()) - before]).toEqual([seen, 9]);
+        const questions = (await asked()) - before;
+        await own.exec("commit");
+        // Three for each of the three shops, and not for each of their 180 products.
+        expect([seen, questions]).toEqual([seen, 9]);
       }
     } finally {
       await own.close();
