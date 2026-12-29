@@ -1,5 +1,6 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/Button";
 import { useDraft } from "@/hooks/useDraft";
@@ -23,6 +24,10 @@ export function leftOver(info: ClosingInfo, own: readonly Entry[], today: string
 /** The sales this tablet has taken since 06:00 of `today`, sent or not. */
 export const chargedToday = (chargedSince: (from: Date) => { count: number }, today: string): number => chargedSince(new Date(`${today}T06:00:00`)).count;
 
+const never = () => () => undefined;
+/** False while the server draws the page: what this tablet has sold is known only on it. */
+export const useOnTablet = (): boolean => useSyncExternalStore(never, () => true, () => false);
+
 const HiddenSchema = z.literal("hidden");
 
 /**
@@ -34,7 +39,8 @@ export function UnfinishedLine({ tillOn, onFinish }: { tillOn: boolean; onFinish
   const on = useFeatures();
   const today = closingDayAt(clock.now());
   const [hidden, hide] = useDraft(shop.id, today, "unfinished", HiddenSchema);
-  if (closing === null || hidden !== null) return null;
+  const onTablet = useOnTablet();
+  if (!onTablet || closing === null || hidden !== null) return null;
   const steps = STEPS.map((s) => s.id).filter((id) => on(STEP_FEATURES[id]));
   const missing = leftOver(closing, outbox.entries(), today, clock.wrongBy(), steps, tillOn, chargedToday(chargedSince, today));
   if (missing.length === 0) return null;

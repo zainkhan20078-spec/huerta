@@ -30,7 +30,7 @@ import type { AnyClosingStep, ClosingPart, PartProps, StepContext, StepEntry } f
 import { ClosingList } from "./ClosingList";
 import { ActColumn, AmountRow, RowGroup, StepFrame, FrameContext, type FrameAction, type FrameKey } from "./frame";
 import { PACKAGED_ROW, STEP_FEATURES, STEPS, WASTE_ROW } from "./steps";
-import { chargedToday, leftOver } from "./UnfinishedLine";
+import { chargedToday, leftOver, useOnTablet } from "./UnfinishedLine";
 
 /** Where the closing opens. */
 export interface ClosingStart {
@@ -98,6 +98,7 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
   const on = useFeatures();
   const leaveTo = useLeaveTill(onStay);
   useClockTick();
+  const onTablet = useOnTablet();
 
   const today = closingDayAt(clock.now());
   const [remembered, remember] = useDraft(shop.id, null, "closing", PlaceSchema);
@@ -421,7 +422,7 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
     );
   }
 
-  const unfinished = backTo === undefined && leftOver(info, entries, today, clock.wrongBy(), switchedOn, tillOn, chargedToday(chargedSince, today)).length > 0;
+  const unfinished = onTablet && backTo === undefined && leftOver(info, entries, today, clock.wrongBy(), switchedOn, tillOn, chargedToday(chargedSince, today)).length > 0;
   return (
     <>
       {header(current || closed ? "Cerrar tienda" : `Terminar el ${shortDay(place.day)}`, where, status)}
