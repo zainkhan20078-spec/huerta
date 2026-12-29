@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { useDeaf } from "@/hooks/useDeaf";
 import { cn } from "@/lib/cn";
@@ -33,11 +33,21 @@ export interface FrameAction {
   busy?: boolean;
 }
 
+/**
+ * What the shell tells the frame. `storing`: until the tablet has an entry the green key hears nothing, however slow
+ * that is. `notice`: what could not be stored, over the rows, so that the pad stays where it is.
+ */
+export const FrameContext = createContext<{ storing: () => boolean; notice: ReactNode }>({ storing: () => false, notice: null });
+
 /** `screen`: another one in the same place (a result after the pad) makes the key deaf for a moment again. */
 function GreenKey({ action, screen, className }: { action: FrameAction; screen?: string; className?: string }) {
   const awake = useDeaf(screen);
+  const { storing } = useContext(FrameContext);
+  const press = () => {
+    if (!storing()) action.onPress();
+  };
   return (
-    <Button variant="primary" size="xl" fullWidth disabled={Boolean(action.waitsFor)} loading={action.busy} className={cn("num compact:min-h-16 compact:px-3", className)} onClick={awake(action.onPress)} data-green-key>
+    <Button variant="primary" size="xl" fullWidth disabled={Boolean(action.waitsFor)} loading={action.busy} className={cn("num compact:min-h-16 compact:px-3", className)} onClick={awake(press)} data-green-key>
       <span className="flex flex-col leading-tight">
         <span>{action.label}</span>
         {action.detail && <span className="text-lg hyphens-auto">{action.detail}</span>}
@@ -65,9 +75,13 @@ export interface StepFrameProps {
 }
 
 export function StepFrame({ children, act, foot, wide = foot !== undefined }: StepFrameProps) {
+  const { notice } = useContext(FrameContext);
   const left = (
     <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 max-sm:px-3 max-sm:py-3 lg:px-6 short:overflow-visible">
-      <div className={cn("flex min-h-full flex-col gap-4", !wide && "max-w-[40rem]")}>{children}</div>
+      <div className={cn("flex min-h-full flex-col gap-4", !wide && "max-w-[40rem]")}>
+        {notice}
+        {children}
+      </div>
     </div>
   );
   if (!foot) {

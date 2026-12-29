@@ -27,7 +27,7 @@ import { useTill } from "../till-context";
 import { AskPanel } from "./AskPanel";
 import type { AnyClosingStep, ClosingPart, PartProps, StepContext, StepEntry } from "./closing-step";
 import { ClosingList } from "./ClosingList";
-import { ActColumn, AmountRow, RowGroup, StepFrame, type FrameAction, type FrameKey } from "./frame";
+import { ActColumn, AmountRow, RowGroup, StepFrame, FrameContext, type FrameAction, type FrameKey } from "./frame";
 import { PACKAGED_ROW, STEP_FEATURES, STEPS, WASTE_ROW } from "./steps";
 import { leftOver } from "./UnfinishedLine";
 
@@ -108,6 +108,7 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ text: string; again?: () => void } | null>(null);
   const onItsWay = useRef(new Map<string, Promise<Entry>>());
+  const [storing] = useState(() => () => onItsWay.current.size > 0);
 
   // Without a tap here it is where it was left, also after a restart.
   const left: Place | null = moved ?? (backTo === undefined && remembered?.on === today ? remembered : null);
@@ -291,11 +292,9 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
   };
 
   const failure = failed && (
-    <div className="shrink-0 px-4 pt-3 lg:px-6">
-      <Notice tone="error" action={failed.again && <Button onClick={failed.again}>Probar otra vez</Button>}>
-        {failed.text}
-      </Notice>
-    </div>
+    <Notice tone="error" action={failed.again && <Button onClick={failed.again}>Probar otra vez</Button>}>
+      {failed.text}
+    </Notice>
   );
 
   // -- a step ---------------------------------------------------------------
@@ -319,7 +318,6 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
     return (
       <>
         {header(title, `${number > 0 ? `Paso ${number} de ${evening.steps.length}. ` : ""}${where}`, status)}
-        {failure}
         {step && !current && step.pastNote && <p className="num shrink-0 px-4 pt-3 text-lg text-ink-muted lg:px-6">{step.pastNote}</p>}
         {process.env.PUBLIC_DEMO === "1" && step?.demoDraft && draft === null && !doubt && (
           <div className="flex shrink-0 items-center gap-3 px-4 pt-3 lg:px-6">
@@ -338,9 +336,15 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
             }}
           />
         ) : step ? (
-          <step.Screen key={correcting?.id ?? "new"} {...props} draft={draft ?? null} saveDraft={saveDraft} correcting={correcting} />
+          <FrameContext value={{ storing, notice: failure }}>
+            <step.Screen key={correcting?.id ?? "new"} {...props} draft={draft ?? null} saveDraft={saveDraft} correcting={correcting} />
+          </FrameContext>
         ) : (
-          row && <row.Screen {...props} />
+          row && (
+            <FrameContext value={{ storing, notice: failure }}>
+              <row.Screen {...props} />
+            </FrameContext>
+          )
         )}
       </>
     );
@@ -383,10 +387,10 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
   } else if (closed && !changing) {
     act = (
       <ActColumn screen="closed" action={lead} keys={[{ label: "Cambiar algo", onPress: () => setChanging(true) }, ...(lead ? [] : back)]}>
-        <h2 className="text-2xl font-bold" role="status">
-          {current ? "Tienda cerrada" : `Terminado el ${shortDay(place.day)}`}
-        </h2>
-        <p className="num text-lg">{closedAtText(evening.finishedAt ?? "", place.day)}</p>
+        <div role="status">
+          <h2 className="text-2xl font-bold">{current ? "Tienda cerrada" : `Terminado el ${shortDay(place.day)}`}</h2>
+          <p className="num text-lg">{closedAtText(evening.finishedAt ?? "", place.day)}</p>
+        </div>
         <p className="num mt-3 text-lg text-ink-muted">
           {waiting === 0
             ? "Todo enviado."
@@ -420,8 +424,8 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
   return (
     <>
       {header(current || closed ? "Cerrar tienda" : `Terminar el ${shortDay(place.day)}`, where, status)}
-      {failure}
       <StepFrame act={act}>
+        {failure}
         <ClosingList day={day} evening={evening} current={current} lit={lit} onOpen={closed && !changing ? null : (id) => go(id)} onWaste={backTo === undefined ? onWaste : null} onMoney={backTo === undefined ? onMoney : null}>
           {backTo === undefined && (unfinished || !current) && (
             <SegmentedControl

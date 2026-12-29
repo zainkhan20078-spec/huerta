@@ -8,7 +8,8 @@ export const DEAF_MS = 400;
 /**
  * For the keys of a screen that has just taken another's place. Give each handler to it:
  *   const awake = useDeaf(screen);  <Button onClick={awake(save)}>
- * `screen`: what is shown; whenever it changes the keys are deaf again. It goes by when the finger came, not by
+ * `screen`: what is shown; whenever it changes the keys are deaf again, and after each press: a double tap acts
+ * once. It goes by when the finger came, not by
  * when a busy tablet got round to it.
  */
 export function useDeaf(screen: unknown = null): (action: () => void) => (event: { timeStamp: number }) => void {
@@ -19,7 +20,9 @@ export function useDeaf(screen: unknown = null): (action: () => void) => (event:
   }, [screen]);
   return useCallback(
     (action) => (event) => {
-      if (event.timeStamp - since.current >= DEAF_MS) action();
+      if (event.timeStamp - since.current < DEAF_MS) return;
+      since.current = event.timeStamp;
+      action();
     },
     [],
   );
