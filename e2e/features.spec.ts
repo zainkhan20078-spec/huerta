@@ -30,6 +30,9 @@ async function switchAll(owner: Page, feature: string, on: boolean): Promise<voi
   const toggle = owner.getByRole("article", { name: feature }).getByRole("switch");
   await expect(toggle).toHaveAttribute("aria-checked", String(!on));
   await toggle.click();
+  // One that others need asks first.
+  const dialog = owner.getByRole("dialog", { name: `¿${on ? "Encender" : "Apagar"} «${feature}»?` });
+  if (await dialog.waitFor({ timeout: 2_000 }).then(() => true, () => false)) await dialog.getByRole("button", { name: on ? "Encender" : "Apagar" }).click();
   await expect(toggle).toHaveAttribute("aria-checked", String(on));
 }
 
