@@ -1,6 +1,6 @@
 import type { Entry } from "@/lib/offline/outbox";
 import { mergeCashCount, mergeCashMovement } from "./cash";
-import { closingDayAt, dayIn } from "./closing-day";
+import { closingDayAt, dayIn, withOwnFloat } from "./closing-day";
 import { mergeCounts } from "./count-draft";
 import type { TillEvent, TillEventKind } from "./events";
 import { mergeScaleSales } from "./scale-sales";
@@ -49,10 +49,10 @@ function inShopTime(event: TillEvent, wrongBy: number): TillEvent {
 }
 
 export function mergedDay(info: ClosingInfo, day: string, own: readonly Entry[], wrongBy = 0): ClosingDay {
-  const known = dayIn(info, day);
-  const entries = own
-    .filter((e) => isSaved(e) && concerns(e, day))
-    .sort((a, b) => a.seq - b.seq)
+  const saved = own.filter(isSaved).sort((a, b) => a.seq - b.seq);
+  const known = withOwnFloat(info, dayIn(info, day), saved.map((e) => e.event));
+  const entries = saved
+    .filter((e) => concerns(e, day))
     .map((e) => ({ event: inShopTime(e.event, wrongBy) }));
   if (entries.length === 0) return known;
 

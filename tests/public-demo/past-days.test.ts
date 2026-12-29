@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadDayClose } from "@/lib/day-close/data";
-import type { DayCloseView } from "@/lib/day-close/types";
 import { loadPosInventory } from "@/lib/pos/queries";
 import type { DemoShop } from "@/lib/public-demo/engine";
 import { isClosed, tradeUpTo, type DemoShopData, type TradeRows } from "@/lib/public-demo/trade";
@@ -162,10 +161,12 @@ const clientOf = (browser: Browser, shop: DemoShop) => browser.client(shop) as u
  * the crates of the delivery that waits to be priced. The engine has one such delivery, always dated on
  * the current day, so it is only ever in that day's list. It is no stock until it is priced.
  */
-async function closeOf(browser: Browser, shop: DemoShop, day: string, now: number): Promise<Omit<DayCloseView, "openDay" | "unpublished">> {
-  const { openDay, unpublished, products, review, ...view } = await loadDayClose(clientOf(browser, shop), day, { openDay: day === madridToday(new Date(now)), now: new Date(now) });
+async function closeOf(browser: Browser, shop: DemoShop, day: string, now: number) {
+  const { openDay, unpublished, products, review, shops, ...view } = await loadDayClose(clientOf(browser, shop), day, { openDay: day === madridToday(new Date(now)), now: new Date(now) });
   void [openDay, unpublished];
-  return { ...view, review: review.filter((r) => r.kind !== "unpublished"), products: products.map((p) => ({ ...p, unpublishedCrates: [] })) };
+  // The demo's shops begin a week before today, whatever today is. No screen says that date: only whether the day is before it.
+  const known = shops.map(({ record: { first_record, ...record }, ...s }) => ({ ...s, record, before_the_first: first_record === null || day < first_record }));
+  return { ...view, shops: known, review: review.filter((r) => r.kind !== "unpublished"), products: products.map((p) => ({ ...p, unpublishedCrates: [] })) };
 }
 
 /** Ends of seasons and of the year, days before holidays, and an ordinary Tuesday. */

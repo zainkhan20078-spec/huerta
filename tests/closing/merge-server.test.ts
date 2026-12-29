@@ -25,7 +25,42 @@ beforeAll(async () => {
 });
 afterAll(() => db.close());
 
-const read = async () => ClosingInfoSchema.parse((await value<{ closing: unknown }>(db, "public.till_snapshot(3::smallint)")).closing);
+const read = async (shop = 3) => ClosingInfoSchema.parse((await value<{ closing: unknown }>(db, "public.till_snapshot($1::smallint)", [shop])).closing);
+
+it("money moved on a day off is in the next float, on a tablet without a network since Saturday too", async () => {
+  const [SATURDAY, SUNDAY] = [addDays(DAY, -2), addDays(DAY, -1)];
+  await setOpeningDays(db, 2, [1, 2, 3, 4, 5, 6], addDays(DAY, -60));
+  await setNow(db, await madridInstant(db, SATURDAY, "20:40"));
+  const saturday = await read(2);
+  const on = async (n: number, day: string, t: string, kind: "cash_count" | "cash_movement", payload: object) => {
+    const at = new Date(await madridInstant(db, day, t)).toISOString();
+    return entry(n, kind, (kind === "cash_count" ? { ...payload, counted_at: at } : payload) as never, { at, day });
+  };
+  const own = [
+    await on(901, SATURDAY, "21:05", "cash_count", { opening_float: 100, card_total: 0, bizum_total: 0, float_left: 100, counted: 300 }),
+    await on(902, SUNDAY, "11:00", "cash_movement", { direction: "out", reason: "withdrawal", amount: 30.1 }),
+    await on(903, SUNDAY, "11:05", "cash_movement", { direction: "in", reason: "change_added", amount: 10 }),
+    await on(904, SUNDAY, "11:06", "cash_movement", { direction: "out", reason: "expense", amount: 5 }),
+    await on(905, SUNDAY, "11:07", "cash_movement", { cancels: uuid(904) }),
+  ];
+  const float = (i: typeof saturday, entries: readonly Entry[]) => {
+    const { amount, day, moved, counted_before } = mergedDay(i, DAY, entries).float;
+    return { amount, day, moved, counted_before };
+  };
+  const offline = float(saturday, own);
+  expect(offline).toEqual({ amount: 79.9, day: SATURDAY, moved: -20.1, counted_before: true });
+  // Whatever part of it has arrived, seen on Monday or in Saturday's and Sunday's old data.
+  for (const [i, { event }] of own.entries()) {
+    await setNow(db, new Date(Date.parse(event.occurred_at) + 1000).toISOString());
+    const dayOf = { cash_count: SATURDAY, cash_movement: SUNDAY }[event.kind as "cash_count" | "cash_movement"];
+    // On Sunday the last days are Saturday and Sunday.
+    expect(float(await read(2), own.slice(i)), `before ${event.event_id}`).toEqual(offline);
+    await submitEntry(db, event.kind, 2, dayOf, event.payload, { id: event.event_id, at: event.occurred_at });
+    expect(float(await read(2), own.slice(i + 1)), `after ${event.event_id}`).toEqual(offline);
+  }
+  await setNow(db, await madridInstant(db, DAY, "08:00"));
+  expect(float(await read(2), [])).toEqual(offline);
+});
 
 it("says of an evening typed without a network what the server says when it has come", async () => {
   await setNow(db, await madridInstant(db, DAY, "20:40"));

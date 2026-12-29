@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { ShopDaySchema } from "@/lib/shop-day";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
-import type { TillEvent } from "./events";
 
 /**
  * What the closing screens show: a shop's evening as the database has it. The tablet receives
@@ -267,17 +266,3 @@ export const DayCountsSchema = z.array(DayCountSchema);
 export const CLOSING_STEPS = ["counts", "scale_sales", "cash_count"] as const;
 export type ClosingStepId = (typeof CLOSING_STEPS)[number];
 export type StepStatus = "todo" | "partial" | "done";
-
-/** What the shell ("Cerrar tienda") gives a step's screen. A step never writes any other way. */
-export interface ClosingStepProps<Draft = unknown> {
-  /** The day being closed, as last received. */
-  day: ClosingDay;
-  info: ClosingInfo;
-  actor: "staff" | "owner";
-  /** What was typed so far, kept on the tablet at every key. */
-  draft: Draft | null;
-  saveDraft(draft: Draft): void;
-  /** Queues an entry; resolves once it is stored on the tablet, never waits for the network. */
-  submit(event: Pick<TillEvent, "kind" | "payload">): Promise<void>;
-  onDone(): void;
-}
