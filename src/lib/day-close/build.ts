@@ -27,6 +27,7 @@ import {
   type StockFix,
   type Verdict,
 } from "./types";
+import type { OtherPriceDifference } from "@/lib/closing/types";
 import { reviewItems } from "./review";
 import { hasActivity, maskFigures, sumFigures } from "./view";
 
@@ -63,6 +64,8 @@ export interface DayCloseRaw {
   costed: CostedRow[];
   spoilage: NightlySpoilageRow[];
   price_mismatches: PriceMismatchRow[];
+  /** Lines of the shop's scale, and goods by unit at the till, charged away from the published price. */
+  other_price_differences?: OtherPriceDifference[];
   price_differences: Array<{ shop_id: number; product_id: string; sold_price_per_kg: number; list_price_per_kg: number; difference: number }>;
   /** shop_day_sales(day, day): what is known of each shop's day, scale totals included. */
   days?: ShopDay[];
@@ -189,7 +192,7 @@ function stockFixesOf(shops: ReadonlyArray<{ id: number }>, raw: DayCloseRaw, da
 }
 
 export function buildDayClose(day: string, configured: readonly Shop[], rows: DayCloseRaw, { openDay = false, priceMismatches = true, now = new Date() }: DayCloseOptions = {}): DayCloseView {
-  const raw = priceMismatches ? rows : { ...rows, price_mismatches: [], price_differences: [] };
+  const raw = priceMismatches ? rows : { ...rows, price_mismatches: [], price_differences: [], other_price_differences: [] };
   const inputs = {
     date: day,
     shops: configured,
@@ -253,6 +256,11 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
     lines: m.lines,
     differenceCents: differences.get(differenceKey(m)) ?? 0,
   }));
+
+  // The scale's lines only: goods by unit at the till have no price of before to be explained with.
+  const scaleOffList = (raw.other_price_differences ?? [])
+    .filter((d) => d.source === "scale")
+    .map((d) => ({ ...d, shopIndex: indexOf(d.shop_id), name: nameOf(d.product_id) }));
 
   // A shop's state comes from its tickets and the calendar, never from a zero figure.
   const notOpened = new Set(raw.notOpened);
@@ -354,7 +362,7 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
       highWaste: where((f, i) => stockOf[i].opening && isHighWaste(f, UNIT)),
       soldOut: where((f, i) => stockOf[i].closing && known[i] && isSoldOut(f, UNIT)),
       wasteUnjudged: where((f, i) => !stockOf[i].opening && f.waste > 0),
-      offList: [...new Set(offList.filter((o) => o.productId === id).map((o) => o.shopIndex))],
+      offList: [...new Set([...offList.filter((o) => o.productId === id), ...scaleOffList.filter((o) => o.product_id === id)].map((o) => o.shopIndex))],
     };
   });
   products.sort((a, b) => b.total.revenueCents - a.total.revenueCents || a.name.localeCompare(b.name, "es"));
@@ -440,6 +448,7 @@ export function buildDayClose(day: string, configured: readonly Shop[], rows: Da
     products,
     otherKinds: [...new Set(raw.other_movements.map((m) => m.kind))].sort(),
     offList,
+    scaleOffList,
     unpublished: raw.unpublished.map((u) => ({ shopIndex: indexOf(u.shop_id), productId: u.product_id, name: nameOf(u.product_id), crates: u.crates })),
     lateSales: {
       tickets: raw.late_sales.reduce((acc, l) => acc + l.tickets, 0),
