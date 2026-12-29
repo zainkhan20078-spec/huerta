@@ -29,61 +29,58 @@ export function MoreDialog({ name, crate, onSave, onClear, onClose }: MoreDialog
   const value = padValue(text, kind);
   const grams = value === null ? null : kind === "kg" || crate === null ? value : gramsOfQuarters(value, crate);
   const amount = value === null ? null : kind === "kg" ? formatKg(value) : quartersText(value);
+  const actions = (
+    <>
+      <Button
+        size="lg"
+        variant="primary"
+        fullWidth
+        disabled={grams === null}
+        onClick={() => {
+          if (grams !== null) onSave(grams, kind === "crates" ? value : null);
+        }}
+        className="num"
+      >
+        {amount === null ? "Apuntar" : `Apuntar ${amount}`}
+      </Button>
+      {onClear && (
+        <Button size="lg" fullWidth onClick={onClear}>
+          Dejar sin contar
+        </Button>
+      )}
+    </>
+  );
   return (
-    <Modal
-      open
-      onClose={onClose}
-      title={name}
-      footer={
-        <div className="flex flex-wrap items-center gap-3">
-          {reason && (
-            <p role="status" className="num w-full font-semibold text-ink-muted">
-              {reason}
-            </p>
+    <Modal open onClose={onClose} title={name} size="lg">
+      {/* Side by side from a tablet's width, with the keys that save beside the pad: all in view at 1024x600. */}
+      <div className="mx-auto grid max-w-80 gap-3 sm:max-w-none sm:grid-cols-2 sm:gap-6">
+        <div className="flex flex-col gap-3">
+          {crate === null ? (
+            <p>No sabemos cuánto pesa la caja: cuenta en kilos.</p>
+          ) : (
+            <SegmentedControl
+              label="Contar en"
+              size="lg"
+              value={kind}
+              onChange={(next) => {
+                setKind(next);
+                setText("");
+              }}
+              options={[
+                { value: "crates", label: "Cajas" },
+                { value: "kg", label: "Kilos" },
+              ]}
+            />
           )}
-          {onClear && (
-            <Button size="lg" onClick={onClear} className="max-sm:w-full">
-              Dejar sin contar
-            </Button>
-          )}
-          <Button
-            size="lg"
-            variant="primary"
-            disabled={grams === null}
-            onClick={() => {
-              if (grams !== null) onSave(grams, kind === "crates" ? value : null);
-            }}
-            className="num ml-auto max-sm:w-full"
-          >
-            {amount === null ? "Apuntar" : `Apuntar ${amount}`}
-          </Button>
+          <p className="num text-center">
+            <span className="cartel text-4xl">{text === "" ? "–" : padShown(text)}</span> <span className="text-lg text-ink-muted">{kind === "kg" ? "kg" : value !== null && value <= 4 ? "caja" : "cajas"}</span>
+            {/* The line is there before the first key, so that nothing moves under the finger. */}
+            <span className="block min-h-6 text-ink-muted">{reason ?? (kind === "crates" && grams !== null ? `unos ${formatKg(grams, true)}` : "")}</span>
+          </p>
+          <div className="mt-auto hidden flex-col gap-3 sm:flex">{actions}</div>
         </div>
-      }
-    >
-      <div className="mx-auto flex max-w-80 flex-col gap-3 short:gap-2">
-        {crate === null ? (
-          <p>No sabemos cuánto pesa la caja: cuenta en kilos.</p>
-        ) : (
-          <SegmentedControl
-            label="Contar en"
-            size="lg"
-            value={kind}
-            onChange={(next) => {
-              setKind(next);
-              setText("");
-            }}
-            options={[
-              { value: "crates", label: "Cajas" },
-              { value: "kg", label: "Kilos" },
-            ]}
-          />
-        )}
-        <p className="num text-center">
-          <span className="cartel text-4xl">{text === "" ? "–" : padShown(text)}</span> <span className="text-lg text-ink-muted">{kind === "kg" ? "kg" : value === 4 || (value !== null && value < 4) ? "caja" : "cajas"}</span>
-          {/* The line is there before the first key, so that the pad does not move under the finger. */}
-          <span className="block min-h-6 text-ink-muted">{kind === "crates" && grams !== null ? `unos ${formatKg(grams, true)}` : ""}</span>
-        </p>
         <NumberPad kind={kind} value={text} onChange={setText} corner={kind === "crates" ? "plus" : undefined} onRefused={say} />
+        <div className="flex flex-col gap-3 sm:hidden">{actions}</div>
       </div>
     </Modal>
   );

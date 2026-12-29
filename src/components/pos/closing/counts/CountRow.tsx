@@ -12,8 +12,10 @@ export interface CountRowProps {
 }
 
 const KEY =
-  "num flex h-16 min-w-0 select-none items-center justify-center rounded-key border border-line bg-surface font-semibold text-ink shadow-key active:scale-[0.98] disabled:bg-canvas disabled:text-ink-faint disabled:shadow-none";
-const CHOSEN = "border-ink bg-ink text-white shadow-none focus-visible:outline-white";
+  "num flex h-16 min-w-0 select-none items-center justify-center rounded-key border font-semibold active:scale-[0.98]";
+// Never both on one key: the classes do not override each other.
+const PLAIN = "border-line bg-surface text-ink shadow-key disabled:bg-canvas disabled:text-ink-faint disabled:shadow-none";
+const CHOSEN = "border-ink bg-ink text-white focus-visible:outline-white";
 
 /** One product and its eight answers, the same answer always in the same column. */
 export function CountRow({ row: { product, crate, chosen, note }, locked, onTap, onMore }: CountRowProps) {
@@ -22,7 +24,9 @@ export function CountRow({ row: { product, crate, chosen, note }, locked, onTap,
   const more = key === "more" && chosen !== null ? (chosen.quarters !== null ? formatQuarters(chosen.quarters) : formatKg(chosen.grams)) : null;
   return (
     <li aria-label={product.name} className="flex flex-wrap items-center gap-x-3 px-3 py-px max-md:gap-y-2 max-md:py-2">
-      <ProductTile size="thumb" name={product.name} category={product.category_bracket} imageUrl={product.image_url} className="w-14 shrink-0 rounded-tag" />
+      <div className="w-14 shrink-0">
+        <ProductTile size="thumb" name={product.name} category={product.category_bracket} imageUrl={product.image_url} className="rounded-tag" />
+      </div>
       <div className="min-w-0 flex-1">
         <p className="text-lg leading-5 font-semibold">{product.name}</p>
         <p className="num text-sm leading-4 text-ink-muted">{note ?? (crate === null ? "No sabemos cuánto pesa la caja" : `Caja de unos ${formatKg(crate, true)}`)}</p>
@@ -37,12 +41,12 @@ export function CountRow({ row: { product, crate, chosen, note }, locked, onTap,
             // Without a crate's weight only "Nada" says how much.
             disabled={locked || (crate === null && quarters !== 0)}
             onClick={() => onTap(quarters)}
-            className={cn(KEY, quarters === 0 ? "text-lg" : "text-3xl", key === quarters && CHOSEN)}
+            className={cn(KEY, quarters === 0 ? "text-lg" : "text-3xl", key === quarters ? CHOSEN : PLAIN)}
           >
             {label}
           </button>
         ))}
-        <button type="button" aria-label={more === null ? "Más u otra cantidad" : `Más: ${more}`} aria-pressed={key === "more"} disabled={locked} onClick={onMore} className={cn(KEY, "px-0.5 leading-tight", more === null ? "text-lg" : "text-base", key === "more" && CHOSEN)}>
+        <button type="button" aria-label={more === null ? "Más u otra cantidad" : `Más: ${more}`} aria-pressed={key === "more"} disabled={locked} onClick={onMore} className={cn(KEY, "px-0.5 leading-tight", more === null ? "text-lg" : chosen?.quarters === null ? "text-base" : "text-2xl", key === "more" ? CHOSEN : PLAIN)}>
           {more ?? "Más"}
         </button>
       </div>
