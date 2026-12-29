@@ -1,4 +1,5 @@
 import { alignColumns, fmtEur, fmtInt, fmtIsoDate, fmtKg, styleKit, type StyleKit } from "@/lib/bot/format";
+import { oddCountWords } from "@/lib/closing/count-words";
 import { closedAtText, missingList } from "@/lib/closing/words";
 import { shortDay } from "@/lib/closing/closing-day";
 import type { BotLocale } from "@/lib/env";
@@ -141,6 +142,10 @@ function namesOf(shops: readonly NightShop[], all: number, locale: BotLocale): s
 
 const amountOf = (d: NightShop["doubtful"][number], locale: BotLocale) => (d.grams !== null ? fmtKg(d.grams, locale) : `${fmtInt(d.units ?? 0, locale)} ${locale === "es" ? "unidades" : "units"}`);
 
+/** "Tienda 2, Tomate Daniela: han contado 0 y debía haber 40 kg. Sin confirmar." */
+const oddLines = (s: NightShop, locale: BotLocale): string[] =>
+  s.oddCounts.map((c) => `${s.name}, ${c.product}: ${oddCountWords(c, locale)}${c.asked ? "" : locale === "es" ? " Sin confirmar." : " Not confirmed."}`);
+
 /** Above the products: every shop with its money and its drawer, the sum, and what needs a look. */
 export function nightHead(night: Night, { locale, style }: FormatOptions): string[] {
   const k = styleKit(style);
@@ -162,6 +167,7 @@ export function nightHead(night: Night, { locale, style }: FormatOptions): strin
 
   const waste = trading.filter((s) => s.told.waste > 0).map((s) => `${s.name}, ${fmtKg(s.told.waste, locale)}.`);
   const look = [
+    ...trading.flatMap((s) => oddLines(s, locale)),
     ...trading.flatMap((s) => s.doubtful.map((d) => L.odd(s.name, amountOf(d, locale), d.product))),
     ...(waste.length > 0 ? [`${L.waste}: ${waste.join(" ")}`] : []),
     ...trading.filter((s) => s.missing.length > 0).map((s) => L.missing(s.name, locale === "es" ? missingList(s.missing) : s.missing.map((id) => MISSING_EN[id]).join(", "))),
@@ -181,6 +187,7 @@ export function lateClosingText(night: Night, shopId: number, { locale, style }:
   const lines = [
     `${[s.told.money === null ? capital(L.noSales) : L.sales(moneyText(s.told.money, locale)), ...(cash === null ? [] : [cash])].join(", ")}.`,
     [...(s.told.waste > 0 ? [`${L.waste} ${fmtKg(s.told.waste, locale)}.`] : []), ...(s.told.counts ? [L.counted(fmtInt(s.told.counts[0], locale), fmtInt(s.told.counts[1], locale))] : [])].join(" "),
+    ...oddLines(s, locale),
   ].filter((line) => line !== "");
   return [k.bold(L.closedNow(s.name, at)), ...lines.map((line) => k.text(line))].join("\n");
 }

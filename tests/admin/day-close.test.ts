@@ -176,10 +176,10 @@ describe("day-close CSV", () => {
     expect(lines.find((l) => l.startsWith('"Limón"'))).toContain(";-0,020;");
   });
 
-  it("calls a counted stock (after \"Empezar de cero\") a recuento, on the screen and in the file", () => {
+  it("calls a counted stock (after \"Empezar de cero\") Recuento, on the screen and in the file", () => {
     const v = view({ other_movements: [{ shop_id: 1, product_id: A, kind: "count", grams: -20 }] });
-    expect(dayCloseCsv(v, v.products, NO_FILTER)).toContain('"Delicias · Otro movimiento: recuento"');
-    expect(dayShopTable(v)[0].rows.map((r) => r.label)).toContain("Otro: recuento");
+    expect(dayCloseCsv(v, v.products, NO_FILTER)).toContain('"Delicias · Recuento"');
+    expect(dayShopTable(v)[0].rows.map((r) => r.label)).toContain("Recuento");
   });
 
   it("names a filtered download as such", () => {

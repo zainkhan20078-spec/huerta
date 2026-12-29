@@ -84,7 +84,7 @@ export function searchText(value: string): string {
 }
 
 /** The word for a kind of movement without a row of its own. One that has no word here keeps its name in the database. */
-export const otherKindWord = (kind: string): string => (kind === "count" ? "recuento" : kind);
+export const otherKindWord = (kind: string): string => (kind === "count" ? "Recuento" : kind);
 
 /** Anything to show: a movement, stock, money or a difference. */
 export function hasActivity(f: Figures): boolean {

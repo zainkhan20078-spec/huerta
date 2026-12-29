@@ -4,9 +4,11 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import type { LiveCatalog } from "@/hooks/useLiveCatalog";
 import { useOutbox } from "@/hooks/useOutbox";
 import type { SaleQueueApi } from "@/hooks/useSaleQueue";
+import { closingDayAt } from "@/lib/closing/closing-day";
 import type { ClosingInfo } from "@/lib/closing/types";
 import type { Product, ShopId } from "@/lib/contracts";
 import { chargedSince, type Charged } from "@/lib/offline/charged";
+import { getBrowserDrafts } from "@/lib/offline/drafts";
 import { getBrowserOutbox, type Entry, type Outbox } from "@/lib/offline/outbox";
 import { getBrowserSaleQueue } from "@/lib/offline/sale-queue";
 import { TillClock } from "@/lib/offline/till-clock";
@@ -16,6 +18,7 @@ import { spoilageLedgerEvent } from "@/lib/pos/spoilage-client";
 import { lessWaiting } from "@/lib/pos/waiting-stock";
 import type { ScaleController } from "@/lib/scale/controller";
 import type { StockRow } from "@/lib/stock";
+import { sendLeftCounts } from "./closing/counts/send";
 
 /** Everything a screen inside the till may use: const { outbox, clock, shop } = useTill(); */
 export interface Till {
@@ -90,6 +93,11 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
       }),
     [applyLedger, refresh],
   );
+
+  // A count tapped just before the tablet went dark for good: it goes at the next start.
+  useEffect(() => {
+    void sendLeftCounts(shopId, closingDayAt(clock.now()), getBrowserOutbox().forShop(shopId), getBrowserDrafts(), Date.now());
+  }, [shopId, clock]);
 
   // With the network gone the page cannot be loaded again: the browser asks before it is closed or reloaded.
   const mustStay = outbox.unsent > 0 && (!sales.online || sales.offline || outbox.status.offline);

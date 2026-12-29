@@ -16,7 +16,7 @@ const columns = (otherKinds: readonly string[]) => [
   "Salida por traspaso",
   "Vendido",
   "Merma",
-  ...otherKinds.map((kind) => `Otro movimiento: ${otherKindWord(kind)}`),
+  ...otherKinds.map((kind) => (kind === "count" ? otherKindWord(kind) : `Otro movimiento: ${otherKindWord(kind)}`)),
   "Stock final",
   "Diferencia",
   "Ventas (€)",
@@ -35,7 +35,8 @@ function cells(f: Figures, unit: Unit, otherKinds: readonly string[], crates: nu
     quantity(f.transferOut),
     quantity(f.sold, known.sales),
     quantity(f.waste),
-    ...otherKinds.map((kind) => quantity(f.other[kind] ?? 0)),
+    // A difference of a count is a figure only where the whole sum is.
+    ...otherKinds.map((kind) => quantity(f.other[kind] ?? 0, kind === "count" && [known.opening, known.sales, known.closing].includes("unknown") ? "unknown" : "full")),
     quantity(f.closing, known.closing),
     quantity(f.difference, known.sales),
     money(f.revenueCents),
