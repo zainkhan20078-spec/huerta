@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { InvoiceExtractionSchema } from "../ai/invoice-extraction";
+import { InvoiceExtractionSchema, InvoiceUnitExtractionSchema } from "../ai/invoice-extraction";
 import { demoInvoiceExtraction, type DemoInvoiceExtraction } from "../demo/ai-fixtures";
 import { attachedBytes, demoStructuredOutput, type DemoAiRequest } from "../demo/ai-responder";
 import { readRows } from "../supabase/read";
@@ -41,7 +41,7 @@ let scans = 0;
 
 export async function publicDemoStructuredOutput(request: DemoAiRequest): Promise<unknown> {
   // A crate photo names no supplier and no price.
-  if (request.zodSchema !== InvoiceExtractionSchema) return demoStructuredOutput(request);
+  if (request.zodSchema !== InvoiceExtractionSchema && request.zodSchema !== InvoiceUnitExtractionSchema) return demoStructuredOutput(request);
   const size = attachedBytes(request.parts);
   const supplierName = SUPPLIER_OF[CATEGORIES[size % 3]];
   const today = madridToday();
