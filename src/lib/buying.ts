@@ -26,7 +26,7 @@ export type PurchaseOrder = z.infer<typeof PurchaseOrderSchema>;
 
 const Crates = z.number().int().min(0).max(10_000);
 
-/** p_changes of save_purchase_order(). The times are by our clock: the route corrects the phone's (server now − (sent_at − written_at)). */
+/** p_changes of save_purchase_order(). The times are by our clock: the device puts its own right as it writes (serverOffset(), lib/purchase/order-api.ts). */
 export const PurchaseOrderChangesSchema = z.object({
   /** null = no budget, on purpose. Left out: not touched. */
   budget: EurSchema.min(0.01).nullable().optional(),

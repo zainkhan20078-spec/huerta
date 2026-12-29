@@ -3,6 +3,7 @@ import { adviceFor, gapsOf, type AdviceInputs } from "@/lib/forecast/advice";
 import { weeklyClosures } from "@/lib/closing-days";
 import type { CalendarEventRow, ForecastProductRow } from "@/lib/forecast/advisor";
 import { formatForecastMessage } from "@/lib/forecast/format";
+import { buildPurchase } from "@/lib/purchase/build";
 import { tillPartDays, type TillChange } from "@/lib/till-days";
 import { addDays } from "@/lib/time";
 import { GRAPE, sale, SHOPS } from "../support/purchase-view";
@@ -417,4 +418,39 @@ describe("the advice against the tickets themselves", () => {
 it("leaves a product alone that no shop sold or has", () => {
   const advice = adviceFor(reads([{ perDay: 10_000 }], { products: [grapes(), grapes({ product_id: LEEK, product_name: "Puerro", configured_baseline_crates: null })] }));
   expect(advice.result).toMatchObject({ skipped: 1 });
+});
+
+/** LMO.md: two things the average and the usual order cannot see are said on the row, or he buys too little. */
+describe("what a row says beside its figure", () => {
+  const sells: ShopStory = { perDay: 20_000, soldToday: 20_000, stock: 2_000 };
+  const off: ShopStory = { tillOff: true, soldToday: 0, switched: [{ at: "2026-11-02T09:00:00+01:00", on: false }] };
+  const NEW_YEAR = event({ event_date: addDays(TOMORROW, 2), event_name: "Nochevieja – uvas", demand_multiplier: 3.5, affected_product_ids: [GRAPE] });
+  const doubt = (stories: ShopStory[], moment: Moment = {}) => buildPurchase(reads(stories, moment)).rows.find((r) => r.id === GRAPE)!.doubt;
+
+  it("says that the usual order knows nothing of a fiesta ahead, where a part of the row rests on it", () => {
+    expect(doubt([sells, sells, off], { events: [NEW_YEAR] })).toBe("Uvas de Nochevieja el sábado: lo de siempre no la cuenta");
+    // All of it worked out from sales: the fiesta is in the figure.
+    expect(doubt([sells, sells, sells], { events: [NEW_YEAR] })).toBeNull();
+    // A fiesta that lowers it can only make him buy too much, and one past the window is not counted anywhere.
+    expect(doubt([sells, sells, off], { events: [{ ...NEW_YEAR, demand_multiplier: 0.8 }] })).toBeNull();
+    expect(doubt([sells, sells, off], { events: [{ ...NEW_YEAR, event_date: addDays(TOMORROW, 6) }] })).toBeNull();
+    // Nobody has sales: that is said once, at the top.
+    expect(doubt([off, off, off], { events: [NEW_YEAR] })).toBeNull();
+  });
+
+  it("says that a product is new on sale, whose average is taken over days before it was there", () => {
+    const inputs = reads([sells, sells, sells]);
+    const first = addDays(TODAY, -4);
+    const days = inputs.history.days.filter((d) => d.day >= first);
+    const before = SHOPS.map((s) => sale(s.id, LEEK, addDays(TODAY, -6), 3_000));
+    const rows = (history: AdviceInputs["history"]["days"], opening: AdviceInputs["history"]["opening"] = []) =>
+      buildPurchase({ ...inputs, history: { ...inputs.history, days: history, opening } }).rows.find((r) => r.id === GRAPE)!.doubt;
+    expect(rows([...days, ...before])).toBe("En venta desde el sábado: la media aún es baja");
+    // It was on the shelf when the history begins: it is not new, however little it sold.
+    expect(rows([...days, ...before], [{ shop_id: 1, product_id: GRAPE, grams: 4_000 }])).not.toMatch(/En venta/);
+    // A new installation: no shop sold anything before it, so no day dilutes the average.
+    expect(rows(days) ?? "").not.toMatch(/En venta/);
+    // Sold all week.
+    expect(rows([...inputs.history.days, ...before]) ?? "").not.toMatch(/En venta/);
+  });
 });

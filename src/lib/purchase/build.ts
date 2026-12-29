@@ -1,4 +1,5 @@
 import { shopsObject } from "@/lib/admin/shop-words";
+import { eventLabel } from "@/lib/calendar-names";
 import { closesWeekly, isWeeklyClosure } from "@/lib/closing-days";
 import { CATEGORY_BRACKETS } from "@/lib/contracts";
 import { adviceFor, gapsOf, type AdviceInputs } from "@/lib/forecast/advice";
@@ -9,10 +10,10 @@ import { daysUpTo, stillSelling } from "@/lib/forecast/whole-days";
 import { CRATE_WORDS, formatCount, roundHalfUp } from "@/lib/money";
 import type { Unit } from "@/lib/quantity";
 import type { Shop } from "@/lib/shops";
-import { addDays, daysBetween, madridToday } from "@/lib/time";
+import { addDays, daysBetween, madridToday, weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
 import { countedDay, percentChange } from "./counted-days";
-import { reasonText, rowReason } from "./reasons";
-import { outOfStockDays } from "./stock-outs";
+import { onDay, reasonText, rowReason } from "./reasons";
+import { outOfStockDays, type StockHistory } from "./stock-outs";
 import { CALENDAR_DAYS_AFTER, type CalendarDay, type PurchaseRow, type PurchaseView, type RowEstimate } from "./types";
 
 /**
@@ -60,6 +61,22 @@ function estimateOf(usualPart: number, use: ProductUse | undefined, usualShops: 
 /** "Tienda 3, según lo contado en 9 días" */
 export const countedBasis = (e: RowEstimate) => e.counts.map((c) => `${c.shop}, según lo contado en ${c.days} ${c.days === 1 ? "día" : "días"}`).join("; ");
 
+/**
+ * The products that came on sale inside the days averaged: the day each first shows in any shop, where no shop had it
+ * when the history begins and some shop sold on an earlier day of the week, which its average counts as a day without it.
+ */
+function newOnSale(history: StockHistory, week: { from: string; to: string }): Map<string, string> {
+  const held = new Set(history.opening.filter((o) => o.grams > 0).map((o) => o.product_id));
+  const first = new Map<string, string>();
+  for (const d of history.days) {
+    // A count alone brings nothing in.
+    if (d.sold_grams <= 0 && d.net_grams - (d.count_grams ?? 0) <= 0) continue;
+    if (d.day < (first.get(d.product_id) ?? "9999")) first.set(d.product_id, d.day);
+  }
+  const earlier = history.days.filter((d) => d.sold_grams > 0 && d.day >= week.from).reduce((min, d) => (d.day < min ? d.day : min), "9999");
+  return new Map([...first].filter(([id, day]) => !held.has(id) && day > earlier && day <= week.to));
+}
+
 /** The first of these is said on the row: what can be put right comes first, and one day without stock is within the calculation's 10 %. `leftOut`: shops that carry it, with neither sales of their own nor a usual order to stand in. */
 function doubtOf(row: Omit<PurchaseRow, "doubt">, shops: readonly Shop[], stockUnknownIn: readonly string[], leftOut: readonly string[]): string | null {
   const unknown = shops.filter((s, i) => row.stockByShop[i] === null && !stockUnknownIn.includes(s.name)).map((s) => s.name);
@@ -87,6 +104,13 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
   const noStock = (shopId: number, d: string) => closedShop(shopId, d) || !facts.get(shopId)?.stockKnown;
   const restartedOn = (shopId: number) => currency.shops.find((s) => s.shop_id === shopId)?.restart_day ?? null;
   const outDays = outOfStockDays(history, { from: history.days.reduce((acc, d) => (d.day < acc ? d.day : acc), week.from), countFrom: week.from, countTo: week.to, closed: closedDays, closedShop: noStock, restartedOn }, UNIT);
+
+  // A product that has just come on sale was not sold out on the days before it was there.
+  const since = newOnSale(history, week);
+  for (const [product, first] of since) {
+    const own = outOfStockDays(history, { from: history.days.reduce((acc, d) => (d.day < acc ? d.day : acc), week.from), countFrom: first, countTo: week.to, closed: closedDays, closedShop: noStock, restartedOn }, UNIT);
+    outDays.set(product, own.get(product) ?? 0);
+  }
 
   const unpublished = new Map<string, number>();
   for (const u of history.unpublished) unpublished.set(u.product_id, (unpublished.get(u.product_id) ?? 0) + u.crates);
@@ -170,6 +194,11 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
     if (doubt !== null) return { ...row, doubt };
     const gone = named(advice.shops.filter((s) => use?.soldOut.includes(s.id)));
     if (gone.length > 0) return { ...row, doubt: use!.soldOutEverywhere ? "Se acabó" : `Se acabó en ${shopsObject(gone)}` };
+    // The usual order is added as it is: a fiesta that would raise it is in no figure. With no sales at all that is said once, at the top.
+    const fiesta = !nothingKnown && row.usualPart > 0 ? pickFiesta(day, calendar, { product_id: row.id, category_bracket: row.category }) : null;
+    if (fiesta?.event && fiesta.hundredths > 100) return { ...row, doubt: `${eventLabel(fiesta.event.event_name)} ${onDay(fiesta.event.event_date, today)}: lo de siempre no la cuenta` };
+    const newSince = row.sold > 0 ? since.get(row.id) : undefined;
+    if (newSince !== undefined) return { ...row, doubt: `En venta desde el ${WEEKDAY_NAMES_ES[weekdayOf(newSince)]}: la media aún es baja` };
     return { ...row, doubt: row.estimate && row.estimate.counts.length > 0 ? countedBasis(row.estimate) : null };
   });
 
