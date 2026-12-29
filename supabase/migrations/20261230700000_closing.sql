@@ -87,6 +87,8 @@ as $$
     'day', p_day,
     'state', (select d.state from private.shop_days(p_day, p_day) d where d.shop_id = p_shop_id),
     'finished_at', c.finished_at,
+    -- The till was off for hours of the day: without a scale total the drawer cannot be checked (private.cash_result).
+    'part_day', (select d.part_day from private.shop_days(p_day, p_day) d where d.shop_id = p_shop_id),
     'count_list', to_jsonb(c.count_list),
     -- How many "Qué queda" asks for. A past evening that never began it has no list any more.
     'to_count', case when c.count_list is not null then cardinality(c.count_list)

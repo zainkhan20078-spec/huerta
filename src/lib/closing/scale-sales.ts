@@ -448,7 +448,36 @@ export function mergeScaleSales(day: ClosingDay, event: TillEvent, info: Pick<Cl
   };
 }
 
-export function scaleSalesProgress({ booking }: ClosingDay): StepProgress {
+export function scaleSalesProgress({ day, booking }: ClosingDay): StepProgress {
   if (booking === null) return { status: "todo", figure: null };
-  return { status: "done", figure: booking.takings === null ? "apuntado" : formatEur(booking.takings) };
+  const amount = booking.takings === null ? "apuntado" : formatEur(booking.takings);
+  // Said on the evening it was typed: one total holds an earlier day too.
+  const since = booking.day_from < day && booking.day_to === day ? `, con ${words.dayOf(booking.day_from)}` : "";
+  return { status: "done", figure: amount + since };
+}
+
+/**
+ * The earlier totals with those this tablet has not sent yet: a Saturday typed without a network is known on
+ * Monday. `own`: saved entries, oldest first.
+ */
+export function withOwnTotals(info: ScaleInfo, own: readonly TillEvent[]): ScaleInfo {
+  let totals = info.scale_totals;
+  for (const event of own) {
+    if (event.kind !== "scale_sales") continue;
+    const { payload, day } = event;
+    const rows: ScaleTotal[] = payload.scales.map((s) => {
+      const used = "printed_total" in s ? s : null;
+      return {
+        day,
+        day_from: payload.day_from,
+        scale_no: s.scale_no,
+        unused: used === null,
+        printed_total: used?.printed_total ?? null,
+        was_reset: used?.was_reset ?? null,
+        takings: used === null ? null : takingsOf({ ...payload, scales: [used] }, { scale_totals: totals }),
+      };
+    });
+    totals = [...rows, ...totals.filter((t) => t.day !== day)].sort((a, b) => b.day.localeCompare(a.day) || a.scale_no - b.scale_no);
+  }
+  return { ...info, scale_totals: totals };
 }

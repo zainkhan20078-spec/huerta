@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { QUESTION_WORDS } from "@/lib/closing/question-words";
-import { edited, emptyDraft, missingWords, nextStep, readTotal, scaleEntry, scaleFacts, scaleRows, type ScaleInfo } from "@/lib/closing/scale-sales";
+import { edited, emptyDraft, missingWords, nextStep, readTotal, scaleEntry, scaleFacts, scaleRows, withOwnTotals, type ScaleInfo } from "@/lib/closing/scale-sales";
 import { back, MONDAY, scaleInfo, tap, typed, type Evening } from "../../support/scale-world";
 
 /** The acceptance cases of E.md section 6. H: Shop 3, one scale, Saturday 26 took 612,40 and was cleared. */
@@ -143,6 +143,15 @@ describe("the number", () => {
   it("no scale used: a real zero, once said", () => {
     expect(asks(typed(null), H).question).toBe("Hoy no se ha usado ninguna balanza. ¿La tienda no ha vendido nada?");
     expect(ready(typed(null), H, ["No ha vendido nada"])).toMatchObject({ takings: 0, payload: { scales: [{ scale_no: 1, unused: true }] } });
+  });
+});
+
+describe("without a network", () => {
+  it("knows on Monday what was typed on Saturday and is still here", () => {
+    const own = { event_id: "x", shop_id: 3, day: back(2), occurred_at: "2026-12-26T20:00:00Z", kind: "scale_sales" as const, payload: { day_from: back(2), scales: [{ scale_no: 1, printed_total: 612.4, was_reset: false }] } };
+    const info = withOwnTotals(scaleInfo([{ day: back(4), scales: [{ total: 540 }] }]), [own]);
+    expect(info.scale_totals[0]).toMatchObject({ day: back(2), printed_total: 612.4, was_reset: false, takings: 612.4 });
+    expect(asks(typed("1204,80"), info).id).toBe("not_reset");
   });
 });
 

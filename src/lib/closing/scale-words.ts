@@ -29,6 +29,8 @@ const eur = (cents: number) => formatEur(cents / 100);
 export const padText = (cents: number) => (cents / 100).toFixed(2).replace(".", ",");
 
 const dayName = (d: string) => `${WEEKDAY_NAMES_ES[weekdayOf(d)]} ${Number(d.slice(8, 10))}`;
+/** "el sábado 26" */
+export const dayOf = (d: string) => `el ${dayName(d)}`;
 /** The day being closed: "hoy", or by its name when another day is closed. */
 const closed = (w: When) => (w.day === w.today ? "hoy" : `el ${dayName(w.day)}`);
 /** A day before it. "Ayer" is only the day before today. */

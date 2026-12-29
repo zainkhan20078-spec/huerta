@@ -36,6 +36,11 @@ export interface LiveCatalogSnapshot extends CatalogState {
   /** epoch ms of the last successful reconciliation (null = only the server-rendered snapshot). */
   lastSyncAt: number | null;
   /**
+   * When the request that brought `closing` was sent, on this device's clock: what was charged from then on may not be
+   * in it. null while there is no closing.
+   */
+  polledAt: number | null;
+  /**
    * Why the last reconciliation failed (Spanish message), null when it succeeded.
    * A session error (isSessionError) means the PIN must be entered again.
    */
@@ -94,7 +99,7 @@ export class LiveCatalogStore {
 
   constructor(initial: TillPoll, deps: LiveCatalogDeps = {}) {
     this.deps = deps;
-    this.snap = { ...catalogFromSnapshot(initial), mode: "connecting", lastSyncAt: null, syncError: null, features: initial.features, closing: initial.closing ?? null };
+    this.snap = { ...catalogFromSnapshot(initial), mode: "connecting", lastSyncAt: null, polledAt: initial.closing ? (deps.now ?? Date.now)() : null, syncError: null, features: initial.features, closing: initial.closing ?? null };
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -308,6 +313,7 @@ export class LiveCatalogStore {
   private async fetchSnapshot(): Promise<void> {
     const { shopId, day, polls } = this.deps;
     const started = polls?.started() ?? 0;
+    const sentAt = (this.deps.now ?? Date.now)();
     const result = await requestJson(shopId === undefined ? INVENTORY_ENDPOINT : `${INVENTORY_ENDPOINT}?v=2&shop=${shopId}${day === undefined ? "" : `&day=${day}`}`, {
       method: "GET",
       schema: TillPollResponseSchema,
@@ -325,7 +331,7 @@ export class LiveCatalogStore {
     const features = sameSwitches(current.features, poll.features) ? current.features : poll.features ?? current.features;
     let next: CatalogState = catalogFromSnapshot(poll, current.recentEvents, this.inflightChanges ?? []);
     if (shopId !== undefined && features !== undefined) next = keepWithheld(current, next, features, shopId);
-    this.emit({ ...next, features, closing: poll.closing ?? current.closing, mode: current.mode, lastSyncAt: (this.deps.now ?? Date.now)(), syncError: null });
+    this.emit({ ...next, features, closing: poll.closing ?? current.closing, polledAt: poll.closing ? sentAt : current.polledAt, mode: current.mode, lastSyncAt: (this.deps.now ?? Date.now)(), syncError: null });
     // After the new day is there, so that an entry is always in one of the two.
     polls?.arrived(started, poll);
   }

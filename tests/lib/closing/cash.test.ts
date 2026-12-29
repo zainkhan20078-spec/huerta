@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { cashSum, commaGuess, countPieces, openingOf } from "@/lib/closing/cash";
+import { beyondPoll, cashSum, commaGuess, countPieces, openingOf } from "@/lib/closing/cash";
 import { CashResultSchema, ClosingInfoSchema } from "@/lib/closing/types";
 import { addDays } from "@/lib/time";
 import { CASH_CASES, type CashCase } from "../../fixtures/cash-cases";
@@ -29,6 +29,16 @@ describe("the pieces", () => {
   it("opens with what was left and the cash taken after the count; not known is null", () => {
     expect(openingOf({ amount: 100, day: day(-1), after_cash: 5.2, counted_before: true })).toBe(105.2);
     expect(openingOf({ amount: null, day: day(-1), after_cash: 5.2, counted_before: true })).toBeNull();
+  });
+});
+
+describe("what only this tablet knows", () => {
+  const unsent = [{ at: 5, total: 3 }, { at: 15, total: 7 }];
+  it("counts what the poll lacks once, and leaves out what came after the count", () => {
+    // Polled at 20: two sales from before are still here, and 10 was charged since. Counted at 25.
+    expect(beyondPoll({ counted: 25, polled: 20, sinceCount: 0, sincePoll: 10, unsent })).toEqual({ notInDay: 20, afterInDay: 0 });
+    // Counted at 10, before the poll: the sale of 15 came after the count, and so did the 4 the poll already has.
+    expect(beyondPoll({ counted: 10, polled: 20, sinceCount: 11, sincePoll: 0, unsent })).toEqual({ notInDay: 3, afterInDay: 4 });
   });
 });
 
@@ -81,6 +91,20 @@ describe("the database and the tablet agree", () => {
     const server = await count(DAY, figures, c.unsent);
     return { tablet, server };
   }
+
+  it("a till that was off for hours: the day says so, and neither gives a verdict", async () => {
+    await setNow(db, await at(DAY, "11:00"));
+    await recordSale(db, { shopId: 1, soldAt: await at(DAY, "11:00"), payment: "cash", items: [{ product_id: apple, grams_sold: 1000, price_per_kg: 200 }] });
+    await setNow(db, await at(DAY, "13:00"));
+    await db.query("insert into public.feature_setting_changes (key, shop_id, old_enabled, new_enabled, changed_at, changed_by) values ('till', 1, true, false, now(), 'owner')");
+    await setTills(db, [1], false);
+    await setNow(db, await at(DAY, "21:00"));
+    const day = ClosingInfoSchema.parse(await value(db, "public.closing_info(1::smallint, $1::date)", [DAY])).days[1];
+    expect(day.part_day).toBe(true);
+    const figures = { opening_float: 100, card_total: 0, bizum_total: 0, counted: 600 };
+    expect(cashSum(figures, { day })).toMatchObject({ status: "unknown", missing: ["takings"], takings: null, difference: null });
+    await setTills(db, [1]);
+  });
 
   it.each(CASH_CASES)("$name", async (c) => {
     const { tablet, server } = await both(c);

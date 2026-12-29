@@ -27,6 +27,8 @@ export interface Till {
   outbox: Outbox;
   /** The shop's evening as the last poll had it: null until the server has said. */
   closing: ClosingInfo | null;
+  /** When the poll that brought `closing` was sent (tablet's clock, as chargedSince); null while there is none. */
+  polledAt: number | null;
   /** The stock less what waits on this tablet: for "¿Seguro?", never for a screen. */
   rowOf(productId: string): StockRow | undefined;
   sales: SaleQueueApi;
@@ -75,7 +77,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
     clock.observe(serverTime);
     return clock;
   });
-  const { applyLedger, refresh, closing, inventory, notCurrent } = catalog;
+  const { applyLedger, refresh, closing, polledAt, inventory, notCurrent } = catalog;
 
   useEffect(
     () =>
@@ -106,6 +108,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
       clock,
       outbox,
       closing,
+      polledAt,
       rowOf: (productId) => {
         const row = stockRowOf({ inventory, notCurrent }, shopId, productId);
         return row && lessWaiting(row, { sales: getBrowserSaleQueue().unsentSales(), entries: outbox.all() });
@@ -122,7 +125,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
         return entries.unsent() === 0;
       },
     }),
-    [shopId, shopName, products, scale, clock, outbox, closing, inventory, notCurrent, sales, refresh],
+    [shopId, shopName, products, scale, clock, outbox, closing, polledAt, inventory, notCurrent, sales, refresh],
   );
   return <TillContext value={till}>{children}</TillContext>;
 }

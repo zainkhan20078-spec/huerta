@@ -1,3 +1,4 @@
+import { emptyDay } from "@/lib/closing/closing-day";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Product, StockTransfer } from "@/lib/contracts";
@@ -73,6 +74,26 @@ describe("the poll of a till that knows its shop", () => {
     store.stop();
   });
 
+  it("says when the poll that brought the closing was sent, not when it arrived", async () => {
+    const closing = { today: "2026-12-28", previous_day: "2026-12-26", opening_days_set: true, days: [emptyDay(NONE, "2026-12-26"), emptyDay(NONE, "2026-12-28")], count_candidates: [], counted_before: [], waiting: [], crate_grams: [], days_without_total: [], scale_totals: [] };
+    const { fetchImpl, answer } = answers({ closing }, {});
+    let now = 100;
+    const store = new LiveCatalogStore(BASE, { fetchImpl, shopId: 1, now: () => now });
+    store.start();
+    expect(store.getSnapshot().polledAt).toBeNull();
+    const first = store.reconcile();
+    now = 900;
+    answer();
+    await first;
+    expect(store.getSnapshot()).toMatchObject({ polledAt: 100, lastSyncAt: 900 });
+    // A poll without a closing leaves the old one, and its time.
+    const second = store.reconcile();
+    answer();
+    await second;
+    expect(store.getSnapshot().polledAt).toBe(100);
+    store.stop();
+  });
+
   it("refresh() is a poll that starts after it was asked for, and one for everybody who asks meanwhile", async () => {
     const { urls, fetchImpl, answer } = answers({});
     const store = new LiveCatalogStore(BASE, { fetchImpl, shopId: 1 });
@@ -91,6 +112,7 @@ describe("the poll of a till that knows its shop", () => {
   });
 });
 
+const NONE = { count_candidates: [], days: [] } as unknown as Parameters<typeof emptyDay>[0];
 const BASE: PosInventoryResponse = {
   products: [product(A, "Tomate"), product(B, "Lechuga")],
   inventory: [{ shop_id: 1, product_id: A, remaining_grams: 10_000, remaining_crates: 1 }],

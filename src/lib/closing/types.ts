@@ -97,6 +97,8 @@ export type CashDay = z.infer<typeof CashDaysSchema>[number];
 export const ClosingDaySchema = z.object({
   day: z.string(),
   state: ShopDaySchema.shape.state,
+  /** The till was off for hours of the day. The server always says it; optional for a day the tablet builds itself. */
+  part_day: z.boolean().optional(),
   /** null = not closed. */
   finished_at: z.string().nullable(),
   /** The products of "Qué queda", fixed by the first count of that closing; null before it. */

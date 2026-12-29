@@ -1,8 +1,9 @@
+import { z } from "zod";
 import { formatEur, sumEur, toCents } from "@/lib/money";
 import { padValue } from "@/lib/pos/pad";
 import type { TillEvent } from "./events";
 import type { StepProgress } from "./status";
-import type { CashMissing, CashMovement, ClosingDay } from "./types";
+import { CASH_MISSING, type CashMissing, type CashMovement, type ClosingDay } from "./types";
 
 /**
  * "Contar el dinero", in whole cents. The twin of private.cash_result(), so that the tablet can show the
@@ -42,7 +43,7 @@ export interface CashFigures {
  * only sales of that day.
  */
 export interface CashDayKnown {
-  day: Pick<ClosingDay, "booking" | "tickets" | "movements" | "float">;
+  day: Pick<ClosingDay, "booking" | "tickets" | "movements" | "float" | "part_day">;
   /** This tablet's sales up to the count that day.tickets does not have yet. */
   notInDay?: number;
   /** Sales charged after the count that day.tickets already has: they are not in this drawer. */
@@ -84,7 +85,7 @@ export function openingOf(float: ClosingDay["float"]): number | null {
 }
 
 export function cashSum(figures: CashFigures, known: CashDayKnown): CashSum {
-  const { booking, tickets, movements, float } = known.day;
+  const { booking, tickets, movements, float, part_day } = known.day;
   const notInDay = toCents(known.notInDay ?? 0);
   const missing: CashMissing[] = [];
   let takings: number | null = null;
@@ -92,6 +93,9 @@ export function cashSum(figures: CashFigures, known: CashDayKnown): CashSum {
   const sold = tickets.count > 0 || notInDay > 0;
   if (booking && booking.day_from !== booking.day_to) {
     missing.push("takings_of_one_day");
+  } else if (part_day && !booking) {
+    // The till was off for hours: the scale sold meanwhile.
+    missing.push("takings");
   } else if (sold || booking) {
     const till = sold ? toCents(tickets.total) + notInDay - toCents(known.afterInDay ?? 0) : 0;
     const scale = booking ? cents(booking.takings) : 0;
@@ -140,6 +144,27 @@ export function cashSum(figures: CashFigures, known: CashDayKnown): CashSum {
 }
 
 /**
+ * Which of this tablet's sales the day as last received lacks, and which it has though they came after the count.
+ * `counted` and `polled` are times on the tablet's clock; `sinceCount` and `sincePoll` what chargedSince() says
+ * of them; `unsent` the sales still in the queue.
+ */
+export function beyondPoll(o: {
+  counted: number;
+  polled: number;
+  sinceCount: number;
+  sincePoll: number;
+  unsent: readonly { at: number; total: number }[];
+}): { notInDay: number; afterInDay: number } {
+  // Still here and sold before the poll: it was not sent then either.
+  const older = o.unsent.filter((s) => s.at < o.polled);
+  const sum = (list: typeof older) => list.reduce((total, s) => total + toCents(s.total), 0);
+  const missing = toCents(o.sincePoll) + sum(older);
+  const late = sum(older.filter((s) => s.at >= o.counted));
+  const missingAfter = o.counted >= o.polled ? toCents(o.sinceCount) : toCents(o.sincePoll) + late;
+  return { notInDay: (missing - missingAfter) / 100, afterInDay: (toCents(o.sinceCount) - missingAfter) / 100 };
+}
+
+/**
  * A figure typed without its comma: from 1.000 €, and more than the whole day took, it is asked whether the
  * last two digits are cents. Cents in, cents out; null = nothing to ask.
  */
@@ -168,7 +193,17 @@ export function mergeCashMovement(day: ClosingDay, event: TillEvent): ClosingDay
     added = { id: event.event_id, direction: payload.direction, reason: payload.reason, amount: payload.amount, occurred_at: event.occurred_at, cancels: null };
   }
   const movements = [...day.movements, added];
-  return { ...day, movements, cash: { ...day.cash, cash_in: netOf(movements, "in"), cash_out: netOf(movements, "out") } };
+  return { ...day, movements, cash: moved(day.cash, netOf(movements, "in"), netOf(movements, "out")) };
+}
+
+/** A payment noted after the count changes what there should be, and with it the result. */
+function moved(cash: ClosingDay["cash"], cashIn: number, cashOut: number): ClosingDay["cash"] {
+  if (cash.status === "none") return { ...cash, cash_in: cashIn, cash_out: cashOut };
+  const change = toCents(cashIn) - toCents(cash.cash_in) - toCents(cashOut) + toCents(cash.cash_out);
+  const shift = (eur: number | null) => (eur === null ? null : (toCents(eur) + change) / 100);
+  const difference = cash.difference === null ? null : (toCents(cash.difference) - change) / 100;
+  const status = difference === null ? cash.status : Math.abs(toCents(difference)) <= FITS_UP_TO ? "ok" : difference < 0 ? "short" : "over";
+  return { ...cash, status, cash_in: cashIn, cash_out: cashOut, expected: shift(cash.expected), without_bizum: shift(cash.without_bizum), difference };
 }
 
 /** The last count stands. A later version (the Bizum that was missing) repeats the hour of the first. */
@@ -177,33 +212,47 @@ export function mergeCashCount(day: ClosingDay, event: TillEvent): ClosingDay {
   const { cash } = day;
   const { payload } = event;
   if (cash.status !== "none" && (cash.count_id === event.event_id || Date.parse(cash.counted_at) > Date.parse(payload.counted_at))) return day;
+  // What the person saw, with this tablet's own sales: the server's answer replaces it. Without it, only "contado".
+  const seen = ShownSchema.safeParse(payload.shown).data;
   const unknown: ReadonlyArray<readonly [CashMissing, number | null]> = [["opening_float", payload.opening_float], ["card", payload.card_total], ["bizum", payload.bizum_total]];
-  return {
-    ...day,
-    cash: {
-      status: "unknown",
-      missing: unknown.flatMap(([name, amount]) => (amount === null ? [name] : [])),
-      previous_day: null,
-      opening_float: payload.opening_float,
-      takings: null,
-      takings_from: null,
-      card_total: payload.card_total,
-      bizum_total: payload.bizum_total,
-      cash_in: cash.cash_in,
-      cash_out: cash.cash_out,
-      expected: null,
-      counted: payload.counted,
-      difference: null,
-      float_left: payload.float_left,
-      after_count: null,
-      without_bizum: null,
-      unsent_sales: 0,
-      counted_at: payload.counted_at,
-      count_id: event.event_id,
-      versions: cash.status === "none" ? 1 : cash.versions + 1,
-    },
+  const then: ClosingDay["cash"] = {
+    status: seen?.status ?? "unknown",
+    missing: seen?.missing ?? unknown.flatMap(([name, amount]) => (amount === null ? [name] : [])),
+    previous_day: day.float.counted_before ? day.float.day : null,
+    opening_float: payload.opening_float,
+    takings: seen?.takings ?? null,
+    takings_from: null,
+    card_total: payload.card_total,
+    bizum_total: payload.bizum_total,
+    cash_in: seen?.cash_in ?? cash.cash_in,
+    cash_out: seen?.cash_out ?? cash.cash_out,
+    expected: seen?.expected ?? null,
+    counted: payload.counted,
+    difference: seen?.difference ?? null,
+    float_left: payload.float_left,
+    after_count: null,
+    without_bizum: seen?.without_bizum ?? null,
+    unsent_sales: 0,
+    counted_at: payload.counted_at,
+    count_id: event.event_id,
+    versions: cash.status === "none" ? 1 : cash.versions + 1,
   };
+  if (!seen) then.previous_day = null;
+  return { ...day, cash: moved(then, cash.cash_in, cash.cash_out) };
 }
+
+/** What a count carries of the result as it stood on the screen (payload.shown). */
+export const ShownSchema = z.object({
+  status: z.enum(["unknown", "ok", "short", "over"]),
+  missing: z.array(z.enum(CASH_MISSING)),
+  takings: z.number().nullable(),
+  cash_in: z.number(),
+  cash_out: z.number(),
+  expected: z.number().nullable(),
+  difference: z.number().nullable(),
+  without_bizum: z.number().nullable(),
+});
+export type Shown = z.infer<typeof ShownSchema>;
 
 /** Counted is done, whatever it comes to. */
 export function cashProgress({ cash }: ClosingDay): StepProgress {
