@@ -190,6 +190,8 @@ declare
   -- A figure read later than the money was counted has the payments made in between.
   v_card_to constant timestamptz := greatest(c.counted_at, c.card_at);
   v_bizum_to constant timestamptz := case when c.bizum_by_tickets then c.counted_at else greatest(c.counted_at, c.bizum_at) end;
+  -- The last moment of the day that any figure speaks of: every tablet must have said a word since.
+  v_heard_from constant timestamptz := least(greatest(v_card_to, v_bizum_to), greatest(v_to, c.counted_at));
   v_day record;
   s record;
   v_takings numeric;
@@ -271,18 +273,20 @@ begin
   if v_unsent > 0 then
     v_missing := v_missing || 'unsent_sales'::text;
   elsif exists (select 1 from public.till_devices d, unnest(d.waiting) w (day)
-                 where d.shop_id = c.shop_id and w.day between coalesce(v_previous, c.day) and c.day) then
+                 where d.shop_id = c.shop_id
+                   -- Counted the next day, that day's money may be in it.
+                   and w.day between coalesce(v_previous, c.day) and greatest(c.day, private.business_day(c.counted_at))) then
     v_missing := v_missing || 'unsent_entries'::text;
   end if;
-  -- Another tablet that has said nothing since the money was counted: it sold or noted something here in the last week, or had
+  -- Another tablet that has said nothing since the money was counted and the terminal was read: it sold or noted something here in the last week, or had
   -- the till open since the evening before. What it still has would be "missing" from the drawer, or too much in it.
   if exists (select 1 from public.till_devices d
-              where d.shop_id = c.shop_id and d.seen_at < c.counted_at and d.device_id is distinct from c.device_id
+              where d.shop_id = c.shop_id and d.seen_at < v_heard_from and d.device_id is distinct from c.device_id
                 and ((d.is_till and d.seen_at >= private.start_of_business(least(v_previous, c.day - 1)))
                      or exists (select 1 from public.sales t where t.shop_id = c.shop_id and t.device_id = d.device_id
-                                   and t.created_at >= private.start_of_business(c.day - 7) and t.created_at <= c.counted_at)
+                                   and t.created_at >= private.start_of_business(c.day - 7) and t.created_at <= v_heard_from)
                      or exists (select 1 from public.till_events e where e.shop_id = c.shop_id and e.device_id = d.device_id and e.actor = 'staff'
-                                   and e.day >= c.day - 7 and e.occurred_at <= c.counted_at))) then
+                                   and e.day >= c.day - 7 and e.occurred_at <= v_heard_from))) then
     v_missing := v_missing || 'silent_tablet'::text;
   end if;
   v_doubt := coalesce(private.count_in_doubt(c), case when s.figure_old then 'sold_meanwhile' end);
