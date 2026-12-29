@@ -164,7 +164,7 @@ export function forecastGapNotes(locale: BotLocale, { onUsual, nothingKnown, sto
   if (nothingKnown) {
     if (!hasUsual) return [es ? "Faltan ventas por producto y no hay pedido habitual: no se puede calcular la compra." : "Not enough sales per product and no usual order: there is nothing to work out."];
     return [
-      es ? "Faltan ventas por producto para calcular la compra: pide lo de siempre." : "Not enough sales per product to work out the order: order as usual.",
+      es ? "Faltan ventas por producto para calcular la compra: pide tu pedido habitual." : "Not enough sales per product to work out the order: order as usual.",
       ...fiestas.map((f) => (es ? `${f.name} ${when(locale, f.daysUntil)}: tu pedido habitual no lo cuenta.` : `${f.name} ${when(locale, f.daysUntil)}: your usual order does not count on it.`)),
     ];
   }
@@ -173,10 +173,10 @@ export function forecastGapNotes(locale: BotLocale, { onUsual, nothingKnown, sto
   const uncounted = onUsual.filter((s) => !byCounts.some((c) => c.shop === s));
   if (noSales && byCounts.length > 0) {
     const n = Math.max(...byCounts.map((c) => c.products));
-    notes.push(es ? `Sin ventas por producto: ${products(n)} ${n === 1 ? "va" : "van"} por recuentos y los demás son lo de siempre.` : `No sales per product: ${products(n)} go by what was counted and the rest are the usual order.`);
+    notes.push(es ? `Sin ventas por producto: ${products(n)} ${n === 1 ? "va" : "van"} por recuentos y los demás van con tu pedido habitual.` : `No sales per product: ${products(n)} go by what was counted and the rest are the usual order.`);
   } else {
     for (const c of byCounts) {
-      notes.push(es ? `De ${shopsObject([c.shop])}, ${products(c.products)} según lo que contaron; el resto, lo de siempre.` : `For ${c.shop}, ${products(c.products)} by what was counted; the rest, the usual order.`);
+      notes.push(es ? `De ${shopsObject([c.shop])}, ${products(c.products)} según lo que contaron; el resto, tu pedido habitual.` : `For ${c.shop}, ${products(c.products)} by what was counted; the rest, the usual order.`);
     }
   }
   if (uncounted.length > 0 && !(noSales && byCounts.length > 0)) {
@@ -205,7 +205,7 @@ export function forecastUsualLine(locale: BotLocale, crates: number, productName
 
 /** `all`: every shop's demand was worked out. With one that was not, nobody can say that the usual order covers it. */
 export function forecastNoChanges(locale: BotLocale, all = true): string {
-  if (!all) return locale === "es" ? "Sin cambios: pide lo de siempre." : "No changes: order as usual.";
+  if (!all) return locale === "es" ? "Sin cambios: pide tu pedido habitual." : "No changes: order as usual.";
   return locale === "es"
     ? "Sin cambios: el pedido habitual cubre la demanda prevista."
     : "No changes: your usual order covers the expected demand.";

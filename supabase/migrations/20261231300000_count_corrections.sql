@@ -110,6 +110,21 @@ begin
 end;
 $$;
 
+-- Crates that were at a shop at a moment and still have no price: what `most` adds to the record for the owner. Once
+-- priced they are in the record at the hour they were unloaded, so unpriced_at() would count them a second time.
+create or replace function private.unpriced_still(p_shop_id smallint, p_product_id uuid, p_at timestamptz)
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(sum(e.confirmed_crates * coalesce(l.weight_per_crate_grams, l.units_per_case)), 0)::bigint
+    from public.unloading_events e
+    join public.invoice_lines l on l.id = e.invoice_line_id
+   where e.shop_id = p_shop_id and l.product_id = p_product_id and e.created_at <= p_at and e.posted_to_ledger_at is null
+$$;
+
 -- most: without the counts of the same closing. difference: against all of the record, so that those of an evening add up to
 -- what they changed.
 create or replace function public.day_counts(p_from date, p_to date)
@@ -146,7 +161,7 @@ begin
                                  and coalesce(o.basis, case when private.till_on(c.shop_id, c.counted_at) then 'current' end, 'none') = 'current'
                                  and not exists (select 1 from public.shop_stock_restarts r where r.shop_id = c.shop_id and r.day = c.day)
                                 then coalesce(c.grams, c.units) - r.record end,
-             'most', case when c.closing_day is null then r.record else private.record_before_closing(c.shop_id, c.product_id, c.counted_at, c.closing_day) end + private.unpriced_at(c.shop_id, c.product_id, c.counted_at),
+             'most', case when c.closing_day is null then r.record else private.record_before_closing(c.shop_id, c.product_id, c.counted_at, c.closing_day) end + private.unpriced_still(c.shop_id, c.product_id, c.counted_at),
              'first', not exists (select 1 from public.stock_counts x where x.shop_id = c.shop_id and x.product_id = c.product_id
                                      and x.voided_at is null and (x.counted_at, x.seq) < (c.counted_at, c.seq)),
              'doubtful', c.doubtful,

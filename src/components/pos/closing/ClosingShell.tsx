@@ -41,6 +41,8 @@ export interface ClosingStart {
 }
 
 export interface ClosingShellProps {
+  /** The row that leads to "Precios nuevos", where the shop keys its prices into a scale. */
+  prices?: ReactNode;
   start: ClosingStart;
   actor: "staff" | "owner";
   tillOn: boolean;
@@ -97,7 +99,7 @@ const rowOf = (part: ClosingPart | null) => (part === "waste" ? WASTE_ROW : part
  * tablet before it is on the server, so all of it works without a network and is there again after a customer, a
  * reload, a restart and midnight.
  */
-export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, onLeave, backTo, onWaste, onMoney, say, onStay, onBusy }: ClosingShellProps) {
+export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, onLeave, backTo, onWaste, onMoney, say, onStay, onBusy, prices }: ClosingShellProps) {
   const { shop, clock, closing: info, polledAt, outbox, sales, settle, products, chargedSince } = useTill();
   const on = useFeatures();
   const leaveTo = useLeaveTill(onStay);
@@ -434,6 +436,8 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
   return (
     <>
       {header(current || closed ? "Cerrar tienda" : `Terminar el ${shortDay(place.day)}`, where, status)}
+      {/* On the list and on "Tienda cerrada" only: inside a step nothing may push what is being typed or counted. */}
+      {prices}
       <StepFrame act={act}>
         {failure}
         <ClosingList thrown={{ lines: wasteLines(day.waste, entries), nameOf: (id) => products.find((p) => p.id === id)?.name ?? "Producto", actor }} day={day} evening={evening} current={current} lit={lit} onOpen={closed && !changing ? null : (id) => go(id)} onWaste={backTo === undefined ? onWaste : null} onMoney={backTo === undefined && onMoney ? () => onMoney(place.day) : null}>

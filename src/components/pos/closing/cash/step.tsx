@@ -13,7 +13,7 @@ import {
   CashDraftSchema, countAgain, countPayload, emptyForm, formOf, nextField, NOTHING, ownSum, readForm, said, sayCounted, sayFigure, sayOthers, UNKNOWN,
   type CashDraft, type CashField, type OwnSales,
 } from "@/lib/closing/cash-form";
-import { asksOfOthers, causes, drawerSum, eurSigned, howMany, pieceName, reasonLabel, verdict, whyNot, withoutBizum } from "@/lib/closing/cash-words";
+import { asksOfOthers, causes, drawerSum, differenceLine, eurSigned, howMany, pieceName, reasonLabel, verdict, whyNot, withoutBizum } from "@/lib/closing/cash-words";
 import { closingDayAt, shortDay } from "@/lib/closing/closing-day";
 import { padText } from "@/lib/closing/scale-words";
 import { readTotal } from "@/lib/closing/scale-sales";
@@ -78,7 +78,7 @@ function SumOf({ result, scale, till }: { result: Result; scale: boolean; till: 
         { label: "Contado", sign: "", value: formatEur(result.counted).replace(/\s€$/, "") },
         { label: "Debería haber", sign: "−", value: eurSigned(toCents(result.expected ?? 0)).replace(/\s€$/, "") },
       ],
-      result: { label: off < 0 ? "Faltan" : off > 0 ? "Sobran" : "Cuadra", value: formatEur(Math.abs(off) / 100).replace(/\s€$/, ""), unit: "€" },
+      result: { ...differenceLine(off), unit: "€" },
     });
   }
   return (

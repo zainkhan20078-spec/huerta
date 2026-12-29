@@ -13,14 +13,14 @@ import { weekdaysOf } from "@/lib/purchase/order";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
 
-/** "Un martes normal: 9 cajas", with the key that sets it by hand. */
+/** "Pedido habitual del martes: 9 cajas", with the key that sets it by hand. */
 export function UsualLine({ row, view }: { row: PurchaseRow; view: PurchaseView }) {
   const [open, setOpen] = useState(false);
   const weekday = WEEKDAY_NAMES_ES[weekdayOf(view.day)];
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
-      <p className="text-sm text-ink-muted">{row.usualCrates === null ? "Sin pedido habitual" : `Un ${weekday} normal: ${formatCount(row.usualCrates, CRATE_WORDS)}`}</p>
-      <Button size="md" aria-label={`Cambiar un ${weekday} normal de ${row.name}`} onClick={() => setOpen(true)}>
+      <p className="text-sm text-ink-muted">{row.usualCrates === null ? "Sin pedido habitual" : `Pedido habitual del ${weekday}: ${formatCount(row.usualCrates, CRATE_WORDS)}`}</p>
+      <Button size="md" aria-label={`Cambiar el pedido habitual del ${weekday} de ${row.name}`} onClick={() => setOpen(true)}>
         Cambiar
       </Button>
       {open && <UsualModal row={row} view={view} onClose={() => setOpen(false)} />}
@@ -47,7 +47,7 @@ function UsualModal({ row, view, onClose }: { row: PurchaseRow; view: PurchaseVi
       open
       onClose={onClose}
       dismissible={!pending}
-      title={`Un ${WEEKDAY_NAMES_ES[weekday]} normal: ${row.name}`}
+      title={`Pedido habitual del ${WEEKDAY_NAMES_ES[weekday]}: ${row.name}`}
       footer={
         <div className="flex flex-wrap justify-end gap-3">
           {byHand !== null && (
@@ -62,7 +62,7 @@ function UsualModal({ row, view, onClose }: { row: PurchaseRow; view: PurchaseVi
       }
     >
       <div className="num flex flex-col items-start gap-3">
-        <NumberStepper label={`Cajas un ${WEEKDAY_NAMES_ES[weekday]} normal`} value={crates} max={10_000} unit={CRATE_WORDS} size="lg" onChange={setCrates} />
+        <NumberStepper label={`Cajas del pedido habitual del ${WEEKDAY_NAMES_ES[weekday]}`} value={crates} max={10_000} unit={CRATE_WORDS} size="lg" onChange={setCrates} />
         <p>Vale para todos los {weekdaysOf(view.day)}.</p>
         <p className="text-ink-muted">{usual ? `De media compras ${formatInt(usual.average)}, ${usual.bought} de ${usual.of} ${weekdaysOf(view.day)}.` : `No hay compras de ${weekdaysOf(view.day)} apuntadas.`}</p>
         {error && <ErrorNotice error={error} />}

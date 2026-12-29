@@ -82,7 +82,7 @@ export function PrintSheet({ view, rows, demo }: { view: PurchaseView; rows: rea
       </div>
       {usual.length > 0 && (
         <p className="mt-3 leading-4">
-          <strong className="font-bold">Esta vez no, aunque sueles pedirlos:</strong> {usual.map((r) => r.name).join(", ")}.
+          <strong className="font-bold">Del pedido habitual, esta vez no:</strong> {usual.map((r) => r.name).join(", ")}.
         </p>
       )}
     </div>

@@ -26,6 +26,7 @@ function Line({ line, signInHref }: { line: CountLine; signInHref: string }) {
             {line.mark && <Mark text={line.mark.text} warn={line.mark.warn} />}
             {line.first && <span className="text-sm text-ink-muted">Primer recuento</span>}
             {line.undone !== null && <span className="text-sm">{line.undone}</span>}
+            {line.unpriced !== null && <span className="text-sm text-ink-muted">Registro {line.unpriced}</span>}
           </span>
           <span className="block text-sm text-ink-muted md:hidden">
             {line.words ?? `${kg(line.counted)} kg`}, registro {line.record === null ? UNKNOWN : `${kg(line.record)} kg`}

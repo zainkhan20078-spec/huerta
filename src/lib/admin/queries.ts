@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { byName } from "@/lib/names";
 import { PriceBookSchema } from "@/lib/price-book";
 import { isPublicDemo } from "@/lib/public-demo/config";
 import { readRows } from "@/lib/supabase/read";
@@ -67,7 +68,8 @@ export async function loadDraftWorkspace(now: Date = new Date(), { purchaseCheck
     drafts: lines("invoice_lines.drafts", drafts),
     openPublished: openPublishedLines(lines("invoice_lines.open_published", published)).sort(compareDrafts),
     shops,
-    products,
+    // The database may sort accented names last (it does in the demos): Spanish order, as in the other lists.
+    products: [...products].sort((a, b) => byName(a.name, b.name)),
     cleared: purchaseCheck
       ? readRows("invoice_lines.cleared", ClearedRowsSchema, cleared).map((r) => ({
           invoice_line_id: r.id,

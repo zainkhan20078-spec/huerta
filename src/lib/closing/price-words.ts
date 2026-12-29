@@ -1,8 +1,9 @@
 import type { ChangedPrice, ScalePriceStatus } from "@/lib/closing/types";
 import { formatCount, formatInt, formatPriceNumber, toCents } from "@/lib/money";
 import { scaleAgainstTill, scaleOfferSentence, UNSCALABLE } from "@/lib/offer-text";
+import { byShelfCode } from "@/lib/names";
 import { whenText } from "@/lib/pos/pending-words";
-import { addDays, formatDateMadrid, formatLongDayEs, formatTimeMadrid, madridToday } from "@/lib/time";
+import { addDays, formatDateMadrid, formatLongDayEs, formatTimeMadrid, madridToday, sayWhen } from "@/lib/time";
 import { cameBack, noPriceBefore, viewOf, type Doubt, type PriceView } from "./prices";
 
 /**
@@ -235,7 +236,7 @@ export function ownerLine(names: readonly string[], status: ShopStatus, now: Dat
 
 /** Resumen: "Tienda 3: 4 sin confirmar desde las 07:40" / "…desde ayer" / "Tienda 3: confirmado a las 09:05". */
 export function resumenLine(name: string, status: ShopStatus, now: Date): string {
-  if (status.prices.length === 0) return `${name}: confirmado a las ${formatTimeMadrid(status.confirmed_at!)}`;
+  if (status.prices.length === 0) return `${name}: confirmado ${sayWhen(status.confirmed_at!, madridToday(now))}`;
   const since = new Date(oldestSince(status.prices));
   const day = madridToday(since);
   const today = madridToday(now);
@@ -265,7 +266,7 @@ function copiedRow(row: ChangedPrice, shopConfirmed: boolean): string {
 export function copiedList(status: ShopStatus, now: Date): string {
   return [
     `${LIST_TITLE}, ${formatLongDayEs(madridToday(now))}`,
-    ...status.prices.map((row) => copiedRow(row, status.confirmed_at !== null)),
+    ...[...status.prices].sort(byShelfCode).map((row) => copiedRow(row, status.confirmed_at !== null)),
     `Ponlos a mano en todas las balanzas. Después toca «${DONE_KEY}» en la tablet.`,
   ].join("\n");
 }

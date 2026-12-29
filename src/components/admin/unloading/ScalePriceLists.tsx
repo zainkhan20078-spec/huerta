@@ -21,6 +21,7 @@ import {
 import type { ChangedPrice, ScalePriceStatus } from "@/lib/closing/types";
 import { cn } from "@/lib/cn";
 import { formatInt, formatPriceNumber } from "@/lib/money";
+import { byShelfCode } from "@/lib/names";
 import type { Shop } from "@/lib/shops";
 
 const figure = (value: number | null) => (value === null ? "–" : formatPriceNumber(value));
@@ -139,7 +140,7 @@ export function ScalePriceLists({ statuses, shops, now, onCopied }: { statuses: 
                     </tr>
                   </thead>
                   <tbody>
-                    {status.prices.map((row) => (
+                    {[...status.prices].sort(byShelfCode).map((row) => (
                       <Rows key={row.product_id} row={row} withCode={withCode} />
                     ))}
                   </tbody>

@@ -81,7 +81,7 @@ export function orderSum(rows: readonly PurchaseRow[], day: string): Sum {
   const usual = add((r) => r.usualCrates ?? 0);
   const change = add((r) => (r.usualCrates === null ? 0 : r.crates - r.usualCrates));
   const without = add((r) => (r.usualCrates === null ? r.crates : 0));
-  const terms: SumTerm[] = [{ label: `Un ${weekdayName(day)} normal`, sign: "", value: formatInt(usual) }];
+  const terms: SumTerm[] = [{ label: `Pedido habitual del ${weekdayName(day)}`, sign: "", value: formatInt(usual) }];
   if (change !== 0) terms.push(signedTerm(change > 0 ? "De más" : "De menos", change, formatInt));
   if (without > 0) terms.push({ label: "Sin pedido habitual", sign: "+", value: formatInt(without) });
   const total = add((r) => r.crates);
@@ -91,7 +91,7 @@ export function orderSum(rows: readonly PurchaseRow[], day: string): Sum {
 /** The same sum as a sentence, for paper: "82 cajas: 64 de un martes normal, 16 de más y 2 sin pedido habitual." */
 export function orderSentence(rows: readonly PurchaseRow[], day: string): { total: string; parts: string } {
   const { terms, result } = orderSum(rows, day);
-  const parts = terms.map((t, i) => (i === 0 ? `${t.value} de ${t.label.toLowerCase()}` : `${t.value} ${t.label.toLowerCase()}`));
+  const parts = terms.map((t, i) => (i === 0 ? `${t.value} del ${t.label.toLowerCase()}` : `${t.value} ${t.label.toLowerCase()}`));
   return { total: `${result.value} ${result.unit}`, parts: list.format(parts) };
 }
 
@@ -143,12 +143,8 @@ export interface ProductTerm {
 
 const factor = (n: number) => n.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** An estimate, said as one: "unos 33 kg"; under ten kilos with one decimal. */
-export function roughly(grams: number): string {
-  if (grams < 50) return "casi nada";
-  const kilos = grams / 1000;
-  return `unos ${kilos.toLocaleString("es-ES", { maximumFractionDigits: kilos < 10 ? 1 : 0 })} kg`;
-}
+/** To the gram, so that each line of a product's sum can be worked out from those above it. */
+const amount = (grams: number) => (grams === 0 ? "nada" : `${kg(grams)} kg`);
 
 /** What is taken off for the stock, and of which shops: what nobody can know is not. */
 function stockTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[] {
@@ -172,14 +168,14 @@ function stockTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[] {
       value: `${kg(row.stock - byCounts.reduce((acc, s) => acc + s.grams, 0))} kg`,
     },
   ];
-  if (row.stillToSell > 0) terms.push({ sign: "+", label: "Se venderá hoy todavía", note: "lo que se espera menos lo ya vendido", value: roughly(row.stillToSell) });
+  if (row.stillToSell > 0) terms.push({ sign: "+", label: "Se venderá hoy todavía", note: "lo que se espera menos lo ya vendido", value: amount(row.stillToSell) });
   return [...terms, ...countTerms];
 }
 
 /** How one product's crates come out, step by step, as the advice works them out (adviceFor). */
 export function productTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[] {
-  const usualDay = `Un ${weekdayName(view.day)} normal`;
-  if (view.gaps.nothingKnown) return [{ sign: "", label: usualDay, note: "tu pedido habitual, tal cual", value: formatCount(row.crates, CRATE_WORDS), result: true }];
+  const usualDay = `Pedido habitual del ${weekdayName(view.day)}`;
+  if (view.gaps.nothingKnown) return [{ sign: "", label: usualDay, note: "tal cual", value: formatCount(row.crates, CRATE_WORDS), result: true }];
   const days = formatCount(row.openDays, { one: "día", other: "días" });
   const closures = view.closedLately.map((c) => `el ${Number(c.date.slice(8, 10))} fue ${eventLabel(c.name)}`);
   const openNote = closures.length === 0 ? undefined : `${formatCount(row.openDays, { one: "día abierto", other: "días abiertos" })}: ${list.format(closures)}`;
@@ -190,7 +186,6 @@ export function productTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[
     ...(view.adjusted ? ["ajustado a los días de cada tienda"] : openNote === undefined ? [] : [openNote]),
   ].join(", ");
   const worked = row.needed - row.usualPart;
-  const missing = (grams: number) => (grams === 0 ? "nada" : roughly(grams));
   const counts = row.estimate?.counts ?? [];
   const sales: ProductTerm[] = view.counted.length === 0 ? [] : [
     { sign: "", label: "Vendido en 7 días", note: soldNote, value: `${kg(row.sold)} kg` },
@@ -213,17 +208,17 @@ export function productTerms(row: PurchaseRow, view: PurchaseView): ProductTerm[
     ...(row.fiestaName === null
       ? []
       : [{ sign: "×", label: eventLabel(row.fiestaName), note: row.fiestaDate === null ? undefined : onDay(row.fiestaDate, view.today), value: factor(row.fiestaMultiplier) } as const]),
-    { sign: "=", label: "Se espera vender", value: roughly(row.expected), result: true },
-    { sign: "×", label: `Un ${Math.round((row.safetyBuffer - 1) * 100)} % más`, note: "para que no falte", value: roughly(row.buffered) },
+    { sign: "=", label: "Se espera vender", value: amount(row.expected), result: true },
+    { sign: "×", label: `Un ${Math.round((row.safetyBuffer - 1) * 100)} % más`, note: "para que no falte", value: amount(row.buffered) },
     ...stockTerms(row, view),
     // Each of these shops needs at least nothing, so what the others have over does not lower the usual part.
     ...(row.usualPart === 0
       ? []
       : ([
-          { sign: "=", label: `Falta en ${shopsObject([...view.counted, ...counts.map((c) => c.shop)])}`, value: missing(worked), result: true },
-          { sign: "+", label: `Lo de siempre en ${shopsObject(row.estimate?.usualShops ?? view.gaps.onUsual)}`, note: `su parte de ${usualDay.toLowerCase()}`, value: roughly(row.usualPart) },
+          { sign: "=", label: `Falta en ${shopsObject([...view.counted, ...counts.map((c) => c.shop)])}`, value: amount(worked), result: true },
+          { sign: "+", label: `Pedido habitual en ${shopsObject(row.estimate?.usualShops ?? view.gaps.onUsual)}`, note: `su parte del ${usualDay.toLowerCase()}`, value: amount(row.usualPart) },
         ] as const)),
-    { sign: "=", label: "Falta", value: missing(row.needed), result: true },
+    { sign: "=", label: "Falta", value: amount(row.needed), result: true },
     { sign: "÷", label: `${(row.crateSize / 1000).toLocaleString("es-ES", { maximumFractionDigits: 3 })} kg por caja`, note: "se redondea hacia arriba", value: formatCount(row.crates, CRATE_WORDS) },
   ];
 }

@@ -1,11 +1,11 @@
 import { kg } from "@/lib/admin/figures";
 import { shortDay } from "@/lib/closing/closing-day";
-import { oddCountWords } from "@/lib/closing/count-words";
+import { oddCountWords, unpricedWords } from "@/lib/closing/count-words";
 import { markOf, type MarkWords } from "@/lib/closing/mark";
 import type { DayCount } from "@/lib/closing/types";
 import { CRATE_WORDS, formatCount } from "@/lib/money";
 import { quartersText } from "@/lib/stock";
-import { formatTimeMadrid, madridToday } from "@/lib/time";
+import { formatTimeMadrid, madridToday, sayWhen } from "@/lib/time";
 import type { ReviewItem } from "./review";
 import type { DayCloseProduct, DayCloseView } from "./types";
 
@@ -27,8 +27,10 @@ export interface CountLine {
   counted: number;
   /** "nada", "½ caja"; null = typed in kilos. */
   words: string | null;
-  /** What the record held; null = not known. */
+  /** What the record held, with the crates that had no price yet: they were on the shelf. null = not known. */
   record: number | null;
+  /** "con 3 cajas sin publicar"; null = the record holds none. */
+  unpriced: string | null;
   /** Counted less recorded, of every count of the evening that stands; null = not known. */
   difference: number | null;
   mark: MarkWords | null;
@@ -81,26 +83,33 @@ function grouped(view: DayCloseView, counts: readonly DayCount[]): Array<{ shopI
   });
 }
 
-/** The difference and what the record held, of the counts that stand. */
-function differenceOf(standing: readonly DayCount[]): { difference: number | null; record: number | null } {
+/**
+ * The difference and what the record held, of the counts that stand. Crates that were there without a price are
+ * part of what there should have been, here as in the warning and in "Compra"; the ledger gets them when they are
+ * priced, so until then the list shows them on a line of their own (correctionsOf).
+ */
+function differenceOf(standing: readonly DayCount[]): { difference: number | null; record: number | null; unpriced: number } {
   const last = standing.at(-1);
-  if (!last || standing.some((c) => c.difference === null)) return { difference: null, record: null };
+  if (!last || standing.some((c) => c.difference === null)) return { difference: null, record: null, unpriced: 0 };
   // Each count says what it moved from where the one before left it: together, what the evening moved.
-  const difference = standing.reduce((sum, c) => sum + (c.difference ?? 0), 0);
-  return { difference, record: (last.grams ?? 0) - difference };
+  const moved = standing.reduce((sum, c) => sum + (c.difference ?? 0), 0);
+  const ledger = (last.grams ?? 0) - moved;
+  const unpriced = Math.max(0, last.most - ledger);
+  return { difference: moved - unpriced, record: ledger + unpriced, unpriced };
 }
 
-export function countList(view: DayCloseView, counts: readonly DayCount[], nameOf: (productId: string) => string): CountListView | null {
+export function countList(view: DayCloseView, counts: readonly DayCount[], nameOf: (productId: string) => string, today: string = madridToday()): CountListView | null {
   const groups = grouped(view, counts);
   const lines = groups.map(({ shopIndex, product, all }): CountLine => {
     const shop = view.shops[shopIndex];
     const standing = all.filter((c) => c.voided_at === null);
     const last = standing.at(-1) ?? all[all.length - 1];
-    const { difference, record } = differenceOf(standing);
+    const { difference, record, unpriced: waiting } = differenceOf(standing);
     const name = product?.name ?? nameOf(last.product_id);
     const crate = product?.crateSize ?? null;
     const unpublished = product?.unpublishedCrates[shopIndex] ?? 0;
     const counted = last.grams ?? 0;
+    const unpriced = unpricedWords({ grams: waiting, crates: unpublished });
     const at = formatTimeMadrid(last.counted_at);
     const mark = standing.length > 0 ? markOf(last) : null;
     const detail = [
@@ -108,7 +117,8 @@ export function countList(view: DayCloseView, counts: readonly DayCount[], nameO
       ...(last.late ? [`Llegó el ${shortDay(madridToday(new Date(last.received_at)))}.`] : []),
       ...all.filter((c) => c !== last).map((c) => `Antes, a las ${formatTimeMadrid(c.counted_at)}: ${said(c)}${c.voided_at === null ? "" : ", anulado"}.`),
       ...(difference === null && standing.length > 0 ? [`${shop.name}: contado ${kg(counted)} kg a las ${at}.`] : []),
-      ...(unpublished > 0 ? [`Hay ${formatCount(unpublished, CRATE_WORDS)} sin publicar: la diferencia cambiará al publicarlas.`] : []),
+      // Where no record is shown, the crates are still worth knowing of.
+      ...(unpublished > 0 && unpriced === null ? [`Hay ${formatCount(unpublished, CRATE_WORDS)} sin publicar.`] : []),
     ];
     return {
       key: `${shop.id}:${last.product_id}`,
@@ -119,12 +129,13 @@ export function countList(view: DayCloseView, counts: readonly DayCount[], nameO
       counted,
       words: amountWords(last),
       record,
+      unpriced,
       difference,
       mark,
       first: (standing[0] ?? all[0]).first,
       detail,
       undoIds: standing.map((c) => c.count_id),
-      undone: standing.length > 0 ? null : `Anulado a las ${formatTimeMadrid(last.voided_at ?? last.counted_at)}`,
+      undone: standing.length > 0 ? null : `Anulado ${sayWhen(last.voided_at ?? last.counted_at, today)}`,
       question: `¿Anular el recuento de ${name} en ${inShop(shop.name)}?`,
       becomes:
         record === null
@@ -157,7 +168,11 @@ function correctionsOf(view: DayCloseView, lines: readonly CountLine[]): CountCo
       if (line && line.undone === null && line.difference === null && !view.shops[i].restarted) return [];
       const grams = (f.other.count ?? 0) - (line?.difference ?? 0);
       if (grams === 0) return [];
-      const reason = view.shops[i].restarted ? "El stock de la tienda empezó de cero." : "Ya estaba contado: lo apuntado después no lo suma dos veces.";
+      const reason = view.shops[i].restarted
+        ? "El stock de la tienda empezó de cero."
+        : grams > 0 && line?.unpriced
+          ? "Cajas sin publicar: entran en el registro al ponerles precio."
+          : "Ya estaba contado: lo apuntado después no lo suma dos veces.";
       return [{ key: `${view.shops[i].id}:${p.id}`, title: `${p.name}, ${view.shops[i].name}`, reason, grams }];
     }),
   );
@@ -184,7 +199,9 @@ export function oddCountItems(view: DayCloseView, counts: readonly DayCount[], t
     const last = all.filter((c) => c.voided_at === null).at(-1);
     if (!last || !last.doubtful || last.late) return [];
     const sells = tillOn(last.shop_id);
-    const words = oddCountWords({ counted: last.grams ?? 0, record: last.most, tillOn: sells });
+    const ledger = last.difference === null ? last.most : (last.grams ?? 0) - all.filter((c) => c.voided_at === null).reduce((sum, c) => sum + (c.difference ?? 0), 0);
+    const waiting = { grams: Math.max(0, last.most - ledger), crates: product?.unpublishedCrates[shopIndex] ?? 0 };
+    const words = oddCountWords({ counted: last.grams ?? 0, record: last.most, tillOn: sells, unpriced: waiting });
     return [
       {
         kind: "odd_count" as const,

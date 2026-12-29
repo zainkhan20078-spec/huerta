@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { cobrarCorner, DEAF_MS, expectOneLook, greenKey, picture, SIZES, tabletOf } from "./support/closing";
+import { cobrarCorner, DEAF_MS, expectOneLook, greenKey, openClosing, picture, SIZES, tabletOf } from "./support/closing";
 import { findProduct, inventory, openTill, TILL_SYNC_TIMEOUT } from "./support/till";
 import { openUnloading } from "./support/owner";
 
@@ -132,6 +132,30 @@ test("three prices change: the list has them, with figures of 56 px, and the own
     await picture(owner, "K-11-descarga");
     expect(await owner.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   }
+});
+
+test("the tablet opens on the list by day, and every other screen has one row that leads there", async () => {
+  const row = tablet.getByRole("button", { name: /^3 precios nuevos para la balanza/ });
+  await tablet.reload();
+  // From 20:00 it is closing time and the tablet opens as before; the suite runs by day (e2e/support/clock.js).
+  const hour = await tablet.evaluate(() => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", hour: "2-digit", hourCycle: "h23" }).format(Date.now())));
+  if (hour < 20) await expect(tablet.getByRole("heading", { name: "Precios nuevos para la balanza" })).toBeVisible();
+  await tablet.getByRole("radio", { name: "Merma" }).click();
+  await look("K-03-row");
+  await row.click();
+  await expect(tablet.getByRole("heading", { name: "Precios nuevos para la balanza" })).toBeVisible();
+  await expect(row).toBeHidden();
+  await openClosing(tablet);
+  await picture(tablet, "K-03-row-closing");
+  // On the list of the evening; never inside a step, where it would push what is being counted.
+  await expect(row).toBeVisible();
+  await tablet.getByRole("button", { name: /^Qué queda/ }).click();
+  await expect(tablet.getByRole("button", { name: "Contar otro" })).toBeVisible();
+  await expect(row).toBeHidden();
+  await tablet.getByRole("button", { name: "Pasos" }).click();
+  await tablet.waitForTimeout(DEAF_MS);
+  await row.click();
+  await expect(tablet.getByRole("heading", { name: "Precios nuevos para la balanza" })).toBeVisible();
 });
 
 test("ticks stay over another screen and a reload; a price that changes loses its tick and is asked about", async ({ owner }) => {

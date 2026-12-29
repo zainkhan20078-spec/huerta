@@ -31,6 +31,13 @@ export function verdict(difference: number): Verdict {
   return { text: `${cents < 0 ? "Faltan" : "Sobran"} ${formatEur(Math.abs(cents) / 100)}`, amber };
 }
 
+/** The last line of the drawer's sum, in cents: within the tolerance it is a difference, never "Faltan" beside "Cuadra". */
+export function differenceLine(cents: number): { label: string; value: string } {
+  const plain = (text: string) => text.replace(/\s€$/, "");
+  if (cents !== 0 && Math.abs(cents) <= FITS_UP_TO) return { label: "Diferencia", value: plain(eurSigned(cents, true)) };
+  return { label: cents < 0 ? "Faltan" : cents > 0 ? "Sobran" : "Cuadra", value: plain(formatEur(Math.abs(cents) / 100)) };
+}
+
 const dayName = (d: string) => `${WEEKDAY_NAMES_ES[weekdayOf(d)]} ${Number(d.slice(8, 10))}`;
 
 type Why = Pick<CashSum, "missing" | "previous_day" | "takings_from">;

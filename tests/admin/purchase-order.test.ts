@@ -157,7 +157,7 @@ describe("the usual order on his screen", () => {
   it("with no sales anywhere each line says whose usual order it is", () => {
     const v = view([row(1, "Tomate Daniela", 9), row(2, "Lechuga", 3)], { gaps: { nothingKnown: true } as PurchaseView["gaps"] });
     const out = applyOrder(v, data({ usual: { [id(1)]: { crates: 9, average: 9, bought: 4, of: 4 } }, byHand: { [id(2)]: 3 } }), BOTH);
-    expect([by(out, "Tomate Daniela").reason, by(out, "Lechuga").reason]).toEqual(["Lo de siempre, 4 de 4 martes", "Lo de siempre, puesto por ti"]);
+    expect([by(out, "Tomate Daniela").reason, by(out, "Lechuga").reason]).toEqual(["Pedido habitual, 4 de 4 martes", "Pedido habitual, puesto por ti"]);
   });
 });
 

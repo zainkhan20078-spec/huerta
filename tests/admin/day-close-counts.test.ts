@@ -301,6 +301,39 @@ describe("the owner's screen (2.4)", () => {
     expect(html).not.toMatch(/€|robo|falta|pérdida/i);
   });
 
+  it("shows one record for a count with crates that have no price yet, everywhere the same, and names them", async () => {
+    await clock(await at(day, "08:00"));
+    const { lines: added } = await ingest(db, invoicePayload({ lines: [{ name: "Caqui blando", crates: 3, grams: 9_000, cost: 1, price: 2 }] }));
+    const [line] = added;
+    const product = (await db.query<{ product_id: string }>("select product_id from public.invoice_lines where id = $1", [line.invoice_line_id])).rows[0].product_id;
+    await stocked(2, product, 8_350, await at(addDays(day, -1), "12:00"));
+    await unload(db, line.invoice_line_id, 2, 3);
+    await clock(await at(day, "20:50"));
+    await submitEntry(db, "counts", 2, day, { context: "closing", items: [{ id: randomUUID(), product_id: product, counted_at: await at(day, "20:45"), grams: 500 }] });
+    const sentence = "han contado 0,500 kg y debía haber 17,350 kg (con 3 cajas sin publicar).";
+    const night = nightHead(await loadNight(supabaseOver(db), day, []), { locale: "es", style: "plain" }).join("\n").replaceAll("\u00a0", " ");
+    expect(night).toContain(sentence);
+    const check = async () => {
+      const { view, list, odd } = await cierre(day);
+      const mine = lines(list).find((l) => l.product === "Caqui blando")!;
+      // The same record before and after the price: 8,35 kg and the three crates of 3 kg.
+      expect(mine).toMatchObject({ record: 17_350, difference: -16_850 });
+      // The list still adds up to the sum's "Recuento".
+      const term = view.products.find((p) => p.id === product)!.shops[1].other.count ?? 0;
+      expect((mine.difference ?? 0) + list!.corrections.filter((c) => c.title.startsWith("Caqui")).reduce((sum, c) => sum + c.grams, 0)).toBe(term);
+      return { mine, odd: odd.find((o) => o.title === "Caqui blando, Tienda 2")!.reason.replaceAll("\u00a0", " "), corrections: list!.corrections.filter((c) => c.title.startsWith("Caqui")) };
+    };
+    const before = await check();
+    expect(before.odd.toLowerCase()).toContain(sentence);
+    expect(before.mine.unpriced).toBe("con 3 cajas sin publicar");
+    expect(before.corrections.map((c) => [c.grams, c.reason])).toEqual([[9_000, "Cajas sin publicar: entran en el registro al ponerles precio."]]);
+    await publish(db, [{ invoice_line_id: line.invoice_line_id, final_retail_price_per_kg: 2 }]);
+    const after = await check();
+    expect(after.mine.unpriced).toBeNull();
+    // The delivery priced after the count is in "Entró" now: the line that keeps the sum adding up says so.
+    expect(after.corrections.map((c) => [c.grams, c.reason])).toEqual([[9_000, "Ya estaba contado: lo apuntado después no lo suma dos veces."]]);
+  });
+
   it("does not call a scale shop's count a correction: nobody knows what its record should hold", async () => {
     const product = await createProduct(db, { name: "Membrillo", crateWeightGrams: 10_000 });
     await stocked(3, product, 40_000, await at(addDays(day, -5), "12:00"));

@@ -1,5 +1,5 @@
 import { CRATE_WORDS, formatCount, formatEur, formatInt, pluralWord } from "@/lib/money";
-import { addDays, formatLongDayEs, formatTimeMadrid, madridToday, weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
+import { addDays, formatLongDayEs, formatTimeMadrid, madridToday, sayWhen, weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
 import { coverSentences, shortDate } from "./words";
 import type { OrderState, PurchaseRow, PurchaseView } from "./types";
 
@@ -23,8 +23,8 @@ export function whoseSentence(order: OrderState, today: string): string | null {
   return `${order.mine === 1 ? "1 la has puesto tú" : `${formatInt(order.mine)} las has puesto tú`}. Las demás aún pueden cambiar.`;
 }
 
-export function savedSentence(updatedAt: string | null): string | null {
-  return updatedAt === null ? null : `Guardado a las ${formatTimeMadrid(updatedAt)}.`;
+export function savedSentence(updatedAt: string | null, today: string): string | null {
+  return updatedAt === null ? null : `Guardado ${sayWhen(updatedAt, today)}.`;
 }
 
 /** "Ha cambiado el cálculo de Lechuga." */

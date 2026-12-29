@@ -1,5 +1,6 @@
 "use client";
 
+import { InEnglish } from "@/components/demo/InEnglish";
 import { useEffect, useRef, useState } from "react";
 import { Toast, TOAST_MS, UNDO_MS, type ToastLine } from "@/components/ui/Toast";
 import { useKeepAwake } from "@/hooks/useKeepAwake";
@@ -123,6 +124,7 @@ export function PriceList() {
         <h2 className="text-2xl font-bold">{LIST_TITLE}</h2>
         {waiting.length > 0 && <p className="num text-ink-muted">{sinceLine(oldestSince(waiting), now)}</p>}
       </div>
+      <InEnglish>Key each new price into the shop&apos;s own scale, and tick it here.</InEnglish>
       {stale && listAt && <p className="num font-semibold text-warn-ink">{offlineLine(listAt, now)}</p>}
       {problem && (
         <p role="alert" className="font-semibold text-alert-ink">

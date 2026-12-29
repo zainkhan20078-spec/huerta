@@ -18,6 +18,8 @@ export interface NightCount {
   productId: string;
   counted: number;
   record: number;
+  /** Of `record`, what had no price then. */
+  unpriced?: { grams: number; crates: number };
   tillOn: boolean;
   /** "¿Seguro?" was answered "Sí, es así". */
   asked: boolean;
@@ -98,7 +100,7 @@ export function buildNight({ date, shops, overview, days, finishes, nameOf, on, 
       },
       missing: expected ? (evening?.missing ?? []) : [],
       doubtful: waste.filter((w) => markOf(w)?.warn && !w.late).map((w) => ({ product: nameOf(w.product_id), grams: w.grams, units: w.units })),
-      oddCounts: on("shelf_count", id) ? oddCounts.filter((c) => c.shopId === id).map(({ productId, counted, record, tillOn, asked }) => ({ product: nameOf(productId), counted, record, tillOn, asked })) : [],
+      oddCounts: on("shelf_count", id) ? oddCounts.filter((c) => c.shopId === id).map(({ productId, counted, record, unpriced, tillOn, asked }) => ({ product: nameOf(productId), counted, record, ...(unpriced && { unpriced }), tillOn, asked })) : [],
     };
   });
   const something = (s: NightShop) => s.shut || s.closedAt !== null || s.told.money !== null || s.told.waste > 0 || (s.told.cash !== null && s.told.cash.status !== "none") || (s.told.counts?.[0] ?? 0) > 0;

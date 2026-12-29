@@ -25,7 +25,7 @@ export function ProductSum({ row, view, title, onWrite }: { row: PurchaseRow; vi
           )}
           {!order?.writing && (
             <p className="text-sm text-ink-muted">
-              {row.usualCrates === null ? "Sin pedido habitual" : `Un ${WEEKDAY_NAMES_ES[weekdayOf(view.day)]} normal: ${formatCount(row.usualCrates, CRATE_WORDS)}`}
+              {row.usualCrates === null ? "Sin pedido habitual" : `Pedido habitual del ${WEEKDAY_NAMES_ES[weekdayOf(view.day)]}: ${formatCount(row.usualCrates, CRATE_WORDS)}`}
             </p>
           )}
           <p className="text-sm text-ink-muted">Caja de {(row.crateSize / 1000).toLocaleString("es-ES", { maximumFractionDigits: 3 })} kg</p>

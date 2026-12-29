@@ -16,7 +16,7 @@ const HEADER = [
   "Diferencia (cajas)",
   "Stock",
   "Por vender hoy",
-  "Lo de siempre (tiendas sin ventas)",
+  "Pedido habitual (tiendas sin ventas)",
   "Vendido 7 días",
   "Días abiertos",
   "Media diaria",
@@ -35,12 +35,12 @@ const MONEY_HEADER = ["Coste con IVA (€/kg)", "Fecha del coste", "Importe (€
 /** What a row rests on, by shop: the sales of some, the usual order of others. */
 function basis(row: PurchaseRow, view: PurchaseView): string {
   if (row.own?.calculated === null) return "";
-  if (view.gaps.nothingKnown) return "Lo de siempre";
+  if (view.gaps.nothingKnown) return "Pedido habitual";
   const counts = row.estimate?.counts.map((c) => c.shop) ?? [];
   const parts = [
     ...(view.counted.length > 0 ? [`Ventas de ${shopsObject(view.counted)}`] : []),
     ...(counts.length > 0 ? [`recuentos de ${shopsObject(counts)}`] : []),
-    ...(row.usualPart > 0 ? [`lo de siempre de ${shopsObject(row.estimate?.usualShops ?? view.gaps.onUsual)}`] : []),
+    ...(row.usualPart > 0 ? [`pedido habitual de ${shopsObject(row.estimate?.usualShops ?? view.gaps.onUsual)}`] : []),
   ];
   return parts.join("; ");
 }

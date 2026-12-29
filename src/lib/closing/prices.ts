@@ -1,7 +1,9 @@
 import type { TillEventPayload } from "@/lib/closing/events";
 import type { ChangedPrice } from "@/lib/closing/types";
 import { scaleOffer, type ScaleOffer } from "@/lib/offer-text";
-import { toCents } from "@/lib/money";
+import { formatCount, toCents } from "@/lib/money";
+import { byShelfCode } from "@/lib/names";
+import { madridParts } from "@/lib/time";
 import type { Entry } from "@/lib/offline/outbox";
 import { z } from "zod";
 
@@ -11,6 +13,20 @@ import { z } from "zod";
  * Which prices are on the list is the database's answer (rpc till_snapshot). Here: what of it this tablet
  * has already said it keyed in, what was ticked, what changed under somebody's eyes, and what to send.
  */
+
+/** From this hour until the evening's day is over (06:00), the tablet is for closing: it does not open on the list. */
+const CLOSING_FROM_HOUR = 20;
+
+/** Whether the tablet of a shop on its own scale opens on "Precios nuevos": prices wait, and it is not closing time. */
+export function opensOnPrices(waiting: number, now: Date): boolean {
+  const { hour } = madridParts(now);
+  return waiting > 0 && hour >= 6 && hour < CLOSING_FROM_HOUR;
+}
+
+/** The row on every other screen of that tablet; null when nothing waits. */
+export function pricesWaitingWords(waiting: number): string | null {
+  return waiting === 0 ? null : formatCount(waiting, { one: "precio nuevo para la balanza", other: "precios nuevos para la balanza" });
+}
 
 export type ShownPrice = TillEventPayload<"prices_set">["prices"][number];
 type Priced = Pick<ChangedPrice, "price_per_kg" | "unit_price" | "offer_units" | "offer_price">;
@@ -56,10 +72,12 @@ export function waitingRows(list: readonly ChangedPrice[], entries: readonly Ent
       said.set(key, Math.max(at, said.get(key) ?? 0));
     }
   }
-  return list.filter((row) => {
-    const until = said.get(`${row.product_id}|${priceNow(row)}`);
-    return until === undefined || (row.changed_at !== null && Date.parse(row.changed_at) > until);
-  });
+  return list
+    .filter((row) => {
+      const until = said.get(`${row.product_id}|${priceNow(row)}`);
+      return until === undefined || (row.changed_at !== null && Date.parse(row.changed_at) > until);
+    })
+    .sort(byShelfCode);
 }
 
 const RowSchema = z.custom<ChangedPrice>((value) => typeof value === "object" && value !== null && "product_id" in value && "since" in value);

@@ -48,7 +48,7 @@ function Row({ row, ticked, onTick, onOpen }: { row: PurchaseRow; ticked: boolea
 function OrderRow({ row, money, ticked, onTick, onOpen }: { row: PurchaseRow; money: boolean; ticked: boolean; onTick: () => void; onOpen: () => void }) {
   const done = ticked && "text-ink-muted line-through decoration-2";
   const note = ownNote(row);
-  const usual = row.usualCrates !== null && row.usualCrates !== row.crates ? `Sueles ${int(row.usualCrates)}` : null;
+  const usual = row.usualCrates !== null && row.usualCrates !== row.crates ? `Pedido habitual: ${int(row.usualCrates)}` : null;
   const under = [usual, note === null && row.reason !== NOTHING && row.reason !== "" ? row.reason : null].filter((t) => t !== null).join(". ");
   // Nothing to buy of it, so nothing to tick: the search found it to be ordered, and the row opens it.
   if (row.crates === 0 && !ticked) {
@@ -189,7 +189,7 @@ export function MarketList({
         </div>
         {total > 0 && <Progress bought={bought} total={total} />}
         {head}
-        {order?.writing && !waiting && <p className="mt-1 text-sm text-ink-muted">{savedSentence(order.updatedAt) ?? "\u00a0"}</p>}
+        {order?.writing && !waiting && <p className="mt-1 text-sm text-ink-muted">{savedSentence(order.updatedAt, today) ?? "\u00a0"}</p>}
       </header>
       <div className="flex flex-col gap-3 px-4 py-3">
         <InEnglish>{english}</InEnglish>
@@ -229,7 +229,7 @@ export function MarketList({
       {!searching && order && usual.length > 0 && !showSkipped && (
         <div className="px-4 pt-4">
           <Button size="lg" fullWidth onClick={() => setShowSkipped(true)}>
-            {usual.length === 1 ? "Ver el que esta vez no" : `Ver los ${usual.length} que esta vez no`}
+            {usual.length === 1 ? "Ver 1 del pedido habitual que esta vez no" : `Ver ${usual.length} del pedido habitual que esta vez no`}
           </Button>
         </div>
       )}
@@ -237,7 +237,7 @@ export function MarketList({
         <section aria-labelledby="not-today">
           <div className="px-4 pt-4 pb-1.5">
             <h2 id="not-today" className="font-bold">
-              Esta vez no, aunque sueles pedirlos
+              Del pedido habitual, esta vez no
             </h2>
             <p className="text-sm text-ink-muted">{formatCount(usual.length, { one: "producto", other: "productos" })}, con las cajas que quedan en las tiendas</p>
           </div>
@@ -247,7 +247,7 @@ export function MarketList({
       {!searching && showRest && rest.length > 0 && (
         <section aria-labelledby="not-needed">
           <h2 id="not-needed" className="px-4 pt-4 pb-1.5 font-bold">
-            No hacen falta
+            Sin pedido habitual, no hacen falta
           </h2>
           {skipped(rest)}
         </section>
@@ -261,7 +261,7 @@ export function MarketList({
         {keys}
         {!searching && !showRest && rest.length > 0 && (
           <Button size="lg" fullWidth onClick={() => setShowRest(true)}>
-            {rest.length === 1 ? "Ver el que no hace falta" : `Ver los ${rest.length} que no hacen falta`}
+            {rest.length === 1 ? "Ver 1 sin pedido habitual que no hace falta" : `Ver ${rest.length} sin pedido habitual que no hacen falta`}
           </Button>
         )}
         {tools}

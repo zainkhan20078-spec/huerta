@@ -196,7 +196,7 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
     // The usual order is added as it is: a fiesta that would raise it is in no figure. A whole category's is said on the
     // category, and with no sales at all it is said once, at the top.
     const fiesta = !nothingKnown && row.usualPart > 0 ? pickFiesta(day, calendar, { product_id: row.id, category_bracket: row.category }) : null;
-    if (fiesta?.event && fiesta.hundredths > 100 && fiesta.event.event_name !== fiestaOf.get(row.category)?.event?.event_name) return { ...row, doubt: `${eventLabel(fiesta.event.event_name)} ${onDay(fiesta.event.event_date, today)}: lo de siempre no la cuenta` };
+    if (fiesta?.event && fiesta.hundredths > 100 && fiesta.event.event_name !== fiestaOf.get(row.category)?.event?.event_name) return { ...row, doubt: `${eventLabel(fiesta.event.event_name)} ${onDay(fiesta.event.event_date, today)}: el pedido habitual no la cuenta` };
     const newSince = row.sold > 0 ? since.get(row.id) : undefined;
     if (newSince !== undefined) return { ...row, doubt: `En venta desde el ${WEEKDAY_NAMES_ES[weekdayOf(newSince)]}: la media aún es baja` };
     return { ...row, doubt: row.estimate && row.estimate.counts.length > 0 ? countedBasis(row.estimate) : null };
@@ -247,7 +247,7 @@ export function buildPurchase(inputs: AdviceInputs): PurchaseView {
       : [...fiestaOf].flatMap(([category, { event, hundredths }]) => {
           if (!event) return [];
           const unseen = !nothingKnown && hundredths > 100 && rows.some((r) => r.category === category && r.usualPart > 0);
-          return [{ category, name: event.event_name, date: event.event_date, effect: `${percentChange(hundredths / 100)}${unseen ? " (lo de siempre no la cuenta)" : ""}` }];
+          return [{ category, name: event.event_name, date: event.event_date, effect: `${percentChange(hundredths / 100)}${unseen ? " (el pedido habitual no la cuenta)" : ""}` }];
         }),
     closedLately,
     stillSelling: stillSelling(now),

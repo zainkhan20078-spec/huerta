@@ -134,15 +134,15 @@ test("the usual order by hand, and back to the average", async ({ owner }) => {
   await open(owner);
   const { row, name } = await firstRow(owner);
   await row.click();
-  await sum(owner).getByRole("button", { name: new RegExp(`^Cambiar un \\S+ normal de ${name}$`) }).click();
-  const dialog = owner.getByRole("dialog", { name: new RegExp(`normal: ${name}$`) });
+  await sum(owner).getByRole("button", { name: new RegExp(`^Cambiar el pedido habitual del \\S+ de ${name}$`) }).click();
+  const dialog = owner.getByRole("dialog", { name: new RegExp(`^Pedido habitual del \\S+: ${name}$`) });
   await picture(owner, "desk-1280-usual");
   const field = dialog.getByRole("textbox");
   const before = Number(await field.inputValue());
   await dialog.getByRole("button", { name: "Sumar 1" }).click();
   await dialog.getByRole("button", { name: "Listo" }).click();
   await expect(dialog).toBeHidden();
-  await expect(sum(owner).getByText(new RegExp(`normal: ${before + 1} cajas?$`))).toBeVisible();
+  await expect(sum(owner).getByText(new RegExp(`^Pedido habitual del \\S+: ${before + 1} cajas?$`))).toBeVisible();
   await sum(owner).getByRole("button", { name: /^Cambiar un/ }).click();
   await dialog.getByRole("button", { name: "Usar la media" }).click();
   await expect(dialog).toBeHidden();

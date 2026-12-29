@@ -47,7 +47,7 @@ function bracket(es: boolean, row: PurchaseRow): string {
     return ` (${word} ${calculated})`;
   }
   const usual = row.usualCrates;
-  if (usual !== null && Math.abs(row.crates - usual) >= alertThreshold(usual)) return ` (${es ? "sueles" : "usually"} ${usual})`;
+  if (usual !== null && Math.abs(row.crates - usual) >= alertThreshold(usual)) return ` (${es ? "pedido habitual" : "usually"}: ${usual})`;
   return (row.estimate?.counts.length ?? 0) > 0 ? ` (${es ? "por recuentos" : "by shelf counts"})` : "";
 }
 

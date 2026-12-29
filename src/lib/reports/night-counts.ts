@@ -15,22 +15,24 @@ import type { NightCount } from "./night";
 const CountRows = z.array(z.object({ id: DbId, shop_id: DbInt, product_id: DbId, grams: DbInt.nullable(), counted_at: z.string(), seq: DbInt, event_id: DbId.nullable(), doubtful: z.boolean() }));
 const EventRows = z.array(z.object({ event_id: DbId, late: z.boolean().nullable(), payload: z.unknown() }));
 const LedgerRows = z.array(z.object({ reference_id: DbId.nullable(), grams_delta: DbInt.nullable() }));
-const CrateRows = z.array(z.object({ invoice_line_id: DbId.nullable(), confirmed_crates: DbInt, posted_to_ledger_at: z.string().nullable(), created_at: z.string() }));
+const CrateRows = z.array(z.object({ invoice_line_id: DbId.nullable(), confirmed_crates: DbInt }));
 const LineRows = z.array(z.object({ id: DbId, product_id: DbId.nullable(), weight_per_crate_grams: DbInt.nullable() }));
 const AnsweredSchema = z.object({ items: z.array(z.object({ id: z.string(), answers: z.object({ far_off: z.string().optional() }).optional() })) });
 
-/** Crates that were at the shop then and had no price yet: on the shelf, not in the record. */
-async function unpricedAt(client: ServiceClient, shopId: number, productId: string, at: string): Promise<number> {
-  const crates = readRows("unloading_events.count", CrateRows, await client.from("unloading_events").select("invoice_line_id, confirmed_crates, posted_to_ledger_at, created_at").eq("shop_id", shopId).lte("created_at", at)).filter(
-    (c) => c.posted_to_ledger_at === null || Date.parse(c.posted_to_ledger_at) > Date.parse(at),
-  );
+/** Crates that were at the shop then and still have no price: on the shelf, not in the record. Priced since, the record holds them. */
+async function unpricedAt(client: ServiceClient, shopId: number, productId: string, at: string): Promise<{ grams: number; crates: number }> {
+  const crates = readRows("unloading_events.count", CrateRows, await client.from("unloading_events").select("invoice_line_id, confirmed_crates").eq("shop_id", shopId).lte("created_at", at).is("posted_to_ledger_at", null));
   const ids = crates.flatMap((c) => (c.invoice_line_id === null ? [] : [c.invoice_line_id]));
-  if (ids.length === 0) return 0;
+  if (ids.length === 0) return { grams: 0, crates: 0 };
   const lines = readRows("invoice_lines.count", LineRows, await client.from("invoice_lines").select("id, product_id, weight_per_crate_grams").in("id", ids));
-  return crates.reduce((sum, c) => {
-    const line = lines.find((l) => l.id === c.invoice_line_id);
-    return line?.product_id === productId ? sum + c.confirmed_crates * (line.weight_per_crate_grams ?? 0) : sum;
-  }, 0);
+  return crates.reduce(
+    (sum, c) => {
+      const line = lines.find((l) => l.id === c.invoice_line_id);
+      if (line?.product_id !== productId) return sum;
+      return { grams: sum.grams + c.confirmed_crates * (line.weight_per_crate_grams ?? 0), crates: sum.crates + c.confirmed_crates };
+    },
+    { grams: 0, crates: 0 },
+  );
 }
 
 export async function loadOddCounts(client: ServiceClient, date: string, overview: ClosingOverview["shops"]): Promise<NightCount[]> {
@@ -60,12 +62,14 @@ export async function loadOddCounts(client: ServiceClient, date: string, overvie
       const mine = new Set(evening(c));
       const record = (c.grams ?? 0) - moved.filter((m) => m.reference_id !== null && mine.has(m.reference_id)).reduce((sum, m) => sum + (m.grams_delta ?? 0), 0);
       const answered = AnsweredSchema.safeParse(event?.payload);
+      const unpriced = await unpricedAt(client, c.shop_id, c.product_id, c.counted_at);
       return {
         shopId: c.shop_id,
         productId: c.product_id,
         counted: c.grams ?? 0,
         // Crates without a price are on the shelf too, so they are part of what there should be: as in Cierre.
-        record: record + (await unpricedAt(client, c.shop_id, c.product_id, c.counted_at)),
+        record: record + unpriced.grams,
+        ...(unpriced.grams > 0 && { unpriced }),
         tillOn,
         asked: answered.success && answered.data.items.some((i) => i.id === c.id && i.answers?.far_off === "yes"),
       };

@@ -83,8 +83,8 @@ function withoutFigure(p: BuyingInputs["products"][number], view: PurchaseView):
 
 /** "Lo de siempre, 4 de 4 martes" */
 function usualBasis(day: string, byHand: number | undefined, usual: Usual | null): string {
-  if (byHand !== undefined) return "Lo de siempre, puesto por ti";
-  return usual ? `Lo de siempre, ${usual.bought} de ${usual.of} ${weekdaysOf(day)}` : "Lo de siempre";
+  if (byHand !== undefined) return "Pedido habitual, puesto por ti";
+  return usual ? `Pedido habitual, ${usual.bought} de ${usual.of} ${weekdaysOf(day)}` : "Pedido habitual";
 }
 
 /** `view`: the calculation (buildPurchase). `touched`: rows he has changed since the screen was loaded, so that none leaves it. */

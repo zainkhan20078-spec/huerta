@@ -43,7 +43,7 @@ export function rowReason(p: ProductForecast, about: { day: string; today: strin
   if (p.fiesta !== null && p.fiesta_multiplier > 1 && p.fiesta.event_name !== about.categoryFiesta) return `${eventLabel(p.fiesta.event_name)} ${onDay(p.fiesta.event_date, about.today)}`;
   // A line by counts says what "sale", never what was sold.
   const counted = p.counted_daily_grams > 0;
-  if (p.grams_sold_7d === 0 && !counted) return p.usual_part_grams > 0 ? "Lo de siempre" : "Sin ventas en 7 días";
+  if (p.grams_sold_7d === 0 && !counted) return p.usual_part_grams > 0 ? "Pedido habitual" : "Sin ventas en 7 días";
   if (about.stockKnown && p.recommended_crates === 0 && p.current_stock_grams > 0) return "Hay de sobra";
   if (about.stockKnown && change !== null && change < 0 && p.current_stock_crates >= 1) return "Queda mucho";
   if (change !== null && change !== 0 && weekday !== 1 && Math.sign(change) === Math.sign(weekday - 1)) {

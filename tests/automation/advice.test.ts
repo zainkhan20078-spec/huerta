@@ -231,7 +231,7 @@ describe("shops whose sales nobody wrote down", () => {
       expect(advice.result.products[0]).toMatchObject({ delta_crates: 0, alert: false, reasons: [], fiesta: null });
     }
     expect(message([off, off, off], { time: "04:30", day: TODAY, events })).toBe(
-      ["Compras 16/12/2026 (miércoles)", "Faltan ventas por producto para calcular la compra: pide lo de siempre.", "Feria en 3 días: tu pedido habitual no lo cuenta.", "• 9 cajas de Uva Blanca"].join("\n\n"),
+      ["Compras 16/12/2026 (miércoles)", "Faltan ventas por producto para calcular la compra: pide tu pedido habitual.", "Feria en 3 días: tu pedido habitual no lo cuenta.", "• 9 cajas de Uva Blanca"].join("\n\n"),
     );
     expect(message([off, off, off], { time: "04:30", day: TODAY }, "en")).toBe(
       ["Buying advice 16/12/2026 (Wednesday)", "Not enough sales per product to work out the order: order as usual.", "• 9 crates of Uva Blanca"].join("\n\n"),
@@ -264,7 +264,7 @@ describe("shops whose sales nobody wrote down", () => {
   it("are named in the message, which no longer says that the usual order covers the demand", () => {
     const text = message([{ ...sells, stock: 4_000 }, { ...sells, stock: 4_000 }, off], { products: [grapes({ configured_baseline_crates: 8 })] });
     expect(text).toBe(
-      "Compras 17/12/2026 (jueves)\n\nFaltan ventas por producto de la Tienda 3: va con su parte de tu pedido habitual, y su stock no se resta.\n\nSin cambios: pide lo de siempre.",
+      "Compras 17/12/2026 (jueves)\n\nFaltan ventas por producto de la Tienda 3: va con su parte de tu pedido habitual, y su stock no se resta.\n\nSin cambios: pide tu pedido habitual.",
     );
     expect(message([sells, off, off], { products: [grapes({ configured_baseline_crates: 30 })] })).toContain("Faltan ventas por producto de las tiendas 2 y 3: van con su parte de tu pedido habitual, y su stock no se resta.");
   });
@@ -428,7 +428,7 @@ describe("what a row says beside its figure", () => {
   const doubt = (stories: ShopStory[], moment: Moment = {}) => buildPurchase(reads(stories, moment)).rows.find((r) => r.id === GRAPE)!.doubt;
 
   it("says that the usual order knows nothing of a fiesta ahead, where a part of the row rests on it", () => {
-    expect(doubt([sells, sells, off], { events: [NEW_YEAR] })).toBe("Uvas de Nochevieja el sábado: lo de siempre no la cuenta");
+    expect(doubt([sells, sells, off], { events: [NEW_YEAR] })).toBe("Uvas de Nochevieja el sábado: el pedido habitual no la cuenta");
     // All of it worked out from sales: the fiesta is in the figure.
     expect(doubt([sells, sells, sells], { events: [NEW_YEAR] })).toBeNull();
     // A fiesta that lowers it can only make him buy too much, and one past the window is not counted anywhere.
@@ -441,7 +441,7 @@ describe("what a row says beside its figure", () => {
   it("says it once on the category where the fiesta is a whole category's", () => {
     const fruit = event({ event_date: addDays(TOMORROW, 2), event_name: "Nochevieja", demand_multiplier: 1.3, affected_categories: ["Fruta"] });
     const view = buildPurchase(reads([sells, sells, off], { events: [fruit] }));
-    expect(view.categoryFiestas[0].effect).toMatch(/^\+30\s% \(lo de siempre no la cuenta\)$/);
+    expect(view.categoryFiestas[0].effect).toMatch(/^\+30\s% \(el pedido habitual no la cuenta\)$/);
     expect(view.rows.find((r) => r.id === GRAPE)!.doubt).toBeNull();
     expect(buildPurchase(reads([sells, sells, sells], { events: [fruit] })).categoryFiestas[0].effect).toMatch(/^\+30\s%$/);
   });
