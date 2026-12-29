@@ -103,6 +103,9 @@ export interface OwnLine {
   costPerUnit: number | null;
   /** The day of that price, when it is older than two weeks. */
   oldCostDay: string | null;
+  /** The usual order of this weekday worked out from what was bought (crates null = only now and then), and the one set by hand. */
+  usual: { crates: number | null; average: number; bought: number; of: number } | null;
+  byHand: number | null;
 }
 
 export interface CalendarDay {

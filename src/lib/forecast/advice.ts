@@ -1,3 +1,4 @@
+import type { BuyingInputs } from "@/lib/buying";
 import { eventParts } from "@/lib/calendar-names";
 import { isWeeklyClosure, noShopOpens, type ShopClosingDays } from "@/lib/closing-days";
 import type { StockCurrency } from "@/lib/day-close/build";
@@ -8,6 +9,7 @@ import { computeForecast, FIESTA_WINDOW_DAYS, type CalendarEventRow, type Foreca
 import { stillToSell } from "./closing-stock";
 import type { ForecastGaps } from "./messages";
 import { shopFacts, type ShopFacts } from "./shop-facts";
+import type { Usual } from "./usual";
 import { AVERAGED_DAYS, daysUpTo, lastWholeDay } from "./whole-days";
 
 /**
@@ -36,6 +38,9 @@ export interface AdviceInputs {
   /** The shops whose till is off now, and the days one was switched halfway, however long ago. */
   tillsOff: readonly number[];
   partDays: ReadonlyArray<{ shop_id: number; day: string }>;
+  /** While "buy_order" is on: his order and what it rests on, read with the advice, and the usual orders worked out from it. */
+  buying?: BuyingInputs;
+  usual?: ReadonlyMap<string, Usual>;
 }
 
 export interface Advice {

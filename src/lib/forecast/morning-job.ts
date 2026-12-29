@@ -10,7 +10,7 @@ import { daysToTell } from "@/lib/reports/told";
 import { getServiceClient, type ServiceClient } from "@/lib/supabase/server";
 import { addDays } from "@/lib/time";
 import { buildPurchase } from "@/lib/purchase/build";
-import { loadBuyingInputs, orderDataOf, orderSwitches } from "@/lib/purchase/data";
+import { orderDataOf, orderSwitches } from "@/lib/purchase/data";
 import { applyOrder } from "@/lib/purchase/order";
 import type { PurchaseView } from "@/lib/purchase/types";
 import { adviceFor, gapsOf, type AdviceInputs } from "./advice";
@@ -38,12 +38,11 @@ async function lastNightLines(client: ServiceClient, today: string): Promise<{ e
  * His order of `date` as the screen shows it, once he has written something for it; else null, and the
  * message is the calculation's. A failed read fails the job: never half an order.
  */
-async function writtenOrder(client: ServiceClient, date: string, read: AdviceInputs): Promise<PurchaseView | null> {
+async function writtenOrder(client: ServiceClient, read: AdviceInputs): Promise<PurchaseView | null> {
+  // readAdvice brings the order while "buy_order" is on.
+  if (!read.buying || read.buying.order.lines.length === 0) return null;
   const switches = orderSwitches(await loadFeatureOverrides(client));
-  if (!switches.writing) return null;
-  const inputs = await loadBuyingInputs(client, date);
-  if (inputs.order.lines.length === 0) return null;
-  const view = applyOrder(buildPurchase(read), orderDataOf(inputs, read), switches);
+  const view = applyOrder(buildPurchase(read), orderDataOf(read.buying, read), switches);
   return view.closed === null ? view : null;
 }
 
@@ -60,7 +59,7 @@ export function createMorningForecastJob(getClient: () => ServiceClient = getSer
       const advice = adviceFor(read);
       const forecast = advice.result;
       const gaps = gapsOf(advice);
-      const order = await writtenOrder(getClient(), date, read);
+      const order = await writtenOrder(getClient(), read);
       return {
         payload: { forecast, gaps: { on_usual_order: gaps.onUsual, stock_unknown: gaps.stockUnknown } },
         message: {

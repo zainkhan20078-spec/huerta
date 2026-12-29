@@ -17,6 +17,7 @@ import { KeyLink } from "../KeyLink";
 import { SearchField } from "../SearchField";
 import { Change } from "./Change";
 import { CountedDays } from "./CountedDays";
+import { NowAndThen } from "./UsualModal";
 import { useTicks } from "./useTicks";
 
 /** On a phone this screen is the list taken to the market: its own header replaces the owner's. */
@@ -227,6 +228,11 @@ export function MarketList({
           </h2>
           {skipped(rest)}
         </section>
+      )}
+      {!searching && order?.writing && (
+        <div className="px-4">
+          <NowAndThen view={view} onOpen={onOpen} />
+        </div>
       )}
       <div className="flex flex-col gap-3 px-4 pt-4">
         {keys}

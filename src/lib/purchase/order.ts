@@ -1,7 +1,8 @@
 import type { BuyingInputs, PurchaseOrder } from "@/lib/buying";
 import { DEFAULT_CRATE_GRAMS, isCrateWeight } from "@/lib/crates";
 import { alertThreshold } from "@/lib/forecast/advisor";
-import { daysBetween } from "@/lib/time";
+import type { Usual } from "@/lib/forecast/usual";
+import { daysBetween, weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
 import { lineCents } from "./money";
 import type { OrderState, OrderTotal, PurchaseRow, PurchaseView } from "./types";
 
@@ -21,6 +22,15 @@ export interface OrderData {
   products: BuyingInputs["products"];
   /** Products of which goods have come in on the day bought for: their calculation is no news any more. */
   received: readonly string[];
+  /** Product id -> the usual order worked out from what was bought, and the one he set by hand, both of the day's weekday. */
+  usual?: Readonly<Record<string, Usual>>;
+  byHand?: Readonly<Record<string, number>>;
+}
+
+/** "martes", "sábados" */
+export function weekdaysOf(day: string): string {
+  const name = WEEKDAY_NAMES_ES[weekdayOf(day)];
+  return name.endsWith("s") ? name : `${name}s`;
 }
 
 export interface Switches {
@@ -71,6 +81,12 @@ function withoutFigure(p: BuyingInputs["products"][number], view: PurchaseView):
   };
 }
 
+/** "Lo de siempre, 4 de 4 martes" */
+function usualBasis(day: string, byHand: number | undefined, usual: Usual | null): string {
+  if (byHand !== undefined) return "Lo de siempre, puesto por ti";
+  return usual ? `Lo de siempre, ${usual.bought} de ${usual.of} ${weekdaysOf(day)}` : "Lo de siempre";
+}
+
 /** `view`: the calculation (buildPurchase). `touched`: rows he has changed since the screen was loaded, so that none leaves it. */
 export function applyOrder(view: PurchaseView, data: OrderData, { writing, money }: Switches, touched: ReadonlySet<string> = new Set()): PurchaseView {
   if (!writing && !money) return view;
@@ -94,8 +110,12 @@ export function applyOrder(view: PurchaseView, data: OrderData, { writing, money
     const cost = costs.get(row.id);
     const price = cost && cost.true_cost > 0 ? cost.true_cost : null;
     const cents = lineCents(crates, row.unit === "unit" ? { units: products.get(row.id)?.units_per_case ?? null } : { grams: row.crateSize }, price);
+    const usual = data.usual?.[row.id] ?? null;
+    const byHand = writing ? data.byHand?.[row.id] : undefined;
     return {
       ...row,
+      // With no sales anywhere the whole list is the usual order: each line says whose.
+      reason: writing && view.gaps.nothingKnown && figure !== null ? usualBasis(view.day, byHand, usual) : row.reason,
       crates,
       deltaCrates: row.usualCrates === null ? null : crates - row.usualCrates,
       // A large change stays amber, except on his own numbers.
@@ -110,6 +130,8 @@ export function applyOrder(view: PurchaseView, data: OrderData, { writing, money
         cents,
         costPerUnit: price,
         oldCostDay: price !== null && cost?.day && daysBetween(cost.day, view.today) > OLD_PRICE_DAYS ? cost.day : null,
+        usual,
+        byHand: byHand ?? null,
       },
     };
   });

@@ -59,7 +59,7 @@ function row(n: number, name: string, crates: number, o: Partial<PurchaseRow> = 
   };
 }
 const view = (rows: PurchaseRow[], o: Partial<PurchaseView> = {}): PurchaseView =>
-  ({ day: "2026-12-29", today: "2026-12-28", closed: null, shops: [{ id: 1, name: "Tienda 1" }], rows, ...o }) as PurchaseView;
+  ({ day: "2026-12-29", today: "2026-12-28", closed: null, shops: [{ id: 1, name: "Tienda 1" }], gaps: { nothingKnown: false }, rows, ...o }) as PurchaseView;
 const product = (n: number, name: string, o: Partial<OrderData["products"][number]> = {}): OrderData["products"][number] => ({
   id: id(n), name, category_bracket: "Hortaliza", sold_by: "weight", is_active: true, default_crate_weight_grams: 6000, units_per_case: null, ...o,
 });
@@ -149,5 +149,13 @@ describe("which day opens while he writes", () => {
     expect(at("2026-12-29T12:00:00+01:00", true)).toBe("2026-12-30");
     expect(at("2026-12-31T21:50:00+01:00")).toBe("2027-01-02");
     expect(orderingDay(new Date("2026-12-29T21:00:00+01:00"), { writtenToday: false, opens: () => false })).toBe("2026-12-29");
+  });
+});
+
+describe("the usual order on his screen", () => {
+  it("with no sales anywhere each line says whose usual order it is", () => {
+    const v = view([row(1, "Tomate Daniela", 9), row(2, "Lechuga", 3)], { gaps: { nothingKnown: true } as PurchaseView["gaps"] });
+    const out = applyOrder(v, data({ usual: { [id(1)]: { crates: 9, average: 9, bought: 4, of: 4 } }, byHand: { [id(2)]: 3 } }), BOTH);
+    expect([by(out, "Tomate Daniela").reason, by(out, "Lechuga").reason]).toEqual(["Lo de siempre, 4 de 4 martes", "Lo de siempre, puesto por ti"]);
   });
 });

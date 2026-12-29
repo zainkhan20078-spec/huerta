@@ -21,10 +21,10 @@ export async function loadBuyingInputs(client: ServiceClient, day: string): Prom
   return callRpc(client, "buying_inputs", { p_day: day }, BuyingInputsSchema);
 }
 
-export function orderDataOf({ order, costs, products }: BuyingInputs, { day, history }: Pick<AdviceInputs, "day" | "history">): OrderData {
+export function orderDataOf({ order, costs, products, set_by_hand }: BuyingInputs, { day, history, usual }: Pick<AdviceInputs, "day" | "history" | "usual">): OrderData {
   // A count corrects the record: nothing came in with it.
   const received = history.days.filter((d) => d.day === day && d.net_grams + d.sold_grams - (d.count_grams ?? 0) > 0).map((d) => d.product_id);
-  return { order, costs, products, received: [...new Set(received)] };
+  return { order, costs, products, received: [...new Set(received)], usual: Object.fromEntries(usual ?? []), byHand: set_by_hand };
 }
 
 export interface Ordering {
@@ -38,6 +38,7 @@ export interface Ordering {
 export async function loadOrdering(client: ServiceClient, day: string, now: Date, overrides: Promise<readonly FeatureOverride[]>): Promise<Ordering> {
   const switches = orderSwitches(await overrides);
   const wanted = switches.writing || switches.money;
-  const [read, inputs] = await Promise.all([readAdvice(client, day, now, overrides), wanted ? loadBuyingInputs(client, day) : null]);
+  const read = await readAdvice(client, day, now, overrides);
+  const inputs = wanted ? (read.buying ?? (await loadBuyingInputs(client, day))) : null;
   return { view: buildPurchase(read), data: inputs === null ? null : orderDataOf(inputs, read), switches };
 }

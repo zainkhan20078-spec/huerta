@@ -3,6 +3,7 @@ import { cn } from "@/lib/cn";
 import { CRATE_WORDS, formatCount, formatInt, pluralWord } from "@/lib/money";
 import type { PurchaseRow, PurchaseView } from "@/lib/purchase/types";
 import { OwnSum } from "./OwnSum";
+import { UsualLine } from "./UsualModal";
 import { productTerms, stockOfShop } from "@/lib/purchase/words";
 import { weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
 
@@ -21,9 +22,13 @@ export function ProductSum({ row, view, title, onWrite }: { row: PurchaseRow; vi
               {row.name}
             </h2>
           )}
-          <p className="text-sm text-ink-muted">
-            {row.usualCrates === null ? "Sin pedido habitual" : `Un ${WEEKDAY_NAMES_ES[weekdayOf(view.day)]} normal: ${formatCount(row.usualCrates, CRATE_WORDS)}`}
-          </p>
+          {order?.writing ? (
+            <UsualLine row={row} view={view} />
+          ) : (
+            <p className="text-sm text-ink-muted">
+              {row.usualCrates === null ? "Sin pedido habitual" : `Un ${WEEKDAY_NAMES_ES[weekdayOf(view.day)]} normal: ${formatCount(row.usualCrates, CRATE_WORDS)}`}
+            </p>
+          )}
           <p className="text-sm text-ink-muted">Caja de {(row.crateSize / 1000).toLocaleString("es-ES", { maximumFractionDigits: 3 })} kg</p>
         </div>
         {!order?.writing && (

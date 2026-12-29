@@ -22,6 +22,7 @@ import { SearchField } from "../SearchField";
 import { CountedDays } from "./CountedDays";
 import { MarketList } from "./MarketList";
 import { MoneyKey } from "./MoneyKey";
+import { NowAndThen } from "./UsualModal";
 import { OrderKeys } from "./OrderKeys";
 import { Deaf } from "./OwnSum";
 import { OrderSum } from "./OrderSum";
@@ -185,6 +186,7 @@ export function PurchaseWorkspace({
             </aside>
           </div>
         )}
+        {order?.writing && <NowAndThen view={view} onOpen={select} />}
         <p className="num mt-3 max-w-[40rem] text-sm text-ink-muted">{keepTogether(smallPrint.join(" "))}</p>
       </div>
 

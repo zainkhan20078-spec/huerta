@@ -1,8 +1,9 @@
 import "server-only";
 import { z } from "zod";
+import { BuyingInputsSchema } from "@/lib/buying";
 import { isWeeklyClosure, weeklyClosures } from "@/lib/closing-days";
 import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
-import type { FeatureOverride } from "@/lib/features/resolve";
+import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { loadFeatureOverrides } from "@/lib/features/server";
 import type { StockHistory } from "@/lib/purchase/stock-outs";
 import { loadPartDays, loadStockCurrency, tillOffShops } from "@/lib/shop-facts";
@@ -13,7 +14,8 @@ import type { ServiceClient } from "@/lib/supabase/server";
 import { DbId, DbInt, DbNum } from "@/lib/supabase/values";
 import { addDays, madridToday } from "@/lib/time";
 import type { AdviceInputs } from "./advice";
-import type { CalendarEventRow, ForecastProductRow } from "./advisor";
+import { FIESTA_WINDOW_DAYS, type CalendarEventRow, type ForecastProductRow } from "./advisor";
+import { usualOrders } from "./usual";
 
 /**
  * Every read behind the buying advice, for the message and the screen alike, Zod-parsed: a failed
@@ -31,6 +33,8 @@ import type { CalendarEventRow, ForecastProductRow } from "./advisor";
 
 /** Days read before today (or an earlier day bought for): the 7 averaged, and the 14 that say what each shop receives. */
 export const HISTORY_DAYS = 14;
+/** The usual order looks at the last four same weekdays before the day bought for. */
+const USUAL_DAYS = 28;
 /** How far ahead of the day bought for the calendar is read, for the next open day. */
 export const CALENDAR_SEARCH_DAYS = 14;
 
@@ -102,7 +106,7 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date, 
     switches,
     switches.then((overrides) => loadPartDays(client, overrides)),
   ]);
-  return {
+  const read: AdviceInputs = {
     day,
     now,
     shops: normalizeShops(closingDays),
@@ -116,4 +120,18 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date, 
     tillsOff: tillOffShops(overrides),
     partDays,
   };
+  return isOn(overrides, "buy_order") ? withUsualOrders(client, read) : read;
+}
+
+/**
+ * While he writes his orders, the usual order of a weekday leaves out the days a fiesta moved, and what
+ * was bought on fewer than half of them is no usual order (usualOrders). What he set by hand stays.
+ */
+async function withUsualOrders(client: ServiceClient, read: AdviceInputs): Promise<AdviceInputs> {
+  const [buying, fiestas] = await Promise.all([
+    callRpc(client, "buying_inputs", { p_day: read.day }, BuyingInputsSchema),
+    loadEvents(client, addDays(read.day, -USUAL_DAYS), addDays(read.day, FIESTA_WINDOW_DAYS)),
+  ]);
+  const usual = usualOrders(buying.usual, read.products, fiestas);
+  return { ...read, buying, usual, products: read.products.map((p) => ({ ...p, historical_baseline_crates: usual.get(p.product_id)?.crates ?? null })) };
 }
