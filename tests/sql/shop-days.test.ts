@@ -30,7 +30,8 @@ interface Scale {
   reset?: boolean;
   deducts?: string;
   discounts?: number;
-  rows?: { product: string; grams: number; amount: number; cost: number | null }[];
+  /** product null: the scale sold it and Huerta does not know what it is. */
+  rows?: { product: string | null; grams: number; amount: number; cost: number | null }[];
 }
 
 /** A scale booking as the closing writes it. */
@@ -97,6 +98,16 @@ describe("the states of a shop's day", () => {
     expect(await shopDay(3, day(-2))).toMatchObject({ revenue: 592.4 });
     await db.query("update public.scale_reports set printed_total = 602.4 where printed_total = 612.4");
     expect(await shopDay(3, day(-2))).toMatchObject({ revenue: 602.4 });
+  });
+
+  it("keeps what a scale sold and nobody can name: in the day's money, in no product, and in no stock", async () => {
+    const p = await createProduct(db, { name: "Manzana", pricePerKg: 2 });
+    const d = day(-1);
+    await book(3, d, d, [{ total: 23, rows: [{ product: p, grams: 10_000, amount: 20, cost: 1 }, { product: null, grams: 1_000, amount: 3, cost: null }] }]);
+    expect(await shopDay(3, d)).toMatchObject({ state: "detail", revenue: 23, lines: 2, lines_without_cost: 1, cost_known_revenue: 20 });
+    expect(ProductDaysSchema.parse(await value(db, "public.product_day_sales($1)", [d])).map((r) => [r.product_id, r.revenue])).toEqual([[p, 20]]);
+    // Waste is noted all day: it is no step of the closing (decision 41).
+    expect(await value(db, "(select array_agg(column_name::text order by ordinal_position) from information_schema.columns where table_schema = 'public' and table_name = 'shop_closings')")).toEqual(["shop_id", "day", "count_list", "finished_at", "finish_received_at"]);
   });
 
   it("keeps the money of two days booked together on the last one, once", async () => {
@@ -216,8 +227,11 @@ describe("what was sold, product by product", () => {
 describe("is this stock current", () => {
   const basis = async (shop: number, product: string, d: string, time: string) =>
     (await db.query<{ basis: string; q: number; counted: number | null }>("select basis, grams::int as q, counted_grams::int as counted from private.stock_basis($3) where shop_id = $1 and product_id = $2", [shop, product, await madridInstant(db, d, time)])).rows[0];
-  const count = async (shop: number, product: string, d: string, grams: number) =>
-    db.query("select private.post_count(gen_random_uuid(), gen_random_uuid(), $1::smallint, $2, $3, $4, $5, null, null, false)", [shop, product, await madridInstant(db, d, "21:30"), d, grams]);
+  /** The count of a closing that ended with "Terminar" ten minutes later. */
+  const count = async (shop: number, product: string, d: string, grams: number) => {
+    await db.query("select private.post_count(gen_random_uuid(), gen_random_uuid(), $1::smallint, $2, $3, $4, $5, null, null, false)", [shop, product, await madridInstant(db, d, "21:30"), d, grams]);
+    await db.query("insert into public.shop_closings (shop_id, day, finished_at) values ($1, $2, $3) on conflict do nothing", [shop, d, await madridInstant(db, d, "21:40")]);
+  };
 
   /** Four crates of 10 kg left in the shop on an earlier day, already priced then. */
   async function delivered(shop: number, d: string): Promise<string> {
@@ -277,11 +291,11 @@ describe("is this stock current", () => {
     };
     expect((await seen()).map((s) => stockLabel(s, 10_000))).toEqual(["sin datos", "sin datos"]);
     await count(3, p, day(-2), 25_000);
-    expect((await seen()).map((s) => stockLabel(s, 10_000, day(-1)))).toEqual(["contado ayer: 2,5 cajas", "contado ayer: 2,5 cajas"]);
-    // A shop where it never arrived has none, whatever its till does.
+    expect((await seen()).map((s) => stockLabel(s, 10_000, day(-1)))).toEqual(["2,5 cajas, contado ayer", "2,5 cajas, contado ayer"]);
+    // Where it never arrived there is none, if the till is on; nobody knows, if a scale sells.
     for (const on of [false, true]) {
       await setTills(db, [2], on);
-      expect(await value(db, "public.product_stock(2::smallint, $1)", [p])).toEqual({ basis: "current", grams: 0 });
+      expect(await value(db, "public.product_stock(2::smallint, $1)", [p])).toEqual({ basis: on ? "current" : "none", grams: 0 });
     }
   });
 });

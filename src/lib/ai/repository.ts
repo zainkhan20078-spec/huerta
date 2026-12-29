@@ -1,11 +1,12 @@
 import "server-only";
 import { z } from "zod";
-import { CategoryBracketSchema, MAX_DRAFT_CANDIDATES, UuidSchema, type CategoryBracket } from "../contracts";
+import { categoryRate } from "../admin/rates";
+import { CategoryBracketSchema, IvaRateSchema, MAX_DRAFT_CANDIDATES, UuidSchema, type CategoryBracket, type IvaRate } from "../contracts";
 import { parseInput } from "../errors";
 import { readRows } from "../supabase/read";
 import { callRpc } from "../supabase/rpc-errors";
 import type { ServiceClient } from "../supabase/server";
-import { DbInt } from "../supabase/values";
+import { DbInt, firstIfArray } from "../supabase/values";
 import { IngestPayloadSchema, IngestResultSchema, type IngestPayload, type IngestResult } from "./invoice-ingest";
 
 /**
@@ -21,12 +22,23 @@ export const OPEN_PUBLISHED_LOOKBACK_DAYS = 7;
 export const MAX_PUBLISHED_ROWS_SCANNED = 1_000;
 const DAY_MS = 86_400_000;
 
-const ProductNameRowsSchema = z.array(z.object({ name: z.string() }));
+const ProductNameRowsSchema = z.array(
+  z.object({ name: z.string(), category_bracket: CategoryBracketSchema.nullish(), iva_percent: DbInt.pipe(IvaRateSchema).nullish(), is_active: z.boolean().nullish() }),
+);
 
-/** Existing product names (active or not), most recently updated first. Throws DbError. */
-export async function loadExistingProductNames(client: ServiceClient): Promise<string[]> {
-  const query = client.from("products").select("name").order("updated_at", { ascending: false }).limit(MAX_EXISTING_PRODUCTS);
-  return readRows("products.names", ProductNameRowsSchema, await query).map((r) => r.name);
+export interface ExistingProduct {
+  name: string;
+  /** null = nobody has said it: a product never published outside fruit, vegetables and greens. */
+  iva: IvaRate | null;
+}
+
+/** Existing products (active or not), most recently updated first. Throws DbError. */
+export async function loadExistingProducts(client: ServiceClient): Promise<ExistingProduct[]> {
+  const query = client.from("products").select("name, category_bracket, iva_percent, is_active").order("updated_at", { ascending: false }).limit(MAX_EXISTING_PRODUCTS);
+  return readRows("products.names", ProductNameRowsSchema, await query).map((r) => {
+    const known = r.is_active === true || (r.category_bracket != null && categoryRate(r.category_bracket) !== null);
+    return { name: r.name, iva: known ? (r.iva_percent ?? null) : null };
+  });
 }
 
 /** Calls RPC ingest_parsed_invoice with a validated payload and returns its parsed jsonb result. */
@@ -47,11 +59,12 @@ const CandidateLineRowsSchema = z.array(
     crates_unloaded: DbInt,
     // PostgREST embeds a many-to-one relation as an object; tolerate the array form too.
     products: z.union([ProductEmbedSchema, z.array(ProductEmbedSchema)]).nullable(),
+    invoices: z.preprocess(firstIfArray, z.object({ invoice_date: z.string() }).nullish()),
   }),
 );
 type CandidateLineRow = z.infer<typeof CandidateLineRowsSchema>[number];
 
-const CANDIDATE_COLUMNS = "id, product_id, raw_product_name, brand_name, crates_bought, crates_unloaded, products(name, category_bracket)";
+const CANDIDATE_COLUMNS = "id, product_id, raw_product_name, brand_name, crates_bought, crates_unloaded, products(name, category_bracket), invoices(invoice_date)";
 
 export interface DraftCandidate {
   invoice_line_id: string;
@@ -63,6 +76,7 @@ export interface DraftCandidate {
   crates_bought: number;
   crates_unloaded: number;
   remaining_unallocated_crates: number;
+  invoice_date?: string;
 }
 
 function toCandidates(rows: readonly CandidateLineRow[]): DraftCandidate[] {
@@ -81,6 +95,7 @@ function toCandidates(rows: readonly CandidateLineRow[]): DraftCandidate[] {
       crates_bought: row.crates_bought,
       crates_unloaded: row.crates_unloaded,
       remaining_unallocated_crates: remaining,
+      ...(row.invoices ? { invoice_date: row.invoices.invoice_date } : {}),
     });
   }
   return out;
@@ -102,7 +117,8 @@ function toCandidates(rows: readonly CandidateLineRow[]): DraftCandidate[] {
 export async function loadDraftCandidates(client: ServiceClient, ids: readonly string[] | null, now: Date = new Date()): Promise<DraftCandidate[]> {
   const only = ids !== null && ids.length > 0 && ids.length <= MAX_DRAFT_CANDIDATES ? [...ids] : null;
   let drafts = client.from("invoice_lines").select(CANDIDATE_COLUMNS).eq("status", "draft");
-  let published = client.from("invoice_lines").select(CANDIDATE_COLUMNS).eq("status", "published");
+  // Crates taken off the list of leftovers are no longer expected.
+  let published = client.from("invoice_lines").select(CANDIDATE_COLUMNS).eq("status", "published").is("leftover_closed_at", null);
   if (only) {
     drafts = drafts.in("id", only);
     published = published.in("id", only);

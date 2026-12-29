@@ -20,6 +20,7 @@ import type { PaymentMethod } from "@/lib/contracts";
 
 export const FEATURE_GROUPS = [
   { id: "caja", label: "Caja" },
+  { id: "cerrar", label: "Cerrar tienda" },
   { id: "stock", label: "Stock" },
   { id: "compras", label: "Compras" },
   { id: "informes", label: "Cierre e informes" },
@@ -168,10 +169,21 @@ const definitions = {
     perShop: false,
     affectsTills: true,
   },
+  close_shop: {
+    name: "Cerrar tienda",
+    description: "Los pasos del cierre en la tablet. El informe de la noche sale cuando cierra la última tienda, como tarde a las 22:30.",
+    group: "cerrar",
+    neededAs: { name: "«Cerrar tienda»", off: "apagada" },
+    defaultOn: true,
+    perShop: true,
+    affectsTills: true,
+    pending: true,
+  },
   scale_sales: {
     name: "Ventas de la balanza",
     description: "Al cerrar, apunta el total de cada balanza de una tienda que no cobra en la tablet.",
-    group: "caja",
+    group: "cerrar",
+    requires: ["close_shop"],
     defaultOn: true,
     perShop: true,
     affectsTills: true,
@@ -180,8 +192,9 @@ const definitions = {
   cash_count: {
     name: "Contar el dinero",
     description: "Al cerrar, cuenta el dinero de la caja y dice si cuadra.",
-    group: "caja",
-    // What staff must be told about it is a question for the labour adviser first.
+    group: "cerrar",
+    requires: ["close_shop"],
+    onWarning: "Antes de contar el dinero con empleados, pregunta a tu asesor laboral qué hay que decirles.",
     defaultOn: false,
     perShop: true,
     affectsTills: true,
@@ -243,7 +256,8 @@ const definitions = {
   shelf_count: {
     name: "Qué queda",
     description: "Al cerrar, cuenta unos pocos productos y corrige el stock.",
-    group: "stock",
+    group: "cerrar",
+    requires: ["close_shop"],
     defaultOn: true,
     perShop: true,
     affectsTills: true,
@@ -293,11 +307,10 @@ const definitions = {
 
   purchase_check: {
     name: "Último coste y cajas pendientes",
-    description: "Enseña al poner precio lo que costó la última vez, y las cajas que faltan por llegar.",
+    description: "Al poner precio, lo que costó la última vez; y las cajas que faltan, hasta que las quites.",
     group: "compras",
     defaultOn: true,
     perShop: false,
-    pending: true,
   },
   product_tax: {
     name: "IVA de cada producto",
@@ -306,24 +319,21 @@ const definitions = {
     defaultOn: true,
     perShop: false,
     locked: "Sin él, el margen de lo que no lleva el 4 % saldría mal.",
-    pending: true,
   },
   keep_price: {
     name: "Mantener el precio de venta",
-    description: "Con una entrega nueva, un producto a la venta empieza con el precio que ya tiene. Apagado: coste más 35 %.",
+    description: "Con una entrega nueva, un producto a la venta empieza con el precio que ya tiene.",
     group: "compras",
     defaultOn: true,
     perShop: false,
-    pending: true,
   },
   direct_price: {
     name: "Cambiar un precio",
-    description: "Cambia un precio publicado sin esperar a la próxima entrega.",
+    description: "Cambia el precio de un producto sin que llegue mercancía.",
     group: "compras",
     defaultOn: true,
     perShop: false,
     affectsTills: true,
-    pending: true,
   },
   buy_order: {
     name: "Tu pedido",

@@ -20,7 +20,7 @@ import {
 import { aiAppError, isAiError, type AiError } from "./errors";
 import { assertAiConfigured, generateStructured } from "./gemini";
 import { isPublicDemo } from "../public-demo/config";
-import { rankCandidates, resolveMatch } from "./matching";
+import { preferredLine, rankCandidates, resolveMatch } from "./matching";
 import { loadDraftCandidates, type DraftCandidate } from "./repository";
 import { cleanOptional } from "./text";
 
@@ -180,7 +180,8 @@ export async function analyzeCratePhoto(
   const produce = cleanOptional(analysis.detected_produce, 120);
   const ranked = rankCandidates(candidates, { produce, brand, crateCount: analysis.detected_crate_count });
   const decision = resolveMatch({ ranked, geminiLineId: analysis.matched_invoice_line_id, geminiConfidence: analysis.confidence_score });
-  const matched = decision.matchedId ? (candidates.find((c) => c.invoice_line_id === decision.matchedId) ?? null) : null;
+  const matchedId = decision.matchedId ? preferredLine(ranked, decision.matchedId) : null;
+  const matched = matchedId ? (candidates.find((c) => c.invoice_line_id === matchedId) ?? null) : null;
 
   // No produce visible (closed boxes, the van): no crop. A centred crop of cardboard
   // would otherwise replace a good POS photo on publish.

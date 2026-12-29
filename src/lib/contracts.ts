@@ -231,7 +231,9 @@ export const StockTransferSchema = z.object({
   to_shop_id: ShopIdSchema,
   product_id: UuidSchema,
   crates_requested: z.number().int(),
-  grams_amount: z.number().int(),
+  /** One of the two, by how the product is sold. */
+  grams_amount: z.number().int().nullable(),
+  units_amount: z.number().int().nullish(),
   status: z.enum(TRANSFER_STATUSES),
   requested_at: z.string(),
   resolved_at: z.string().nullable(),
@@ -286,6 +288,8 @@ const StockBasisFields = {
   counted_at: z.string().optional(),
   counted_grams: DbInt.optional(),
   counted_units: DbInt.optional(),
+  /** Quarters of a crate, as they were tapped; absent = counted in kilos or units. */
+  counted_quarters: DbInt.optional(),
   /** Something was delivered or transferred in after that count. */
   arrived_since: z.boolean().optional(),
 };
@@ -404,6 +408,11 @@ export const PublishItemSchema = z.object({
   is_promo: z.boolean(),
   /** The rate chosen on the card; the product has it from then on. Left out = the line's own. */
   iva_percent: IvaRateSchema.optional(),
+  /**
+   * The product's price on the screen when he decided; null = it had none. If it is another by now the line stays a
+   * draft (PRICE_CHANGED). Left out = not compared.
+   */
+  price_was: PricePerKgSchema.nullable().optional(),
 });
 export const PublishDraftsInputSchema = z.object({
   items: z.array(PublishItemSchema).min(1).max(500),

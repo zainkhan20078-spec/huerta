@@ -18,7 +18,7 @@ describe("the invented week", () => {
       `select
          (select count(*) from sales s where total_amount <> (select sum(line_total) from sale_items i where i.sale_id = s.id))::int as totals,
          (select count(*) from sale_items where line_total <> round(grams_sold * price_per_kg_snapshot / 1000, 2))::int as lines,
-         (select count(*) from sale_items i join demo.products d using (product_id) where i.cost_per_kg_snapshot <> private.true_cost_per_kg(d.cost))::int as costs,
+         (select count(*) from sale_items i join demo.products d using (product_id) where i.cost_per_kg_snapshot <> private.true_cost(d.cost, d.iva))::int as costs,
          (select count(*) from sale_items i full join (select * from inventory_ledger where movement_type = 'sale') l on l.reference_id = i.id
            where i.id is null or l.id is null or l.grams_delta <> -i.grams_sold or l.created_at <> i.created_at)::int as ledger_of_sales,
          (select count(*) from invoice_lines l where status = 'published' and crates_unloaded <> (select sum(confirmed_crates) from unloading_events e where e.invoice_line_id = l.id))::int as crates,

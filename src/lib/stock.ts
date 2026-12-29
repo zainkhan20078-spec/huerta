@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { InventoryRow, UnitInventoryRow } from "@/lib/contracts";
-import { CRATE_WORDS, formatCrates, roundHalfUp } from "@/lib/money";
+import { SOLD_OUT_MAX } from "@/lib/day-close/types";
+import { CRATE_WORDS, formatCrates, formatCratesCount, roundHalfUp } from "@/lib/money";
 import { formatQuantity, type Quantity, type Unit } from "@/lib/quantity";
 import { DbInt } from "@/lib/supabase/values";
 import { addDays, formatDateMadrid, madridToday } from "@/lib/time";
@@ -11,14 +12,14 @@ import { addDays, formatDateMadrid, madridToday } from "@/lib/time";
  * owner's screens and the messages say the same. Client-safe.
  *
  *   const shown = shownStock(row);
- *   stockLabel(shown, product.default_crate_weight_grams)   // "contado ayer: 2,5 cajas"
+ *   stockLabel(shown, product.default_crate_weight_grams)   // "½ caja, contado ayer"
  */
 
 export type ShownStock =
   /** It is known: show the quantity. */
   | { kind: "current"; quantity: Quantity }
   /** Goods may have left without a record since: show the last count and its date, never the ledger sum. */
-  | { kind: "counted"; quantity: Quantity; at: string; arrivedSince: boolean }
+  | { kind: "counted"; quantity: Quantity; quarters: number | null; at: string; arrivedSince: boolean }
   /** Never counted, and not known: "sin datos". Never 0. */
   | { kind: "unknown" };
 
@@ -33,6 +34,7 @@ export const ProductStockSchema = z.object({
   counted_at: z.string().optional(),
   counted_grams: DbInt.optional(),
   counted_units: DbInt.optional(),
+  counted_quarters: DbInt.optional(),
   arrived_since: z.boolean().optional(),
 });
 export type ProductStock = z.infer<typeof ProductStockSchema>;
@@ -42,6 +44,7 @@ interface Basis {
   counted_at?: string;
   counted_grams?: number;
   counted_units?: number;
+  counted_quarters?: number;
   arrived_since?: boolean;
 }
 
@@ -49,7 +52,7 @@ function shown(row: Basis, amount: number, unit: Unit): ShownStock {
   if (row.basis === undefined || row.basis === "current") return { kind: "current", quantity: { amount, unit } };
   const counted = unit === "g" ? row.counted_grams : row.counted_units;
   if (row.basis === "none" || counted === undefined || row.counted_at === undefined) return { kind: "unknown" };
-  return { kind: "counted", quantity: { amount: counted, unit }, at: row.counted_at, arrivedSince: row.arrived_since === true };
+  return { kind: "counted", quantity: { amount: counted, unit }, quarters: row.counted_quarters ?? null, at: row.counted_at, arrivedSince: row.arrived_since === true };
 }
 
 export function shownStock(row: StockRow): ShownStock {
@@ -68,10 +71,10 @@ export function mostThereCanBe(row: StockRow): number {
   return "remaining_units" in row ? row.remaining_units : row.remaining_grams;
 }
 
-/** "Agotado": none left by the record, or by a last count of nothing with no arrival since. */
+/** "Agotado", at the day close's own limit: next to nothing left by the record, or by the last count with no arrival since. */
 export function soldOut(stock: ShownStock): boolean {
-  if (stock.kind === "current") return stock.quantity.amount <= 0;
-  return stock.kind === "counted" && stock.quantity.amount === 0 && !stock.arrivedSince;
+  if (stock.kind === "unknown" || (stock.kind === "counted" && stock.arrivedSince)) return false;
+  return stock.quantity.amount <= SOLD_OUT_MAX[stock.quantity.unit];
 }
 
 export const NO_STOCK_DATA = "sin datos";
@@ -90,11 +93,19 @@ export function casesText(amount: number, caseSize: number): string {
   return `${formatCrates(cases)} ${cases === 1 ? CRATE_WORDS.one : CRATE_WORDS.other}`;
 }
 
-/** "36 uds · 3,0 cajas", "contado ayer: 2,5 cajas", "contado ayer: nada", "sin datos". */
+const FRACTIONS = ["", "¼", "½", "¾"] as const;
+
+/** Crates as they were tapped: "½ caja", "1 caja", "2 ¼ cajas". The crate may weigh something else by now. */
+export function quartersText(quarters: number): string {
+  const count = [Math.floor(quarters / 4) || "", FRACTIONS[quarters % 4]].filter(Boolean).join(" ");
+  return `${count} ${quarters <= 4 ? CRATE_WORDS.one : CRATE_WORDS.other}`;
+}
+
+/** "3 cajas (36 uds)", "½ caja, contado ayer", "nada, contado ayer", "sin datos". */
 export function stockLabel(stock: ShownStock, caseSize: number, today: string = madridToday()): string {
   if (stock.kind === "unknown") return NO_STOCK_DATA;
   const { amount, unit } = stock.quantity;
-  if (stock.kind === "current") return `${formatQuantity({ amount, unit })} · ${casesText(amount, caseSize)}`;
-  const counted = amount === 0 ? "nada" : unit === "unit" ? formatQuantity({ amount, unit }) : casesText(amount, caseSize);
-  return `${countedWhen(stock.at, today)}: ${counted}${stock.arrivedSince ? ", y ha llegado más" : ""}`;
+  if (stock.kind === "current") return caseSize > 0 ? `${formatCratesCount(amount / caseSize)} (${formatQuantity({ amount, unit })})` : formatQuantity({ amount, unit });
+  const counted = amount === 0 ? "nada" : stock.quarters !== null ? quartersText(stock.quarters) : unit === "unit" ? formatQuantity({ amount, unit }) : casesText(amount, caseSize);
+  return `${counted}, ${countedWhen(stock.at, today)}${stock.arrivedSince ? ", y ha llegado más" : ""}`;
 }

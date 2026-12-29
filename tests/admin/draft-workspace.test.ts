@@ -27,6 +27,9 @@ function row(overrides: Record<string, unknown> = {}) {
     needs_review: false,
     status: "draft",
     created_at: "2026-12-16T06:00:00+00:00",
+    iva_percent: 4,
+    iva_printed: null,
+    published_at: null,
     products: { name: "Naranja", category_bracket: "Fruta", image_url: null, current_retail_price_per_kg: 1.5, is_active: true },
     suppliers: { name: "Frutas Ebro SL" },
     invoices: { invoice_number: "A-1", invoice_date: "2026-12-16", source: "ai" },
@@ -46,8 +49,12 @@ function useDb(answers: { draft: FakeResult; published: FakeResult }) {
   const fake = createFakeSupabase({
     query: (call) => {
       if (call.table === "shops") return { data: [{ id: 1, name: "Delicias" }], error: null };
-      return statusOf(call) === "published" ? answers.published : answers.draft;
+      const status = statusOf(call);
+      // The reads of the leftovers taken off and of the crates ever scanned have no status.
+      if (status === undefined) return { data: [], error: null };
+      return status === "published" ? answers.published : answers.draft;
     },
+    rpc: () => ({ data: [], error: null }),
   });
   mocks.getServiceClient.mockReturnValue(fake.client);
   return fake;
@@ -65,7 +72,7 @@ describe("loadDraftWorkspace", () => {
     const done = row({ status: "published", crates_unloaded: 50 });
     const fake = useDb({ draft: { data: [draft], error: null }, published: { data: [open, done, alsoOpen], error: null } });
 
-    const ws = await loadDraftWorkspace(NOW);
+    const ws = await loadDraftWorkspace(NOW, { purchaseCheck: false });
     expect(ws.drafts.map((d) => [d.product_name, d.status])).toEqual([["Tomate", "draft"]]);
     expect(ws.openPublished.map((d) => [d.product_name, d.status, d.crates_bought - d.crates_unloaded])).toEqual([
       ["Kiwi", "published", 50],

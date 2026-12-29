@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { approveTransfer } from "@/app/admin/actions";
 import { changeFeatureSwitches } from "@/app/admin/ajustes/actions";
-import { confirmUnloading, createManualItem, publishDrafts } from "@/app/admin/unloading/actions";
+import { changePrice, closeLeftovers, confirmUnloading, createManualItem, publishDrafts } from "@/app/admin/unloading/actions";
 import { POST as analyzeCratePhoto } from "@/app/api/ai/analyze-crate-photo/route";
 import { POST as parseInvoices } from "@/app/api/ai/parse-invoices/route";
 import { GET as morningForecast } from "@/app/api/cron/morning-forecast/route";
@@ -165,12 +165,16 @@ describe("a visitor", () => {
     // Its row stays on the dashboard with the answer. (Yesterday's, turned down at 09:00, are there for ten minutes too.)
     expect((await loadTransfers()).transfers.filter((t) => t.status !== "rejected").map((t) => [t.id === transfer.id, t.status])).toEqual([[false, "pending"], [false, "pending"], [true, "approved"]]);
 
-    const drafts = (await loadDraftWorkspace()).drafts;
+    const { drafts, openPublished } = await loadDraftWorkspace();
     expect(drafts.length).toBeGreaterThan(3);
+    // Release 1: the kiwi crate that was left over is taken off the list, and one price is changed with no delivery.
+    expect(openPublished.map((l) => [l.product_name, l.crates_bought - l.crates_unloaded])).toEqual([["Kiwi", 1]]);
+    expect(await closeLeftovers({ invoice_line_ids: [openPublished[0]!.invoice_line_id], reason: "not_arrived" })).toMatchObject({ ok: true });
     const items = drafts.map((d) => ({ invoice_line_id: d.invoice_line_id, markup_percent: 40, final_retail_price_per_kg: 4.5, is_promo: false }));
     expect(await publishDrafts({ items })).toMatchObject({ ok: true });
     const typed = { product_name: "Kumquat <b>de casa</b>", category_bracket: "Fruta", cost_per_kg: 2, total_weight_kg: 12, crate_weight_kg: 6, crates_by_shop: { "1": 1, "2": 1, "3": 0 }, markup_percent: 50, final_retail_price_per_kg: 3.13, is_promo: false, supplier_name: null, request_id: "7c1f0c52-6a2e-4a0b-8f0d-2b3c4d5e6f70" } as const;
     expect(await createManualItem(typed)).toMatchObject({ ok: true });
+    expect(await changePrice({ product_id: product.id, price_per_kg: 9.87 })).toMatchObject({ ok: true });
     expect(await saveClosingDays({ shops: [{ shop_id: 1, weekdays: [0] }, { shop_id: 2, weekdays: [0, 1] }, { shop_id: 3, weekdays: [] }] })).toMatchObject({ ok: true });
     const { revision } = await loadFeatureMenu(5);
     expect(await changeFeatureSwitches({ expected_revision: revision, changes: [{ key: "waste", shop_id: 1, enabled: false }] })).toMatchObject({ ok: true });
@@ -179,6 +183,8 @@ describe("a visitor", () => {
     expect([grams(mine, 1), grams(mine, 2)]).toEqual([grams(before, 1) - 1230 - product.default_crate_weight_grams, grams(before, 2) + product.default_crate_weight_grams]);
     expect((await loadDraftWorkspace()).drafts.map((d) => d.product_name)).toEqual(["Kumquat <b>de casa</b>"]);
     expect((await loadFeatureMenu(5)).changes).toHaveLength(1);
+    expect((await loadDraftWorkspace()).openPublished.map((l) => l.invoice_line_id)).not.toContain(openPublished[0]!.invoice_line_id);
+    expect(mine.products.find((p) => p.id === product.id)!.current_retail_price_per_kg).toBe(9.87);
     const me = browser();
 
     visit();
@@ -190,6 +196,7 @@ describe("a visitor", () => {
     visit(me); // the same browser, on a server that has just started
     startNewServer();
     expect(await stock()).toEqual(mine);
+    expect((await loadDraftWorkspace()).openPublished.map((l) => l.invoice_line_id)).not.toContain(openPublished[0]!.invoice_line_id);
     expect(await restartDemo()).toEqual({ ok: true, data: null });
     expect(changesInBrowser()).toBe(0);
     expect(await stock()).toEqual(before);

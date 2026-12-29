@@ -18,7 +18,6 @@ create table if not exists public.shop_closings (
   shop_id smallint not null references public.shops (id),
   day date not null,
   count_list uuid[],
-  waste_done boolean not null default false,
   finished_at timestamptz,
   finish_received_at timestamptz,
   primary key (shop_id, day)
@@ -117,7 +116,7 @@ create table if not exists public.scale_report_rows (
   code text,
   plu text,
   printed_name text,
-  product_id uuid not null references public.products (id),
+  product_id uuid references public.products (id),
   operations integer,
   grams bigint,
   units integer,
@@ -130,6 +129,8 @@ create table if not exists public.scale_report_rows (
   constraint scale_report_rows_amount check (amount >= 0),
   constraint scale_report_rows_report_line_key unique (report_id, line_no)
 );
+comment on column public.scale_report_rows.product_id is
+  'Null = the scale sold it and Huerta does not know what it is: it is in the money of the day, in no product and in no stock.';
 create index if not exists scale_report_rows_product_id_idx on public.scale_report_rows (product_id);
 
 create table if not exists public.scale_codes (
@@ -600,7 +601,9 @@ as $$
          order by x.counted_at desc, x.seq desc
          limit 1) c on true
   ),
-  shops as (
+  -- Materialized: once per shop. With statistics from when there was little stock the planner asks again for every
+  -- product, and the tills' poll holds up all sales meanwhile.
+  shops as materialized (
     select p.shop_id,
            greatest(private.last_unrecorded_day(p.shop_id, min(p.days_from), t.day - 1),
                     (select max(d.day) from private.till_part_days(p.shop_id, min(p.days_from), t.day, p_at) as d (day))) as last_unrecorded,
