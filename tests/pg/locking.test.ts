@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { ago, approveTransfer, broken, call, count, delivery, lockShops, move, poll, product, publish, requestTransfer, restart, sale, stock, voidCount, voidWaste, waste } from "./actors";
+import { ago, approveTransfer, broken, call, count, delivery, forgetRestarts, lockShops, move, parts, poll, product, publish, requestTransfer, restart, sale, stock, story, voidCount, voidWaste, waste } from "./actors";
 import { createServerDb, serverAvailable, type Session, type TestServer } from "./server";
 
 /**
@@ -29,6 +29,7 @@ describe.skipIf(!available)("several connections at once", () => {
   afterAll(() => server?.drop());
 
   beforeEach(async () => {
+    await forgetRestarts(db);
     tomato = await product(db, `Tomate ${randomUUID()}`);
     await publish(db, [await delivery(db, tomato, [1, 1, 1, 1, 1])]);
     expect(await stock(db, 1, tomato)).toBe(50_000);
@@ -137,18 +138,33 @@ describe.skipIf(!available)("several connections at once", () => {
     });
   });
 
-  it("a count, a sale and a tablet asking for the stock do not deadlock: the table is locked before the shop", async () => {
-    await a.begin();
-    await lockShops(a, [1]);
-    const sold = sale(b, 1, tomato, 1_000, ago(1));
-    await b.waits();
-    const asked = poll(c);
-    await c.waits();
-    // Were the table not ours yet, this would wait for the tablet, which waits for the sale, which waits for us.
-    await count(a, 1, tomato, 20_000, ago(5));
-    await a.commit();
-    await Promise.all([sold, asked]);
-    expect(await stock(db, 1, tomato)).toBe(19_000);
+  describe("a count, a sale and a tablet asking for the stock do not deadlock: the table is locked before the shop", () => {
+    /** a writes a count of five minutes ago while b's sale and then c's question wait. */
+    async function allThree(productId: string, soldAt: string) {
+      await a.begin();
+      await lockShops(a, [1]);
+      const sold = sale(b, 1, productId, 1_000, soldAt);
+      await b.waits();
+      const asked = poll(c);
+      await c.waits();
+      // Were the table not ours yet, this would wait for the tablet, which waits for the sale, which waits for us.
+      await count(a, 1, productId, 20_000, ago(5));
+      await a.commit();
+      await Promise.all([sold, asked]);
+    }
+
+    it("and what was counted stands, less the sale made after it", async () => {
+      await allThree(tomato, ago(1));
+      expect(await parts(db, 1, tomato), await story(db, 1, tomato)).toEqual({ delivered: 50_000, counted: -30_000, takenBack: 0, sold: -1_000, stock: 19_000 });
+    });
+
+    it("and where the shop was restarted after that count, the restart takes the count's row back", async () => {
+      await restart(db, 1);
+      const pear = await product(db, `Pera ${randomUUID()}`);
+      await publish(db, [await delivery(db, pear, [1, 1, 1, 1, 1])]);
+      await allThree(pear, ago(0));
+      expect(await parts(db, 1, pear), await story(db, 1, pear)).toEqual({ delivered: 50_000, counted: -30_000, takenBack: 30_000, sold: -1_000, stock: 49_000 });
+    });
   });
 
   it("a delivery being priced does not hold up a sale of the same product in another shop", async () => {
