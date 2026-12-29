@@ -91,6 +91,46 @@ export async function broken(db: Connection): Promise<unknown[]> {
   return [...counts.rows, ...levels.rows];
 }
 
+/** What the stock of a product in a shop is made of, by who wrote it. takenBack: rows that undo another one. */
+export async function parts(db: Connection, shop: number, productId: string) {
+  const { rows } = await db.query<{ delivered: number; counted: number; takenBack: number; sold: number; stock: number }>(
+    `select coalesce(sum(grams_delta) filter (where movement_type = 'unloading'), 0)::int as delivered,
+            coalesce(sum(grams_delta) filter (where movement_type = 'count' and corrects_id is null), 0)::int as counted,
+            coalesce(sum(grams_delta) filter (where corrects_id is not null), 0)::int as "takenBack",
+            coalesce(sum(grams_delta) filter (where movement_type = 'sale' and corrects_id is null), 0)::int as sold,
+            coalesce(sum(grams_delta), 0)::int as stock
+       from public.inventory_ledger where shop_id = $1 and product_id = $2`,
+    [shop, productId],
+  );
+  return rows[0];
+}
+
+/**
+ * The message of a failed case: every row that was written, with its transaction, when it happened and when its
+ * transaction began, then the counts and the restarts of the shop. A row's id is given before its writer waits.
+ */
+export async function story(db: Connection, shop: number, productId: string): Promise<string> {
+  const { rows } = await db.query<{ line: string }>(
+    `select x.line from (
+       select 1 as part, l.id::numeric as n,
+              format('row %s, transaction %s: %s %s g, happened %s, transaction began %s%s%s', l.id, l.xmin, l.movement_type, l.grams_delta,
+                     to_char(l.happened_at, 'DD HH24:MI:SS.US'), to_char(l.created_at, 'DD HH24:MI:SS.US'), ', takes back row ' || l.corrects_id, ' (' || l.note || ')') as line
+         from public.inventory_ledger l where l.shop_id = $1 and l.product_id = $2
+       union all
+       select 2, c.seq, format('count of %s g at %s, transaction began %s', c.grams, to_char(c.counted_at, 'DD HH24:MI:SS.US'), to_char(c.created_at, 'DD HH24:MI:SS.US'))
+         from public.stock_counts c where c.shop_id = $1 and c.product_id = $2
+       union all
+       select 3, 0, format('restart of shop %s at %s', r.shop_id, to_char(r.restarted_at, 'DD HH24:MI:SS.US'))
+         from public.shop_stock_restarts r where r.shop_id = $1) x
+     order by x.part, x.n`,
+    [shop, productId],
+  );
+  return `\n${rows.map((r) => r.line).join("\n")}\n`;
+}
+
+/** Every case starts in shops nobody has restarted: a restart holds for its whole shop, also for goods that come later. */
+export const forgetRestarts = (db: Connection) => db.query("delete from public.shop_stock_restarts");
+
 export async function stock(db: Connection, shop: number, productId: string): Promise<number> {
   return (await db.query<{ g: number }>("select coalesce(sum(grams_delta), 0)::int as g from public.inventory_ledger where shop_id = $1 and product_id = $2", [shop, productId])).rows[0].g;
 }
