@@ -173,7 +173,7 @@ describe("the stock in the shops", () => {
                     (avg(v.remaining_crates) filter (where d.daily_grams >= 10000))::float8 as best,
                     avg(greatest(v.remaining_grams, 0)::numeric / d.daily_grams)::float8 as days
                from public.v_shop_live_inventory v join public.products p on p.id = v.product_id join demo.products d on d.product_id = p.id
-              where v.is_active`,
+              where v.is_active and v.shop_id <> 3 -- its sales are on its own scale, and in no ledger`,
           ),
         );
       }
@@ -279,7 +279,8 @@ describe("several weeks of trade", () => {
       expect(values.filter((v) => v >= low && v <= high).length).toBeGreaterThanOrEqual(Math.ceil(values.length * 0.9));
       expect(Math.max(...values)).toBeLessThanOrEqual(high * 2);
     };
-    between(days.map((d) => d.negative), 1, 6);
+    // No shop sells what it does not have (DECISIONS 77).
+    expect(days.filter((d) => d.negative > 0)).toEqual([]);
     between(days.map((d) => d.soldout), 1, 22); // about 1 in 20 of the product and shop pairs
     between(days.map((d) => d.high), 1, 6);
     between(days.map((d) => d.offlist), 1, 12);

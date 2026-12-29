@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { InventoryRowSchema } from "@/lib/contracts";
-import { createProduct, createTestDb, expectPgError, expectRpcError, one, recordSale, rows, setTills, setupTestDb, stockedProduct, value } from "./helpers";
+import { createProduct, createTestDb, setNow, expectPgError, expectRpcError, one, recordSale, rows, setTills, setupTestDb, stockedProduct, value } from "./helpers";
 
 const SnapshotSchema = z.object({ max_ledger_id: z.number().int(), rows: z.array(InventoryRowSchema) });
 
@@ -157,8 +157,9 @@ describe("record_spoilage", () => {
 
 describe("the tills' poll", () => {
   it("asks once per shop about its days, whatever the statistics say of the stock: every sale waits meanwhile", async () => {
-    const own = await createTestDb();
+    const own = await createTestDb({ clock: true });
     try {
+      await setNow(own, "2026-12-29T09:00:00Z");
       await own.exec(`
         insert into public.products (name, category_bracket, default_crate_weight_grams, current_retail_price_per_kg, is_active)
           select 'Producto ' || g, 'Fruta', 10000, 2, true from generate_series(1, 60) g;
@@ -175,9 +176,16 @@ describe("the tills' poll", () => {
         await own.exec("select public.inventory_snapshot()");
         const questions = (await asked()) - before;
         await own.exec("commit");
-        // Three for each of the three shops, and not for each of their 180 products.
-        expect([seen, questions]).toEqual([seen, 9]);
+        // Four for each of the three shops at midday, and not for each of their 180 products.
+        expect([seen, questions]).toEqual([seen, 12]);
       }
+      // Before 06:00 no shop has sold on its scale yet: one question less for each.
+      await setNow(own, "2026-12-29T04:00:00Z");
+      await own.exec("begin");
+      const before = await asked();
+      await own.exec("select public.inventory_snapshot()");
+      expect((await asked()) - before).toBe(9);
+      await own.exec("commit");
     } finally {
       await own.close();
     }

@@ -9,11 +9,11 @@
 -- Open every weekday, as trade.ts trades: otherwise two screens ask for the closing days.
 update public.shops set name = 'Tienda ' || id, closed_weekdays = '{}';
 
--- "Funciones" as this demo starts: every shop sells on its tablet, with the simulated scale. (The
--- local demo keeps one shop without a till: supabase/seed.sql.)
-update public.feature_settings set enabled = true where key = 'till' and baseline;
+-- "Funciones" as this demo starts: Tienda 1 and 2 sell on their tablets and Tienda 3 on its own
+-- scale, every tablet has the simulated scale, and the drawer is counted at closing.
+update public.feature_settings set enabled = true where key = 'till' and baseline and shop_id <> 3;
 insert into public.feature_settings (key, shop_id, enabled, updated_by, baseline)
-select 'scale_simulator', id, true, 'demo', true from public.shops;
+select d.key, s.id, true, 'demo', true from public.shops s, (values ('scale_simulator'), ('cash_count')) as d (key);
 
 -- Names that sound like suppliers and belong to nobody: no company, brand or place turned up for any of
 -- the three on the web (28 December 2026), and the control digit of their tax ids is wrong on purpose.

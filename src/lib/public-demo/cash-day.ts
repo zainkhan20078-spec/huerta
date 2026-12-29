@@ -5,6 +5,7 @@ import { dayId } from "./scale-day";
  * The public demo's drawer for one evening of one shop: the day in, rows out. Invented figures. A supplier is
  * paid at 12:10; the count is at 21:00 and leaves 100,00 €. One shop a day, in turn, is short by 3 to 12 €,
  * the others fit or are over by up to 3 €. Tienda 2 is not counted twice a month; Tienda 3 never misses.
+ * The version is dated at midday, so that whatever a visitor counts for that day stands over it.
  *
  * For the guide: "At closing the drawer is counted by notes and coins, or typed as one total. The till adds
  * the card and Bizum figures and shows the sum: what there should be, what there is, and the difference. A
@@ -55,6 +56,6 @@ export function cashDay({ shop, day, takings, card, bizum, typed, noon, evening 
   const counted = Math.max(0, FLOAT + takings - card - bizum - SUPPLIER + off);
   return {
     cash_movements: [paid],
-    cash_counts: [[dayId(`${day} count ${shop}`), shop, day, evening, evening, evening, FLOAT / 100, card / 100, bizum / 100, typed ? takings / 100 : null, counted / 100, FLOAT / 100]],
+    cash_counts: [[dayId(`${day} count ${shop}`), shop, day, evening, noon, evening, FLOAT / 100, card / 100, bizum / 100, typed ? takings / 100 : null, counted / 100, FLOAT / 100]],
   };
 }
