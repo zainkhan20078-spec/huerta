@@ -136,10 +136,10 @@ export function PosTopBar({
   return (
     // In a window 480 px high or less (low), both rows are one: name, weight, screens, keys.
     <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1 max-sm:px-3 max-sm:py-1 low:flex-row low:flex-wrap low:items-center low:gap-2 low:px-2 low:py-1">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:flex-nowrap max-sm:gap-x-2 low:contents">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:gap-x-2 max-sm:gap-y-1 low:contents">
         {/* The demo tag sits beside the heading, never inside it (the h1 stays "Caja Tienda 1").
             With the till off the shop's name alone says it. */}
-        <div className="flex shrink-0 items-center gap-3 max-sm:w-16 max-sm:flex-col max-sm:items-start max-sm:gap-1 low:w-16 low:flex-col low:items-start low:gap-1">
+        <div className="flex shrink-0 items-center gap-3 max-sm:min-w-0 max-sm:flex-1 max-sm:flex-col max-sm:items-start max-sm:gap-1 low:w-16 low:flex-col low:items-start low:gap-1">
           <h1 className="text-2xl leading-tight font-bold max-sm:line-clamp-2 max-sm:text-sm low:line-clamp-2 low:text-sm">
             {till && <span className="max-sm:sr-only low:sr-only">Caja </span>}
             {shopName}
@@ -153,8 +153,10 @@ export function PosTopBar({
             </p>
           )}
         </div>
-        {/* From sm up the keys drop to a second line rather than over the weight. */}
-        {weight ? <WeightDisplay controller={scale} className="flex-1 sm:min-w-fit" /> : <div className="flex-1" />}
+        {/* The keys never cover the weight: from sm up they drop to a second line. A phone is too narrow for the
+            weight beside three 64 px keys ("Conectar balanza", settings and, in the demo, home), so there it has
+            the line under them, the full width, with or without a scale. */}
+        {weight ? <WeightDisplay controller={scale} className="flex-1 max-sm:order-last max-sm:basis-full sm:min-w-fit" /> : <div className="flex-1" />}
         {/* The two keys, last of the one row when low. */}
         <div className="contents low:order-last low:flex low:gap-2">
           <ScaleControls controller={scale} onOpenSettings={onOpenScaleSettings} demo={demo} />

@@ -75,7 +75,9 @@ test("«Contar envasados» says what was counted, and shows it when it is opened
   await till(page, 2);
   await openClosing(page);
   const row = page.getByRole("button", { name: /^Contar envasados/ });
-  await expect(row).toContainText("Sin hacer");
+  await expect(row).toContainText("Opcional");
+  // The number over the keys is that of the rows that are steps and not done.
+  await expect(page.getByRole("heading", { name: /^Faltan? / })).toHaveText(`Faltan ${await page.getByRole("button", { name: /(Sin hacer|A medias)/ }).count()} pasos`);
   await row.click();
   await page.waitForTimeout(DEAF_MS);
   const pad = page.getByRole("group", { name: "Teclado de números" });
@@ -85,7 +87,8 @@ test("«Contar envasados» says what was counted, and shows it when it is opened
   await page.waitForTimeout(DEAF_MS);
   await page.getByRole("button", { name: "Listo" }).click();
   await expect(row).toContainText("1 de 8");
-  await expect(row).toContainText("A medias");
+  await expect(row).toContainText("Opcional");
+  await expect(row).not.toContainText("A medias");
   await row.click();
   const first = page.getByRole("listitem").first();
   await expect(first).toContainText("Contado a las");
@@ -122,4 +125,39 @@ test("«Compra» says the day of an odd count and what the record says now", asy
   const doubtful = page.getByRole("region", { name: "Recuentos que no pueden ser" });
   await expect(doubtful).toContainText(/Tienda 2, Tomate Daniela: (Hoy|El \S+ \d+) han contado/, { timeout: 45_000 });
   await expect(doubtful).toContainText(/Ahora el registro dice [\d.]+,\d{3} kg/);
+});
+
+/** The weight's figures and state, whole, on the screen and under no key. */
+async function weightInTheClear(page: Page): Promise<void> {
+  const group = page.getByRole("group", { name: /^Peso:/ });
+  for (const part of [group.locator("output"), group.locator(":scope > span")]) {
+    await expect(part).toBeInViewport({ ratio: 1 });
+    const box = (await part.boundingBox())!;
+    for (const key of await page.locator("header").getByRole("button").or(page.locator("header").getByRole("link")).all()) {
+      const k = await key.boundingBox();
+      if (k === null) continue;
+      const apart = box.x + box.width <= k.x || k.x + k.width <= box.x || box.y + box.height <= k.y || k.y + k.height <= box.y;
+      expect(apart, `${await key.getAttribute("aria-label")} over the weight`).toBe(true);
+    }
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+}
+
+test("on a phone the weight is whole, with a scale and without one", async ({ page }) => {
+  await till(page, 1);
+  const phones = async () => {
+    for (const width of [390, 360]) {
+      await page.setViewportSize({ width, height: 844 });
+      await weightInTheClear(page);
+    }
+  };
+  // The heaviest the scale can show: the widest figures.
+  await page.getByRole("slider", { name: "Peso simulado" }).fill("14995");
+  await phones();
+  await page.getByRole("button", { name: "Ajustes de la balanza" }).click();
+  const settings = page.getByRole("dialog", { name: "Ajustes de la balanza" });
+  await settings.getByRole("switch", { name: "Usar simulador" }).click();
+  await settings.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await expect(page.locator("header").getByRole("button", { name: "Conectar balanza" }).filter({ visible: true })).toBeVisible();
+  await phones();
 });

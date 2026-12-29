@@ -115,8 +115,9 @@ export function ClosingList({ day, evening, current, lit, onOpen, packaged: good
   const after = evening.steps.filter((s) => AFTER_LAST_SALE.includes(s.id));
   const waste = on("waste");
   const packaged = PACKAGED_ROW !== null && goods !== null && on(PACKAGED_ROW.feature) ? PACKAGED_ROW : null;
+  // Never one of the steps that are missing (IJ.md 6), so its row never says "Sin hacer" or "A medias" beside "Faltan N pasos".
   // Today's shelf says nothing about an earlier evening.
-  const countedWord = goods === null || !current ? undefined : goods.counted === 0 ? "Sin hacer" : goods.counted < goods.total ? "A medias" : "Hecho";
+  const countedWord = goods === null || !current ? undefined : goods.counted < goods.total ? "Opcional" : "Hecho";
   // What is thrown away now is today's: an earlier day only shows what it had.
   const openWaste = !onOpen || !current ? undefined : WASTE_ROW ? () => onOpen("waste") : (onWaste ?? undefined);
   return (
