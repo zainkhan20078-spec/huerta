@@ -2,7 +2,7 @@ import { addDays, weekdayOf } from "../time";
 import { CASH_COLUMNS, cashDay, missed, shortByTurn } from "./cash-day";
 import { orderDay } from "./order-day";
 import { PACKAGED_GOODS, packagedId } from "./packaged-goods";
-import { PRICE_LIST_COLUMNS, priceListDay } from "./price-list-day";
+import { PRICE_LIST_CHANGES, PRICE_LIST_COLUMNS, priceListDay } from "./price-list-day";
 import { diceFor, type DemoEvent } from "./product-day";
 import { dayId, SCALE_COLUMNS, scaleDay } from "./scale-day";
 import { hasScaleProducts, SCALE_PRODUCT_COLUMNS, scaleProductsDay } from "./scale-products-day";
@@ -80,7 +80,7 @@ export const slippedShop = (day: string): number | undefined => (weekdayOf(day) 
 function drawers(rows: EveningRows, day: string, takings: readonly DayTakings[], typed: boolean, first = false, slipped?: number): void {
   for (const { shop, cents, card, bizum } of takings) {
     const byTickets = !typed && shop !== SCALE_SHOP;
-    const slip = shop === slipped ? { cents: SLIP, at: iso(day, 21, 14) } : undefined;
+    const slip = shop === slipped ? { cents: SLIP, first: iso(day, 21, 3), at: iso(day, 21, 14) } : undefined;
     const made = cashDay({ shop, day, takings: cents, card, bizum, typed, filled: !first, byTickets, slip, noon: iso(day, 12, 10), evening: iso(day, 21, 0) });
     if (slip) {
       rows.cash_verdicts.push([shop, day, iso(day, 21, 3), "short", (-SLIP / 100).toFixed(2), "count", "{}", false]);
@@ -140,8 +140,9 @@ export function standingWords(
   rows.product_prices.push(...list.product_prices);
   rows.scale_prices_set.push(...list.scale_prices_set);
   // Every code of its scales, and the packaged goods said to be in them: all but the cola, which waits to be keyed in.
-  const listed = new Set(list.scale_codes.map((row) => row[1]));
-  for (const [product, code] of scaleCodes(products)) if (!listed.has(code)) rows.scale_codes.push([SCALE_SHOP, code, product]);
+  // Those of "Precios nuevos" are on the list already, but for one that has no code there, on purpose.
+  const listed = new Set<string>(PRICE_LIST_CHANGES.map((c) => products.find((p) => p.name === c.name)?.id ?? ""));
+  for (const [product, code] of scaleCodes(products)) if (!listed.has(product)) rows.scale_codes.push([SCALE_SHOP, code, product]);
   for (const g of PACKAGED_GOODS.slice(1)) {
     rows.unit_prices_set.push(["f3000000-0000-4000-8000-000000000001", SCALE_SHOP, packagedId(g.name), iso(first, 9, 5), (g.price / 100).toFixed(2), g.offer?.units ?? null, g.offer ? (g.offer.price / 100).toFixed(2) : null]);
   }

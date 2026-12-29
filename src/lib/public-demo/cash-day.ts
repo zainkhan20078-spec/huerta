@@ -37,7 +37,7 @@ export interface CashDayFacts {
   /** "Bizum: según los tickets": no figure is stored, the sum adds the tickets up. */
   byTickets?: boolean;
   /** Somebody first counted this much too little, in cents, saw "Faltan" and counted again: at `at` the drawer fits. */
-  slip?: { cents: number; at: string };
+  slip?: { cents: number; first: string; at: string };
   /** ISO times of the payment (12:10) and of the count (21:00). */
   noon: string;
   evening: string;
@@ -65,6 +65,6 @@ export function cashDay({ shop, day, takings, card, bizum, typed, filled = false
   const version = (name: string, cash: number, made: string, received: string) => [dayId(`${day} ${name} ${shop}`), shop, day, evening, made, received, filled ? null : FLOAT / 100, card / 100, byTickets ? null : bizum / 100, typed ? takings / 100 : null, cash / 100, FLOAT / 100, filled, byTickets];
   return {
     cash_movements: [paid],
-    cash_counts: slip ? [version("count", counted - slip.cents, noon, evening), version("count again", counted, slip.at, slip.at)] : [version("count", counted, noon, evening)],
+    cash_counts: slip ? [version("count", counted - slip.cents, slip.first, evening), version("count again", counted, slip.at, slip.at)] : [version("count", counted, noon, evening)],
   };
 }

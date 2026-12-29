@@ -5,6 +5,7 @@ import { useDeferredValue, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { downloadTextFile } from "@/lib/client/download";
+import { cn } from "@/lib/cn";
 import { dayCloseCsv, dayCloseFileName } from "@/lib/day-close/csv";
 import { buildLedger, FIRST_DIRECTION, scopeLabel } from "@/lib/day-close/ledger";
 import type { DayCloseView } from "@/lib/day-close/types";
@@ -50,7 +51,8 @@ export function ProductLedger({ view, title = "Por producto" }: { view: DayClose
   return (
     <section aria-labelledby={headingId} className="mt-8 lg:mt-10 print:hidden">
       <div className="mb-3 grid grid-cols-[1fr_auto] items-center gap-3 lg:grid-cols-[1fr_minmax(12.5rem,18.75rem)_auto_auto] print:hidden">
-        <h2 id={headingId} className="text-xl font-bold whitespace-nowrap max-sm:whitespace-normal">
+        {/* The longer title of packaged goods wraps: on one line it pushed "CSV" off a 1024 px screen. */}
+        <h2 id={headingId} className={cn("text-xl font-bold", !byUnit && "whitespace-nowrap max-sm:whitespace-normal")}>
           {title}
         </h2>
         <Button

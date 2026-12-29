@@ -28,7 +28,9 @@ async function openTill(page: Page, shop: number): Promise<void> {
   await page.goto(`/login?next=/pos/${shop}`);
   await page.getByRole("button", { name: "Entrar con el PIN 5678" }).click();
   await showAllProducts(page);
-  await expect(productButton(page, "Naranja")).toBeVisible();
+  // A server makes its shop with the first sign-in, which on a busy machine takes long. How long the shop itself takes is
+  // asserted apart (the first test), so that waiting here hides nothing.
+  await expect(productButton(page, "Naranja")).toBeVisible({ timeout: 45_000 });
 }
 
 async function openOwnersArea(page: Page): Promise<void> {
@@ -71,6 +73,10 @@ test("the first screen of a server that has just started says it is a demo, and 
   await expect(page.getByLabel("Aviso de demostración")).toContainText("datos inventados");
   await openTill(page, 1);
   console.log(`first screen after ${first} ms, till after ${Date.now() - asked} ms`);
+  // What the visitor waits for on a server that has just started, by the server's own measure: 1,5 s on a laptop.
+  const opened = [...readFileSync(DEMO_SERVERS[0].log, "utf8").matchAll(/"event":"public_demo\.shop_opened","ms":(\d+)/g)].map((m) => Number(m[1]));
+  expect(opened.length, "the server made its shop").toBeGreaterThan(0);
+  expect(opened[0], "ms to make the shop").toBeLessThan(10_000);
 
   for (const screen of ["/admin", "/admin/unloading", "/admin/cierre", "/admin/compra", "/admin/ajustes"]) {
     await page.goto(`/login?next=${screen}`);
