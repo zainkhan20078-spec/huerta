@@ -93,7 +93,7 @@ export function DraftList({ drafts, shops, onIva, onOpen, onPricingChange, onPro
             <section key={group.category} aria-labelledby={headingId(group.category)}>
               <h3 id={headingId(group.category)} className={cn("flex h-10 items-center gap-1.5 bg-canvas px-3 font-semibold md:px-4", i === 0 ? "max-md:rounded-t-[7px] md:border-t md:border-line" : "border-t border-line")}>
                 {categoryLabel(group.category)} <span className="num text-sm text-ink-muted">{formatInt(group.items.length)}</span>
-                {group.category === "Envasados" && <span className="text-sm font-normal text-ink-muted">, coste y precio por unidad</span>}
+                {group.category === "Envasados" && <span className="text-sm font-normal text-ink-muted">coste y precio por unidad</span>}
               </h3>
               {group.items.map((d) => (
                 <DraftRow

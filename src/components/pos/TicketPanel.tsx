@@ -67,7 +67,7 @@ const UNIT_KEY =
 function UnitRow({ line, disabled, onLess, onMore }: { line: UnitLine; disabled: boolean; onLess: () => void; onMore: () => void }) {
   const last = line.units === 1;
   return (
-    <li data-line={line.line_id} className="flex flex-col gap-1 py-2 pr-4">
+    <li data-line={line.line_id} className="flex flex-col gap-1 py-1 pr-4">
       <div className="flex items-baseline gap-1 pl-17">
         <p className="min-w-0 flex-1 text-lg font-semibold hyphens-auto wrap-break-word">{line.name}</p>
         <p className="num cartel shrink-0 pl-2 text-2xl">{formatEur(line.line_total)}</p>

@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleCheck, CircleX, Clock, Radio, RefreshCw, Search, type LucideIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { InEnglish } from "@/components/demo/InEnglish";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -88,6 +88,7 @@ export function StockHub({
   shops,
   mode,
   onTransferRequested,
+  onCounting,
 }: {
   products: readonly Product[];
   /** Ids for "Más vendidos", as on the till. */
@@ -101,6 +102,8 @@ export function StockHub({
   mode: CatalogMode;
   /** The request was stored and the owner alerted: the till shows this confirmation. */
   onTransferRequested: (message: string) => void;
+  /** The count of packaged goods is open: it takes the whole screen, as a step of the closing does. */
+  onCounting?: (on: boolean) => void;
 }) {
   const [category, setCategory] = useState<SaleTab>("Todo");
   // A name typed looks through every product; choosing a tab clears it.
@@ -118,7 +121,13 @@ export function StockHub({
   const here = shopName(shops, shopId);
   const today = useTill().clock.day();
 
-  if (countingUnits && packaged) {
+  const fullScreen = countingUnits && packaged;
+  useEffect(() => {
+    onCounting?.(fullScreen);
+    return () => onCounting?.(false);
+  }, [fullScreen, onCounting]);
+
+  if (fullScreen) {
     return (
       <main className="flex min-h-0 flex-1 flex-col">
         <PackagedCount onBack={() => setCountingUnits(false)} onDone={() => setCountingUnits(false)} say={onTransferRequested} />

@@ -21,7 +21,7 @@ function Amount({ item }: { item: ReviewItem }) {
   const text = "cents" in item.amount ? signed(item.amount.cents, eur) : item.kind === "difference" ? signed(item.amount.amount, q) : q(item.amount.amount);
   return (
     <span className={cn("num font-semibold whitespace-nowrap", item.tone === "error" && "text-alert-ink")}>
-      <span className="cartel text-2xl leading-7">{text}</span> {money ? "€" : byUnit ? "uds" : "kg"}
+      <span className="cartel text-2xl leading-7">{text}</span> {money ? "€" : byUnit ? ("amount" in item.amount && Math.abs(item.amount.amount) === 1 ? "ud" : "uds") : "kg"}
     </span>
   );
 }

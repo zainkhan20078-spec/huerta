@@ -100,6 +100,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   /** The tab the person chose; null until one is chosen. */
   const [tab, setTab] = useState<PosTab | null>(closing ? "cerrar" : null);
   /** Where "Cerrar tienda" opens; `no` makes each opening a new one. */
+  const [countingUnits, setCountingUnits] = useState(false);
   const [closingStart, setClosingStart] = useState<ClosingStart & { no: number }>({ day: null, part: null, ...closing, no: 0 });
   const [stepOpen, setStepOpen] = useState(false);
   /** The evening it is about; true = today's. */
@@ -324,6 +325,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
   return inTill(
     // Under 600 px high the page scrolls: a fixed frame would leave no room for the products.
     <div data-till className={cn("flex min-h-dvh flex-col bg-canvas text-ink tall:h-dvh tall:overflow-hidden", TICKET_SIZE)}>
+      {!countingUnits && (
       <PosTopBar
         shopId={shopId}
         shopName={displayShopName(shops, shopId)}
@@ -342,13 +344,14 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         onMoney={moneyOn ? () => setMoneyOpen(true) : null}
         onCloseShop={closeOn ? () => openClosing() : null}
       />
-      {closeOn && <UnfinishedLine tillOn={tillOn} onFinish={(day) => openClosing({ day, part: null })} />}
+      )}
+      {closeOn && !countingUnits && <UnfinishedLine tillOn={tillOn} onFinish={(day) => openClosing({ day, part: null })} />}
       {/* A visitor's clock is his own affair. */}
       {!demo && <ClockNotice />}
       {/* Nothing is weighed on "Otras tiendas": only the real shop's warning stays there. */}
-      <ScaleSimulatorPanel controller={scale} demo={demo} controls={shownTab === "venta"} />
+      {!countingUnits && <ScaleSimulatorPanel controller={scale} demo={demo} controls={shownTab === "venta"} />}
       {/* On the product screen the merma banner says it (SaleView). */}
-      {!tillOn && shownTab !== "venta" && (
+      {!tillOn && shownTab !== "venta" && !countingUnits && (
         <div className="mx-3 mt-3">
           <Notice tone="info">La caja está apagada en esta tablet: aquí no se vende.</Notice>
         </div>
@@ -423,6 +426,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
           shops={shops}
           mode={catalog.mode}
           onTransferRequested={showToast}
+          onCounting={setCountingUnits}
         />
       )}
 

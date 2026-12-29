@@ -81,7 +81,7 @@ function Item({ view, row, scope, opened, lazy, onToggle }: { view: DayCloseView
         <span>
           <span className="sr-only">Queda </span>
           <span className={cn("block leading-5 font-bold", cells.closing?.startsWith("−") && "text-alert-ink", cells.closing === UNKNOWN && "font-normal text-ink-muted")}>{cells.closing}</span>
-          {cells.crates !== NOTHING && cells.crates !== UNKNOWN && <span className="block text-sm text-ink-muted">{cells.crates} cajas</span>}
+          {cells.crates !== "" && cells.crates !== NOTHING && cells.crates !== UNKNOWN && <span className="block text-sm text-ink-muted">{cells.crates} cajas</span>}
         </span>
         <ChevronDown className={cn("absolute right-2 size-5 text-ink-muted", opened && "rotate-180")} aria-hidden />
       </button>
