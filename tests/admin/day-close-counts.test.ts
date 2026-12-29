@@ -5,7 +5,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DrawerDay } from "@/components/admin/cash/DrawerDay";
 import { CountList } from "@/components/admin/day-close/CountList";
-import { ClosingInfoSchema } from "@/lib/closing/types";
+import { ClosingInfoSchema, DayCountsSchema } from "@/lib/closing/types";
+import { COUNT_COLUMNS, countDay } from "@/lib/public-demo/count-day";
 import { oddCountItems, countList, type CountListView } from "@/lib/day-close/counts";
 import { loadDayClose } from "@/lib/day-close/data";
 import { loadEvenings } from "@/lib/day-close/evenings-data";
@@ -267,20 +268,15 @@ describe("the owner's screen (2.4)", () => {
   });
 
   it("names the odd one in the night message, without day_counts", async () => {
-    const calls: string[] = [];
     const client = supabaseOver(db);
-    const rpc = client.rpc.bind(client);
-    client.rpc = ((name: string, ...rest: []) => {
-      calls.push(name);
-      return rpc(name as never, ...rest);
-    }) as typeof client.rpc;
+    const rpc = vi.spyOn(client, "rpc");
     const night = await loadNight(client, day, []);
     const text = nightHead(night, { locale: "es", style: "plain" }).join("\n");
     expect(text).toContain("Tienda 2, Tomate Daniela: han contado 0 y debía haber 40 kg.");
     // Confirmed in the shop: it is not said to be unconfirmed.
     expect(text).not.toContain("Sin confirmar");
     expect(text.match(/han contado/g)).toHaveLength(1);
-    expect(calls).not.toContain("day_counts");
+    expect(rpc.mock.calls.map(([name]) => name)).not.toContain("day_counts");
   });
 
   it("writes the words of the list, never a name or euros", async () => {
@@ -306,5 +302,26 @@ describe("a wrong «No» about a silent tablet (decisions 85 and 88)", () => {
   it("offers «Cambiar la respuesta» only where something was answered", () => {
     expect(drawer({ since: "2026-12-28T13:10:00Z", count: 1 })).toContain("Cambiar la respuesta");
     expect(drawer(null)).not.toContain("Cambiar la respuesta");
+  });
+});
+
+describe("the public demo's counts", () => {
+  it("leaves the record counted by eye, and one «nada» marked", async () => {
+    const day = addDays(START, EVENINGS + 4);
+    await clock(await at(day, "12:00"));
+    const products = await Promise.all([1, 2, 3].map((n) => createProduct(db, { name: `Demo ${n}`, crateWeightGrams: 6_000 })));
+    for (const product of products) await stocked(2, product, 40_000, await at(day, "12:00"));
+    const made = countDay({ shop: 2, day, at: await at(day, "20:45"), products: products.map((id) => ({ id, crate: 6_000, record: 40_000 })), odd: products[0] });
+    await clock(await at(day, "21:00"));
+    for (const table of Object.keys(COUNT_COLUMNS) as (keyof typeof COUNT_COLUMNS)[]) {
+      for (const row of made[table]) {
+        const slots = row.map((_, i) => "$" + String(i + 1)).join(", ");
+        await db.query("insert into public." + table + " (" + COUNT_COLUMNS[table] + ") values (" + slots + ")", row);
+      }
+    }
+    const counts = DayCountsSchema.parse(await value(db, "public.day_counts($1::date, $1::date)", [day]));
+    expect(counts.map((c) => [c.grams, c.doubtful])).toContainEqual([0, true]);
+    for (const c of counts) expect(c.most).toBe(40_000);
+    for (const c of counts.filter((c) => c.product_id !== products[0])) expect(Math.abs(c.grams! - 40_000)).toBeLessThanOrEqual(2_250);
   });
 });

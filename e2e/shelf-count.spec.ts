@@ -26,7 +26,6 @@ const openStep = async (page: Page) => {
   await expect(page.getByRole("button", { name: "Contar otro" })).toBeVisible();
   await page.waitForTimeout(DEAF_MS);
 };
-const rows = (page: Page): Locator => page.getByRole("main").or(page.locator("[data-till]")).getByRole("listitem");
 const rowOf = (page: Page, name: string): Locator => page.getByRole("listitem", { name, exact: true });
 const names = async (page: Page): Promise<string[]> => page.locator("[data-till] li[aria-label]").evaluateAll((all) => all.map((li) => li.getAttribute("aria-label") ?? ""));
 const chosen = (row: Locator): Locator => row.locator('button[aria-pressed="true"]');
