@@ -1428,6 +1428,8 @@ export type Database = {
           card_at: string | null;
           bizum_at: string | null;
           counting_from: string | null;
+          others_used: boolean | null;
+          others_at: string | null;
         };
         Insert: {
           id: string;
@@ -1452,6 +1454,8 @@ export type Database = {
           card_at?: string | null;
           bizum_at?: string | null;
           counting_from?: string | null;
+          others_used?: boolean | null;
+          others_at?: string | null;
         };
         Update: {
           id?: string;
@@ -1476,6 +1480,8 @@ export type Database = {
           card_at?: string | null;
           bizum_at?: string | null;
           counting_from?: string | null;
+          others_used?: boolean | null;
+          others_at?: string | null;
         };
         Relationships: [
           {
@@ -1493,21 +1499,30 @@ export type Database = {
           device_id: string;
           seen_at: string;
           waiting: string[];
-          is_till: boolean;
+          first_seen_at: string;
+          session: string | null;
+          worked: boolean;
+          retired_at: string | null;
         };
         Insert: {
           shop_id: number;
           device_id: string;
           seen_at: string;
           waiting?: string[];
-          is_till?: boolean;
+          first_seen_at?: string;
+          session?: string | null;
+          worked?: boolean;
+          retired_at?: string | null;
         };
         Update: {
           shop_id?: number;
           device_id?: string;
           seen_at?: string;
           waiting?: string[];
-          is_till?: boolean;
+          first_seen_at?: string;
+          session?: string | null;
+          worked?: boolean;
+          retired_at?: string | null;
         };
         Relationships: [
           {
@@ -1809,8 +1824,8 @@ export type Database = {
         Returns: Json;
       };
       till_seen: {
-        Args: { p_shop_id: number; p_device_id: string; p_as_of: string; p_waiting: string[]; p_is_till?: boolean };
-        Returns: undefined;
+        Args: { p_shop_id: number; p_device_id: string; p_as_of: string; p_waiting: string[]; p_session?: string };
+        Returns: boolean;
       };
       cash_days: {
         Args: { p_shop_id: number; p_from: string; p_to: string };
@@ -1822,6 +1837,10 @@ export type Database = {
       };
       void_cash_count: {
         Args: { p_count_id: string };
+        Returns: Json;
+      };
+      answer_silent_tablet: {
+        Args: { p_count_id: string; p_answer: string };
         Returns: Json;
       };
       till_snapshot: {

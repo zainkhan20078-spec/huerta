@@ -23,6 +23,7 @@ import type { ServiceClient } from "./server";
 export const RPC_ERROR_CODES = [
   "ANSWER_NEEDED",
   "CASH_COUNT_NOT_FOUND",
+  "CASH_COUNT_TAKEN_BACK",
   "CASH_MOVEMENT_NOT_FOUND",
   "COUNT_NOT_FOUND",
   "CRATES_EXCEED_REMAINING",
@@ -77,6 +78,7 @@ export const RPC_ERRORS = {
   /** details: QuestionSchema (src/lib/closing/events.ts). Nothing was written. */
   ANSWER_NEEDED: { status: 409, message: "Falta una respuesta antes de guardarlo.", detailForClient: true },
   CASH_COUNT_NOT_FOUND: { status: 404, message: "Ese recuento de la caja ya no existe. Actualiza la pantalla." },
+  CASH_COUNT_TAKEN_BACK: { status: 409, message: "El encargado ha anulado ese recuento. Cuenta el dinero otra vez." },
   CASH_MOVEMENT_NOT_FOUND: { status: 404, message: "Ese apunte ya no existe. Actualiza la pantalla." },
   COUNT_NOT_FOUND: { status: 404, message: "Ese recuento ya no existe. Actualiza la pantalla." },
   CRATE_WEIGHT_INVALID: { status: 422, message: `El peso por caja tiene que estar ${CRATE_WEIGHT_RANGE}.` },

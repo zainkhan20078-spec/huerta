@@ -55,7 +55,8 @@ it("says what a count would come to, only to that shop, and stores nothing", asy
   const answer = await send(preview, body());
   expect([answer.status, await answer.json()]).toEqual([200, result]);
   expect(calls()).toEqual(["till_seen", "preview_cash_count"]);
-  expect(fake.rpcCalls.find((c) => c.fn === "till_seen")!.args).toEqual({ p_shop_id: 1, p_device_id: "pos-1", p_as_of: NOW, p_waiting: ["2026-12-28"], p_is_till: false });
+  expect(fake.rpcCalls.find((c) => c.fn === "till_seen")!.args).toEqual({ p_shop_id: 1, p_device_id: "pos-1", p_as_of: NOW, p_waiting: ["2026-12-28"], p_session: expect.any(String) });
+  expect((fake.rpcCalls.find((c) => c.fn === "preview_cash_count")!.args as { p_event: object }).p_event).toMatchObject({ actor: "staff" });
   expect((fake.rpcCalls.find((c) => c.fn === "preview_cash_count")!.args as { p_event: object }).p_event).not.toHaveProperty("waiting");
   expect((await send(preview, body({ shop_id: 3 }))).status).toBe(403);
   expect((await send(preview, body({ kind: "cash_movement", payload: { direction: "out", reason: "supplier", amount: 1 } }))).status).toBe(400);
@@ -72,18 +73,18 @@ it("a count is stored only once it is noted what its tablet still has", async ()
   expect(calls()).toEqual(["till_seen", "submit_till_event", "till_seen"]);
 });
 
-it("a poll notes the till of staff, and never fails for it", async () => {
+it("a poll notes the tablet, and never fails for it", async () => {
   await asStaff(1);
   const get = (words: string) => poll(new Request(`http://localhost/api/pos/inventory?v=2&shop=1${words}`));
   const words = `&device=pos-1&as_of=${encodeURIComponent(NOW)}&waiting=2026-12-27,2026-12-28`;
   expect((await get(words)).status).toBe(200);
   expect(calls()).toEqual(["till_seen", "till_snapshot"]);
-  expect(fake.rpcCalls.find((c) => c.fn === "till_seen")!.args).toMatchObject({ p_waiting: ["2026-12-27", "2026-12-28"], p_is_till: true });
+  expect(fake.rpcCalls.find((c) => c.fn === "till_seen")!.args).toMatchObject({ p_waiting: ["2026-12-27", "2026-12-28"] });
   down = true;
   expect((await get(words)).status).toBe(200);
   expect((await get("&device=pos-1&as_of=nonsense&waiting=")).status).toBe(200);
   await asOwner();
   fake.rpcCalls.length = 0;
   await get(`&device=pos-1&as_of=${encodeURIComponent(NOW)}&waiting=`);
-  expect(fake.rpcCalls.find((c) => c.fn === "till_seen")!.args).toMatchObject({ p_waiting: [], p_is_till: false });
+  expect(fake.rpcCalls.find((c) => c.fn === "till_seen")!.args).toMatchObject({ p_waiting: [] });
 });

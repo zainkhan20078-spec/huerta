@@ -25,7 +25,7 @@ export const POST = route("pos/events", async (request) => {
   const db = getServiceClient();
   await requireFeatureAt(eventFeature(event), event.shop_id, new Date(correctedTime(event.occurred_at, event.sent_at)), db);
   // Before the count: from its first moment the drawer knows what this tablet still has.
-  if (waiting && event.device_id) await noteTillSeen(db, event.shop_id, event.device_id, waiting);
+  if (waiting && event.device_id) await noteTillSeen(db, event.shop_id, event.device_id, waiting, session.sid);
   // The database puts the times right itself. Who is asking comes from the session, never from the tablet.
   const answer = await callRpc(db, "submit_till_event", { p_event: { ...event, actor: session.role } as Json }, TillEventAnswerSchema);
   // The last shop to close sends the night's message. The tablet does not wait for it.

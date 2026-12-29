@@ -51,8 +51,8 @@ function inShopTime(event: TillEvent, wrongBy: number): TillEvent {
     return { ...event, occurred_at, payload: { ...event.payload, items: event.payload.items.map((i) => ({ ...i, counted_at: right(i.counted_at) })) } };
   }
   if (event.kind === "cash_count") {
-    const { counted_at, card_at, bizum_at, counting_from } = event.payload;
-    const times = Object.fromEntries(Object.entries({ card_at, bizum_at, counting_from }).flatMap(([name, at]) => (at === undefined ? [] : [[name, right(at)]])));
+    const { counted_at, card_at, bizum_at, counting_from, others_at } = event.payload;
+    const times = Object.fromEntries(Object.entries({ card_at, bizum_at, counting_from, others_at }).flatMap(([name, at]) => (at === undefined ? [] : [[name, right(at)]])));
     return { ...event, occurred_at, payload: { ...event.payload, ...times, counted_at: right(counted_at) } };
   }
   return { ...event, occurred_at };

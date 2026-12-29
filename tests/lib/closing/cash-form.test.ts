@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { careful } from "@/lib/closing/cash";
-import { CashDraftSchema, countAgain, countPayload, emptyForm, formOf, nextField, NOTHING, ownSum, readForm, sayCounted, sayFigure, UNKNOWN, type CashDraft } from "@/lib/closing/cash-form";
-import { howMany, REASONS } from "@/lib/closing/cash-words";
+import { CashDraftSchema, countAgain, countPayload, emptyForm, formOf, nextField, NOTHING, ownSum, readForm, sayCounted, sayFigure, sayOthers, UNKNOWN, type CashDraft } from "@/lib/closing/cash-form";
+import { asksOfOthers, howMany, REASONS, silentQuestion } from "@/lib/closing/cash-words";
 import { mergedDay } from "@/lib/closing/merge";
 import { TillEventSchema } from "@/lib/closing/events";
 import type { CashResult, ClosingDay } from "@/lib/closing/types";
@@ -107,4 +107,23 @@ describe("the cursor", () => {
 it("asks for the piece, and has no two keys of one name", () => {
   expect([howMany(5000), howMany(500), howMany(200), howMany(50)]).toEqual(["¿Cuántos billetes de 50 €?", "¿Cuántos billetes de 5 €?", "¿Cuántas monedas de 2 €?", "¿Cuántas monedas de 0,50 €?"]);
   expect(new Set(REASONS.map((r) => r.label)).size).toBe(REASONS.length);
+});
+
+describe("the tablet that does not answer (decision 81)", () => {
+  const silent = { ...counted, status: "unknown" as const, difference: null, missing: ["silent_tablet" as const], silent: { since: at("14:10"), count: 1 } };
+
+  it("is asked about in words that also hold for yesterday, and only where nothing else is missing", () => {
+    expect(silentQuestion(silent.silent, DAY)).toEqual({ question: "La otra tablet no contesta desde las 14:10. ¿Se ha usado después?", no: "No, después no", yes: "Sí, se ha usado" });
+    expect(silentQuestion({ since: at("20:15", "2026-12-26"), count: 2 }, DAY).question).toBe("Hay 2 tablets que no contestan desde el sábado 26 a las 20:15. ¿Se ha usado alguna después?");
+    expect([asksOfOthers(silent), asksOfOthers({ ...silent, missing: ["bizum", "silent_tablet"] }), asksOfOthers(counted)]).toEqual([true, false, false]);
+  });
+
+  it("the answer goes with the count and its corrections; a new count asks anew", () => {
+    const context = till();
+    const form = sayOthers(formOf(counted, 0), false, T("21:20"));
+    expect(countPayload(form, readForm(form, context), form.counted_at!, 100)).toMatchObject({ others_used: false, others_at: T("21:20").toISOString(), corrects: counted.count_id });
+    expect(formOf({ ...counted, others_used: false, others_at: at("21:20") }, 0)).toMatchObject({ others_used: false });
+    expect(countAgain(form, false).others_used).toBeUndefined();
+    expect(sayCounted(form, { total: "1" }, T("21:30")).others_used).toBeUndefined();
+  });
 });

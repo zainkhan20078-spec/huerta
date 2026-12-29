@@ -40,6 +40,6 @@ export const GET = route("pos/inventory", async (request) => {
   assertShopAccess(session, query.data.shop);
   if (query.data.day !== undefined) await requireOwner();
   const words = WordsSchema.safeParse(asked);
-  if (words.success) await noteTillSeen(getServiceClient(), query.data.shop, words.data.device, { as_of: words.data.as_of, days: words.data.waiting }, session.role === "staff").catch((err: unknown) => log.warn("pos.poll.not_noted", {}, err));
+  if (words.success) await noteTillSeen(getServiceClient(), query.data.shop, words.data.device, { as_of: words.data.as_of, days: words.data.waiting }, session.sid).catch((err: unknown) => log.warn("pos.poll.not_noted", {}, err));
   return jsonOk(TillPollResponseSchema.parse(await loadTillPoll(getServiceClient(), session, query.data.shop, new Date(), query.data.day)));
 });

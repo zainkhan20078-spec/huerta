@@ -1,7 +1,9 @@
 import type { Sum, SumTerm } from "@/lib/admin/sum";
 import { formatEur, toCents } from "@/lib/money";
-import { WEEKDAY_NAMES_ES, weekdayOf } from "@/lib/time";
+import { formatTimeMadrid, WEEKDAY_NAMES_ES, weekdayOf } from "@/lib/time";
 import { FITS_UP_TO, type CashSum } from "./cash";
+import { closingDayAt } from "./closing-day";
+import type { CashResult } from "./types";
 
 /**
  * The words of the drawer, for the tablet, the owner and the message. Nobody is named; a difference is
@@ -54,7 +56,7 @@ export function whyNot({ missing, previous_day }: Why, scales: boolean): string[
       case "unsent_entries":
         return "Una tablet tiene algo sin enviar. El resultado saldrá cuando se envíe.";
       case "silent_tablet":
-        return "Otra tablet de la tienda no da señal: puede tener ventas o pagos sin enviar. Enciéndela un momento con conexión.";
+        return "Enciende la otra tablet para saber si cuadra.";
       case "sold_meanwhile":
         return "Se ha cobrado mientras se contaba. Mira otra vez la tarjeta y cuenta otra vez.";
       case "counted_late":
@@ -64,6 +66,32 @@ export function whyNot({ missing, previous_day }: Why, scales: boolean): string[
     }
   });
 }
+
+type Counted = Exclude<CashResult, { status: "none" }>;
+type Asked = Pick<Counted, "missing" | "silent" | "others_used">;
+export type SilentCash = Asked & { silent: NonNullable<Counted["silent"]> };
+
+/** Another tablet that worked here does not answer, and nothing else is in the way of a result: then somebody is asked. */
+export const asksOfOthers = (cash: Asked | null): cash is SilentCash => cash !== null && cash.silent != null && cash.missing.length === 1 && cash.missing[0] === "silent_tablet";
+
+/** A tablet that polls has said something within this time: before it is over nobody is asked. */
+export const ANSWERS_WITHIN_MS = 90_000;
+
+/**
+ * The question about the tablets that do not answer (decision 81). It asks for what came after their last word, and not for
+ * "today": what one sold yesterday without a network would be missing from today's drawer just the same.
+ */
+export function silentQuestion({ since, count }: { since: string; count: number }, day: string): { question: string; no: string; yes: string } {
+  const evening = closingDayAt(new Date(since));
+  const when = `${evening === day ? "" : `el ${dayName(evening)} `}a las ${formatTimeMadrid(since)}`;
+  const from = evening === day ? `desde las ${formatTimeMadrid(since)}` : `desde ${when}`;
+  return count === 1
+    ? { question: `La otra tablet no contesta ${from}. ¿Se ha usado después?`, no: "No, después no", yes: "Sí, se ha usado" }
+    : { question: `Hay ${count} tablets que no contestan ${from}. ¿Se ha usado alguna después?`, no: "No, ninguna", yes: "Sí, se ha usado" };
+}
+
+/** After "Sí". */
+export const switchOn = (count: number) => (count === 1 ? "Enciéndela para saber si cuadra." : "Enciéndelas para saber si cuadra.");
 
 /** In Cierre, the month and the message: "falta el Bizum", or "sin comprobar: …" for anything else. */
 export function notChecked({ missing, previous_day }: Why): string {
@@ -77,7 +105,7 @@ export function notChecked({ missing, previous_day }: Why): string {
     takings_of_one_day: "total de dos días",
     unsent_sales: "hay ventas sin enviar",
     unsent_entries: "una tablet tiene algo sin enviar",
-    silent_tablet: "otra tablet no da señal",
+    silent_tablet: "la otra tablet no contesta",
     sold_meanwhile: "se cobró mientras se contaba",
     counted_late: "se contó al día siguiente",
     no_connection: "sin conexión",

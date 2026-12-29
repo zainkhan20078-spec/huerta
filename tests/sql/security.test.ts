@@ -15,7 +15,7 @@ const PUBLIC_TABLES = [
 ];
 /** Every function in `public`, i.e. the whole RPC surface PostgREST exposes. */
 const PUBLIC_RPCS = [
-  "approve_stock_transfer", "begin_pin_attempt", "cash_days", "claim_webhook_event", "close_leftover_line", "close_leftover_lines", "closing_info", "closing_overview", "create_manual_item", "create_manual_item_once", "daily_costed_sales", "daily_price_mismatches", "daily_shop_sales", "daily_spoilage", "day_close", "day_counts",
+  "answer_silent_tablet", "approve_stock_transfer", "begin_pin_attempt", "cash_days", "claim_webhook_event", "close_leftover_line", "close_leftover_lines", "closing_info", "closing_overview", "create_manual_item", "create_manual_item_once", "daily_costed_sales", "daily_price_mismatches", "daily_shop_sales", "daily_spoilage", "day_close", "day_counts",
   "delete_unloading_event", "feature_settings_snapshot", "finish_cron_run", "forecast_inputs", "ingest_parsed_invoice", "inventory_snapshot",
   "mark_pin_attempt_succeeded", "mark_shop_not_opened", "preview_cash_count", "price_book", "product_day_sales", "product_stock", "publish_invoice_lines", "record_sale", "record_spoilage", "record_unloading_event",
   "reject_stock_transfer", "report_sales_by_product_shop", "request_stock_transfer", "restart_shop_stock", "set_feature_settings", "set_product_price", "set_shop_closed_weekdays",

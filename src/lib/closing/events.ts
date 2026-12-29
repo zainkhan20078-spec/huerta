@@ -135,6 +135,9 @@ export const CashCountPayloadSchema = z.object({
   bizum_by_tickets: z.literal(true).optional(),
   /** Another version of that count, with the same money counted: the Bizum is added. counted_at is then that count's. */
   corrects: UuidSchema.optional(),
+  /** Another tablet did not answer: was it used after its last word? And when that was said. */
+  others_used: z.boolean().optional(),
+  others_at: InstantSchema.optional(),
   /** When the card's total and the Bizum were typed: what was paid that way later is not in them. */
   card_at: InstantSchema.optional(),
   bizum_at: InstantSchema.optional(),

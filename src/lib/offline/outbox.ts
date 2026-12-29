@@ -115,8 +115,8 @@ export interface Outbox {
   entries(kind?: TillEventKind, day?: string): readonly Entry[];
   /** Every shop's: a tablet that has changed shops still shows what it kept. */
   all(): readonly Entry[];
-  /** What the server makes of a count before it is saved; null = it could not be asked. Send what waits first. */
-  previewCount(day: string, payload: TillEventPayload<"cash_count">): Promise<CashResult | null>;
+  /** What the server makes of a count before it is saved, or why it would refuse it; null = it could not be asked. Send what waits first. */
+  previewCount(day: string, payload: TillEventPayload<"cash_count">): Promise<CountPreview | null>;
   /** Sales and entries that are not on the server yet, of any shop. */
   readonly unsent: number;
   readonly status: OutboxStatus;
@@ -138,6 +138,8 @@ export class OutboxError extends Error {
     this.name = "OutboxError";
   }
 }
+
+export type CountPreview = { result: CashResult; refused?: undefined } | { result?: undefined; refused: string };
 
 /** What the outbox needs of the sale queue. */
 export interface SalesQueue {
@@ -484,12 +486,14 @@ export class EntryOutbox {
     };
   }
 
-  private async previewCount(shopId: ShopId, day: string, payload: TillEventPayload<"cash_count">): Promise<CashResult | null> {
+  private async previewCount(shopId: ShopId, day: string, payload: TillEventPayload<"cash_count">): Promise<CountPreview | null> {
     const device_id = this.deviceId();
     const event = TillEventSchema.safeParse({ event_id: randomUuid(), shop_id: shopId, day, occurred_at: new Date(this.now()).toISOString(), ...(device_id === undefined ? {} : { device_id }), kind: "cash_count", payload });
     if (!event.success) return null;
     const answer = await requestJson(CASH_PREVIEW_ENDPOINT, { method: "POST", json: { ...event.data, ...this.attempt(event.data) }, schema: CashResultSchema, timeoutMs: PREVIEW_TIMEOUT_MS, fetchImpl: this.fetchImpl });
-    return answer.ok ? answer.data : null;
+    if (answer.ok) return { result: answer.data };
+    if (answer.status === null || answer.code === "INVALID_RESPONSE" || answer.code.startsWith("HTTP_")) return null;
+    return classifyEventAnswer(answer.status, answer.code) === "refused" ? { refused: answer.message } : null;
   }
 
   private async submit(shopId: ShopId, entry: AnyEntry): Promise<Entry> {

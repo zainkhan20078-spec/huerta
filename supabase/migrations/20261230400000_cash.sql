@@ -4,6 +4,7 @@
 --   cash_count:    {opening_float, card_total, bizum_total, float_left: number | null (all required), counted, counted_at, typed_takings?, shown?,
 --                   opening_filled?, bizum_by_tickets?: true (then the figure is null and is worked out at every look),
 --                   corrects?: the count of which this is another version, with the same money (then its counted_at holds),
+--                   others_used? + others_at?: whether another tablet that does not answer was used after its last word, and when that was said,
 --                   card_at?, bizum_at?, counting_from?: when those figures were typed, and the first pile counted}
 --   cash_movement: {direction, reason, amount} | {cancels: uuid}
 -- =============================================================================
@@ -49,6 +50,8 @@ create table if not exists public.cash_counts (
   card_at timestamptz,
   bizum_at timestamptz,
   counting_from timestamptz,
+  others_used boolean,
+  others_at timestamptz,
   constraint cash_counts_answers check (not (opening_filled and opening_float is not null) and not (bizum_by_tickets and bizum_total is not null)),
   constraint cash_counts_amounts check (
     counted >= 0 and coalesce(opening_float >= 0, true) and coalesce(card_total >= 0, true) and coalesce(bizum_total >= 0, true)
@@ -60,7 +63,8 @@ comment on table public.cash_counts is
   'decides what sales are in it; made_at: when this version was made (Bizum added the next morning is a new version of the same '
   'count). A null amount means "No lo sé" and gives no verdict. shown = the sum the person saw then. voided_at: the owner took it back. '
   'opening_filled: nobody typed the opening money, it is what the evening before left, whatever that count says now. bizum_by_tickets: '
-  'the Bizum is what the tickets say. card_at, bizum_at, counting_from: when those were typed and the first pile was counted.';
+  'the Bizum is what the tickets say. card_at, bizum_at, counting_from: when those were typed and the first pile was counted. '
+  'others_used, others_at: whether a tablet that did not answer had been used after its last word, and when somebody said so; null = nobody was asked.';
 create index if not exists cash_counts_shop_day_idx on public.cash_counts (shop_id, day, counted_at desc, made_at desc, seq desc);
 
 -- What each tablet of a shop said last: up to when it has sent everything (seen_at, by our clock), and the days of which
@@ -70,26 +74,55 @@ create table if not exists public.till_devices (
   device_id text not null,
   seen_at timestamptz not null,
   waiting date[] not null default '{}',
-  is_till boolean not null default false,
+  first_seen_at timestamptz not null default now(),
+  session text,
+  worked boolean not null default false,
+  retired_at timestamptz,
   primary key (shop_id, device_id)
 );
 comment on table public.till_devices is
   'The last word of each tablet: what it made before seen_at is here, except what it still has of the days in waiting. '
-  'is_till: staff had the till open on it, and not only the owner a closing.';
+  'session: whose browser named it first. worked: it is kept, because it sold or noted something. retired_at: the owner said that it is not used any more.';
+create index if not exists till_devices_session_idx on public.till_devices (session, first_seen_at) where session is not null;
 
-create or replace function public.till_seen(p_shop_id smallint, p_device_id text, p_as_of timestamptz, p_waiting date[], p_is_till boolean default false)
-returns void
-language sql
+create or replace function public.till_seen(p_shop_id smallint, p_device_id text, p_as_of timestamptz, p_waiting date[], p_session text default null)
+returns boolean
+language plpgsql
 volatile
 security definer
 set search_path = ''
 as $$
-  insert into public.till_devices as d (shop_id, device_id, seen_at, waiting, is_till)
-  values (p_shop_id, p_device_id, least(p_as_of, now()), coalesce(p_waiting, '{}'), coalesce(p_is_till, false))
-  on conflict (shop_id, device_id) do update set seen_at = excluded.seen_at, waiting = excluded.waiting, is_till = d.is_till or excluded.is_till where excluded.seen_at >= d.seen_at
+begin
+  update public.till_devices d set seen_at = least(p_as_of, now()), waiting = coalesce(p_waiting, '{}')
+   where d.shop_id = p_shop_id and d.device_id = p_device_id and d.seen_at <= least(p_as_of, now());
+  if found or exists (select 1 from public.till_devices d where d.shop_id = p_shop_id and d.device_id = p_device_id) then
+    return true;
+  end if;
+  -- A new name. One browser has one; a few more a day where its storage is emptied. Nobody fills the table with invented ones.
+  if p_session is not null then
+    perform pg_advisory_xact_lock(hashtext('till_seen'), hashtext(p_session));
+    if (select count(*) from public.till_devices d where d.session = p_session and d.first_seen_at > now() - interval '1 day') >= 5 then
+      return false;
+    end if;
+  end if;
+  insert into public.till_devices (shop_id, device_id, seen_at, waiting, first_seen_at, session)
+  values (p_shop_id, p_device_id, least(p_as_of, now()), coalesce(p_waiting, '{}'), now(), p_session)
+  on conflict (shop_id, device_id) do nothing;
+  -- And the old ones go that have only looked. One that sold or noted something stays: a day may still ask about it.
+  with idle as (
+    select d.device_id, exists (select 1 from public.sales s where s.shop_id = d.shop_id and s.device_id = d.device_id and s.created_at between d.first_seen_at - interval '1 day' and d.seen_at + interval '1 day')
+                     or exists (select 1 from public.till_events e where e.shop_id = d.shop_id and e.device_id = d.device_id and e.received_at >= d.first_seen_at - interval '1 day') as has_worked
+      from public.till_devices d
+     where d.shop_id = p_shop_id and not d.worked and d.waiting = '{}' and d.seen_at < now() - interval '7 days'
+     order by d.seen_at limit 20),
+  kept as (update public.till_devices d set worked = true from idle i where i.has_worked and d.shop_id = p_shop_id and d.device_id = i.device_id)
+  delete from public.till_devices d using idle i where not i.has_worked and d.shop_id = p_shop_id and d.device_id = i.device_id;
+  return true;
+end;
 $$;
-comment on function public.till_seen(smallint, text, timestamptz, date[], boolean) is
-  'A tablet says up to when it has sent everything, and of which days it still has something. An older word never replaces a newer one.';
+comment on function public.till_seen(smallint, text, timestamptz, date[], text) is
+  'A tablet says up to when it has sent everything, and of which days it still has something. An older word never replaces a newer one. '
+  'false = not noted: that session has named five new tablets within a day.';
 
 create or replace function private.standing_cash_count(p_shop_id smallint, p_day date)
 returns public.cash_counts
@@ -167,9 +200,48 @@ as $$
     when c.counted_at >= private.start_of_business(c.day + 1)
          and (exists (select 1 from public.sales s where s.shop_id = c.shop_id and s.payment_method = 'cash'
                          and s.created_at >= private.start_of_business(c.day + 1) and s.created_at <= c.counted_at)
+              -- What is sold on a scale has no hour: once the next opening day has begun its money may be in the drawer.
+              or ((not exists (select 1 from public.sales s where s.shop_id = c.shop_id
+                                  and s.created_at >= private.start_of_business(c.day) and s.created_at < private.start_of_business(c.day + 1))
+                   or exists (select 1 from public.scale_bookings b where b.shop_id = c.shop_id and b.replaced_at is null and c.day between b.day_from and b.day_to))
+                  and exists (select 1 from generate_series(c.day + 1, least(private.business_day(c.counted_at), c.day + 60), interval '1 day') g (d)
+                               where not private.shop_closed_on(c.shop_id, g.d::date)))
               or exists (select 1 from private.standing_cash_movements(c.shop_id, c.day + 1, private.madrid_day(c.counted_at)) m
                           where m.occurred_at <= c.counted_at)) then 'counted_late'
   end
+$$;
+
+-- The other tablets that worked here on the drawer's day or on the last opening day before it, and have said nothing since the
+-- money was counted. What they still have would be missing from the drawer, or too much in it. Not one of which somebody has
+-- said since that it was not used after its last word, or not any more; unless something of it has arrived after all.
+create or replace function private.silent_tablets(c public.cash_counts)
+returns setof public.till_devices
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_from timestamptz;
+begin
+  if not exists (select 1 from public.till_devices d where d.shop_id = c.shop_id and d.seen_at < c.counted_at and d.device_id is distinct from c.device_id) then
+    return;
+  end if;
+  v_from := private.start_of_business(private.drawer_day_before(c.shop_id, c.day));
+  return query
+    select d.*
+      from public.till_devices d
+      join (select x.device_id, max(x.received_at) as arrived
+              from (select s.device_id, s.received_at from public.sales s
+                     where s.shop_id = c.shop_id and s.created_at >= v_from and s.created_at <= c.counted_at
+                    union all
+                    select e.device_id, e.received_at from public.till_events e
+                     where e.shop_id = c.shop_id and e.actor = 'staff' and e.occurred_at >= v_from and e.occurred_at <= c.counted_at) x
+             where x.device_id is not null
+             group by x.device_id) w on w.device_id = d.device_id
+     where d.shop_id = c.shop_id and d.seen_at < c.counted_at and d.device_id is distinct from c.device_id
+       and w.arrived > coalesce(greatest(d.retired_at, case when c.others_used = false then c.others_at end), '-infinity');
+end;
 $$;
 
 -- The one place the cash is worked out: the tablet, the evening screen, the message and the month list read this.
@@ -190,8 +262,6 @@ declare
   -- A figure read later than the money was counted has the payments made in between.
   v_card_to constant timestamptz := greatest(c.counted_at, c.card_at);
   v_bizum_to constant timestamptz := case when c.bizum_by_tickets then c.counted_at else greatest(c.counted_at, c.bizum_at) end;
-  -- The last moment of the day that any figure speaks of: every tablet must have said a word since.
-  v_heard_from constant timestamptz := least(greatest(v_card_to, v_bizum_to), greatest(v_to, c.counted_at));
   v_day record;
   s record;
   v_takings numeric;
@@ -206,6 +276,7 @@ declare
   v_expected numeric;
   v_difference numeric;
   v_unsent integer;
+  v_silent record;
   v_doubt text;
 begin
   select coalesce(sum(m.amount) filter (where m.direction = 'in'), 0), coalesce(sum(m.amount) filter (where m.direction = 'out'), 0)
@@ -278,17 +349,9 @@ begin
                    and w.day between coalesce(v_previous, c.day) and greatest(c.day, private.business_day(c.counted_at))) then
     v_missing := v_missing || 'unsent_entries'::text;
   end if;
-  -- Another tablet that has said nothing since the money was counted and the terminal was read: it sold or noted something here in the last week, or had
-  -- the till open since the evening before. What it still has would be "missing" from the drawer, or too much in it.
-  if exists (select 1 from public.till_devices d
-              where d.shop_id = c.shop_id and d.seen_at < v_heard_from and d.device_id is distinct from c.device_id
-                and ((d.is_till and d.seen_at >= private.start_of_business(least(v_previous, c.day - 1)))
-                     or exists (select 1 from public.sales t where t.shop_id = c.shop_id and t.device_id = d.device_id
-                                   and t.created_at >= private.start_of_business(c.day - 7) and t.created_at <= v_heard_from)
-                     or exists (select 1 from public.till_events e where e.shop_id = c.shop_id and e.device_id = d.device_id and e.actor = 'staff'
-                                   and e.day >= c.day - 7 and e.occurred_at <= v_heard_from))) then
-    v_missing := v_missing || 'silent_tablet'::text;
-  end if;
+  -- A figure added later rests on no other tablet: only what was counted does.
+  select count(*)::integer as many, min(x.seen_at) as since into v_silent from private.silent_tablets(c) x;
+  if v_silent.many > 0 then v_missing := v_missing || 'silent_tablet'::text; end if;
   v_doubt := coalesce(private.count_in_doubt(c), case when s.figure_old then 'sold_meanwhile' end);
   if v_doubt is not null then v_missing := v_missing || v_doubt; end if;
   if v_previous is not null and v_float ->> 'moved' is null then
@@ -305,7 +368,8 @@ begin
     'counted', c.counted, 'difference', v_difference, 'float_left', c.float_left, 'unsent_sales', v_unsent,
     'after_count', case when s.after_count > 0 then jsonb_build_object('count', s.after_count, 'total', s.after_total, 'cash', s.after_cash) end,
     'without_bizum', case when v_missing = array['bizum'] then v_opening + v_takings - c.card_total - v_out + v_in end,
-    'counted_at', c.counted_at, 'made_at', c.made_at, 'count_id', c.id, 'versions', p_versions,
+    'silent', case when v_silent.many > 0 then jsonb_build_object('since', v_silent.since, 'count', v_silent.many) end,
+    'others_used', c.others_used, 'others_at', c.others_at, 'counted_at', c.counted_at, 'made_at', c.made_at, 'count_id', c.id, 'versions', p_versions,
     'opening_filled', c.opening_filled, 'bizum_by_tickets', c.bizum_by_tickets, 'card_at', c.card_at, 'bizum_at', c.bizum_at, 'counting_from', c.counting_from);
 end;
 $$;
@@ -397,6 +461,7 @@ set search_path = ''
 as $$
 declare
   c public.cash_counts;
+  v_old public.cash_counts;
   p constant jsonb := p_event.payload;
 begin
   c.id := p_event.event_id;
@@ -413,12 +478,24 @@ begin
   c.bizum_at := least(private.jsonb_text(p -> 'bizum_at', 'bizum_at', 40, false)::timestamptz + p_event.clock_offset, c.made_at);
   -- The same money as in that count. The tablet's clock would give its hour a little otherwise, and it would be another count.
   if p ? 'corrects' then
-    c.counted_at := coalesce((select k.counted_at from public.cash_counts k where k.id = private.jsonb_uuid(p -> 'corrects', 'corrects') and k.shop_id = c.shop_id and k.day = c.day), c.counted_at);
+    select k.* into v_old from public.cash_counts k where k.id = private.jsonb_uuid(p -> 'corrects', 'corrects') and k.shop_id = c.shop_id and k.day = c.day;
+    -- Not in silence: who corrects it believes that it stands.
+    if v_old.voided_at is not null then
+      raise exception 'CASH_COUNT_TAKEN_BACK' using detail = format('Recuento %s, anulado el %s', v_old.id, v_old.voided_at), errcode = 'P0001';
+    end if;
+    c.counted_at := coalesce(v_old.counted_at, c.counted_at);
   end if;
   c.counting_from := least(private.jsonb_text(p -> 'counting_from', 'counting_from', 40, false)::timestamptz + p_event.clock_offset, c.counted_at);
   -- Two clocks may differ by some minutes around 06:00.
   if c.counted_at < private.start_of_business(c.day) - interval '5 minutes' then
     raise exception 'ENTRY_DAY_NOT_ALLOWED' using detail = format('Caja del %s, contada el %s', c.day, c.counted_at), errcode = 'P0001';
+  end if;
+  if jsonb_typeof(p -> 'others_used') = 'boolean' then
+    c.others_used := (p ->> 'others_used')::boolean;
+    c.others_at := coalesce(least(private.jsonb_text(p -> 'others_at', 'others_at', 40, false)::timestamptz + p_event.clock_offset, c.made_at), c.made_at);
+  elsif v_old.id is not null then
+    c.others_used := v_old.others_used;
+    c.others_at := v_old.others_at;
   end if;
   c.opening_filled := coalesce(p -> 'opening_filled' = 'true'::jsonb, false);
   c.bizum_by_tickets := coalesce(p -> 'bizum_by_tickets' = 'true'::jsonb, false);
@@ -446,9 +523,9 @@ declare
   c public.cash_counts := private.cash_count_in(p_event);
 begin
   insert into public.cash_counts (id, shop_id, day, counted_at, made_at, received_at, opening_float, card_total, bizum_total, typed_takings, counted, float_left,
-                                  unsent_sales, shown, device_id, opening_filled, bizum_by_tickets, card_at, bizum_at, counting_from, voided_at)
+                                  unsent_sales, shown, device_id, opening_filled, bizum_by_tickets, card_at, bizum_at, counting_from, others_used, others_at, voided_at)
   values (c.id, c.shop_id, c.day, c.counted_at, c.made_at, c.received_at, c.opening_float, c.card_total, c.bizum_total, c.typed_takings, c.counted, c.float_left,
-          c.unsent_sales, c.shown, c.device_id, c.opening_filled, c.bizum_by_tickets, c.card_at, c.bizum_at, c.counting_from,
+          c.unsent_sales, c.shown, c.device_id, c.opening_filled, c.bizum_by_tickets, c.card_at, c.bizum_at, c.counting_from, c.others_used, c.others_at,
           -- The owner has taken back a later one, and with it those before it: also one that was still on a tablet.
           case when exists (select 1 from public.cash_counts k where k.shop_id = c.shop_id and k.day = c.day and k.voided_at is not null and k.counted_at >= c.counted_at) then now() end);
   return private.cash_result(c.shop_id, c.day);
@@ -466,6 +543,7 @@ as $$
 declare
   e public.till_events;
   v_sent_at timestamptz;
+  v_made_on date;
 begin
   perform private.jsonb_require_object(p_event, 'p_event');
   perform private.jsonb_require_object(p_event -> 'payload', 'payload');
@@ -480,13 +558,22 @@ begin
   e.clock_offset := case when abs(extract(epoch from now() - v_sent_at)) > 120 then now() - v_sent_at else interval '0' end;
   e.occurred_at := least(private.jsonb_text(p_event -> 'occurred_at', 'occurred_at', 40, true)::timestamptz + e.clock_offset, now());
   e.unsent_sales := coalesce(private.jsonb_int(p_event -> 'unsent_sales', 'unsent_sales', 0, 100000, false), 0)::integer;
+  e.actor := private.jsonb_text(p_event -> 'actor', 'actor', 10, true);
   perform private.require_shop(e.shop_id, true);
+  -- Only the days for which the entry itself would be taken (submit_till_event): it tells what they took.
+  v_made_on := private.madrid_day(e.occurred_at);
+  if e.occurred_at < now() - interval '30 days' then
+    raise exception 'ENTRY_TOO_OLD' using detail = format('Se hizo el %s', v_made_on), errcode = 'P0001';
+  end if;
+  if e.day > v_made_on or e.day < private.first_day_of(e) then
+    raise exception 'ENTRY_DAY_NOT_ALLOWED' using detail = format('Día %s, hecho el %s', e.day, v_made_on), errcode = 'P0001';
+  end if;
   return private.cash_result_of(private.cash_count_in(e), 1);
 end;
 $$;
 comment on function public.preview_cash_count(jsonb) is
   'What a cash_count entry (as submit_till_event takes it) would come to: CashResult, and nothing is written. Errors: INVALID_PAYLOAD, '
-  'SHOP_NOT_FOUND, ENTRY_DAY_NOT_ALLOWED.';
+  'SHOP_NOT_FOUND, ENTRY_TOO_OLD, ENTRY_DAY_NOT_ALLOWED, CASH_COUNT_TAKEN_BACK.';
 
 create or replace function private.apply_cash_movement(p_event public.till_events)
 returns jsonb
@@ -546,6 +633,37 @@ comment on function public.void_cash_count(uuid) is
   'Takes the count of a drawer back, with every version of it and the counts before it, also one that arrives later. Returns {count_id, already_voided}. For the owner. '
   'Errors: CASH_COUNT_NOT_FOUND.';
 
+-- The owner's answer about the tablets of which a count has heard nothing: 'unused' (not after their last word), 'used' (then it
+-- has to be switched on), 'retired' (not used any more: they are asked about no more, on no day).
+create or replace function public.answer_silent_tablet(p_count_id uuid, p_answer text)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  c public.cash_counts;
+begin
+  select k.* into c from public.cash_counts k where k.id = p_count_id and k.voided_at is null for update;
+  if not found then
+    raise exception 'CASH_COUNT_NOT_FOUND' using detail = format('No existe el recuento %s', p_count_id), errcode = 'P0001';
+  end if;
+  if p_answer = 'retired' then
+    update public.till_devices d set retired_at = now()
+     where d.shop_id = c.shop_id and d.device_id in (select x.device_id from private.silent_tablets(c) x);
+  elsif p_answer in ('unused', 'used') then
+    update public.cash_counts k set others_used = (p_answer = 'used'), others_at = now() where k.id = c.id;
+  else
+    perform private.invalid_payload('p_answer: unused, used o retired');
+  end if;
+  return private.cash_result(c.shop_id, c.day);
+end;
+$$;
+comment on function public.answer_silent_tablet(uuid, text) is
+  'Whether the tablets of which a count has heard nothing were used after their last word (unused, used), or are not used any more '
+  '(retired). Returns CashResult. For the owner. Errors: INVALID_PAYLOAD, CASH_COUNT_NOT_FOUND.';
+
 do $$
 declare
   v_table text;
@@ -561,8 +679,10 @@ revoke all on all functions in schema private from public;
 revoke all on function public.cash_days(smallint, date, date) from public, anon, authenticated;
 revoke all on function public.void_cash_count(uuid) from public, anon, authenticated;
 revoke all on function public.preview_cash_count(jsonb) from public, anon, authenticated;
-revoke all on function public.till_seen(smallint, text, timestamptz, date[], boolean) from public, anon, authenticated;
+revoke all on function public.answer_silent_tablet(uuid, text) from public, anon, authenticated;
+revoke all on function public.till_seen(smallint, text, timestamptz, date[], text) from public, anon, authenticated;
 grant execute on function public.cash_days(smallint, date, date) to service_role;
 grant execute on function public.void_cash_count(uuid) to service_role;
 grant execute on function public.preview_cash_count(jsonb) to service_role;
-grant execute on function public.till_seen(smallint, text, timestamptz, date[], boolean) to service_role;
+grant execute on function public.answer_silent_tablet(uuid, text) to service_role;
+grant execute on function public.till_seen(smallint, text, timestamptz, date[], text) to service_role;

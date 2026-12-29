@@ -20,11 +20,11 @@ export const CASH_MISSING = [
   "unsent_sales",
   /** A tablet still has a sale, a payment, a total or a count of that day. */
   "unsent_entries",
-  /** Another tablet that worked there has said nothing since the money was counted. */
+  /** Another tablet that worked there that day, or the opening day before, has said nothing since the money was counted: see `silent`. */
   "silent_tablet",
   /** Somebody paid between two figures of the same count. */
   "sold_meanwhile",
-  /** Counted the next day, with that day's money already in it. */
+  /** Counted the next day, with that day's money already in it, or where nobody can tell: a shop on its scale. */
   "counted_late",
   "previous_count",
   "no_connection",
@@ -78,6 +78,11 @@ export const CashResultSchema = z.discriminatedUnion("status", [
     opening_filled: z.boolean().optional(),
     /** "Según los tickets": bizum_total is what they say now. */
     bizum_by_tickets: z.boolean().optional(),
+    /** The tablets that do not answer: since when at least one of them, and how many. Somebody has to say whether they were used after that. */
+    silent: z.object({ since: z.string(), count: DbInt }).nullable().optional(),
+    /** What was said of them, and when; null = nobody was asked. */
+    others_used: z.boolean().nullable().optional(),
+    others_at: z.string().nullable().optional(),
     /** When those figures were typed, and the first pile was counted; null = not said. */
     card_at: z.string().nullable().optional(),
     bizum_at: z.string().nullable().optional(),

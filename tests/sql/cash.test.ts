@@ -353,11 +353,175 @@ describe("a drawer that fits is never short (decisions 69 to 71)", () => {
     await clock("21:00");
     await sell(1, 50, "12:00");
     const now = await at(DAY, "21:00");
-    const event = { event_id: crypto.randomUUID(), kind: "cash_count", shop_id: 1, day: DAY, occurred_at: now, sent_at: now, unsent_sales: 0, payload: { opening_float: 100, card_total: 0, ...byTickets, float_left: null, counted: 142.6, counted_at: now } };
+    const event = { event_id: crypto.randomUUID(), kind: "cash_count", shop_id: 1, day: DAY, occurred_at: now, sent_at: now, unsent_sales: 0, actor: "staff", payload: { opening_float: 100, card_total: 0, ...byTickets, float_left: null, counted: 142.6, counted_at: now } };
     const preview = CashResultSchema.parse(await value(db, "public.preview_cash_count($1::jsonb)", [JSON.stringify(event)]));
     expect(preview).toMatchObject({ status: "short", difference: -7.4 });
     expect(await result(1)).toMatchObject({ status: "none" });
-    await value(db, "public.submit_till_event($1::jsonb)", [JSON.stringify({ ...event, actor: "staff" })]);
+    await value(db, "public.submit_till_event($1::jsonb)", [JSON.stringify(event)]);
     expect(await result(1)).toEqual(preview);
+  });
+});
+
+describe("a tablet that does not answer (decisions 81 to 83)", () => {
+  const byTickets = { bizum_total: null, bizum_by_tickets: true };
+  const filled = { opening_float: null, opening_filled: true };
+  const seen = async (device: string, o: { shop?: number; days?: string[]; session?: string } = {}) =>
+    (await db.query<{ ok: boolean }>("select public.till_seen($1::smallint, $2, now(), $3::date[], $4) as ok", [o.shop ?? 1, device, o.days ?? [], o.session ?? null])).rows[0].ok;
+  const on = async (shop: number, device: string, figures: object, o: { day?: string; actor?: "owner"; counted?: string } = {}) => {
+    const now = new Date(await value<string>(db, "now()::text")).toISOString();
+    const event = { event_id: crypto.randomUUID(), kind: "cash_count", shop_id: shop, day: o.day ?? DAY, occurred_at: now, sent_at: now, unsent_sales: 0, device_id: device, actor: o.actor ?? "staff", payload: { opening_float: 100, card_total: 0, bizum_total: 0, float_left: 100, counted_at: o.counted ?? now, ...figures } };
+    await value(db, "public.submit_till_event($1::jsonb)", [JSON.stringify(event)]);
+    return event.event_id;
+  };
+  /** A day of 50 € in cash on one tablet, counted right. */
+  const evening = async (n: number, device: string, more: object = {}) => {
+    await clock("12:00", day(n));
+    await sell(1, 50, "11:00", { day: day(n), device });
+    await seen(device);
+    await clock("21:00", day(n));
+    await seen(device);
+    return on(1, device, { ...(n === 0 ? {} : filled), ...byTickets, counted: 150, ...more }, { day: day(n) });
+  };
+  const said = async (n: number) => {
+    const r = await result(1, day(n));
+    return r.status === "none" ? null : [r.status, r.missing.join()];
+  };
+  const OK = ["ok", ""];
+  const SILENT = ["unknown", "silent_tablet"];
+
+  it("1. a replaced tablet is asked about for one evening, and one answer brings the result", async () => {
+    await evening(0, "old");
+    const count = await evening(1, "new");
+    expect([await said(0), await said(1)]).toEqual([OK, SILENT]);
+    expect(await result(1, day(1))).toMatchObject({ silent: { count: 1 }, others_used: null });
+    await value(db, "public.answer_silent_tablet($1::uuid, 'used')", [count]);
+    expect([await said(1), (await result(1, day(1)) as { others_used: boolean }).others_used]).toEqual([SILENT, true]);
+    await value(db, "public.answer_silent_tablet($1::uuid, 'unused')", [count]);
+    expect(await said(1)).toEqual(OK);
+    for (let n = 2; n < 6; n += 1) {
+      await evening(n, "new");
+      expect(await said(n)).toEqual(OK);
+    }
+  });
+
+  it("1. storage emptied every day: the answer goes with the count, and the result is there at once", async () => {
+    for (let n = 0; n < 5; n += 1) {
+      await evening(n, `id-${n}`, n === 0 ? {} : { others_used: false });
+      expect(await said(n)).toEqual(OK);
+    }
+  });
+
+  it("1. a phone that only looked is no tablet; one that moved to another shop is asked about once", async () => {
+    await evening(0, "A");
+    await clock("18:00", day(1));
+    await seen("phone");
+    await evening(1, "A");
+    expect(await said(1)).toEqual(OK);
+    await evening(2, "moved");
+    await seen("moved", { shop: 2 });
+    await evening(3, "A", { others_used: false });
+    expect(await said(3)).toEqual(OK);
+    await evening(4, "A");
+    expect(await said(4)).toEqual(OK);
+  });
+
+  it("«ya no se usa» takes it out on every day, until it works there again", async () => {
+    await evening(0, "old");
+    const count = await evening(1, "new");
+    await value(db, "public.answer_silent_tablet($1::uuid, 'retired')", [count]);
+    expect(await said(1)).toEqual(OK);
+    await clock("11:00", day(2));
+    await sell(1, 5, "10:00", { day: day(2), device: "old" });
+    await evening(2, "new", { counted: 155 });
+    expect(await said(2)).toEqual(SILENT);
+  });
+
+  it("«No» does not hold against the tablet itself: what it still sends is waited for", async () => {
+    await evening(0, "B");
+    await evening(1, "A", { others_used: false, counted: 170 });
+    expect(await said(1)).toEqual(["over", ""]);
+    await clock("22:00", day(1));
+    await sell(1, 13, "20:00", { day: day(1), device: "B" });
+    expect(await said(1)).toEqual(SILENT);
+    await sell(1, 7, "20:05", { day: day(1), device: "B" });
+    await seen("B");
+    expect(await said(1)).toEqual(OK);
+  });
+
+  it("2. a shop on its scale that counts the next day at noon: neither «over» nor, that evening, «short»", async () => {
+    const total = (d: string, eur: number) => submitEntry(db, "scale_sales", 3, d, { day_from: d, scales: [{ scale_no: 1, printed_total: eur, was_reset: true }] });
+    await clock("21:20");
+    await total(DAY, 300);
+    await clock("12:00", day(1));
+    await on(3, "S", { counted: 480 });
+    expect(await result(3)).toMatchObject({ status: "unknown", missing: ["counted_late"] });
+    await clock("21:00", day(1));
+    await total(day(1), 310);
+    await on(3, "S", { ...filled, counted: 330 }, { day: day(1) });
+    expect(await result(3, day(1))).toMatchObject({ status: "unknown", missing: ["opening_float"] });
+    // On a day off nothing is sold: what is counted then is still of the evening before.
+    await db.query("insert into public.shop_closed_days (shop_id, day) values (3, $1)", [day(2)]);
+    await clock("12:00", day(2));
+    await on(3, "S", { opening_float: 100, counted: 410 }, { day: day(1) });
+    expect(await result(3, day(1))).toMatchObject({ status: "ok" });
+  });
+
+  it("3. the owner who adds the Bizum at night asks nothing of a tablet that is off by then", async () => {
+    await clock("21:20");
+    await submitEntry(db, "scale_sales", 3, DAY, { day_from: DAY, scales: [{ scale_no: 1, printed_total: 300, was_reset: true }] });
+    const count = await on(3, "S", { card_total: 100, bizum_total: null, counted: 280 });
+    await clock("21:40");
+    await seen("S", { shop: 3 });
+    await clock("22:30");
+    const now = await at(DAY, "22:30");
+    await seen("O", { shop: 3 });
+    await on(3, "O", { card_total: 100, card_at: now, bizum_total: 20, bizum_at: now, counted: 280, corrects: count }, { actor: "owner" });
+    expect(await result(3)).toMatchObject({ status: "ok", missing: [] });
+  });
+
+  const preview = async (more: object, payload: object = {}) => {
+    const now = new Date(await value<string>(db, "now()::text")).toISOString();
+    return value(db, "public.preview_cash_count($1::jsonb)", [JSON.stringify({ event_id: crypto.randomUUID(), shop_id: 1, day: DAY, occurred_at: now, sent_at: now, actor: "staff", payload: { opening_float: 0, card_total: 0, bizum_total: 0, float_left: 0, counted: 0, counted_at: now, ...payload }, ...more })]);
+  };
+
+  /** The code; what was refused leaves the rest of the test as it was. */
+  const refused = async (work: () => Promise<unknown>) => {
+    await db.exec("savepoint before");
+    const code = await refusal(work());
+    await db.exec("rollback to savepoint before");
+    return code;
+  };
+
+  it("4. the preview tells of no day for which the count itself would not be taken", async () => {
+    await clock("21:00");
+    const long = await at(day(-31), "21:00");
+    expect(await refused(() => preview({ day: day(-5) }))).toBe("ENTRY_DAY_NOT_ALLOWED");
+    expect(await refused(() => preview({ day: day(1) }))).toBe("ENTRY_DAY_NOT_ALLOWED");
+    expect(await refused(() => preview({ occurred_at: long }))).toBe("ENTRY_TOO_OLD");
+    await preview({ day: day(-1) });
+    await preview({ day: day(-5), actor: "owner" });
+    expect(await refused(() => preview({ day: day(-31), actor: "owner" }))).toBe("ENTRY_DAY_NOT_ALLOWED");
+  });
+
+  it("5. a correction of a count that the owner took back is refused, also in the preview; counted anew it stands", async () => {
+    const corrects = await evening(0, "A", { card_total: null });
+    await value(db, "public.void_cash_count($1::uuid)", [corrects]);
+    await clock("21:10");
+    expect(await refused(() => preview({}, { corrects }))).toBe("CASH_COUNT_TAKEN_BACK");
+    expect(await refused(() => on(1, "A", { ...byTickets, counted: 150, corrects }))).toBe("CASH_COUNT_TAKEN_BACK");
+    await on(1, "A", { ...byTickets, counted: 150 });
+    expect(await said(0)).toEqual(OK);
+  });
+
+  it("one session names five new tablets a day at most, and those that only looked go after a week", async () => {
+    await clock("09:00");
+    const names = await Promise.all([1, 2, 3, 4, 5, 6].map((n) => seen(`x${n}`, { session: "s" })));
+    expect(names).toEqual([true, true, true, true, true, false]);
+    expect([await seen("x1", { session: "s" }), await seen("y", { session: "other" })]).toEqual([true, true]);
+    await sell(1, 50, "08:30", { device: "x1" });
+    await clock("09:00", day(9));
+    await seen("z", { session: "s" });
+    const left = await db.query<{ device_id: string }>("select device_id from public.till_devices where shop_id = 1 order by 1");
+    expect(left.rows.map((r) => r.device_id)).toEqual(["x1", "z"]);
   });
 });
