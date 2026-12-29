@@ -1,6 +1,7 @@
 import type { Sum } from "@/lib/admin/sum";
 import { formatCount, formatKg } from "@/lib/money";
 import type { QuestionId, TillEvent, TillEventPayload } from "./events";
+import { SCALE_QUESTION_WORDS } from "./scale-words";
 import type { ClosingInfo } from "./types";
 
 /**
@@ -44,4 +45,5 @@ const overStock: QuestionWords = (data, event) => {
 
 export const QUESTION_WORDS: Partial<Record<QuestionId, QuestionWords>> = {
   over_stock: overStock,
+  ...SCALE_QUESTION_WORDS,
 };
