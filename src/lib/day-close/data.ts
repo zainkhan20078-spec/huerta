@@ -1,7 +1,8 @@
 import "server-only";
 import { z } from "zod";
 import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
-import { PaymentMethodSchema, SHOP_IDS } from "@/lib/contracts";
+import { loadDrawers } from "@/lib/admin/cash-data";
+import { PaymentMethodSchema, SHOP_IDS, type ShopId } from "@/lib/contracts";
 import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { loadFeatureOverrides } from "@/lib/features/server";
 import { CostedRowsSchema, type NightlyDailyRow, type NightlySalesRow, type NightlySpoilageRow } from "@/lib/reports/nightly-data";
@@ -118,6 +119,9 @@ export async function readDayClose(client: ServiceClient, day: string, { overrid
 }
 
 export async function loadDayClose(client: ServiceClient, day: string, options: LoadDayCloseOptions = {}): Promise<DayCloseView> {
-  const { shops, raw } = await readDayClose(client, day, options);
-  return buildDayClose(day, shops, raw, options);
+  const switches = options.overrides ?? (await loadFeatureOverrides(client));
+  const { shops, raw } = await readDayClose(client, day, { ...options, overrides: switches });
+  const view = buildDayClose(day, shops, raw, options);
+  if (!isOn(switches, "cash_count")) return view;
+  return { ...view, drawer: await loadDrawers(client, day, view.shops.map((s) => ({ id: s.id, counts: isOn(switches, "cash_count", s.id as ShopId) }))) };
 }

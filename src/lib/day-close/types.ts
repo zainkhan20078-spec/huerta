@@ -1,3 +1,4 @@
+import type { CashDay } from "@/lib/closing/types";
 import type { Unit } from "@/lib/quantity";
 import type { ShopDay, ShopDayState } from "@/lib/shop-day";
 import type { ReviewItem } from "./review";
@@ -229,4 +230,6 @@ export interface DayCloseView {
   kilos: { shops: KiloSum[]; total: KiloSum | null; leftOut: number[] };
   /** Every exception, worst first (./review.ts). */
   review: ReviewItem[];
+  /** Each shop's drawer that evening, in the order of `shops`; null where it is not counted. Absent: no shop counts. */
+  drawer?: (CashDay | null)[];
 }
