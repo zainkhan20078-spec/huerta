@@ -468,7 +468,8 @@ describe("chargedText", () => {
     expect(chargedText(after("waiting"), false)).toBe(later);
     // The Wi-Fi is there, but not the server behind it.
     expect(chargedText(after("waiting", { offline: true }), true)).toBe(later);
-    expect(chargedText(after("waiting", { nextRetryAt: NOW }), true)).toBe(later);
+    // The server answers, with a fault: the network is not to blame, and the sale is on the tablet.
+    expect(chargedText(after("waiting", { nextRetryAt: NOW }), true)).toBe("Venta guardada.");
     expect(chargedText(after("waiting", { authError: true }), true)).toBe("Se enviará cuando introduzcas el PIN.");
     // On its way: it is on the tablet, and nobody has to do anything.
     expect(chargedText(after("waiting"), true)).toBe("Venta guardada.");
@@ -498,7 +499,7 @@ describe("queuePill", () => {
     expect(queuePill({ ...base, failedCount: 1 }, true)).toMatchObject({ tone: "error", label: "1 venta sin enviar: revisar", action: "failed" });
   });
 
-  it("shows pending as offline while waiting for a backoff retry", () => {
-    expect(queuePill({ ...base, pendingCount: 1, nextRetryAt: 123 }, true).label).toBe("Sin conexión: 1 venta por enviar");
+  it("does not blame the network while it waits to try a sale again (decision 63)", () => {
+    expect(queuePill({ ...base, pendingCount: 1, nextRetryAt: 123 }, true).label).toBe("1 venta sin enviar: revisar");
   });
 });

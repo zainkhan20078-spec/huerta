@@ -65,7 +65,7 @@ export function PendingModal({ queue, onCorrect, onClose }: { queue: SaleQueueAp
             ? "Nada por enviar: todo está guardado."
             : offline
               ? "Sin conexión. No cierres esta pantalla: lo apuntado está guardado en la tablet."
-              : freshSales + waiting.length > 0
+              : (freshSales > 0 && !(queue.nextRetryAt !== null && !queue.syncing)) || waiting.length > 0
                 ? "Se está enviando."
                 : "Está guardado en la tablet, pero todavía no en el servidor."}
         </p>

@@ -9,6 +9,8 @@ import { withholdFromTill } from "@/lib/features/till";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc } from "@/lib/supabase/rpc-errors";
 import type { ServiceClient } from "@/lib/supabase/server";
+import { ClosingInfoSchema, type ClosingInfo } from "@/lib/closing/types";
+import { log } from "@/lib/log";
 import { InventorySnapshotSchema, type PosInventoryResponse } from "./schemas";
 import { TillSnapshotSchema, weighedOnly, type TillPollResponse, type TillSnapshot } from "./till-poll";
 
@@ -79,9 +81,24 @@ export async function loadPosInventory(db: ServiceClient, session: Session, now:
   return { products, inventory, max_ledger_id, transfers, ...(features === undefined ? {} : { features }) };
 }
 
-/** For a till that says its shop: everything, with that shop's closing. The caller has checked that the session may see it. */
-export function loadTillPoll(db: ServiceClient, session: Session, shopId: ShopId, now: Date): Promise<TillPollResponse> {
-  return loadPoll(db, session, now, shopId);
+/** A shop's closing as of `day`, up to 30 days back. It never stops the stock: null when it cannot be read. */
+async function loadClosingOf(db: ServiceClient, shopId: ShopId, day: string): Promise<ClosingInfo | null> {
+  try {
+    return await callRpc(db, "closing_info", { p_shop_id: shopId, p_day: day }, ClosingInfoSchema);
+  } catch (err) {
+    log.error("pos.poll.closing_of_day_unavailable", { shop_id: shopId, day }, err);
+    return null;
+  }
+}
+
+/**
+ * For a till that says its shop: everything, with that shop's closing. The caller has checked that the session
+ * may see it. `day`: the owner is looking at that day's closing instead of today's.
+ */
+export async function loadTillPoll(db: ServiceClient, session: Session, shopId: ShopId, now: Date, day?: string): Promise<TillPollResponse> {
+  if (day === undefined) return loadPoll(db, session, now, shopId);
+  const [poll, closing] = await Promise.all([loadPoll(db, session, now, shopId), loadClosingOf(db, shopId, day)]);
+  return { ...poll, closing };
 }
 
 async function loadPoll(db: ServiceClient, session: Session, now: Date, shopId: ShopId | null): Promise<TillPollResponse> {

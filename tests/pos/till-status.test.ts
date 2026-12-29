@@ -27,6 +27,12 @@ describe("the one status of the till", () => {
 
   it("a sale the server fails on is named, and opens the list; without a network that comes first", () => {
     expect(said(sales({ pendingCount: 2, stuckCount: 1 }), outbox([]))).toEqual(["warn", "1 venta sin enviar: revisar", "pending"]);
+    // The only sale there is, and the server faults at it: the network works.
+    const alone = sales({ pendingCount: 1, nextRetryAt: 5 });
+    expect(said(alone, outbox([]))).toEqual(["warn", "1 venta sin enviar: revisar", "pending"]);
+    expect(said(alone, outbox([]), false)).toEqual(["warn", "Sin conexión: 1 venta por enviar", "none"]);
+    expect(said({ ...alone, syncing: true }, outbox([]))).toEqual(["ok", "Enviando ventas", "none"]);
+    expect(said(alone, outbox([entry(1, "pending")]))).toEqual(["warn", "1 cosa sin enviar: revisar", "pending"]);
     expect(said(sales({ pendingCount: 2, stuckCount: 1, offline: true }), outbox([]))).toEqual(["warn", "Sin conexión: 2 ventas por enviar", "none"]);
   });
 

@@ -62,6 +62,8 @@ export interface LiveCatalogDeps {
   shopTime?: () => number;
   /** The till's shop: the poll brings its closing, and what a switch makes the server withhold is kept until the till applies it. */
   shopId?: ShopId;
+  /** The owner looks at the closing of this day: the poll brings that one instead of today's. */
+  day?: string;
   /** Around each poll: what `started` returns is given back with what the poll brought. */
   polls?: PollListener;
 }
@@ -304,9 +306,9 @@ export class LiveCatalogStore {
   };
 
   private async fetchSnapshot(): Promise<void> {
-    const { shopId, polls } = this.deps;
+    const { shopId, day, polls } = this.deps;
     const started = polls?.started() ?? 0;
-    const result = await requestJson(shopId === undefined ? INVENTORY_ENDPOINT : `${INVENTORY_ENDPOINT}?v=2&shop=${shopId}`, {
+    const result = await requestJson(shopId === undefined ? INVENTORY_ENDPOINT : `${INVENTORY_ENDPOINT}?v=2&shop=${shopId}${day === undefined ? "" : `&day=${day}`}`, {
       method: "GET",
       schema: TillPollResponseSchema,
       timeoutMs: FETCH_TIMEOUT_MS,

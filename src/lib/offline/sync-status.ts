@@ -29,9 +29,12 @@ export interface QueuePill {
   syncing: boolean;
 }
 
-/** What waits is not going out now: no network, or the last try failed and the next one is due later. */
-function onHold(s: SaleQueueSnapshot, browserOnline: boolean): boolean {
-  return !browserOnline || s.offline || (s.nextRetryAt !== null && !s.syncing);
+const noNetwork = (s: SaleQueueSnapshot, browserOnline: boolean): boolean => !browserOnline || s.offline;
+
+/** Sales the server answers with a fault although the network is there: those it has passed over, or all while it takes none. */
+function failingSales(s: SaleQueueSnapshot, browserOnline: boolean): number {
+  if (noNetwork(s, browserOnline)) return 0;
+  return s.stuckCount > 0 ? s.stuckCount : s.nextRetryAt !== null && !s.syncing ? s.pendingCount : 0;
 }
 
 export function queuePill(s: SaleQueueSnapshot, browserOnline: boolean): QueuePill {
@@ -42,11 +45,12 @@ export function queuePill(s: SaleQueueSnapshot, browserOnline: boolean): QueuePi
   if (s.failedCount > 0) {
     return { tone: "error", label: `${formatCount(s.failedCount, SALE_WORDS)} sin enviar: revisar`, count: s.failedCount, action: "failed", syncing: false };
   }
-  if (s.stuckCount > 0 && browserOnline && !s.offline) {
-    return { tone: "warn", label: `${formatCount(s.stuckCount, SALE_WORDS)} sin enviar: revisar`, count: s.stuckCount, action: "pending", syncing: false };
+  const failing = failingSales(s, browserOnline);
+  if (failing > 0) {
+    return { tone: "warn", label: `${formatCount(failing, SALE_WORDS)} sin enviar: revisar`, count: failing, action: "pending", syncing: false };
   }
   if (s.pendingCount > 0) {
-    if (onHold(s, browserOnline)) {
+    if (noNetwork(s, browserOnline)) {
       return { tone: "warn", label: `Sin conexión: ${formatCount(s.pendingCount, SALE_WORDS)} por enviar`, count: s.pendingCount, action: "none", syncing: false };
     }
     return { tone: "ok", label: "Enviando ventas", count: s.pendingCount, action: "none", syncing: true };
@@ -84,7 +88,7 @@ export function tillPill(sales: SaleQueueSnapshot, entries: Pick<OutboxSnapshot,
     const count = sales.pendingCount + waiting.length;
     return { tone: "warn", label: `Sin conexión: ${formatCount(count, THING_WORDS)} por enviar`, hint: "No cierres esta pantalla.", count, action: "pending", syncing: false };
   }
-  const stuck = sales.stuckCount + waiting.filter((e) => e.attempts >= STUCK_AFTER).length + entries.unreadable;
+  const stuck = failingSales(sales, browserOnline) + waiting.filter((e) => e.attempts >= STUCK_AFTER).length + entries.unreadable;
   if (stuck > 0) return { tone: "warn", label: `${formatCount(stuck, THING_WORDS)} sin enviar: revisar`, count: stuck, action: "pending", syncing: false };
   return { tone: "ok", label: "Enviando", count: waiting.length, action: "none", syncing: true };
 }
@@ -98,7 +102,7 @@ export function chargedText(s: SaleQueueSnapshot, browserOnline: boolean): strin
       return "El servidor la ha rechazado. Toca «revisar» arriba.";
     case "waiting":
       if (s.authError) return "Se enviará cuando introduzcas el PIN.";
-      return onHold(s, browserOnline) ? "Se enviará cuando vuelva la conexión." : "Venta guardada.";
+      return noNetwork(s, browserOnline) ? "Se enviará cuando vuelva la conexión." : "Venta guardada.";
     default:
       return ""; // discarded meanwhile
   }
