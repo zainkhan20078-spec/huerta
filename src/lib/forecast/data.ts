@@ -61,7 +61,7 @@ const StockRow = z.object({ shop_id: DbInt, product_id: DbId, grams: DbInt });
 const HistorySchema: z.ZodType<StockHistory> = z.object({
   current: z.array(StockRow),
   opening: z.array(StockRow),
-  days: z.array(z.object({ shop_id: DbInt, product_id: DbId, day: z.iso.date(), net_grams: DbInt, sold_grams: DbInt })),
+  days: z.array(z.object({ shop_id: DbInt, product_id: DbId, day: z.iso.date(), net_grams: DbInt, sold_grams: DbInt, count_grams: DbInt.optional() })),
   unpublished: z.array(z.object({ shop_id: DbInt, product_id: DbId, crates: DbInt })),
 });
 

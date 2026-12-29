@@ -14,7 +14,7 @@ const RECORD_SHORT: Record<Unit, number> = { g: 1_000, unit: 1 };
 export interface StockHistory {
   current: Array<{ shop_id: number; product_id: string; grams: number }>;
   opening: Array<{ shop_id: number; product_id: string; grams: number }>;
-  days: Array<{ shop_id: number; product_id: string; day: string; net_grams: number; sold_grams: number }>;
+  days: Array<{ shop_id: number; product_id: string; day: string; net_grams: number; sold_grams: number; count_grams?: number }>;
   unpublished: Array<{ shop_id: number; product_id: string; crates: number }>;
 }
 

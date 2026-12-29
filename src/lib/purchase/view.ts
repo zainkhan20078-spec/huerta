@@ -5,12 +5,14 @@ import type { PurchaseRow } from "./types";
 /** The lists of the buying screen, by category, and its search. Pure; runs in the browser. */
 
 /** Which products are shown: what there is to buy, what changes (the usual ones not needed this time among them), or all. */
-export type PurchaseList = "order" | "changes" | "all";
+export type PurchaseList = "order" | "changes" | "all" | "review";
 
 const IN_LIST: Record<PurchaseList, (r: PurchaseRow) => boolean> = {
-  order: (r) => r.crates > 0,
+  // A line he set to 0 stays on the list, showing 0.
+  order: (r) => r.crates > 0 || (r.own?.listed ?? false),
   changes: (r) => r.deltaCrates !== null && r.deltaCrates !== 0,
   all: () => true,
+  review: (r) => r.own?.marked ?? false,
 };
 
 export function countOf(rows: readonly PurchaseRow[], list: PurchaseList): number {
@@ -32,7 +34,8 @@ export function purchaseGroups(rows: readonly PurchaseRow[], { list, query }: { 
   return [...CATEGORY_BRACKETS, ...new Set(shown.map((r) => r.category).filter((c) => !known.has(c)))].flatMap((category) => {
     const group = shown
       .filter((r) => r.category === category)
-      .sort((a, b) => b.magnitude - a.magnitude || b.crates - a.crates || a.name.localeCompare(b.name, "es"));
+      // By the calculation, not by his number: rows never move while he edits.
+      .sort((a, b) => b.magnitude - a.magnitude || (b.own?.calculated ?? b.crates) - (a.own?.calculated ?? a.crates) || a.name.localeCompare(b.name, "es"));
     return group.length === 0 ? [] : [{ category, crates: group.reduce((acc, r) => acc + r.crates, 0), rows: group }];
   });
 }
