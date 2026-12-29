@@ -208,9 +208,11 @@ export function daySums(view: DayCloseView): Sum[] {
     ];
     const transfers = kilos.transferIn - kilos.transferOut;
     if (transfers !== 0) terms.push(signedTerm("Traspasos", transfers, kg));
-    const other = otherSum(kilos.other);
+    const { count = 0, ...others } = kilos.other;
+    const other = otherSum(others);
     if (other !== 0) terms.push(signedTerm("Otros", other, kg));
     terms.push({ label: "Vendido", sign: "−", value: quantity(kilos.sold) }, { label: "Merma", sign: "−", value: quantity(kilos.waste) });
+    if (count !== 0) terms.push(signedTerm("Recuento", count, kg));
     if (kilos.difference !== 0) terms.push(signedTerm("No coincide", kilos.difference, kg));
     sums.push({ terms, result: { label: "Queda", value: kg(kilos.closing ?? 0), unit: "kg" } });
   }
@@ -261,7 +263,10 @@ export function smallPrint(view: DayCloseView): string[] {
   const out: string[] = [];
   if (view.checks.rowsChecked > 0) {
     out.push("Comprobado con tickets, descargas publicadas y traspasos aprobados.");
-    out.push(view.otherKinds.length > 0 ? "La merma y los otros movimientos no tienen otro registro y no se ha contado el género." : "La merma no tiene otro registro y no se ha contado el género.");
+    const others = view.otherKinds.filter((kind) => kind !== "count");
+    const merma = others.length > 0 ? "La merma y los otros movimientos no tienen otro registro" : "La merma no tiene otro registro";
+    // A count is only of the products it names: of the rest nobody has looked at the shelf.
+    out.push(view.otherKinds.includes("count") ? `${merma}.` : `${merma} y no se ha contado el género.`);
   }
   const open = view.shops.filter((s) => s.state !== "closed");
   if (open.length > 0 && open.every(onScale)) out.push("Producto a producto no se sabe: venden en la balanza.");

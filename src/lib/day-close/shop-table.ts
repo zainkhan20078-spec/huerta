@@ -41,7 +41,10 @@ function kiloRows(shops: readonly KiloSum[], total: KiloSum | null): ShopTableRo
     total: text(all),
     ...(result ? { result } : {}),
   });
-  const kinds = [...new Set(shops.flatMap((s) => Object.keys(s.other)))].sort();
+  const kinds = [...new Set(shops.flatMap((s) => Object.keys(s.other)))].filter((kind) => kind !== "count").sort();
+  const counted = shops.some((s) => (s.other.count ?? 0) !== 0);
+  /** Only where the whole sum is known: a shop on its scale sold what is gone, it did not lose it. */
+  const count = (s: KiloSum) => (s.opening === null || s.sold === null || s.closing === null ? UNKNOWN : (s.other.count ?? 0) === 0 ? NOTHING : signed(s.other.count, kg));
   return [
     row("Había", "", (s) => quantity(s.opening)),
     row("Entró", "+", (s) => quantity(s.received)),
@@ -49,6 +52,7 @@ function kiloRows(shops: readonly KiloSum[], total: KiloSum | null): ShopTableRo
     ...kinds.map((kind) => row(`Otro: ${otherKindWord(kind)}`, "±", (s) => ((s.other[kind] ?? 0) === 0 ? NOTHING : signed(s.other[kind], kg)))),
     row("Vendido", "−", (s) => quantity(s.sold)),
     row("Merma", "−", (s) => quantity(s.waste)),
+    ...(counted ? [row("Recuento", "±", count)] : []),
     ...(shops.some((s) => s.difference !== 0) ? [row("No coincide", "±", (s) => (s.difference === 0 ? NOTHING : signed(s.difference, kg)))] : []),
     // What is left cannot be known without what was sold.
     row("Queda", "=", (s) => stock(s.sold === null ? null : s.closing), true),
