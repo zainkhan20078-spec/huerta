@@ -101,6 +101,8 @@ test("every till off: the open ticket is finished, waste and stock keep working,
     await productButton(till, "Lechuga").click();
     const sheet = till.getByRole("dialog", { name: "Se tira: Lechuga" });
     for (const key of ["0", "coma", "3", "5"]) await sheet.getByRole("button", { name: key, exact: true }).click();
+    // The green key hears nothing for the sheet's first 400 ms, and no finger types this fast.
+    await till.waitForTimeout(450);
     await sheet.getByRole("button", { name: "Apuntar 0,350 kg de Lechuga" }).click();
     await expect(sheet).toBeHidden();
     // It is held ten seconds for "Deshacer".
