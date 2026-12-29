@@ -281,7 +281,7 @@ describe.skipIf(!available)("several connections at once", () => {
 
   describe("the same entry delivered twice at the same moment", () => {
     const submit = (session: Session, event: object) => call<{ duplicate: boolean; result: unknown }>(session, "public.submit_till_event($1::jsonb)", [JSON.stringify(event)]);
-    const entry = () => ({ event_id: randomUUID(), kind: "ping", shop_id: 1, day: new Date().toLocaleDateString("sv", { timeZone: "Europe/Madrid" }), occurred_at: ago(0), actor: "staff", payload: { n: 1 } });
+    const entry = () => ({ event_id: randomUUID(), kind: "ping", shop_id: 1, day: daysAgo(0), occurred_at: ago(0), actor: "staff", payload: { n: 1 } });
 
     it("is applied once, and both get the same answer", async () => {
       const event = entry();
