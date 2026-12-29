@@ -195,6 +195,7 @@ select d.product_id, w.day,
 
 -- One crate of kiwi that no shop has unloaded, from nine days ago (engine.ts dates it): published, and so
 -- without a ledger row. "Descarga" lists it under the cajas that are left over.
+-- Keep these on one invoice: engine.ts numbers every invoice that has crates left by its day.
 select public.publish_invoice_lines(jsonb_build_array(jsonb_build_object(
          'invoice_line_id', l.value ->> 'invoice_line_id',
          'markup_percent', (select round((d.price / private.true_cost_per_kg(d.cost) - 1) * 100, 2) from demo.products d where d.name = 'Kiwi'),
