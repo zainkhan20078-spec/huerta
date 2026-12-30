@@ -15,7 +15,7 @@ import type { PurchaseView } from "./types";
 /** /admin/compra: the reads and the advice of the 04:30 message (readAdvice, adviceFor), explained. */
 export async function loadPurchase(client: ServiceClient, day: string, now: Date, switches: Promise<readonly FeatureOverride[]> = loadFeatureOverrides(client)): Promise<PurchaseView> {
   const read = await readAdvice(client, day, now, switches);
-  return withCounts(client, read, await withGoods(client, read, buildPurchase(read), await switches), await switches);
+  return withCounts(client, read, await withGoods(client, read, buildPurchase(read), await switches));
 }
 
 /** The packaged goods on the list, while they are used: by each shop's minimum (./reorder.ts). */
@@ -50,5 +50,5 @@ export async function loadOrdering(client: ServiceClient, day: string, now: Date
   const wanted = switches.writing || switches.money;
   const read = await readAdvice(client, day, now, overrides);
   const inputs = wanted ? (read.buying ?? (await loadBuyingInputs(client, day))) : null;
-  return { view: await withCounts(client, read, await withGoods(client, read, buildPurchase(read), await overrides), await overrides), data: inputs === null ? null : orderDataOf(inputs, read), switches };
+  return { view: await withCounts(client, read, await withGoods(client, read, buildPurchase(read), await overrides)), data: inputs === null ? null : orderDataOf(inputs, read), switches };
 }
