@@ -1,5 +1,6 @@
 import { eveningOf } from "@/lib/closing/status";
 import { hiddenShortage } from "@/lib/closing/drawer-history";
+import { typedDifference, type TypedDifference } from "@/lib/closing/typed-figures";
 import { CLOSING_STEPS, type CashDay, type ClosingOverview, type ClosingStepId } from "@/lib/closing/types";
 import { STEP_SWITCHES } from "@/lib/day-close/shop-evening";
 import { markOf } from "@/lib/closing/mark";
@@ -43,6 +44,8 @@ export interface NightShop {
   missing: ClosingStepId[];
   /** "A las 22:00 faltaban 50,00 €…": a shortage the evening does not show any more. */
   hidden: { cents: number; at: string } | null;
+  /** A card or Bizum total that its own tickets do not have. */
+  typed: TypedDifference | null;
   /** Waste somebody has to look at. */
   doubtful: Array<{ product: string; grams: number | null; units: number | null }>;
   /** Counts somebody has to look at. */
@@ -68,12 +71,14 @@ export interface NightRows {
   nameOf: (productId: string) => string;
   /** What each drawer came to (cash_days). Left out: nothing. */
   histories?: ReadonlyMap<number, CashDay["history"]>;
+  /** The same drawers with what was typed beside the tickets. Left out: nothing. */
+  drawers?: ReadonlyMap<number, CashDay | null>;
   /** Left out: none. */
   oddCounts?: readonly NightCount[];
   on: (key: FeatureKey, shopId: number) => boolean;
 }
 
-export function buildNight({ date, shops, overview, days, finishes, nameOf, on, oddCounts = [], histories }: NightRows): Night {
+export function buildNight({ date, shops, overview, days, finishes, nameOf, on, oddCounts = [], histories, drawers }: NightRows): Night {
   const made = shops.map(({ id, name }): NightShop => {
     const closing = overview.find((c) => c.shop_id === id);
     const day = days.find((d) => d.shop_id === id);
@@ -87,6 +92,10 @@ export function buildNight({ date, shops, overview, days, finishes, nameOf, on, 
     // Nothing sold so far is not known to be nothing: at night a shop without a ticket has no figure, never a zero.
     const money = day === undefined || day.revenue === null || (day.state === "not_yet" && day.booking_id === null) ? null : toCents(day.revenue);
     const hidden = on("cash_count", id) ? hiddenShortage(histories?.get(id) ?? []) : null;
+    const drawer = drawers?.get(id) ?? null;
+    const differs = on("cash_count", id) && drawer ? typedDifference(drawer) : null;
+    // While tickets are on their way it is not said: it may be nothing.
+    const typed = differs?.waiting ? null : differs;
     const mine = finishes.filter((f) => f.shop_id === id);
     return {
       id,
@@ -102,12 +111,14 @@ export function buildNight({ date, shops, overview, days, finishes, nameOf, on, 
         money,
         cash: !on("cash_count", id) || cash === undefined ? null : cash.status === "none" ? { status: "none", difference: null } : { status: cash.missing.includes("bizum") && cash.status === "unknown" ? "no_bizum" : cash.status, difference: cash.difference === null ? null : toCents(cash.difference) },
         ...(hidden === null ? {} : { hid: hidden.cents }),
+        ...(typed === null ? {} : { typed: typed.parts.reduce((sum, p) => sum + p.typed - p.tickets, 0) }),
         waste: waste.reduce((sum, w) => sum + (w.grams ?? 0), 0),
         ...(waste.some((w) => w.units !== null) && { wasteUnits: waste.reduce((sum, w) => sum + (w.units ?? 0), 0) }),
         counts: on("shelf_count", id) && closing?.to_count ? [Math.min(closing.count_list === null ? closing.counted.length : closing.counted.filter((c) => closing.count_list?.includes(c.product_id)).length, closing.to_count), closing.to_count] : null,
       },
       missing: expected ? (evening?.missing ?? []) : [],
       hidden,
+      typed,
       doubtful: waste.filter((w) => markOf(w)?.warn && !w.late).map((w) => ({ product: nameOf(w.product_id), grams: w.grams, units: w.units })),
       oddCounts: on("shelf_count", id) ? oddCounts.filter((c) => c.shopId === id).map(({ productId, counted, record, unpriced, tillOn, asked }) => ({ product: nameOf(productId), counted, record, ...(unpriced && { unpriced }), tillOn, asked })) : [],
     };

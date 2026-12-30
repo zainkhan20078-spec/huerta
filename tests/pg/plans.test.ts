@@ -56,6 +56,7 @@ describe.skipIf(!available)("the plans of what a shop does all day", () => {
       "a tablet's poll": () => till(db, 1),
       "the old poll": () => poll(db),
       "the drawer of a month": () => call(db, "public.cash_days(1::smallint, $1::date, $2::date)", [addDays(evening, -30), evening]),
+      "what was typed in it": () => call(db, "public.typed_against_tickets(1::smallint, $1::date, $2::date)", [addDays(evening, -30), evening]),
       Cierre: () => call(db, "public.day_close($1::date)", [today]),
       "the evening of every shop": () => call(db, "public.closing_overview($1::date)", [evening]),
       Resumen: () => call(db, "public.shop_day_sales($1::date, $2::date)", [addDays(today, -7), today]),

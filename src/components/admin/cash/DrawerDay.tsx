@@ -1,6 +1,7 @@
 import { ButtonLink } from "@/components/ui/ButtonLink";
 import { asksOfOthers, drawerSum, eurSigned, notChecked, reasonLabel, verdict, whyNot, withoutBizum } from "@/lib/closing/cash-words";
 import { historyLines } from "@/lib/closing/drawer-history";
+import { typedDifference, typedLines, typedSentence } from "@/lib/closing/typed-figures";
 import { whoSaid } from "@/lib/closing/tablet-words";
 import type { CashDay, CashResult } from "@/lib/closing/types";
 import { cn } from "@/lib/cn";
@@ -12,7 +13,7 @@ import { ChangeAnswer, OtherTablet } from "./OtherTablet";
 /** A drawer's evening, for the owner: the sum, every time it was counted and what was taken out or put in. */
 
 /** One evening of cash_days(), as far as this block reads it. */
-export type DrawerCash = CashResult & Pick<CashDay, "day" | "counts" | "movements"> & Partial<Pick<CashDay, "history">>;
+export type DrawerCash = CashResult & Pick<CashDay, "day" | "counts" | "movements"> & Partial<Pick<CashDay, "history" | "typed">>;
 
 /** Where a month of one shop is read. */
 export const cashMonthHref = (shop: number, month: string) => `/admin/cierre/dinero?tienda=${shop}&mes=${month}`;
@@ -33,7 +34,8 @@ export function DrawerDay({ shopId, cash, monthLink = true, correct = true }: { 
   const cancelled = new Set(cash.movements.map((m) => m.cancels));
   const movements = cash.movements.filter((m) => m.cancels === null);
   const sum = cash.status === "none" ? null : drawerSum(cash);
-  const history = historyLines(cash.history ?? [], cash.day);
+  const history = [...historyLines(cash.history ?? [], cash.day), ...typedLines(cash)];
+  const typed = typedDifference(cash);
   const line = "flex justify-between gap-4";
   return (
     <div className="flex flex-col gap-4">
@@ -75,6 +77,7 @@ export function DrawerDay({ shopId, cash, monthLink = true, correct = true }: { 
                   {cash.without_bizum !== null && <p>{withoutBizum(cash.without_bizum, cash.counted)}</p>}
                 </>
               )}
+              {typed && <p className={cn("mt-1", !typed.waiting && "w-fit rounded-tag bg-warn-soft px-1 text-warn-ink")}>{typedSentence(typed)}</p>}
               {cash.after_count && <p className="text-ink-muted">Después de contar se cobraron {formatEur(cash.after_count.total)}. No entran en esta cuenta.</p>}
             </>
           )}
