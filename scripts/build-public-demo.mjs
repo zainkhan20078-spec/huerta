@@ -7,8 +7,9 @@
  *                       invented shop of supabase/demo/catalogue.sql
  *   first-screens.json  the rows behind the launcher and the PIN screen, so that they need not
  *                       wait for that database to open
+ *   days/               the shop as it stands on each of the coming mornings (scripts/lib/demo-images.mjs)
  *   secret              random, new for every build: signs the demo's cookies
- * next.config.ts packs the first two into the server functions and writes the third into the code.
+ * next.config.ts packs them all but the secret into the server functions, and writes that into the code.
  *
  * It stops the build, so nothing is deployed and the version that is live stays live, when the
  * flag is unclear, when a demo project holds a real shop's variables, and on Vercel when a real
@@ -124,6 +125,11 @@ async function main() {
   writeFileSync(path.join(DEMO_BUILD_DIR, "secret"), randomBytes(48).toString("base64url"));
   const mb = (bytes) => (bytes / 1024 / 1024).toFixed(1);
   console.log(`[public demo] shop built in ${((Date.now() - startedAt) / 1000).toFixed(1)} s (${mb(folder.length)} MB, ${mb(packed.length)} MB packed)`);
+  const imagesAt = Date.now();
+  // Only here: a shop's build does not so much as read the demo's code.
+  const { buildImages } = await import("./lib/demo-images.mjs");
+  const { days, bytes } = await buildImages(folder, path.join(DEMO_BUILD_DIR, "days"));
+  console.log(`[public demo] ${days.length} days made ready, ${days[0]} to ${days.at(-1)}, in ${((Date.now() - imagesAt) / 1000).toFixed(0)} s (${mb(bytes)} MB)`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

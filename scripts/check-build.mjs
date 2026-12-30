@@ -63,6 +63,8 @@ if (kind === "shop") {
     for (const needed of [".public-demo/shop.tar.gz", ".public-demo/first-screens.json", "pglite/dist/index.js", "pglite/dist/pglite.wasm", "pglite/dist/pglite.data"]) {
       if (!packed.some((file) => file.endsWith(needed))) problems.push(`${route} lacks ${needed}`);
     }
+    const days = packed.filter((file) => file.includes(".public-demo/days/") && file.endsWith(".zst")).length;
+    if (days < 30) problems.push(`${route} packs only ${days} of the demo's days`);
   }
   for (const mark of DEMO_MARKS) if (containing(code, mark).length === 0) problems.push(`no file has "${mark}": update this check`);
   for (const file of containing(code, REAL_CLIENT_MARK)) problems.push(`${file} has the client for a real database`);
