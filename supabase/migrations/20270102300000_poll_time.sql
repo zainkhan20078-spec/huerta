@@ -2,6 +2,8 @@
 -- The tills' poll in less time, with the same answers and the same locks. Every sale waits while a poll reads. Re-runnable.
 --   private.last_unrecorded_day   asks of a month of days at a time, not of each day four questions one by one
 --   private.closing_info          works the list of "Qué queda" out once, not twice
+--   private.shop_days             the planner took it for two million rows, and it is one or some dozens
+--   jit = off                     for this database: compiling a query took longer than any query here
 -- tests/sql/poll-time.test.ts compares the answers with those of the functions they replace.
 -- =============================================================================
 
@@ -167,6 +169,112 @@ begin
                                 order by b.day_to desc, r.scale_no), '[]'::jsonb)
         from public.scale_bookings b join public.scale_reports r on r.booking_id = b.id
        where b.shop_id = p_shop_id and b.replaced_at is null and b.day_to between p_day - 30 and p_day));
+end;
+$$;
+
+revoke all on all functions in schema private from public;
+
+-- As in 20261230000000. PostgreSQL takes generate_series() and till_part_days() for 1000 rows each, and a table of three shops, which
+-- it never gathers statistics of, for some 300: a cost of 2 300 000 for one day of three shops. From 100 000 on a server with JIT
+-- compiles the query to machine code, every time it is asked, for hundreds of milliseconds; and each entry, poll and sale asks it,
+-- one after the other. An array in between is taken for 10 rows, whatever is in it. The answer is the same.
+create or replace function private.shop_days(p_from date, p_to date)
+returns table (
+  shop_id smallint,
+  day date,
+  opening text,
+  first_record date,
+  part_day boolean,
+  tickets integer,
+  ticket_amount numeric,
+  booking_id uuid,
+  covers_from date,
+  covers_to date,
+  scale_amount numeric,
+  scale_unused boolean,
+  state text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with shop as (
+    select s.id,
+           -- The first day anything was recorded here. Before it nothing is missing: Huerta was not there yet.
+           least((select min(l.first_at) from public.stock_levels l where l.shop_id = s.id),
+                 (select x.created_at from public.sales x where x.shop_id between s.id and s.id order by x.shop_id, x.created_at limit 1)) as first_at,
+           least((select min(k.day_from) from public.scale_bookings k where k.shop_id = s.id),
+                 (select min(e.day) from public.till_events e where e.shop_id = s.id)) as first_day
+      from public.shops s
+     where s.is_active
+  ),
+  d as (
+    select s.id as shop_id, g.day,
+           least((s.first_at at time zone 'Europe/Madrid')::date, s.first_day) as first_record
+      from shop s
+     cross join unnest(array(select x::date from generate_series(p_from::timestamp, p_to::timestamp, interval '1 day') as x)) as g (day)
+  ),
+  part as (
+    select s.id as shop_id, x.day from shop s cross join lateral unnest(array(select private.till_part_days(s.id, p_from, p_to, now()))) as x (day)
+  ),
+  t as (
+    select s.shop_id, (s.created_at at time zone 'Europe/Madrid')::date as day, count(*)::integer as tickets, sum(s.total_amount) as amount
+      from public.sales s
+     where s.created_at >= (p_from::timestamp at time zone 'Europe/Madrid')
+       and s.created_at < ((p_to + 1)::timestamp at time zone 'Europe/Madrid')
+     group by 1, 2
+  ),
+  b as (
+    select k.id, k.shop_id, k.day_from, k.day_to, k.has_products, r.amount, r.unused
+      from public.scale_bookings k
+     cross join lateral (
+       -- "Hoy no se usó" on every scale is an answer: they took nothing, 0. A deduction that cannot be worked
+       -- out leaves the whole unknown, never the rest of it.
+       select case when count(*) = 0 or bool_or(not x.unused and x.takings is null) then null
+                   else coalesce(sum(x.takings) filter (where not x.unused), 0) end as amount,
+              bool_and(x.unused) as unused
+         from (select q.unused, case when not q.unused then private.report_takings(k.shop_id, q.scale_no, q.printed_total, q.deducts_day) end as takings
+                 from public.scale_reports q where q.booking_id = k.id) x) r
+     where k.replaced_at is null and k.day_from <= p_to and k.day_to >= p_from
+  )
+  select d.shop_id,
+         d.day,
+         private.opening_on(d.shop_id, d.day),
+         d.first_record,
+         part.day is not null,
+         coalesce(t.tickets, 0),
+         t.amount,
+         b.id,
+         b.day_from,
+         b.day_to,
+         -- Two days booked together: the money stands on the last one, once.
+         case when b.day_to = d.day then b.amount end,
+         b.unused,
+         case
+           when b.id is not null and not b.has_products then 'total'
+           when b.id is not null or t.tickets > 0 then 'detail'
+           when private.shop_closed_on(d.shop_id, d.day) then 'closed'
+           -- No ticket is nothing sold so far only while the day runs, where the till has been on all day.
+           when d.day = (now() at time zone 'Europe/Madrid')::date and now() < private.day_over_at(d.day)
+                and private.till_on(d.shop_id, now()) and part.day is null then 'not_yet'
+           else 'missing'
+         end
+    from d
+    left join t on t.shop_id = d.shop_id and t.day = d.day
+    left join part on part.shop_id = d.shop_id and part.day = d.day
+    -- A total typed for several days says nothing of a Sunday among them: that day stays closed.
+    left join b on b.shop_id = d.shop_id and d.day between b.day_from and b.day_to
+                   and (d.day = b.day_to or t.tickets > 0 or not private.shop_closed_on(d.shop_id, d.day))
+$$;
+
+-- The same for whatever grows expensive with the years, as the poll's prices do (145 000 after one). No query here runs for long
+-- enough to win back what compiling it costs. It holds for connections made from now on.
+do $$
+begin
+  execute format('alter database %I set jit = off', current_database());
+exception when insufficient_privilege then
+  raise warning 'jit stays as it is: run "alter database % set jit = off" as the owner of the database', quote_ident(current_database());
 end;
 $$;
 

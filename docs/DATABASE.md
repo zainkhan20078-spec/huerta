@@ -36,7 +36,7 @@ Spec: `docs/SPEC.md` §S1, §S7.
 | `supabase/migrations/20270102000000_packaged_goods.sql` | Goods by unit are "Envasados" and nothing else is; offer and minimum with an invoice, by hand and at publishing; the price and offer in force when something was sold; `set_min_units`, `set_draft_sold_by`; whether packaged goods are used (`private.packaged_goods_on`). |
 | `supabase/migrations/20270102100000_scale_products.sql` | The products of a shop's own scale: checked against its takings, booked, put right; `old_prices` in the day close. |
 | `supabase/migrations/20270102200000_units_per_day.sql` | `buying_inputs` with units sold per day and each product's minimum; `product_day_sales` with what the tickets have of each product. |
-| `supabase/migrations/20270102300000_poll_time.sql` | The tills' poll in a third less time, with the same answers (`tests/sql/poll-time.test.ts`). |
+| `supabase/migrations/20270102300000_poll_time.sql` | The tills' poll in a third less time, with the same answers (`tests/sql/poll-time.test.ts`); `private.shop_days` without the planner's two million imagined rows, and `jit = off` for this database: a server with JIT compiled that query at every poll, count and ticket. |
 | `supabase/migrations/20270104000000_drawer_history.sql` | What a drawer once came to stays, for the owner alone: `cash_verdicts`, `cash_days().history`, `note_cash_preview`. |
 | `supabase/migrations/20270104100000_till_names.sql` | A tablet's name is the server's: `till_names`, `claim_till_name`. |
 | `supabase/seed.sql` | **Demo data only** (fictional suppliers, catalogue, facturas, a week of tickets in two shops and of scale totals in the third, a transfer, baselines). Never run in production. |
@@ -44,7 +44,7 @@ Spec: `docs/SPEC.md` §S1, §S7.
 | `src/lib/supabase/database.types.ts` | Generated TypeScript mirror — the contract the app compiles against. |
 | `scripts/gen-db-types.mjs` | Offline type generator (PGlite + pg_catalog). |
 | `tests/sql/*.test.ts` | Vitest + PGlite suites for every table, trigger, view and function. |
-| `tests/pg/*.test.ts` | Several connections at once, on a real PostgreSQL 15 (§8). |
+| `tests/pg/*.test.ts` | Several connections at once, on a real PostgreSQL 15 (§8), and `plans.test.ts`: no query behind a key costs 100 000 or more in a new database. |
 
 ## 1. Entities
 

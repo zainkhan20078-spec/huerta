@@ -85,6 +85,8 @@ export interface TestServer {
   /** For setting up and for looking at the result. */
   db: Session;
   open(): Promise<Session>;
+  /** For a connection of a test's own. */
+  url: string;
   drop(): Promise<void>;
 }
 
@@ -113,6 +115,7 @@ export async function createServerDb(): Promise<TestServer> {
   return {
     db,
     open,
+    url: url.href,
     async drop() {
       await Promise.allSettled([...sessions.map((s) => s.close()), watcher.end()]);
       await admin.query(`drop database if exists ${name} with (force)`);

@@ -28,6 +28,7 @@ const REPLACED_LATER: Readonly<Record<string, readonly string[]>> = {
   "20261229000500_till_events.sql": ["private.previous_business_day"],
   "20261229000300_shop_days.sql": ["public.product_day_sales", "private.last_unrecorded_day", "private.opening_on", "private.sells_unrecorded", "private.shop_days", "private.stock_basis", "public.inventory_snapshot", "public.product_stock", "public.stock_currency"],
   "20261229000400_invoice_units.sql": ["public.create_manual_item", "public.ingest_parsed_invoice", "public.publish_invoice_lines", "public.set_product_price"],
+  "20261230000000_stock_rule.sql": ["private.shop_days"],
   "20261230200000_shelf_counts.sql": ["private.apply_counts", "private.count_candidates", "public.day_counts"],
   "20261230300000_scale_totals.sql": ["private.apply_scale_sales", "public.void_scale_booking"],
   "20261230400000_cash.sql": ["private.apply_cash_count", "private.cash_count_in", "private.cash_result_of", "private.note_unused_tablets", "private.silent_tablets", "public.answer_silent_tablet", "public.cash_days"],
