@@ -13,7 +13,7 @@ work in one of the shops. You do not need to know how to program. To learn the t
 - The screens are in Spanish. Spanish words in **bold** are exactly what the screen says; the English follows.
 - Numbers are written the Spanish way: 0,500 kg is half a kilo, and 1.370,90 € is 1,370.90 euros.
 - Every step was tried in the running app on 29 December 2026. Where that was not possible, it says so.
-- The owner has used a copy of Huerta in the shops with a real scale. [What is missing](#not-yet) is at the end.
+- The owner has run a copy of Huerta in all three shops with a real scale, and reports that it keeps them connected. [What is missing](#not-yet) is at the end.
 
 **In this guide:** [One minute in the demo](#one-minute-in-the-demo) ·
 [The menus](#the-menus-at-a-glance) · [Start page and PIN](#start-page-and-pin) ·

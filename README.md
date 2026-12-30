@@ -26,8 +26,8 @@ reaches a till until the owner has published it.
 **How to use it:** the [user guide](docs/GUIDE.md) goes through every screen step by step, and says
 what each key and switch does.
 
-**Status:** the demo is online, and the owner has used a copy of Huerta in the shops with a real
-scale. [What is verified and what is not](#status).
+**Status:** the demo is online, and the owner has run a copy of Huerta in all three shops with a real
+scale, and reports that it keeps them connected. [What is verified and what is not](#status).
 
 **Who built it:** Zain Khan, who owns the three shops, set the brief ([docs/SPEC.md](docs/SPEC.md)),
 directed the work and checked the running demo. Claude Code, Anthropic's AI coding agent, wrote the
@@ -500,8 +500,8 @@ git grep -n 'eslint-disable' -- src
 
 ## Status
 
-The [public demo](https://huerta-demo.vercel.app) is online. The owner has used a copy of Huerta in the shops with a real scale, and reports that it
-did its job: it made the end-of-day list, gave the amount sold to the gram and created the buying list
+The [public demo](https://huerta-demo.vercel.app) is online. The owner has run a copy of Huerta in all three shops with a real scale, and reports that it keeps them
+connected and did its job: it made the end-of-day list, gave the amount sold to the gram and created the buying list
 automatically. It gives the list of new prices, which are keyed into the scale by hand, and the owner
 orders at the market from the written list. The owner also reports that counting the cash drawer and
 selling packaged goods work very well.
