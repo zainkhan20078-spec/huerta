@@ -300,11 +300,11 @@ export function TicketPanel({ lines, onMore, onLess, waste = false, paidMethod =
             className="absolute -inset-px rounded-key active:bg-ink/5 roomy:hidden"
           />
         </div>
-        {/* Compact, there is no list to say it in. */}
-        {whatNext && <div className="col-span-full leading-5 empty:hidden roomy:hidden">{whatNext}</div>}
         <Button variant="primary" size="xl" fullWidth icon={<ReceiptEuro className="size-7" aria-hidden />} disabled={empty} loading={checkingOut} onClick={onCheckout} className="compact:min-h-16 snug:min-h-16 snug:px-3">
           Cobrar
         </Button>
+        {/* Compact, there is no list to say it in. Last, so that the total and "Cobrar" keep their row. */}
+        {whatNext && <div className="col-span-full leading-5 empty:hidden roomy:hidden">{whatNext}</div>}
       </footer>
       <p role="status" className="sr-only">
         {paid !== null ? `Venta cobrada${paidMethod === null ? "" : ` ${PAID_WORDS[paidMethod]}`}: ${formatEur(paid)}. ${savedText}` : ""}
