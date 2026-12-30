@@ -104,6 +104,8 @@ Change the value in Vercel (Production), then redeploy. What else each one needs
   that job after 60 days without activity: do not rely on it alone. The public demo follows the same one, from its next deployment on.
 - **New domain.** Update `PUBLIC_BASE_URL` (WhatsApp), redeploy, then register the Telegram webhook
   again with the new URL (DEPLOYMENT.md step 13) or change the Twilio inbound URL.
+- **A database restored somewhere else** may come without its setting `jit = off` (a dump of one database leaves it out). Ask
+  `show jit`; if it is on, run `alter database postgres set jit = off` once.
 - **Backups.** Weekly off-site dump and the quarterly restore drill:
   [DEPLOYMENT.md, Backups and retention](DEPLOYMENT.md#backups-and-retention).
 
