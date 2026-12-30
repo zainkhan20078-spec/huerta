@@ -209,3 +209,41 @@ test("an ordinary count of packaged goods asks nothing, and binned units leave t
   await expect(sheet).toBeHidden();
   await expect.poll(left, { timeout: 45_000 }).toBe(before - 1);
 });
+
+/**
+ * Release 4 on GitHub, Chromium on Linux: the simulator's bar had 1 px to spare at 1024, so text drawn a little wider put its
+ * keys on a second line and the ticket lost 76 px. Here the text is made a little wider, as another system or tablet draws it.
+ */
+test("at 1024x600 the newest line stays whole with text a little wider, as another system draws it", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await till(page, 1);
+  await page.addStyleTag({ content: "body { letter-spacing: 0.4px }" });
+  await category(page, "Envasados");
+  await unit(page, /Refresco de cola/);
+  await wholeLine(page, "Refresco de cola");
+});
+
+test("the newest line stays whole when the ticket loses room after it was added, unless staff scrolled away", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await till(page, 1);
+  await category(page, "Envasados");
+  for (const name of [/Huevos Demo/, /Miel Demo/, /Zacusc/, /Agua Demo/]) await unit(page, name);
+  await wholeLine(page, "Agua Demo");
+  // Something above or under the list grows after the scroll: a bar, a notice, a second line in the total.
+  const taller = (px: number) => page.addStyleTag({ content: `aside[aria-label="Ticket"] footer { padding-bottom: ${px}px !important }` });
+  await taller(52);
+  await wholeLine(page, "Agua Demo");
+
+  // Looking at an older line by hand: nothing pulls the list back until something is added.
+  const list = ticket(page).getByRole("list").locator("..");
+  const at = () => list.evaluate((el) => Math.round(el.scrollTop));
+  await list.hover();
+  await page.mouse.wheel(0, -2_000);
+  await expect.poll(at).toBe(0);
+  await taller(12);
+  await taller(52);
+  await page.waitForTimeout(600);
+  expect(await at()).toBe(0);
+  await unit(page, /Judías Demo/);
+  await wholeLine(page, "Judías Demo");
+});

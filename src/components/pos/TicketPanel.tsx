@@ -1,7 +1,7 @@
 "use client";
 
 import { Banknote, CreditCard, Minus, Plus, ReceiptEuro, Smartphone, X, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { InEnglish } from "@/components/demo/InEnglish";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
@@ -28,6 +28,55 @@ const PAID_WORDS: Record<PaymentMethod, string> = { cash: "en efectivo", card: "
 const LINE_WORDS = { one: "línea", other: "líneas" } as const;
 
 /** The line just added (on phones, the summary key) stays green for about a second. */
+/**
+ * Keeps the line last added or changed whole in the list while the list or its room changes size: a bar that appears above
+ * it, a total that takes a second line, a font that arrives. Who has scrolled away by hand to look at an older line stays
+ * there, until something is added or they scroll back to it.
+ */
+function useKeptInView(listRef: RefObject<HTMLDivElement | null>): { showLine: (lineId: string) => Element | null } {
+  const kept = useRef<{ lineId: string | null; follow: boolean; byHand: boolean }>({ lineId: null, follow: true, byHand: false });
+  const row = useCallback(() => (kept.current.lineId === null ? null : (listRef.current?.querySelector(`li[data-line="${kept.current.lineId}"]`) ?? null)), [listRef]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const hand = () => {
+      kept.current.byHand = true;
+    };
+    // Only a scroll of their own says where they want to be: the browser scrolls as well when the list changes size.
+    const scrolled = () => {
+      const line = row();
+      if (!kept.current.byHand || !line) return;
+      const [box, around] = [line.getBoundingClientRect(), list.getBoundingClientRect()];
+      kept.current.follow = box.top >= around.top - 1 && box.bottom <= around.bottom + 1;
+    };
+    const HANDS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const type of HANDS) list.addEventListener(type, hand, { passive: true });
+    list.addEventListener("scroll", scrolled, { passive: true });
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+      if (kept.current.follow) row()?.scrollIntoView({ block: "nearest" });
+    });
+    // The room, and what is in it.
+    for (const box of [list, list.querySelector("ol")]) if (box) sizes?.observe(box);
+    return () => {
+      for (const type of HANDS) list.removeEventListener(type, hand);
+      list.removeEventListener("scroll", scrolled);
+      sizes?.disconnect();
+    };
+  }, [listRef, row]);
+
+  const showLine = useCallback(
+    (lineId: string) => {
+      kept.current = { lineId, follow: true, byHand: false };
+      const line = row();
+      line?.scrollIntoView({ block: "nearest" });
+      return line;
+    },
+    [row],
+  );
+  return { showLine };
+}
+
 function highlight(element: Element | null | undefined): void {
   const soft = "var(--color-primary-soft)";
   element?.animate?.(
@@ -128,6 +177,7 @@ export function TicketPanel({ lines, onMore, onLess, waste = false, paidMethod =
   const on = useFeatures();
   const paymentOptions = PAYMENT_OPTIONS.filter((option) => on(PAYMENT_FEATURE[option.value]));
   const listRef = useRef<HTMLDivElement>(null);
+  const { showLine } = useKeptInView(listRef);
   const summaryRef = useRef<HTMLDivElement>(null);
   /** The phone-only key over the total; it has no box from sm up. */
   const openLinesRef = useRef<HTMLButtonElement>(null);
@@ -148,15 +198,14 @@ export function TicketPanel({ lines, onMore, onLess, waste = false, paidMethod =
   useEffect(() => {
     const before = drawn.current;
     drawn.current = new Map(lines.map((l) => [l.line_id, isUnitLine(l) ? l.units : 0]));
-    const list = listRef.current;
     if (before === null) {
-      list?.scrollTo({ top: list.scrollHeight });
+      const last = lines.at(-1);
+      if (last) showLine(last.line_id);
       return;
     }
     const changed = lines.find((l) => !before.has(l.line_id) || (isUnitLine(l) && before.get(l.line_id) !== l.units));
     if (!changed) return;
-    const row = list?.querySelector(`li[data-line="${changed.line_id}"]`);
-    row?.scrollIntoView({ block: "nearest" });
+    const row = showLine(changed.line_id);
     // Units taken back are not lit: only what arrived.
     const arrived = !before.has(changed.line_id) || (isUnitLine(changed) && changed.units > (before.get(changed.line_id) ?? 0));
     if (isUnitLine(changed)) setSaid(`${changed.name}: ${formatCount(changed.units, UNIT_WORDS)}, ${formatEur(changed.line_total)}`);
@@ -164,7 +213,7 @@ export function TicketPanel({ lines, onMore, onLess, waste = false, paidMethod =
     highlight(row);
     // On phones the list is hidden, so the total key shows the line arrived.
     if (openLinesRef.current?.offsetParent) highlight(summaryRef.current);
-  }, [lines]);
+  }, [lines, showLine]);
 
   const vaciar = () => {
     setLinesOpen(false);
