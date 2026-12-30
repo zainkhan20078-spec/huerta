@@ -1,6 +1,6 @@
 import { eveningOf } from "@/lib/closing/status";
 import { hiddenShortage } from "@/lib/closing/drawer-history";
-import { typedDifference, type TypedDifference } from "@/lib/closing/typed-figures";
+import { typedToTell, type TypedDifference } from "@/lib/closing/typed-figures";
 import { CLOSING_STEPS, type CashDay, type ClosingOverview, type ClosingStepId } from "@/lib/closing/types";
 import { STEP_SWITCHES } from "@/lib/day-close/shop-evening";
 import { markOf } from "@/lib/closing/mark";
@@ -44,7 +44,7 @@ export interface NightShop {
   missing: ClosingStepId[];
   /** "A las 22:00 faltaban 50,00 €…": a shortage the evening does not show any more. */
   hidden: { cents: number; at: string } | null;
-  /** A card or Bizum total that its own tickets do not have. */
+  /** A card or Bizum total that its own tickets do not have, or another opening money than the evening before left. */
   typed: TypedDifference | null;
   /** Waste somebody has to look at. */
   doubtful: Array<{ product: string; grams: number | null; units: number | null }>;
@@ -93,9 +93,7 @@ export function buildNight({ date, shops, overview, days, finishes, nameOf, on, 
     const money = day === undefined || day.revenue === null || (day.state === "not_yet" && day.booking_id === null) ? null : toCents(day.revenue);
     const hidden = on("cash_count", id) ? hiddenShortage(histories?.get(id) ?? []) : null;
     const drawer = drawers?.get(id) ?? null;
-    const differs = on("cash_count", id) && drawer ? typedDifference(drawer) : null;
-    // While tickets are on their way it is not said: it may be nothing.
-    const typed = differs?.waiting ? null : differs;
+    const typed = on("cash_count", id) && drawer ? typedToTell(drawer) : null;
     const mine = finishes.filter((f) => f.shop_id === id);
     return {
       id,
@@ -111,7 +109,7 @@ export function buildNight({ date, shops, overview, days, finishes, nameOf, on, 
         money,
         cash: !on("cash_count", id) || cash === undefined ? null : cash.status === "none" ? { status: "none", difference: null } : { status: cash.missing.includes("bizum") && cash.status === "unknown" ? "no_bizum" : cash.status, difference: cash.difference === null ? null : toCents(cash.difference) },
         ...(hidden === null ? {} : { hid: hidden.cents }),
-        ...(typed === null ? {} : { typed: typed.parts.reduce((sum, p) => sum + p.typed - p.tickets, 0) }),
+        ...(typed === null ? {} : { typed: typed.sum }),
         waste: waste.reduce((sum, w) => sum + (w.grams ?? 0), 0),
         ...(waste.some((w) => w.units !== null) && { wasteUnits: waste.reduce((sum, w) => sum + (w.units ?? 0), 0) }),
         counts: on("shelf_count", id) && closing?.to_count ? [Math.min(closing.count_list === null ? closing.counted.length : closing.counted.filter((c) => closing.count_list?.includes(c.product_id)).length, closing.to_count), closing.to_count] : null,

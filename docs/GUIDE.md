@@ -463,12 +463,20 @@ ido saliendo**, with the time, the amount and what changed it: "A las 22:00 falt
 tarjeta…". What the tablet showed before saving is there too. Only the manager sees it. If the evening does not show a
 shortage any more and the manager did not change it himself, **Por revisar** and the night message say so once.
 
-**The card and the Bizum beside the tickets.** The drawer goes by the totals that are typed. Where the tablet charges and
-a typed total differs from its tickets by more than 1 €, the manager is told in the shop's evening, under **Por revisar**
-and once in the night message: "Tarjeta: apuntado 150,00 €, en los tickets 100,00 €. Así el cajón cuadra; sin eso faltan
-50,00 €." It may be no more than a ticket charged with the wrong key. The shop does not see it, and it is not said of a
-shop with a scale of its own, nor once the manager has saved the count himself. While tickets may still be on their way
-only the shop's evening says it. It goes with the switch **Contar el dinero**.
+**What was typed, beside what is known.** The drawer goes by the figures that are typed. Where one differs by more than
+1 €, the manager is told in the shop's evening, under **Por revisar** and once in the night message, and **Resumen** adds
+"pero hay algo que mirar":
+
+- **Card and Bizum,** beside the tablet's tickets: "Tarjeta: apuntado 150,00 €, en los tickets 100,00 €. Así el cajón
+  cuadra; sin eso faltan 50,00 €." It may be a wrong key, a refund on the terminal or a sale on the scale. If the shop's
+  scale sold too, only what is more than its whole total is told. A shop that sells on its scale alone has no tickets to
+  compare. While tickets may still be on their way only the shop's evening says it.
+- **The opening money,** in every shop, beside what the evening before left: "Para abrir: apuntado 50,00 €, la noche
+  anterior quedaron 100,00 €." Somebody may have taken money out without noting it. Nothing is said where nobody knows
+  what was left.
+
+The shop does not see it, and it is not said of a figure the manager has saved himself. It goes with the switch **Contar
+el dinero**. What it cannot see stands under [Not yet](#not-yet).
 
 > Counting the drawer is **off** in a new installation. **Ask your labour adviser** what staff have to be told
 > before you switch it on where they count.
@@ -932,6 +940,13 @@ What Huerta does not do, and what nobody has tried. The [README](../README.md#st
 - **The drawer can still give a wrong difference** until these reconnect: a tablet used without a network
   after somebody answered that it was not used, a tablet that has delivered nothing for seven days, and a card
   payment taken on a tablet that is offline, after the count. **Count after the last customer.**
+- **What Huerta cannot see in a drawer.** A cash sale charged with the card key, whose money is kept: only the card
+  terminal's own paper shows it, so compare that paper with the total now and then. Whatever is done on a tablet opened
+  with the manager's PIN counts as the manager's. And up to 1 € a day is taken for a drawer that fits.
+- **A count taken back can leave an old evening as it was.** Where crates in that count got their price later, that past
+  evening goes on showing the kilos of the count; today's stock is right.
+- **Crates lost by an older version are not all given back.** Crates that were counted, then **Empezar de cero**, then
+  priced come back with the update, but not if that count had been taken back before it. Count that product once.
 - **Closing a shop and counting a drawer have not been tried in a shop.** Ask the labour adviser before
   counting the drawer with staff.
 - **No invoice or crate has been read from a real photo, and no message has been sent.** The accounts for

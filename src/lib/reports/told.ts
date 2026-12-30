@@ -16,7 +16,7 @@ const ToldShopSchema = z.object({
   cash: z.object({ status: z.enum(["none", "ok", "short", "over", "unknown", "no_bizum"]), difference: z.number().int().nullable() }).nullable(),
   /** A shortage that was worked out and is not shown any more, in cents; left out: none (decision 98). */
   hid: z.number().int().optional(),
-  /** By how much the typed card and Bizum are more than the tickets', in cents; left out: they agree. */
+  /** By how much what was typed makes the drawer come out better than what is known, in cents; left out: they agree. */
   typed: z.number().int().optional(),
   /** Grams. */
   waste: z.number().int(),

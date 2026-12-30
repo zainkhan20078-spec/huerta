@@ -561,6 +561,23 @@ describe("every place says the same of a day", () => {
     expect((await night()).text).not.toContain("Tarjeta: apuntado");
   });
 
+  it("an opening money that is not what was left, beside a scale that explains part of the card: every figure stays", async () => {
+    await clock("21:00", addDays(DAY, -1));
+    await submitEntry(db, "cash_count", 1, addDays(DAY, -1), { opening_float: 100, card_total: 0, bizum_total: 0, typed_takings: 0, float_left: 100, counted: 100, counted_at: (await now()).toISOString() });
+    await clock("12:00");
+    await kilos(1, apple, 25_000); // 50,00
+    await clock("21:00");
+    await total(1, 10);
+    await submitEntry(db, "cash_count", 1, DAY, { opening_float: 80, card_total: 30, bizum_total: 0, float_left: 80, counted: 110, counted_at: (await now()).toISOString() });
+    await end();
+    await clock("21:45");
+    await agree({ 1: scale(6_000), 2: NOTHING, 3: NOTHING });
+    const view = await cierre();
+    const [item] = typedFigureItems(view.shops, view.drawer ?? []);
+    expect(plain(item.reason)).toContain("Para abrir: apuntado 80,00 €, la noche anterior quedaron 100,00 €. Tarjeta: apuntado 30,00 €, en los tickets 0,00 €. En la balanza se vendieron 10,00 €. Así el cajón cuadra; sin eso faltan al menos 40,00 €.");
+    expect((await night()).text.split(plain(item.reason))).toHaveLength(2);
+  });
+
   it("a till tried for a minute in the shop with the scale: its day is as known as any other", async () => {
     const turn = async (enabled: boolean) => {
       const revision = await value<number>(db, "(select coalesce(max(id), 0) from public.feature_setting_changes)::int");
