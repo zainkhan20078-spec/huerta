@@ -72,6 +72,13 @@ others as an icon with the number of sales):
   has not loaded a page since would open the old copy when its network goes, for up to 72 hours, and a payment noted
   meanwhile would not be listed and could be noted twice. If it has happened all the same: load any page once, online, on
   every tablet. The worker sees that the release knows no copies, and deletes them and itself.
+- **Before going back to release 5** (the release before "Guardando la venta"), get every tablet online with nothing
+  waiting, then reload it. If an entry waits as "de otra versión", do not note it again: it arrives once when this version
+  returns. Release 5 does not list such a payment, so it could be noted twice, and a till still open on this version can
+  leave out `sent_at`, which release 5 refuses. Going back past release 5 stays forbidden, as above.
+- **"Guardando la venta en esta tablet" stays for more than about a minute:** the tablet's storage does not answer. Reload
+  the page, look in "Cierre" or in the tickets whether that sale is there, and only then charge it again. There is no time
+  limit on purpose.
 - **After an update, reload each tablet once**, online and with nothing waiting to be sent: until then it sells as before and
   does not show what the update brought (packaged goods, for one).
 - **Sales older than 30 days are refused** (`SALE_TOO_OLD`): a tablet that stays offline for a
