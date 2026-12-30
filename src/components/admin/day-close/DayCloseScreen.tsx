@@ -167,6 +167,7 @@ export function DayCloseScreen({ view, today, defaultDay, now, problem, buying, 
             </div>
           )}
           <ProductLedger view={{ ...view, closings: undefined, products: listed(view) }} />
+          {view.unitProducts && view.units && <ProductLedger title="Envasados, en unidades" view={{ ...view, closings: undefined, products: view.unitProducts, kilos: view.units }} />}
         </>
       )}
     </>

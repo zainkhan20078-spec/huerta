@@ -27,7 +27,7 @@ export const ExtractedLineItemSchema = z.object({
   supplier_name: z.string().nullable(),
   raw_product_name: z.string(),
   normalized_product_name: z.string(),
-  category_bracket: AiCategoryBracketSchema,
+  category_bracket: z.enum(AI_CATEGORY_BRACKETS),
   brand_on_invoice: z.string().nullable(),
   crates_bought: z.number(),
   total_weight_kg: z.number(),
@@ -36,7 +36,15 @@ export const ExtractedLineItemSchema = z.object({
   /** The IVA rate printed on this line, whatever it is; null = none. An answer without it reads as none. */
   iva_percent: z.number().nullable().catch(null),
 });
-export type ExtractedLineItem = Omit<z.infer<typeof ExtractedLineItemSchema>, "iva_percent"> & { iva_percent?: number | null };
+export type ExtractedLineItem = Omit<z.infer<typeof ExtractedLineItemSchema>, "iva_percent" | "category_bracket" | "total_weight_kg" | "cost_per_kg"> & {
+  iva_percent?: number | null;
+  category_bracket: z.infer<typeof AiCategoryBracketSchema>;
+  /** Null or 0 on a packaged line, which has units instead. */
+  total_weight_kg: number | null;
+  cost_per_kg: number | null;
+  /** Only read where packaged goods are used. */
+  units_per_case?: number | null;
+};
 
 export const MAX_LINES_PER_DOCUMENT = 200;
 
@@ -115,6 +123,41 @@ LINES — one line_item per purchased product line
 - If the line is the same product as one of the EXISTING PRODUCTS given in the request, output that exact existing name as normalized_product_name.
 - category_bracket: "Fruta" = fruits (citrus, apples, pears, stone fruit, grapes, bananas, melons, berries, kiwi, avocado, tropical fruit). "Hortaliza" = tomatoes, peppers, cucumbers, aubergines, courgettes, onions, garlic, carrots, potatoes, sweet potatoes, pumpkins, beetroot, radishes. "Verdura" = leafy and green vegetables (lettuce, spinach, chard, cabbage, broccoli, cauliflower, artichoke, green beans, leeks, celery, borage, thistle). "Otros" = anything else (nuts, eggs, mushrooms, legumes, herbs, preserves).
 - brand_on_invoice: brand / marca printed for the line (a "Marca" column or a brand inside the description, the name printed on the crates). null if none. Do not use the supplier name unless it is printed as the line's brand.`;
+
+/*
+ * Where packaged goods are used, the same contract with what a line by the case needs. Elsewhere the reader is asked exactly
+ * what it was asked before.
+ */
+const UnitAwareLineSchema = ExtractedLineItemSchema.extend({
+  category_bracket: AiCategoryBracketSchema,
+  total_weight_kg: z.number().nullable(),
+  cost_per_kg: z.number().nullable(),
+  units_per_case: z.number().nullable().catch(null),
+});
+export const InvoiceUnitExtractionSchema = InvoiceExtractionSchema.extend({ line_items: z.array(UnitAwareLineSchema).max(MAX_LINES_PER_DOCUMENT) });
+
+export const INVOICE_UNIT_LINE_JSON_SCHEMA: GeminiJsonSchema = objectSchema(
+  {
+    ...INVOICE_LINE_JSON_SCHEMA.properties!,
+    category_bracket: { type: "string", enum: [...AI_CATEGORY_BRACKETS, "Envasados"], description: "Fruta, Verdura, Hortaliza, Otros, or Envasados for packaged goods sold by the unit." },
+    total_weight_kg: { type: ["number", "null"], description: "NET weight of the line in kg, or null for packaged goods." },
+    cost_per_kg: { type: ["number", "null"], description: "Price per kg in EUR excluding IVA, or null for packaged goods." },
+    units_per_case: { type: ["number", "null"], description: "Packaged goods: units in one case when the line prints it, else null." },
+  },
+  "One purchased product line.",
+);
+export const INVOICE_UNIT_JSON_SCHEMA: GeminiJsonSchema = {
+  ...INVOICE_EXTRACTION_JSON_SCHEMA,
+  properties: { ...INVOICE_EXTRACTION_JSON_SCHEMA.properties!, line_items: { ...INVOICE_EXTRACTION_JSON_SCHEMA.properties!.line_items, items: INVOICE_UNIT_LINE_JSON_SCHEMA } },
+};
+
+export const INVOICE_UNIT_INSTRUCTION = `${INVOICE_SYSTEM_INSTRUCTION}
+
+PACKAGED GOODS (this replaces the rules above for these lines only)
+- Drinks, tins, jars, packets and boxes of eggs are sold by the unit, not by weight. For such a line: category_bracket="Envasados", total_weight_kg=null, cost_per_kg=null, crates_bought = number of cases, line_total_eur = the line amount excluding IVA.
+- units_per_case: the units in ONE case, only when the line prints it ("12x2L", "caja 12 uds", "6 u."). Never infer or guess it: null when it is not printed.
+- Keep the size in normalized_product_name ("Refresco de cola 2 L", "Judías 400 g"): two sizes are two products.
+- Fresh fruit and vegetables are never "Envasados", whatever they are packed in.`;
 
 export const MAX_EXISTING_PRODUCT_NAMES = 500;
 

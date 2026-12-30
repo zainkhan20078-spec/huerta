@@ -25,6 +25,9 @@ import type { LedgerEvent, PosInventoryResponse } from "./schemas";
 /** grams remaining keyed by `${shopId}:${productId}` */
 export type InventoryGrams = Readonly<Record<string, number>>;
 
+/** Units remaining of goods sold by unit, keyed as InventoryGrams. Never added to grams. */
+export type InventoryUnits = Readonly<Record<string, number>>;
+
 /** What a row says when its stock is not current: show the last count and its date, or nothing. */
 export type StockBasis = Pick<InventoryRow, "basis" | "counted_at" | "counted_grams" | "counted_units" | "counted_quarters" | "arrived_since">;
 /**
@@ -37,6 +40,7 @@ export interface CatalogState {
   /** Active products only, sorted by name (es). */
   products: readonly Product[];
   inventory: InventoryGrams;
+  units: InventoryUnits;
   notCurrent: NotCurrentStock;
   maxLedgerId: number;
   appliedIds: ReadonlySet<number>;
@@ -53,13 +57,19 @@ export function inventoryKey(shopId: ShopId, productId: string): string {
   return `${shopId}:${productId}`;
 }
 
-export function inventoryFromRows(rows: readonly InventoryRow[]): InventoryGrams {
+export function inventoryFromRows(rows: readonly StockRow[]): InventoryGrams {
   const out: Record<string, number> = {};
-  for (const r of rows) out[inventoryKey(r.shop_id, r.product_id)] = r.remaining_grams;
+  for (const r of rows) if ("remaining_grams" in r) out[inventoryKey(r.shop_id, r.product_id)] = r.remaining_grams;
   return out;
 }
 
-export function notCurrentFromRows(rows: readonly InventoryRow[]): NotCurrentStock {
+export function unitsFromRows(rows: readonly StockRow[]): InventoryUnits {
+  const out: Record<string, number> = {};
+  for (const r of rows) if ("remaining_units" in r) out[inventoryKey(r.shop_id, r.product_id)] = r.remaining_units;
+  return out;
+}
+
+export function notCurrentFromRows(rows: readonly StockRow[]): NotCurrentStock {
   const out: Record<string, StockBasis> = {};
   for (const { shop_id, product_id, basis, counted_at, counted_grams, counted_units, counted_quarters, arrived_since } of rows) {
     if (basis !== undefined) out[inventoryKey(shop_id, product_id)] = { basis, counted_at, counted_grams, counted_units, counted_quarters, arrived_since };
@@ -75,17 +85,21 @@ export function stockGrams(inventory: InventoryGrams, shopId: ShopId, productId:
 /**
  * What to show as the stock of a product in a shop: the quantity, the last count, or that nothing is known.
  *   stockLabel(shownStockOf(catalog, 3, product.id), product.default_crate_weight_grams)   // "2,5 cajas, contado ayer"
+ * Goods by unit have a row in every active shop, so one that is not in the state yet is asked about as weighed: 0.
  */
 export function shownStockOf(state: Stock, shopId: ShopId, productId: string): ShownStock {
   // No row: it never arrived in this shop, so there is none.
   return shownStock(stockRowOf(state, shopId, productId) ?? { shop_id: shopId, product_id: productId, remaining_grams: 0, remaining_crates: 0 });
 }
 
-type Stock = Pick<CatalogState, "inventory" | "notCurrent">;
+/** The poll's stock. `units` must be given: without it a product sold by unit would have no row, and nothing would say so. */
+type Stock = Pick<CatalogState, "inventory" | "units" | "notCurrent">;
 
 /** The row as the poll gave it, live events included; undefined = none. For wasteQuestion() and countQuestion(), never for a screen. */
 export function stockRowOf(state: Stock, shopId: ShopId, productId: string): StockRow | undefined {
   const key = inventoryKey(shopId, productId);
+  const remaining_units = state.units[key];
+  if (remaining_units !== undefined) return { shop_id: shopId, product_id: productId, remaining_units, ...state.notCurrent[key] };
   const remaining_grams = state.inventory[key];
   return remaining_grams === undefined ? undefined : { shop_id: shopId, product_id: productId, remaining_grams, remaining_crates: 0, ...state.notCurrent[key] };
 }
@@ -100,8 +114,8 @@ export function stockLevel(grams: number, crateWeightGrams: number): StockLevel 
 }
 
 /**
- * Applies one Realtime inventory_ledger INSERT. Pure: returns new objects when applied,
- * the same references when skipped.
+ * Applies one Realtime inventory_ledger INSERT to the stock it is about: the grams, or the units for a row
+ * in units. Pure: returns new objects when applied, the same references when skipped.
  */
 export function applyLedgerEvent(
   inventory: InventoryGrams,
@@ -113,7 +127,7 @@ export function applyLedgerEvent(
   const key = inventoryKey(event.shop_id, event.product_id);
   const ids = new Set(appliedIds);
   ids.add(event.id);
-  return { inventory: { ...inventory, [key]: (inventory[key] ?? 0) + event.grams_delta }, appliedIds: ids, applied: true };
+  return { inventory: { ...inventory, [key]: (inventory[key] ?? 0) + (event.grams_delta ?? event.units_delta ?? 0) }, appliedIds: ids, applied: true };
 }
 
 const nameCollator = new Intl.Collator("es", { sensitivity: "base", numeric: true });
@@ -127,10 +141,11 @@ function sortTransfers(transfers: StockTransfer[]): StockTransfer[] {
 }
 
 export function applyLedgerToCatalog(state: CatalogState, event: LedgerEvent): CatalogState {
-  const r = applyLedgerEvent(state.inventory, event, state.maxLedgerId, state.appliedIds);
+  const map = event.grams_delta === null ? "units" : "inventory";
+  const r = applyLedgerEvent(state[map], event, state.maxLedgerId, state.appliedIds);
   if (!r.applied) return state;
   const recent = state.recentEvents.length >= MAX_RECENT_EVENTS ? state.recentEvents.slice(1) : state.recentEvents;
-  return { ...state, inventory: r.inventory, appliedIds: r.appliedIds, recentEvents: [...recent, event] };
+  return { ...state, [map]: r.inventory, appliedIds: r.appliedIds, recentEvents: [...recent, event] };
 }
 
 /**
@@ -139,13 +154,14 @@ export function applyLedgerToCatalog(state: CatalogState, event: LedgerEvent): C
  * while the snapshot request was in flight (`changes`, in arrival order).
  */
 export function catalogFromSnapshot(
-  snapshot: PosInventoryResponse,
+  snapshot: Omit<PosInventoryResponse, "inventory"> & { inventory: readonly StockRow[] },
   carryOver: readonly LedgerEvent[] = [],
   changes: readonly CatalogChange[] = [],
 ): CatalogState {
   let state: CatalogState = {
     products: sortProducts(snapshot.products.filter((p) => p.is_active)),
     inventory: inventoryFromRows(snapshot.inventory),
+    units: unitsFromRows(snapshot.inventory),
     notCurrent: notCurrentFromRows(snapshot.inventory),
     maxLedgerId: snapshot.max_ledger_id,
     appliedIds: new Set<number>(),

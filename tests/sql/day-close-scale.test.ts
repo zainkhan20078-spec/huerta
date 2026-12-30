@@ -16,7 +16,8 @@ import { createTestDb, ingest, invoicePayload, recordSale, rows, value } from ".
 const PRODUCTS = 500;
 
 describe("day close with 500 products", () => {
-  it("returns every product and shop row despite the 1000-row cap, within the time budget", async () => {
+  // The minutes are for building 200 000 rows on a busy machine; how fast the page is stands in the two budgets at the end.
+  it("returns every product and shop row despite the 1000-row cap, within the time budget", { timeout: 300_000 }, async () => {
     const db = await createTestDb();
     try {
       const day = madridToday();

@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { InvoiceExtractionSchema } from "../ai/invoice-extraction";
+import { InvoiceExtractionSchema, InvoiceUnitExtractionSchema } from "../ai/invoice-extraction";
 import { demoInvoiceExtraction, type DemoInvoiceExtraction } from "../demo/ai-fixtures";
 import { attachedBytes, demoStructuredOutput, type DemoAiRequest } from "../demo/ai-responder";
 import { readRows } from "../supabase/read";
@@ -41,7 +41,7 @@ let scans = 0;
 
 export async function publicDemoStructuredOutput(request: DemoAiRequest): Promise<unknown> {
   // A crate photo names no supplier and no price.
-  if (request.zodSchema !== InvoiceExtractionSchema) return demoStructuredOutput(request);
+  if (request.zodSchema !== InvoiceExtractionSchema && request.zodSchema !== InvoiceUnitExtractionSchema) return demoStructuredOutput(request);
   const size = attachedBytes(request.parts);
   const supplierName = SUPPLIER_OF[CATEGORIES[size % 3]];
   const today = madridToday();
@@ -49,7 +49,8 @@ export async function publicDemoStructuredOutput(request: DemoAiRequest): Promis
 
   const db = getServiceClient();
   const [productRows, supplierRow] = await Promise.all([
-    db.from("products").select("name, category_bracket, current_retail_price_per_kg, default_crate_weight_grams, iva_percent").eq("is_active", true),
+    // By weight: the canned paper has crates and kilos, and no packaged goods.
+    db.from("products").select("name, category_bracket, current_retail_price_per_kg, default_crate_weight_grams, iva_percent").eq("is_active", true).eq("sold_by", "weight"),
     db.from("suppliers").select("id, name, tax_id").eq("name", supplierName).single(),
   ]);
   const products = new Map(

@@ -6,7 +6,7 @@ import { InEnglish } from "@/components/demo/InEnglish";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
 import type { Product, ShopId } from "@/lib/contracts";
-import type { InventoryGrams, NotCurrentStock } from "@/lib/pos/catalog";
+import type { InventoryGrams, InventoryUnits, NotCurrentStock } from "@/lib/pos/catalog";
 import { ProductGrid } from "./ProductGrid";
 import { useTill } from "./till-context";
 import { SaleTabBar } from "./SaleTabBar";
@@ -23,7 +23,10 @@ export interface TapNotice {
 export interface SaleViewProps {
   products: readonly Product[];
   inventory: InventoryGrams;
+  units: InventoryUnits;
   notCurrent: NotCurrentStock;
+  /** Units of the flashing product on the ticket. */
+  flashUnits?: number;
   shopId: ShopId;
   category: SaleTab;
   onCategoryChange: (category: SaleTab) => void;
@@ -53,7 +56,7 @@ function emptyText(products: number, neverLoaded: boolean): string {
 }
 
 /** The "Venta" screen beside the ticket: category tabs, merma banner and the product grid. */
-export function SaleView({ products, inventory, notCurrent, shopId, category, onCategoryChange, popular, spoilageActive, onExitSpoilage, tillOff = false, notice, flashProductId, onSelect, onAddAgain, lead, neverLoaded = false }: SaleViewProps) {
+export function SaleView({ products, inventory, units, notCurrent, flashUnits, shopId, category, onCategoryChange, popular, spoilageActive, onExitSpoilage, tillOff = false, notice, flashProductId, onSelect, onAddAgain, lead, neverLoaded = false }: SaleViewProps) {
   const today = useTill().clock.day();
   const visible = useMemo(() => productsFor(category, products, popular), [category, products, popular]);
   // "Más vendidos" is short and ordered by sales; only long lists by name offer the jump.
@@ -81,7 +84,7 @@ export function SaleView({ products, inventory, notCurrent, shopId, category, on
     <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-1 max-sm:px-1 max-sm:py-0.5 short:flex-none low:gap-1.5 low:px-2 low:py-0.5">
       {/* A tap notice is drawn over the tabs, never above the grid: no product moves under a finger. */}
       <div className="relative">
-        <SaleTabBar value={category} onChange={selectCategory} letters={letters} onJump={jumpTo} lead={lead} />
+        <SaleTabBar value={category} products={products} onChange={selectCategory} letters={letters} onJump={jumpTo} lead={lead} />
         {notice && (
           // 2px past the bottom, to cover the tabs' key edge as well.
           <div className="pointer-events-none absolute inset-x-0 top-0 -bottom-0.5 z-10">
@@ -123,7 +126,7 @@ export function SaleView({ products, inventory, notCurrent, shopId, category, on
         {visible.length === 0 ? (
           <p className="py-4 text-lg text-ink-muted">{emptyText(products.length, neverLoaded)}</p>
         ) : (
-          <ProductGrid products={visible} inventory={inventory} notCurrent={notCurrent} today={today} shopId={shopId} flashProductId={flashProductId} onSelect={onSelect} />
+          <ProductGrid products={visible} inventory={inventory} units={units} notCurrent={notCurrent} today={today} shopId={shopId} flashProductId={flashProductId} flashUnits={flashUnits} onSelect={onSelect} />
         )}
       </div>
     </main>

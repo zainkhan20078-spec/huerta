@@ -3,6 +3,7 @@ import type { FeatureKey } from "@/lib/features/registry";
 import { buildNight, type Night, type NightRows } from "@/lib/reports/night";
 import type { NightDeps } from "@/lib/reports/night-send";
 import type { ShopClosing } from "@/lib/day-close/shop-evening";
+import type { CashDay } from "@/lib/closing/types";
 import { mergedDay } from "@/lib/closing/merge";
 import type { ShopDay } from "@/lib/shop-day";
 import { at, DAY, info, LIST } from "../../closing/world";
@@ -21,6 +22,8 @@ export interface ShopNight {
   waste?: number;
   counted?: number;
   actor?: "staff" | "owner";
+  /** What its drawer came to, one after the other (cash_days). */
+  history?: CashDay["history"];
   closing?: Partial<ShopClosing>;
 }
 
@@ -59,6 +62,7 @@ export function night(shops: Partial<Record<1 | 2 | 3, ShopNight>> = {}, more: {
     days: ids.map((id) => eveningShopDay(id, date, shops[id]?.day)),
     finishes: ids.map((shop_id) => ({ shop_id, actor: shops[shop_id]?.actor ?? "staff" })),
     nameOf: () => "Tomate Daniela",
+    histories: new Map(ids.map((id) => [id, shops[id]?.history ?? []])),
     on,
   });
 }

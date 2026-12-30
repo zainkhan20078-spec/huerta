@@ -126,6 +126,22 @@ export function scaleOfferPrice(offer: Offer): { price: number; exact: boolean }
   return { price: Math.floor(cents / offer.units) / 100, exact: cents % offer.units === 0 };
 }
 
+/** Whether N units at the offer cost less than N single ones. One that saves nothing is no offer. Mirrors private.offer_saves(). */
+export function offerSaves(unitPrice: number, offer: Offer): boolean {
+  return toCents(offer.price) < offer.units * toCents(unitPrice);
+}
+
+/**
+ * What `units` of a day may have come to on a shop's own scale. It charges the offer's price per unit from N units on, ticket by
+ * ticket, and the day's paper does not say how many tickets there were: from all of them at the offer to all of them single.
+ * Mirrors private.scale_list_total(), which gives the amount of this range nearest to the one charged.
+ */
+export function scaleAmountRange(units: number, unitPrice: number, offer: Offer | null): { low: number; high: number } {
+  const single = toCents(unitPrice);
+  const reduced = offer === null || units < offer.units ? 0 : toCents(scaleOfferPrice(offer).price);
+  return { low: (units * (reduced > 0 ? reduced : single)) / 100, high: (units * single) / 100 };
+}
+
 /** Sum of € amounts without float drift. */
 export function sumEur(values: readonly number[]): number {
   return values.reduce((acc, v) => acc + toCents(v), 0) / 100;

@@ -9,8 +9,8 @@ import { ticketTotal, toRecordSaleRequest, type TicketLine } from "@/lib/pos/tic
 import type { SaleQueueApi } from "./useSaleQueue";
 import { useTransient } from "./useTransient";
 
-/** What one "Cobrar" did: the lines it charged leave the ticket, nothing else does. */
-export type CheckoutResult = { charged: true; lineIds: readonly string[] } | { charged: false };
+/** What one "Cobrar" did: what it charged leaves the ticket, nothing else does. */
+export type CheckoutResult = { charged: true; lines: readonly TicketLine[] } | { charged: false };
 
 export interface Checkout {
   /** "Cobrar": stores the sale on this device (never waits for the network), then starts delivery. */
@@ -21,13 +21,15 @@ export interface Checkout {
   clearError: () => void;
   /** Amount of the sale just charged, shown for a few seconds where the lines were. */
   paidAmount: number | null;
+  /** How it was paid: the choice goes back to "Efectivo" at once. */
+  paidMethod: PaymentMethod | null;
 }
 
 /** The till's checkout (spec §S6.3): the sale is durable on the device before the ticket clears. */
 export function useCheckout(queue: Pick<SaleQueueApi, "enqueue" | "flush">, shopId: ShopId): Checkout {
   const [checkingOut, setCheckingOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [paidAmount, showPaid] = useTransient<number>(6_000);
+  const [paid, showPaid] = useTransient<{ amount: number; method: PaymentMethod }>(6_000);
   // Guards a double tap on "Cobrar" that lands before React re-renders the disabled button.
   const inFlight = useRef(false);
   const clearError = useCallback(() => setError(null), []);
@@ -57,11 +59,11 @@ export function useCheckout(queue: Pick<SaleQueueApi, "enqueue" | "flush">, shop
     }
 
     setError(null);
-    showPaid(ticketTotal(lines));
+    showPaid({ amount: ticketTotal(lines), method: payment });
     void queue.flush();
     // Product taps stay enabled while the sale is stored: lines weighed meanwhile stay on the ticket.
-    return { charged: true, lineIds: lines.map((l) => l.line_id) };
+    return { charged: true, lines };
   };
 
-  return { charge, checkingOut, error, clearError, paidAmount };
+  return { charge, checkingOut, error, clearError, paidAmount: paid?.amount ?? null, paidMethod: paid?.method ?? null };
 }

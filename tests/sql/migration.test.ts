@@ -70,6 +70,12 @@ describe("migration", () => {
       "supabase/migrations/20261231100000_buying.sql",
       "supabase/migrations/20261231200000_silent_tablet_answers.sql",
       "supabase/migrations/20261231300000_count_corrections.sql",
+      "supabase/migrations/20270102000000_packaged_goods.sql",
+      "supabase/migrations/20270102100000_scale_products.sql",
+      "supabase/migrations/20270102200000_units_per_day.sql",
+      "supabase/migrations/20270102300000_poll_time.sql",
+      "supabase/migrations/20270104000000_drawer_history.sql",
+      "supabase/migrations/20270104100000_till_names.sql",
     ]);
   });
 

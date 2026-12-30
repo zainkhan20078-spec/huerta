@@ -87,7 +87,9 @@ export function ScaleSimulatorPanel({ controller, demo = false, controls = true 
           onChange={(e) => controller.setSimulatedGrams(Number(e.target.value))}
           aria-label="Peso simulado"
           aria-valuetext={formatKg(chosen)}
-          className="h-16 min-w-48 flex-1 cursor-pointer accent-primary max-sm:hidden short:hidden"
+          // At 1024 px the row is full: the slider gives way, so that text drawn a little wider by another system or
+          // tablet does not put the keys on a second line and take 76 px from the ticket.
+          className="h-16 min-w-24 flex-1 cursor-pointer accent-primary max-sm:hidden short:hidden"
         />
         <div className="flex flex-wrap gap-2 max-sm:flex-1 max-sm:flex-nowrap max-sm:gap-1.5 max-sm:*:flex-1 short:flex-1 short:flex-nowrap short:*:flex-1">
           <QuickWeightKeys controller={controller} />

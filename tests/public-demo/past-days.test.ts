@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { loadDayClose } from "@/lib/day-close/data";
 import { loadPosInventory } from "@/lib/pos/queries";
 import type { DemoShop } from "@/lib/public-demo/engine";
+import { hasScaleProducts } from "@/lib/public-demo/scale-products-day";
 import { isClosed, tradeUpTo, type DemoShopData, type TradeRows } from "@/lib/public-demo/trade";
 import { loadPurchase } from "@/lib/purchase/data";
 import type { ServiceClient } from "@/lib/supabase/server";
@@ -74,6 +75,8 @@ function madeOn(current: string): { days: Map<string, DayMade>; waiting: Waiting
     const counted = ofDay[0].rows.inventory_ledger.filter((row) => row[4] === "count");
     ofDay[0].rows.inventory_ledger.splice(0, counted.length);
     counted.forEach(move);
+    // The packaged goods likewise, in units.
+    ofDay[0].rows.unit_ledger = ofDay[0].rows.unit_ledger.filter((row) => row[4] !== "count");
     const opening = new Map(stock);
     const grams: Record<string, number> = { sale: 0, spoilage: 0, unloading: 0, transfer_in: 0, transfer_out: 0 };
     let [tickets, cents] = [0, 0];
@@ -174,7 +177,8 @@ async function closeOf(browser: Browser, shop: DemoShop, day: string, now: numbe
 type Closing = Awaited<ReturnType<typeof closeOf>>;
 /** What no evening changes: the products, the kilos and the two shops with a till. Tienda 3's total comes with the next day. */
 const ofTheDay = ({ products, kilos, shops }: Closing) => ({
-  products: products.map(({ id, name, shops: cells, stock }) => ({ id, name, shops: cells.slice(0, 2), stock: stock.slice(0, 2) })).filter((p) => p.shops.some((s) => s.opening || s.received || s.transferIn || s.closing || s.sold)),
+  // By id: their order goes by what all three shops took.
+  products: [...products].sort((a, b) => a.id.localeCompare(b.id)).map(({ id, name, shops: cells, stock }) => ({ id, name, shops: cells.slice(0, 2), stock: stock.slice(0, 2) })).filter((p) => p.shops.some((s) => s.opening || s.received || s.transferIn || s.closing || s.sold)),
   kilos: kilos.shops.slice(0, 2),
   shops: shops.slice(0, 2),
 });
@@ -196,7 +200,7 @@ describe("a visitor", () => {
     for (const later of [at(nextOpen(day), "09:05"), at(nextOpen(day), "13:30"), at(addDays(day, WEEK), "20:00")]) {
       const read = await closeOf(nobody, await open(later), day, later);
       expect(ofTheDay(read)).toEqual(ofTheDay(closed));
-      expect(read.shops[2].state).toBe("total");
+      expect(read.shops[2].state).toBe(hasScaleProducts(day) ? "detail" : "total");
       // Once the evening is written it stays as it is.
       expect(read.shops).toEqual((written ??= read).shops);
     }

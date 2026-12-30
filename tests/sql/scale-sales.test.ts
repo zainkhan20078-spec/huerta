@@ -295,8 +295,3 @@ it("a day with a total is a day the shop opened", async () => {
   await type(DAY, [scale(592.4)]);
   await expectRpcError(value(db, "public.mark_shop_not_opened(3::smallint, $1::date, true)", [DAY]), "DAY_HAS_TICKETS");
 });
-
-it("takes no products of the scale yet: they would make a day look known to the gram", async () => {
-  const products = { articles: 1, amount: 20, rows: [{ product_id: await createProduct(db, { name: "Pera" }), grams: 1000, amount: 20 }] };
-  expect(await refusal(type(DAY, [scale(592.4, { products })]))).toBe("INVALID_PAYLOAD");
-});

@@ -1,6 +1,6 @@
 import { CRATE_WORDS, formatCount, formatEur, formatInt, pluralWord } from "@/lib/money";
 import { addDays, formatLongDayEs, formatTimeMadrid, madridToday, sayWhen, weekdayOf, WEEKDAY_NAMES_ES } from "@/lib/time";
-import { coverSentences, shortDate } from "./words";
+import { casesPhrase, coverSentences, shortDate } from "./words";
 import type { OrderState, PurchaseRow, PurchaseView } from "./types";
 
 /** The words of his order: whose figures these are, what moved since he wrote, and what a line says of itself. */
@@ -48,7 +48,7 @@ export function ownNote(row: PurchaseRow): { text: string; amber: boolean } | nu
 }
 
 export function keptToast(order: OrderState): string {
-  return `El pedido se queda así: ${formatCount(order.total.products, PRODUCT_WORDS)}, ${formatCount(order.total.crates, CRATE_WORDS)}.`;
+  return `El pedido se queda así: ${formatCount(order.total.products, PRODUCT_WORDS)}, ${casesPhrase(order.total.crates, order.total.packaged ?? 0)}.`;
 }
 
 /** "Última compra: 8 cajas, el lunes 21": what a product without a figure can go by. */

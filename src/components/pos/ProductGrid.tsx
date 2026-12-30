@@ -8,8 +8,11 @@ import { crateGramsOrNull } from "@/lib/crates";
 import type { Product, ShopId } from "@/lib/contracts";
 import { useFeature } from "@/lib/features/client";
 import { isSafeImageSrc } from "@/lib/images";
-import { formatCratesCount, formatPricePerKg, gramsToCrates } from "@/lib/money";
-import { shownStockOf, stockLevel, type InventoryGrams, type NotCurrentStock } from "@/lib/pos/catalog";
+import { formatCount, formatCratesCount, formatEur, formatPricePerKg, gramsToCrates, UNIT_WORDS } from "@/lib/money";
+import { offerSign } from "@/lib/offer-text";
+import { shownStockOf, stockLevel, type InventoryGrams, type InventoryUnits, type NotCurrentStock } from "@/lib/pos/catalog";
+import { offerOf } from "@/lib/pos/sale-items";
+import { shownUnitsOf, soldByUnit, unitLevel } from "@/lib/pos/unit-stock";
 import { NO_STOCK_DATA, type ShownStock } from "@/lib/stock";
 import { initialOf } from "./sale-tabs";
 import { countedDay, countedFigure, countedOut } from "./stock-words";
@@ -53,6 +56,26 @@ function tileStock(stock: ShownStock, crateGrams: number, today: string): TileSt
   return { text, spoken: text ?? crates, out };
 }
 
+/** Packaged goods: the units only when there is less than a case, or no more than the minimum. */
+function unitTileStock(stock: ShownStock, product: Product, today: string): TileStock {
+  const said = (text: string, out = false): TileStock => ({ text, spoken: text, out });
+  if (stock.kind === "unknown") return said(NO_STOCK_DATA);
+  if (stock.kind === "counted") {
+    if (countedOut(stock)) return said("Sin stock", true);
+    return said(stock.quantity.amount <= 0 ? NO_STOCK_DATA : `${countedDay(stock.at, today)}: ${countedFigure(stock)}`);
+  }
+  const units = stock.quantity.amount;
+  const level = unitLevel(units, product);
+  const count = formatCount(units, UNIT_WORDS);
+  if (level === "out") return said("Sin stock", true);
+  return { text: level === "low" ? count : null, spoken: count, out: false };
+}
+
+/** On a tile just tapped: how many of it the ticket now holds. */
+const addedCount = (count: number) => (
+  <span className="num inline-flex size-10 items-center justify-center rounded-full bg-primary text-lg font-bold text-on-primary">{count}</span>
+);
+
 /** One product button. Memoised: a realtime stock change re-renders only the cards whose stock changed. */
 const ProductCard = memo(function ProductCard({
   product,
@@ -60,6 +83,7 @@ const ProductCard = memo(function ProductCard({
   stockSpoken,
   out,
   flashing,
+  held,
   onSelect,
 }: {
   product: Product;
@@ -68,15 +92,21 @@ const ProductCard = memo(function ProductCard({
   stockSpoken: string | null;
   out: boolean;
   flashing: boolean;
+  /** Units of it on the ticket, while it flashes; 0 = a weighed product. */
+  held: number;
   onSelect: (product: Product) => void;
 }) {
-  const price = product.current_retail_price_per_kg;
+  const byUnit = soldByUnit(product);
+  const price = byUnit ? (product.unit_price ?? 0) : product.current_retail_price_per_kg;
+  const offer = byUnit ? offerOf(product) : null;
+  const offerText = offer ? offerSign(offer) : undefined;
+  const priceText = byUnit ? `${formatEur(price)}/ud` : formatPricePerKg(price);
   const photo = NAME_BELOW_PHOTO && isSafeImageSrc(product.image_url);
   // Read out in the order drawn (WCAG 2.5.3): a photo card starts at its price card, a card
   // without a photo at the name above it. Then the stock, and the crates where no line shows them.
   const drawn = photo
-    ? [product.is_promo ? "Oferta" : null, formatPricePerKg(price), product.name]
-    : [product.name, product.is_promo ? "oferta" : null, formatPricePerKg(price)];
+    ? [offerText ?? (product.is_promo ? "Oferta" : null), priceText, product.name]
+    : [product.name, offerText ?? (product.is_promo ? "oferta" : null), priceText];
   return (
     <button
       type="button"
@@ -93,9 +123,11 @@ const ProductCard = memo(function ProductCard({
         name={product.name}
         category={product.category_bracket}
         imageUrl={product.image_url}
-        pricePerKg={price}
+        pricePerKg={byUnit ? undefined : price}
+        unitPrice={byUnit ? price : undefined}
+        offer={offerText}
         promo={product.is_promo}
-        marker={flashing ? ADDED_MARKER : undefined}
+        marker={flashing ? (held > 0 ? addedCount(held) : ADDED_MARKER) : undefined}
         soldOut={out}
         nameElsewhere={photo}
         // Narrow phones and low windows: a little less picture, so the rows still fit.
@@ -114,6 +146,7 @@ const ProductCard = memo(function ProductCard({
   );
 });
 
+
 /**
  * Large touch cards, all one height (the 4:3 picture and one line). Memoised and never
  * subscribed to the scale: a scale reading does not re-render the grid (the till reads the
@@ -122,27 +155,37 @@ const ProductCard = memo(function ProductCard({
 export const ProductGrid = memo(function ProductGrid({
   products,
   inventory,
+  units,
   notCurrent,
   today,
   shopId,
   flashProductId,
+  flashUnits = 0,
   onSelect,
 }: {
   products: readonly Product[];
   inventory: InventoryGrams;
+  units: InventoryUnits;
   notCurrent: NotCurrentStock;
   /** The shop's day, for "ayer" (till clock). */
   today: string;
   shopId: ShopId;
   flashProductId: string | null;
+  /** Units of the flashing product on the ticket; 0 = it is weighed. */
+  flashUnits?: number;
   onSelect: (product: Product) => void;
 }) {
   const tillOn = useFeature("till", shopId);
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 pb-3 max-sm:grid-cols-2 max-sm:gap-2 low:grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] low:gap-2">
       {products.map((p) => {
-        const stock = tillOn ? tileStock(shownStockOf({ inventory, notCurrent }, shopId, p.id), p.default_crate_weight_grams, today) : NO_STOCK;
-        return <ProductCard key={p.id} product={p} stockText={stock.text} stockSpoken={stock.spoken} out={stock.out} flashing={flashProductId === p.id} onSelect={onSelect} />;
+        const stock = !tillOn
+          ? NO_STOCK
+          : soldByUnit(p)
+            ? unitTileStock(shownUnitsOf({ inventory, units, notCurrent }, shopId, p.id), p, today)
+            : tileStock(shownStockOf({ inventory, units, notCurrent }, shopId, p.id), p.default_crate_weight_grams, today);
+        const flashing = flashProductId === p.id;
+        return <ProductCard key={p.id} product={p} stockText={stock.text} stockSpoken={stock.spoken} out={stock.out} flashing={flashing} held={flashing ? flashUnits : 0} onSelect={onSelect} />;
       })}
     </div>
   );

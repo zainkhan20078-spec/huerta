@@ -148,6 +148,32 @@ export const CashDaysSchema = z.array(
           voided_at: z.string().nullable(),
         }),
       ),
+      /**
+       * What the drawer came to from its first "Faltan" or "Sobran" on, and what changed it (decision 98). For the owner alone: no
+       * answer to a shop has it. preview: seen by the shop before it saved.
+       */
+      history: z
+        .array(
+          z.object({
+            at: z.string(),
+            status: z.enum(["none", "unknown", "ok", "short", "over"]),
+            difference: DbNum.nullable(),
+            missing: z.array(z.enum(CASH_MISSING)),
+            previous_day: z.string().nullable(),
+            preview: z.boolean(),
+            cause: z.string(),
+            detail: z.object({
+              of_day: z.string().optional(), amount: DbNum.optional(), used: z.boolean().optional(), changed: z.array(z.string()).optional(), waiting: z.boolean().optional(), direction: z.enum(["in", "out"]).optional(),
+            }),
+            by_owner: z.boolean(),
+            /** What it was worked out from; what nobody knew is not in it. */
+            figures: z
+              .object({ opening_float: DbNum, takings: DbNum, card_total: DbNum, bizum_total: DbNum, cash_in: DbNum, cash_out: DbNum, counted: DbNum })
+              .partial()
+              .optional(),
+          }),
+        )
+        .default([]),
       /** Entries taken back stay, with the one that takes them back. */
       movements: z.array(CashMovementSchema),
     }),
@@ -348,6 +374,34 @@ export const DayCountSchema = z.object({
 });
 export type DayCount = z.infer<typeof DayCountSchema>;
 export const DayCountsSchema = z.array(DayCountSchema);
+
+/** Rows of public.scale_codes of one shop, for "Añadir productos": what each code of its scales is. A code nobody has linked has none. */
+export const ScaleCodesSchema = z.array(z.object({ code: z.string(), product_id: DbId }));
+
+/**
+ * `other_price_differences` of rpc day_close(): goods by unit at the till, and rows of a scale, charged away from the published
+ * price. Weighed goods at the till are in `price_differences`.
+ */
+export const OtherPriceDifferenceSchema = z.object({
+  source: z.enum(["till", "scale"]),
+  shop_id: DbInt,
+  product_id: DbId,
+  /** One of the two. */
+  grams: DbInt.nullable(),
+  units: DbInt.nullable(),
+  amount: DbNum,
+  /** At the published price. Units on a scale: the right amount nearest to the one charged (scaleAmountRange()). */
+  list_amount: DbNum,
+  /** amount − list_amount. */
+  difference: DbNum,
+  /**
+   * What the same goods come to at each price of the 14 days before, the last to go first: is one of them the amount, the scale
+   * still had the old price. The offer of goods by unit belongs to the price. [] = there was no other; null = the till.
+   */
+  old_prices: z.array(z.object({ price: DbNum, offer_units: DbInt.nullable(), offer_price: DbNum.nullable(), amount: DbNum })).nullable(),
+});
+export type OtherPriceDifference = z.infer<typeof OtherPriceDifferenceSchema>;
+export const OtherPriceDifferencesSchema = z.array(OtherPriceDifferenceSchema);
 
 /** The steps of "Cerrar tienda", in order. Waste is noted all day and is none. */
 export const CLOSING_STEPS = ["counts", "scale_sales", "cash_count"] as const;

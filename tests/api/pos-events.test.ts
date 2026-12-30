@@ -3,7 +3,7 @@ import { POST } from "@/app/api/pos/events/route";
 import { getServiceClient } from "@/lib/supabase/server";
 import { createFakeSupabase, type FakeResult, type RpcCall } from "../support/fake-supabase";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/auth/session-token";
-import { asOwner, asStaff, cookieJar, resetRequest, TEST_AUTH_SECRET } from "../support/session";
+import { asOwner, asStaff, asTablet, cookieJar, resetRequest, TEST_AUTH_SECRET } from "../support/session";
 
 const later = vi.hoisted(() => ({ work: [] as (() => Promise<void>)[], told: [] as unknown[] }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: (work: () => Promise<void>) => void later.work.push(work) }));
@@ -35,8 +35,9 @@ let fake: ReturnType<typeof createFakeSupabase>;
 const post = (body: unknown) => POST(new Request("http://localhost/api/pos/events", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
 const submitted = () => fake.rpcCalls.filter((c) => c.fn === "submit_till_event").map((c) => (c.args as { p_event: unknown }).p_event);
 
-beforeEach(() => {
+beforeEach(async () => {
   resetRequest();
+  await asTablet("till-7");
   vi.useFakeTimers({ now: new Date(NOW), toFake: ["Date"] });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -80,12 +81,12 @@ describe("POST /api/pos/events", () => {
     expect(fake.rpcCalls).toEqual([]);
   });
 
-  it("stores the entry as the tablet wrote it, and says who asks from the session, whatever the body claims", async () => {
+  it("stores the entry as the tablet wrote it, and says who asks from the session and which tablet from its cookie, whatever the body claims", async () => {
     await asStaff(1);
     const res = await post(wasteAt("12:20", { actor: "owner" }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ event_id: ID, duplicate: false, result: { ledger_id: 9001, duplicate: false, remaining_grams: 8_750 } });
-    expect(submitted()).toEqual([{ ...wasteAt("12:20"), actor: "staff" }]);
+    expect(submitted()).toEqual([{ ...wasteAt("12:20"), device_id: "till-7", actor: "staff" }]);
     await asOwner();
     await post(wasteAt("12:20", { shop_id: 3 }));
     expect(submitted()[1]).toMatchObject({ shop_id: 3, actor: "owner" });

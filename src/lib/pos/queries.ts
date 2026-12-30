@@ -22,8 +22,9 @@ import { TillSnapshotSchema, weighedOnly, type TillPollResponse, type TillSnapsh
  * Every read throws DbError when the database fails or answers an unexpected shape.
  */
 
-const PRODUCT_COLUMNS = "id, name, category_bracket, image_url, default_crate_weight_grams, current_retail_price_per_kg, is_promo, is_active, updated_at";
-const TRANSFER_COLUMNS = "id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, status, requested_at, resolved_at, requested_by, resolution_note";
+const PRODUCT_COLUMNS =
+  "id, name, category_bracket, image_url, default_crate_weight_grams, current_retail_price_per_kg, is_promo, is_active, updated_at, sold_by, units_per_case, unit_price, offer_units, offer_price, min_units";
+const TRANSFER_COLUMNS = "id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, units_amount, status, requested_at, resolved_at, requested_by, resolution_note";
 
 /** Resolved transfers stay visible on the tills for this long. */
 const RESOLVED_TRANSFER_WINDOW_MS = 24 * 60 * 60 * 1000;

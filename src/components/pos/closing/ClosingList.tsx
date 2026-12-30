@@ -84,6 +84,8 @@ export interface ClosingListProps {
   lit: ClosingPart | null;
   /** null: the shop has closed, and the rows only tell. */
   onOpen: ((part: ClosingPart) => void) | null;
+  /** The packaged goods and how many of them this tablet has counted today; null where there are none: then the closing has no word of them (IJ.md 6, test 23). */
+  packaged: { total: number; counted: number } | null;
   /** The till's own waste screen, while the closing has none; null where it cannot be opened. */
   onWaste: (() => void) | null;
   onMoney: (() => void) | null;
@@ -94,7 +96,7 @@ export interface ClosingListProps {
 }
 
 /** The left side of "Cerrar tienda": what there is to do before the door shuts, and after the last sale. */
-export function ClosingList({ day, evening, current, lit, onOpen, onWaste, onMoney, thrown, children }: ClosingListProps) {
+export function ClosingList({ day, evening, current, lit, onOpen, packaged: goods, onWaste, onMoney, thrown, children }: ClosingListProps) {
   const on = useFeatures();
   const step = (s: StepState) => (
     <Row
@@ -112,7 +114,10 @@ export function ClosingList({ day, evening, current, lit, onOpen, onWaste, onMon
   const before = evening.steps.filter((s) => !AFTER_LAST_SALE.includes(s.id));
   const after = evening.steps.filter((s) => AFTER_LAST_SALE.includes(s.id));
   const waste = on("waste");
-  const packaged = PACKAGED_ROW !== null && on(PACKAGED_ROW.feature) ? PACKAGED_ROW : null;
+  const packaged = PACKAGED_ROW !== null && goods !== null && on(PACKAGED_ROW.feature) ? PACKAGED_ROW : null;
+  // Never one of the steps that are missing (IJ.md 6), so its row never says "Sin hacer" or "A medias" beside "Faltan N pasos".
+  // Today's shelf says nothing about an earlier evening.
+  const countedWord = goods === null || !current ? undefined : goods.counted < goods.total ? "Opcional" : "Hecho";
   // What is thrown away now is today's: an earlier day only shows what it had.
   const openWaste = !onOpen || !current ? undefined : WASTE_ROW ? () => onOpen("waste") : (onWaste ?? undefined);
   return (
@@ -127,7 +132,7 @@ export function ClosingList({ day, evening, current, lit, onOpen, onWaste, onMon
             </div>
           )}
           {before.map(step)}
-          {packaged && <Row title={packaged.title} what={packaged.what} figure={packaged.figure(day)} lit={lit === "packaged"} onPress={onOpen ? () => onOpen("packaged") : undefined} />}
+          {packaged && <Row title={packaged.title} what={packaged.what} figure={current && goods !== null && goods.counted > 0 ? `${goods.counted} de ${goods.total}` : packaged.figure(day)} word={countedWord} lit={lit === "packaged"} onPress={onOpen ? () => onOpen("packaged") : undefined} />}
         </RowGroup>
       )}
       {after.length > 0 && <RowGroup title="Después de la última venta">{after.map(step)}</RowGroup>}

@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import { SESSION_COOKIE, signSessionToken } from "@/lib/auth/session-token";
+import { DEVICE_COOKIE, signDeviceToken } from "@/lib/auth/device-token";
 import type { ShopId } from "@/lib/contracts";
 
 /**
@@ -71,6 +72,11 @@ export function asOwner(): Promise<void> {
 
 export function asStaff(shopId: ShopId): Promise<void> {
   return signIn({ role: "staff", shopId });
+}
+
+/** A browser that has a name from the server, or none yet: paired before that. */
+export async function asTablet(name: string | undefined, deviceId = "99999999-9999-4999-8999-999999999999"): Promise<void> {
+  cookieJar.set(DEVICE_COOKIE, { value: (await signDeviceToken({ deviceId, scope: "staff", name }, TEST_AUTH_SECRET)).token });
 }
 
 /** The cookie header a browser would send with the current jar (for proxy tests that build a NextRequest). */

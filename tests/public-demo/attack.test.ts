@@ -9,11 +9,14 @@ import { Browser, closeAll, NOON, open, read, sql } from "./harness";
  */
 
 afterAll(closeAll);
+// These ask a demo shop thousands of things and count what comes back. None is a measure of speed: on a busy machine they take
+// minutes, and a minute's limit says nothing about the shop.
+vi.setConfig({ testTimeout: 300_000 });
 afterEach(() => vi.restoreAllMocks());
 
 const database = (shop: DemoShop) => (shop as unknown as { pg: PGlite }).pg;
 const orange = async (shop: DemoShop) => (await read<{ id: string }[]>(new Browser().client(shop).from("products").select("id").eq("name", "Naranja")))[0].id;
-const productsOf = async (shop: DemoShop) => (await read<{ id: string }[]>(new Browser().client(shop).from("products").select("id").eq("is_active", true).order("name"))).map((p) => p.id);
+const productsOf = async (shop: DemoShop) => (await read<{ id: string }[]>(new Browser().client(shop).from("products").select("id").eq("is_active", true).eq("sold_by", "weight").order("name"))).map((p) => p.id);
 const ask = (browser: Browser, shop: DemoShop) => browser.client(shop).from("shops").select("id");
 const look = (browser: Browser, shop: DemoShop) => read(ask(browser, shop));
 

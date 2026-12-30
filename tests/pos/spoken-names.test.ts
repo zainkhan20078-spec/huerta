@@ -22,7 +22,7 @@ const product = (over: Partial<Product>): Product => ({
 });
 const labels = (html: string) => [...html.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1].replaceAll("\u00a0", " "));
 const tile = (p: Product, grams: number) =>
-  labels(renderToStaticMarkup(createElement(ProductGrid, { products: [p], inventory: { [`1:${p.id}`]: grams }, notCurrent: {}, today: "2027-02-01", shopId: 1, flashProductId: null, onSelect: () => {} })))[0];
+  labels(renderToStaticMarkup(createElement(ProductGrid, { products: [p], inventory: { [`1:${p.id}`]: grams }, units: {}, notCurrent: {}, today: "2027-02-01", shopId: 1, flashProductId: null, onSelect: () => {} })))[0];
 
 describe("spoken names", () => {
   it("reads a photo card from its price card down, as it is drawn", () => {
@@ -37,7 +37,7 @@ describe("spoken names", () => {
   it("starts a transfer key with its two figures", () => {
     const shops = normalizeShops([1, 2, 3].map((id) => ({ id, name: `Tienda ${id}` })));
     const p = product({});
-    const html = renderToStaticMarkup(createElement(StockTable, { products: [p], inventory: { [`2:${p.id}`]: 6_300 }, notCurrent: {}, today: "2027-02-01", shopId: 1, shops, onRequestTransfer: () => {}, empty: "" }));
+    const html = renderToStaticMarkup(createElement(StockTable, { products: [p], inventory: { [`2:${p.id}`]: 6_300 }, units: {}, notCurrent: {}, today: "2027-02-01", shopId: 1, shops, onRequestTransfer: () => {}, empty: "" }));
     expect(labels(html)).toContain("2,1 6,300 kg: pedir traspaso de Uva Negra desde Tienda 2, que tiene 2,1 cajas");
   });
 });

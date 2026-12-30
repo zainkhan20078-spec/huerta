@@ -81,7 +81,7 @@ function Item({ view, row, scope, opened, lazy, onToggle }: { view: DayCloseView
         <span>
           <span className="sr-only">Queda </span>
           <span className={cn("block leading-5 font-bold", cells.closing?.startsWith("−") && "text-alert-ink", cells.closing === UNKNOWN && "font-normal text-ink-muted")}>{cells.closing}</span>
-          {cells.crates !== NOTHING && cells.crates !== UNKNOWN && <span className="block text-sm text-ink-muted">{cells.crates} cajas</span>}
+          {cells.crates !== "" && cells.crates !== NOTHING && cells.crates !== UNKNOWN && <span className="block text-sm text-ink-muted">{cells.crates} cajas</span>}
         </span>
         <ChevronDown className={cn("absolute right-2 size-5 text-ink-muted", opened && "rotate-180")} aria-hidden />
       </button>
@@ -100,7 +100,7 @@ export function LedgerList({ view, ledger, shown, open, onToggle, scope }: Ledge
           <span>Queda</span>
         </div>
         <div className={cn(COLUMNS, "font-bold")}>
-          <span className="text-left text-sm leading-6 font-semibold text-tiza">En kilos</span>
+          <span className="text-left text-sm leading-6 font-semibold text-tiza">En {ledger.per}</span>
           <span>{ledger.totals.sold}</span>
           <span>{ledger.totals.closing}</span>
         </div>

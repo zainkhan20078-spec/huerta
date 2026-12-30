@@ -54,6 +54,8 @@ others as an icon with the number of sales):
 - **Why no reload**: the products and prices live in the open page. Queued sales are saved on the
   tablet and survive a reload, but a reload while the server is unreachable shows no products
   until it is back.
+- **After an update, reload each tablet once**, online and with nothing waiting to be sent: until then it sells as before and
+  does not show what the update brought (packaged goods, for one).
 - **Sales older than 30 days are refused** (`SALE_TOO_OLD`): a tablet that stays offline for a
   month must reconnect before then. Refused sales stay in the "Ventas sin enviar" list on that
   tablet until someone retries or discards them.
@@ -80,7 +82,7 @@ Change the value in Vercel (Production), then redeploy. What else each one needs
 
 | Secret | Also do |
 | --- | --- |
-| `AUTH_SECRET` | Nothing; every device signs in again (§4). |
+| `AUTH_SECRET` | Nothing; every device signs in again (§4), and each tablet gets a new name: the drawer asks once whether "the other tablet" was used. Answer no. |
 | `OWNER_PIN`, `STAFF_PIN` | Tell the staff. Existing sessions stay until `AUTH_SECRET` changes. |
 | `CRON_SECRET` | Nothing (Vercel sends the new one). |
 | `INTERNAL_API_SECRET` | Update the n8n credential. |
@@ -102,6 +104,8 @@ Change the value in Vercel (Production), then redeploy. What else each one needs
   that job after 60 days without activity: do not rely on it alone. The public demo follows the same one, from its next deployment on.
 - **New domain.** Update `PUBLIC_BASE_URL` (WhatsApp), redeploy, then register the Telegram webhook
   again with the new URL (DEPLOYMENT.md step 13) or change the Twilio inbound URL.
+- **A database restored somewhere else** may come without its setting `jit = off` (a dump of one database leaves it out). Ask
+  `show jit`; if it is on, run `alter database postgres set jit = off` once.
 - **Backups.** Weekly off-site dump and the quarterly restore drill:
   [DEPLOYMENT.md, Backups and retention](DEPLOYMENT.md#backups-and-retention).
 

@@ -29,14 +29,14 @@ const stockOf = { [`1:${BAD.id}`]: 2_000, [`2:${BAD.id}`]: 5_000 };
 
 describe("a bad stored crate weight", () => {
   it("leaves the till's tile without a crate count", () => {
-    const html = renderToStaticMarkup(createElement(ProductGrid, { products: [BAD], inventory: stockOf, notCurrent: {}, today: "2027-02-01", shopId: 1, flashProductId: null, onSelect: () => {} }));
+    const html = renderToStaticMarkup(createElement(ProductGrid, { products: [BAD], inventory: stockOf, units: {}, notCurrent: {}, today: "2027-02-01", shopId: 1, flashProductId: null, onSelect: () => {} }));
     expect(html).toContain('aria-label="Mora, 8,00');
     expect(html).not.toMatch(/caja|2\.000|Queda/);
   });
 
   it("shows the other shops' stock in kilos, not crates", () => {
     const shops = normalizeShops([]);
-    const html = renderToStaticMarkup(createElement(StockTable, { products: [BAD], inventory: stockOf, notCurrent: {}, today: "2027-02-01", shopId: 1, shops, onRequestTransfer: () => {}, empty: "" }));
+    const html = renderToStaticMarkup(createElement(StockTable, { products: [BAD], inventory: stockOf, units: {}, notCurrent: {}, today: "2027-02-01", shopId: 1, shops, onRequestTransfer: () => {}, empty: "" }));
     expect(html).toContain("2,000 kg");
     expect(html).toContain("5,000 kg");
     expect(html).not.toMatch(/2\.000,0|5\.000,0| cajas disponibles/);

@@ -230,27 +230,32 @@ Since "Cerrar tienda" the night's message also tells, for each shop, whether it 
 ("sin cerrar" if not), what its drawer says where it is counted, and which steps are missing; a shop
 without sales by product is named as such. No message of this app has yet been really sent.
 
-**Nightly report** (`report_sales_by_product_shop`, `daily_shop_sales`, `daily_spoilage`,
-`daily_price_mismatches`, and `v_shop_live_inventory` for the products sold that day only):
+**Nightly report** (`shop_day_sales`, `product_day_sales`, `daily_spoilage`, `closing_overview` for what was thrown
+away by unit, `daily_price_mismatches`, and `v_shop_live_inventory` for the products sold that day only):
 title `Cierre dd/mm/yyyy`; one monospaced block per product sold with kg (3 decimals = exact grams)
 and € for Shop 1 / Shop 2 / Shop 3, `Total 3 tiendas`, and the unsold stock (kg + crates); then per
 shop revenue, gross margin € and %, tickets and average basket; then combined totals; then, only when
 something was written off that day, a **Merma** section (`Spoilage` in `en`): one block per shop with
-each product and the kg written off (`daily_spoilage(day)`, recorded with `record_spoilage`). The
+each product and the kg or units written off, whatever is switched off since. The
 Merma section is also sent on a day without sales. Last, only when a line was charged at another price
 than the list price, **Precios distintos a la lista**: one block per shop with product, sold price, list
 price and number of lines. A sale that reaches the server after the report was sent is not reported.
+- **A shop's money, tickets and margin** are its row of `shop_day_sales`, the one Resumen, Cierre and the first lines
+  of the message have: tickets and scale together. A scale whose products were typed in is in every block; it does not
+  say how many tickets it had, so they are `s/d` and the total names the shops whose tickets it adds. Of a day with only
+  a scale's total the money is given with "Sin datos de ventas por producto", and it is in no product.
+  `tests/sql/figures-agree.test.ts` compares all of it with Resumen, Cierre, its CSV files and Compra.
 - **What is not known** is never a 0. A shop whose till is off (or was for part of the day) with no ticket reads
-  "Sin caja: no se sabe lo que vendió" and the total names the shops it adds up; with tickets on a day the till
+  "Sin caja: no se sabe lo que vendió" (with its till on: "Sin datos de ventas") and the total names the shops it adds up; with tickets on a day the till
   was switched halfway, a note says sales are missing. Unsold stock adds up only the shops whose stock is known
   (`stock_currency`, rule R2) and says which ("Sin vender (Tienda 1 y Tienda 3)", or `s/d`).
 - **Cost and margin** are on the supplier cost plus IVA + recargo de equivalencia (×1.045,
   [DATABASE.md §1](DATABASE.md#1-entities)).
-- **Gross margin €** per shop is the §S7 figure from `daily_shop_sales` (rounded once per day and
-  shop), not a sum of per-product rounded margins; the combined margin is the sum of the per-shop
+- **Gross margin €** per shop is the figure of `shop_day_sales` (weighed and packaged goods, each at its own
+  cost, rounded once per day and shop), not a sum of per-product rounded margins; the combined margin is the sum of the per-shop
   margins shown above it.
 - **Margin %** = margin / revenue of the lines **with** a known cost, both unrounded from
-  `daily_costed_sales` and rounded once (`src/lib/margin.ts`, shared with Resumen and Cierre). Lines
+  `shop_day_sales` and rounded once (`src/lib/margin.ts`, shared with Resumen and Cierre). Lines
   without a cost snapshot are counted and shown ("2 líneas sin coste (fuera del margen)"), and a shop
   with no costed line shows `s/d` instead of a misleading percentage.
 - **Unsold stock** is read from `v_shop_live_inventory` filtered to the sold product ids, in chunks of

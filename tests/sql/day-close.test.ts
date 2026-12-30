@@ -390,7 +390,7 @@ describe("agreement with the nightly report", () => {
           expect(v.summary.shops[i], `${day} ${total.shop_name}`).toMatchObject({
             name: total.shop_name,
             revenueCents: toCents(total.revenue),
-            tickets: total.tickets,
+            tickets: total.tickets ?? 0,
             marginCents: toCents(total.gross_margin_eur),
             linesWithoutCost: total.lines_without_cost,
           });

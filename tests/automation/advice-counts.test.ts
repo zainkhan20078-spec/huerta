@@ -218,7 +218,7 @@ describe("counts that cannot be right, at the top of Compra and at 04:30", () =>
     const now = new Date(await at("2027-03-09", "04:30"));
     const read = (on: boolean) => loadPurchase(supabaseOver(db), "2027-03-09", now, Promise.resolve([1, 2, 3].flatMap((shop_id) => [{ key: "till", shop_id, enabled: true }, { key: "shelf_count", shop_id, enabled: on }])));
     const view = await read(true);
-    expect(view.oddCounts).toEqual([{ shop: "Tienda 2", product: name, words: "han contado 0,000 kg y debía haber 40,000 kg.", ids: [expect.any(String)] }]);
+    expect(view.oddCounts).toEqual([{ shop: "Tienda 2", product: name, productId: id, day: "2027-03-08", words: "han contado 0,000 kg y debía haber 40,000 kg.", ids: [expect.any(String)] }]);
     expect((await read(false)).oddCounts).toBeUndefined();
     // The next afternoon, buying for the day after: nobody has closed yet, so last night's still stands.
     await clock("2027-03-09", "13:00");
@@ -227,7 +227,7 @@ describe("counts that cannot be right, at the top of Compra and at 04:30", () =>
     await clock("2027-03-09", "04:30");
     const computed = await createMorningForecastJob(() => supabaseOver(db), () => now).compute("2027-03-09");
     const text = typeof computed.message.text === "function" ? computed.message.text("plain", "es") : computed.message.text;
-    expect(text.replaceAll("\u00a0", " ")).toContain(`Para mirar\n• Tienda 2, ${name}: han contado 0,000 kg y debía haber 40,000 kg.`);
+    expect(text.replaceAll("\u00a0", " ")).toContain(`Para mirar\n• Tienda 2, ${name}, el lunes 8: han contado 0,000 kg y debía haber 40,000 kg.`);
     expect(computed.silent).toBeFalsy();
     await value(db, "public.void_stock_counts($1::uuid[])", [view.oddCounts![0].ids]);
     expect((await read(true)).oddCounts).toBeUndefined();

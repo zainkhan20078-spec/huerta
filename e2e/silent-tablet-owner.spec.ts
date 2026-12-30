@@ -1,5 +1,5 @@
 import { expect, test } from "./support/fixtures";
-import { DEAF_MS, openClosing, pictures, pressGreen, tabletOf, typeAmount } from "./support/closing";
+import { DEAF_MS, openClosing, pictures, pressGreen, silentTablet, tabletOf, typeAmount } from "./support/closing";
 import type { Page } from "@playwright/test";
 
 /** Once the owner has answered about the other tablet, the shop cannot take his verdict away, nor bring back one he withheld (decision 93). */
@@ -13,13 +13,7 @@ const euros = (text: string) => Number(/([\d.]+,\d\d)\s€/.exec(text)![1].repla
 test("his «No» and his «Sí» stay whatever a tablet with the old question says, and the tablet stops asking", async ({ browser, owner }) => {
   test.setTimeout(240_000);
   const page = await tabletOf(browser, 2);
-  await page.evaluate(async () => {
-    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
-    const poll = (await (await fetch("/api/pos/inventory?v=2&shop=2")).json()) as { products: { id: string }[] };
-    const sale = { sale_id: crypto.randomUUID(), shop_id: 2, payment_method: "cash", items: [{ product_id: poll.products[0].id, grams_sold: 1000, price_per_kg: 2 }], sold_at: ago(20), sent_at: ago(0), device_id: "pos-gone" };
-    await fetch("/api/pos/sales", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(sale) });
-    await fetch(`/api/pos/inventory?v=2&shop=2&device=pos-gone&as_of=${encodeURIComponent(ago(10))}&waiting=`);
-  });
+  await silentTablet(browser, 2);
   await page.reload();
   await openClosing(page);
   await key(page, /^Contar el dinero/);
@@ -86,5 +80,47 @@ test("his «No» and his «Sí» stay whatever a tablet with the old question sa
   await expect(evening.getByText("Enciéndela para saber si cuadra.")).toBeVisible();
   await expect(evening.getByText(/^La tienda dijo después que no, /)).toBeVisible();
   await expect(evening.getByText(/Faltan|Cuadra/)).toHaveCount(0);
+  // What it was once is still there (decision 98), and the tablet has no word of it.
+  await expect(evening.getByText(/^A las \d\d:\d\d faltaban 50,00\s€\.$/)).toBeVisible();
+  await expect(evening.getByText(/dijiste que la otra tablet sí se había usado/)).toBeVisible();
+  await expect(again.getByText(/faltaban/i)).toHaveCount(0);
   await again.context().close();
+});
+
+test("a shortage that somebody makes go away stays in the owner's evening and is in «Por revisar»; the tablet is not told", async ({ browser, owner }) => {
+  test.setTimeout(120_000);
+  const page = await tabletOf(browser, 1);
+  const day = await page.evaluate(async () => {
+    const now = () => new Date().toISOString();
+    const send = async (path: string, body: object) => {
+      const res = await fetch(`/api/pos/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(`${path} ${res.status} ${await res.text()}`);
+      return res.json();
+    };
+    const poll = async () => (await fetch(`/api/pos/inventory?v=2&shop=1&as_of=${encodeURIComponent(now())}&waiting=`)).json();
+    const { products } = await poll();
+    await send("sales", { sale_id: crypto.randomUUID(), shop_id: 1, payment_method: "cash", items: [{ product_id: products[0].id, grams_sold: 1000, price_per_kg: 2 }], sold_at: now(), sent_at: now() });
+    const day = (await poll()).closing.today;
+    const count = async (more: object) => {
+      const payload = { opening_float: 100, card_total: 0, bizum_total: null, bizum_by_tickets: true, float_left: 0, counted: 0, counted_at: now(), ...more };
+      const event_id = crypto.randomUUID();
+      const { result } = await send("events", { event_id, kind: "cash_count", shop_id: 1, day, occurred_at: now(), sent_at: now(), unsent_sales: 0, payload });
+      return { event_id, status: result.status, payload };
+    };
+    const first = await count({});
+    if (first.status !== "short") throw new Error(first.status);
+    const second = await count({ ...first.payload, corrects: first.event_id, card_total: null });
+    if (second.status !== "unknown") throw new Error(second.status);
+    if (/history|verdict/.test(JSON.stringify(await poll()))) throw new Error("the tablet is told");
+    return day as string;
+  });
+  await owner.goto(`/admin/cierre?dia=${day}`);
+  await expect(owner.locator("#por-revisar").getByText("Tienda 1: antes faltaba dinero")).toBeVisible();
+  await pictures(owner, "S-09-por-revisar");
+  await owner.getByRole("table", { name: "El día de cada tienda" }).getByRole("button", { name: "Tienda 1" }).click();
+  const evening = owner.getByRole("dialog", { name: /^Tienda 1, / });
+  await expect(evening.getByText(/^A las \d\d:\d\d se cambió la tarjeta: no se podía comprobar \(falta la tarjeta\)\.$/)).toBeVisible();
+  await evening.getByText("Lo que ha ido saliendo").scrollIntoViewIfNeeded();
+  await pictures(owner, "S-10-history");
+  await page.context().close();
 });

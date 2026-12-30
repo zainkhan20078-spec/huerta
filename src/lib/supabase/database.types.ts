@@ -202,6 +202,9 @@ export type Database = {
           leftover_closed_at: string | null;
           leftover_closed_reason: string | null;
           crates_left: number | null;
+          offer_said: boolean;
+          offer_units: number | null;
+          offer_price: number | null;
         };
         Insert: {
           id?: string;
@@ -234,6 +237,9 @@ export type Database = {
           leftover_closed_at?: string | null;
           leftover_closed_reason?: string | null;
           crates_left?: never;
+          offer_said?: boolean;
+          offer_units?: number | null;
+          offer_price?: number | null;
         };
         Update: {
           id?: string;
@@ -266,6 +272,9 @@ export type Database = {
           leftover_closed_at?: string | null;
           leftover_closed_reason?: string | null;
           crates_left?: never;
+          offer_said?: boolean;
+          offer_units?: number | null;
+          offer_price?: number | null;
         };
         Relationships: [
           {
@@ -1681,6 +1690,72 @@ export type Database = {
           },
         ];
       };
+      cash_verdicts: {
+        Row: {
+          id: number;
+          shop_id: number;
+          day: string;
+          at: string;
+          status: string;
+          difference: number | null;
+          missing: string[];
+          previous_day: string | null;
+          preview: boolean;
+          cause: string;
+          detail: Json;
+          by_owner: boolean;
+          figures: Json;
+        };
+        Insert: {
+          id?: never;
+          shop_id: number;
+          day: string;
+          at?: string;
+          status: string;
+          difference?: number | null;
+          missing?: string[];
+          previous_day?: string | null;
+          preview?: boolean;
+          cause: string;
+          detail?: Json;
+          by_owner?: boolean;
+          figures?: Json;
+        };
+        Update: {
+          id?: never;
+          shop_id?: number;
+          day?: string;
+          at?: string;
+          status?: string;
+          difference?: number | null;
+          missing?: string[];
+          previous_day?: string | null;
+          preview?: boolean;
+          cause?: string;
+          detail?: Json;
+          by_owner?: boolean;
+          figures?: Json;
+        };
+        Relationships: [];
+      };
+      till_names: {
+        Row: {
+          did: string;
+          name: string;
+          created_at: string;
+        };
+        Insert: {
+          did: string;
+          name: string;
+          created_at?: string;
+        };
+        Update: {
+          did?: string;
+          name?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       v_shop_live_inventory: {
@@ -2017,6 +2092,28 @@ export type Database = {
       buying_inputs: {
         Args: { p_day: string };
         Returns: Json;
+      };
+      set_min_units: {
+        Args: { p_product_id: string; p_min_units: number };
+        Returns: undefined;
+      };
+      set_draft_sold_by: {
+        Args: {
+          p_invoice_line_id: string;
+          p_sold_by: string;
+          p_units_per_case?: number;
+          p_total_weight_grams?: number;
+          p_category_bracket?: Database["public"]["Enums"]["product_category"];
+        };
+        Returns: Json;
+      };
+      note_cash_preview: {
+        Args: { p_event: Json };
+        Returns: Json;
+      };
+      claim_till_name: {
+        Args: { p_did: string; p_name: string };
+        Returns: string;
       };
     };
     Enums: {

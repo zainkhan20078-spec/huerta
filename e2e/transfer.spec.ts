@@ -19,7 +19,7 @@ test("Tienda 1 asks Tienda 3 for a crate, the owner approves it and the crate's 
 
   // The stock table is shown whole and the screen scrolls, never its own box: with a long request
   // list below it, the table's box once shrank to a 2 px strip and the cashier saw no stock.
-  const table = till.getByRole("table", { name: "Stock por tienda: kilos y cajas" });
+  const table = till.getByRole("table", { name: /^Stock por tienda/ });
   const tableBox = await table.boundingBox();
   const tableFrame = await table.locator("..").boundingBox();
   if (tableBox === null || tableFrame === null) throw new Error("the stock table is not rendered");

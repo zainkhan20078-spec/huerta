@@ -89,17 +89,26 @@ describe("the products of a scale", () => {
   const paper = { articles: 2, grams: 14_000, amount: 32, rows: [{ product_id: PRODUCT, grams: 10_000, amount: 20 }, { product_id: PRODUCT, grams: 4_000, amount: 12 }] };
 
   it("fit the paper: every article, and at most 1 % of the amount or the weight missing", () => {
-    expect(productsProblem(paper)).toBeNull();
-    expect(productsProblem({ ...paper, articles: 3 })).toBe("articles");
-    expect(productsProblem({ ...paper, amount: 32.65 })).toBe("amount");
-    expect(productsProblem({ ...paper, grams: 14_300 })).toBe("weight");
-    expect(productsProblem({ ...paper, amount: 32.16 })).toBeNull();
-    expect(restOf({ ...paper, articles: 5, grams: 15_240, amount: 36.35 })).toEqual({ articles: 3, amount: 4.35, grams: 1240 });
+    expect(productsProblem(paper, 32)).toBeNull();
+    expect(productsProblem({ ...paper, articles: 3 }, 32)).toBe("articles");
+    expect(productsProblem({ ...paper, amount: 32.65 }, 32)).toBe("amount");
+    expect(productsProblem({ ...paper, grams: 14_300 }, 32)).toBe("weight");
+    expect(productsProblem({ ...paper, amount: 32.16 }, 32)).toBeNull();
+    expect(restOf({ ...paper, articles: 5, grams: 15_240, amount: 36.35 }, 32)).toEqual({ articles: 3, amount: 4.35, grams: 1240, takings: 0 });
+  });
+
+  it("are the takings: what is sold without a product is added, what the scale took off the ticket is taken off", () => {
+    // 617.30 of rows, 24.90 of discounts, 592.40 taken.
+    const day = { articles: 1, amount: 617.3, rows: [{ product_id: PRODUCT, grams: 160_000, amount: 617.3 }] };
+    expect([productsProblem(day, 592.4), productsProblem({ ...day, discounts: 24.9 }, 592.4), restOf(day, 592.4).takings]).toEqual(["amount", null, -24.9]);
+    expect(productsProblem({ ...paper, no_product: 3, returns: 1 }, 34)).toBeNull();
+    // 20 EUR of rows under a total of 592 EUR.
+    expect(productsProblem({ articles: 1, amount: 20, rows: [{ product_id: PRODUCT, grams: 1000, amount: 20 }] }, 592.4)).toBe("amount");
   });
 
   it("are asked about when something small is missing", () => {
-    const scales = [{ scale_no: 1, printed_total: 30, was_reset: true, products: { ...paper, amount: 32.16 } }];
-    expect(scaleQuestion({ day_from: TODAY, scales }, TODAY, infoOf({ history: [] }))).toEqual({ question: "unexplained", data: { scale_no: 1, amount: 0.16, grams: 0 } });
+    const scales = [{ scale_no: 1, printed_total: 30, was_reset: true, products: { ...paper, amount: 32.16, discounts: 2 } }];
+    expect(scaleQuestion({ day_from: TODAY, scales }, TODAY, infoOf({ history: [] }))).toEqual({ question: "unexplained", data: { scale_no: 1, amount: 0.16, grams: 0, takings: 0 } });
     expect(scaleQuestion({ day_from: TODAY, scales, answers: { unexplained: "accept" } }, TODAY, infoOf({ history: [] }))).toBeNull();
   });
 });

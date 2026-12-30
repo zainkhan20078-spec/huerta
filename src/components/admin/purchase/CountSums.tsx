@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { voidCounts } from "@/components/admin/day-close/actions";
 import { UndoRow } from "@/components/admin/UndoRow";
+import { shortDay } from "@/lib/closing/closing-day";
 import { kg, NOTHING, signed } from "@/lib/admin/figures";
 import { shopsObject } from "@/lib/admin/shop-words";
 import { loginHref } from "@/lib/auth/login-href";
@@ -61,6 +62,9 @@ export function CountSums({ row, view }: { row: PurchaseRow; view: PurchaseView 
   );
 }
 
+/** "El domingo 27", "Hoy". */
+const countedOn = (day: string, today: string) => (day === today ? "Hoy" : `El ${shortDay(day)}`);
+
 /** Counts of the last evening that cannot be right: each can be taken back here, and the order is worked out again. */
 export function DoubtfulCounts({ view }: { view: PurchaseView }) {
   const path = usePathname();
@@ -82,7 +86,9 @@ export function DoubtfulCounts({ view }: { view: PurchaseView }) {
               <span className="font-semibold">
                 {c.shop}, {c.product}:
               </span>{" "}
-              {c.words} Si es un error, anúlalo: cambia esta compra.
+              {/* The day of the count, and what the record says since: without them it reads as today's. */}
+              {countedOn(c.day, view.today)} {c.words}
+              {c.now !== undefined && ` Ahora el registro dice ${kg(c.now)} kg, con lo entrado y salido desde entonces.`} Si el recuento fue un error, anúlalo: cambia esta compra.
             </p>
           </UndoRow>
         ))}

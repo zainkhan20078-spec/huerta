@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
 import { loadDrawers } from "@/lib/admin/cash-data";
+import { OtherPriceDifferencesSchema } from "@/lib/closing/types";
 import { PaymentMethodSchema, SHOP_IDS, type ShopId } from "@/lib/contracts";
 import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { loadFeatureOverrides } from "@/lib/features/server";
@@ -59,6 +60,7 @@ const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays" | "
   costed: CostedRowsSchema,
   spoilage: z.array(SpoilageRow),
   price_mismatches: PriceMismatchRowsSchema,
+  other_price_differences: OtherPriceDifferencesSchema,
   price_differences: z.array(
     z.object({ shop_id: DbInt, product_id: DbId, sold_price_per_kg: DbNum, list_price_per_kg: DbNum, difference: DbNum }),
   ),
@@ -76,11 +78,12 @@ const DayCloseSchema: z.ZodType<Omit<DayCloseRaw, "currency" | "closingDays" | "
       sold_grams: DbInt,
       waste_grams: DbInt,
       closing_grams: DbInt,
+      units: z.object({ opening: DbInt, received: DbInt, transfer_in: DbInt, transfer_out: DbInt, sold: DbInt, waste: DbInt, count: DbInt, closing: DbInt }).nullish(),
     }),
   ),
   other_movements: z.array(z.object({ shop_id: DbInt, product_id: DbId, kind: z.string(), grams: DbInt })),
-  received_records: z.array(z.object({ shop_id: DbInt, product_id: DbId, grams: DbInt })),
-  transfer_records: z.array(z.object({ shop_id: DbInt, product_id: DbId, in_grams: DbInt, out_grams: DbInt })),
+  received_records: z.array(z.object({ shop_id: DbInt, product_id: DbId, grams: DbInt, units: DbInt.nullish() })),
+  transfer_records: z.array(z.object({ shop_id: DbInt, product_id: DbId, in_grams: DbInt, out_grams: DbInt, in_units: DbInt.nullish(), out_units: DbInt.nullish() })),
   unpublished: z.array(z.object({ shop_id: DbInt, product_id: DbId, crates: DbInt })),
   products: z.array(z.object({ id: DbId, name: z.string(), category_bracket: z.string(), default_crate_weight_grams: DbInt })),
 });

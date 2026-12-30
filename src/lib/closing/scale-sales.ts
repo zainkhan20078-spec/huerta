@@ -3,7 +3,7 @@ import { formatEur, sumEur, toCents } from "@/lib/money";
 import { padValue } from "@/lib/pos/pad";
 import { addDays, daysBetween } from "@/lib/time";
 import type { Question, TillEvent, TillEventPayload } from "./events";
-import { scaleQuestion, takingsOf } from "./questions";
+import { knowsProducts, scaleQuestion, takingsOf } from "./questions";
 import type { StepProgress } from "./status";
 import type { ClosingDay, ClosingInfo, ScaleTotal } from "./types";
 import * as words from "./scale-words";
@@ -441,7 +441,7 @@ export function mergeScaleSales(day: ClosingDay, event: TillEvent, info: Pick<Cl
       id,
       day_from: payload.day_from,
       day_to: event.day,
-      has_products: payload.scales.some((s) => "products" in s && s.products !== undefined),
+      has_products: knowsProducts(payload),
       made_at,
       takings: gone ? null : takingsOf(payload, info),
       earlier: before === null ? [] : [...before.earlier, { takings: before.takings, made_at: before.made_at }],

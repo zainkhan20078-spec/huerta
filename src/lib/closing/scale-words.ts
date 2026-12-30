@@ -300,3 +300,11 @@ export const SCALE_QUESTION_WORDS = {
     };
   }),
 } satisfies Record<string, QuestionWords>;
+
+/** Said to the owner before a total is changed. null = it has no products; `count` null = it could not be asked. */
+export function productsAtStake(count: number | null): string | null {
+  if (count === 0) return null;
+  if (count === null) return "Si este total tiene productos apuntados y lo cambias, hay que guardarlos otra vez en Cierre.";
+  const [products, them, stay] = count === 1 ? ["1 producto apuntado", "guardarlo", "sigue relleno"] : [`${count} productos apuntados`, "guardarlos", "siguen rellenos"];
+  return `Este total tiene ${products}. Si lo cambias, hay que ${them} otra vez en Cierre, donde ${stay}.`;
+}

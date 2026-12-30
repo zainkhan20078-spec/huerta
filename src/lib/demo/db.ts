@@ -18,6 +18,8 @@ import { demoDataDir, demoProjectRoot } from "./config";
  *   bootstrap did not finish) `pgdata/` and `storage/` are wiped and rebuilt. getDemoDb() also
  *   notices SQL edits while the dev server runs (cheap mtime/size check, at most once a second).
  * - Every access goes through a promise-chain mutex.
+ * - `<dataDir>/open-by.pid` names the process that has it open: a second one (another `next dev`, a second run of the browser
+ *   suite) is refused. PGlite does not notice it, and each would go on with its own copy of the data.
  */
 
 export type { Transaction } from "@electric-sql/pglite";
@@ -54,7 +56,25 @@ export class DemoBootstrapError extends Error {
 }
 
 export const SCHEMA_HASH_FILE = "schema.sha256";
+export const OWNER_FILE = "open-by.pid";
 const LIVE_CHECK_INTERVAL_MS = 1000;
+
+/** The process that has the folder open, when it is another one and still runs. */
+function otherOwner(dataDir: string): number | null {
+  let pid: number;
+  try {
+    pid = Number(readFileSync(path.join(dataDir, OWNER_FILE), "utf8"));
+  } catch {
+    return null;
+  }
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return null;
+  try {
+    process.kill(pid, 0); // asks only whether it is there
+    return pid;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM" ? pid : null;
+  }
+}
 
 class DemoDatabase implements DemoDb {
   private tail: Promise<void> = Promise.resolve();
@@ -89,6 +109,7 @@ class DemoDatabase implements DemoDb {
     return this.exclusive(async () => {
       this.closed = true;
       await this.pg.close();
+      rmSync(path.join(this.dataDir, OWNER_FILE), { force: true });
     });
   }
 }
@@ -171,6 +192,10 @@ function errorMessage(err: unknown): string {
 }
 
 async function createDatabase(dataDir: string, scripts: readonly SqlScript[], hash: string): Promise<DemoDb> {
+  const other = otherOwner(dataDir);
+  if (other !== null) {
+    throw new DemoBootstrapError(`[demo] ${dataDir} is open in process ${other}. Stop it, or give this server another DEMO_DATA_DIR. (No such server? Delete ${OWNER_FILE} in that folder.)`);
+  }
   const { PGlite } = await import("@electric-sql/pglite");
   const pgdata = path.join(dataDir, "pgdata");
   const hashFile = path.join(dataDir, SCHEMA_HASH_FILE);
@@ -186,6 +211,7 @@ async function createDatabase(dataDir: string, scripts: readonly SqlScript[], ha
     rmSync(path.join(dataDir, "storage"), { recursive: true, force: true });
   }
   mkdirSync(dataDir, { recursive: true });
+  writeFileSync(path.join(dataDir, OWNER_FILE), String(process.pid));
 
   const pg = await PGlite.create({ dataDir: pgdata });
   if (!reusable) {

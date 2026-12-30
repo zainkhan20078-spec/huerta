@@ -21,10 +21,12 @@ const NOW = Date.parse("2027-02-01T20:00:00Z");
 const TODAY = "2027-02-01";
 const WEEK = Array.from({ length: 8 }, (_, i) => addDays(TODAY, i - 7));
 const HOLIDAY = "2027-01-29";
-/** The night nobody typed Tienda 3's total: the last opening day at least four days back. */
-const FORGOTTEN = "2027-01-28";
-/** Tienda 3 sells on its own scale: a day of it has a total, or none yet, never sales by product. */
-const stateOfTienda3 = (day: string) => (day === TODAY || day === FORGOTTEN ? "missing" : "total");
+/** The night nobody typed Tienda 3's total: the last opening day at least four days back that has no products. */
+const FORGOTTEN = "2027-01-27";
+/** A day on which somebody typed in the lines of its scale's paper (scale-products-day.ts). */
+const WITH_PRODUCTS = "2027-01-28";
+/** Tienda 3 sells on its own scale: a day of it has a total, or none yet, and sales by product only where they were typed in. */
+const stateOfTienda3 = (day: string) => (day === TODAY || day === FORGOTTEN ? "missing" : day === WITH_PRODUCTS ? "detail" : "total");
 
 let shop: DemoShop;
 const days = new Map<string, DayCloseView>();
@@ -41,9 +43,10 @@ afterAll(closeAll);
 describe("the day close", () => {
   it("adds up to the gram on every day of trade, in the two shops with a till", () => {
     for (const { day, view } of openDays()) {
-      // The day as a whole stays "unchecked": nothing to check Tienda 3's kilos against.
-      expect([day, view.checks]).toEqual([day, { verdict: "unchecked", rowsChecked: expect.any(Number), rowsWithDifference: 0, moneyGaps: [] }]);
-      expect([day, view.shops.map((s) => s.verdict)]).toEqual([day, ["balanced", "balanced", "unchecked"]]);
+      // The day as a whole stays "unchecked", with nothing to check Tienda 3's kilos against, but where its lines were typed in.
+      const third = day === WITH_PRODUCTS ? "balanced" : "unchecked";
+      expect([day, view.checks]).toEqual([day, { verdict: third, rowsChecked: expect.any(Number), rowsWithDifference: 0, moneyGaps: [] }]);
+      expect([day, view.shops.map((s) => s.verdict)]).toEqual([day, ["balanced", "balanced", third]]);
       expect(view.checks.rowsChecked).toBeGreaterThan(200);
       expect([day, view.products.flatMap((p) => p.gaps)]).toEqual([day, []]);
     }
@@ -96,11 +99,13 @@ describe("the buying screen", () => {
     expect(view.rows.length).toBeGreaterThan(80);
     // Tienda 3's stock is not known except where it was counted; the rest of it counts by the usual order.
     expect([view.counted, view.gaps.onUsual, view.stockUnknownIn]).toEqual([["Tienda 1", "Tienda 2"], ["Tienda 3"], ["Tienda 3"]]);
+    // Packaged goods: a case of beans for Tienda 1, which is under its minimum, and nothing else.
+    expect(view.rows.filter((r) => r.unit === "unit").map((r) => [r.name, r.crates])).toEqual([["Judías Demo 400 g", 1]]);
     const counted = view.rows.filter((r) => (r.estimate?.counts.length ?? 0) > 0);
     expect(counted.map((r) => r.name).sort()).toEqual([...TIENDA_3_COUNTS].sort());
     // Each rests on counts at least a week apart, and says so; none is called impossible.
     for (const r of counted) expect([r.name, r.stockShown, r.estimate!.counts[0].days >= 7, r.estimate!.counts[0].grams > 0, r.doubtAmber ?? false]).toEqual([r.name, "full", true, true, false]);
-    expect(view.rows.filter((r) => !counted.includes(r) && r.stockShown !== "partial")).toEqual([]);
+    expect(view.rows.filter((r) => r.unit === "g" && !counted.includes(r) && r.stockShown !== "partial")).toEqual([]);
     expect(view.oddCounts).toMatchObject([{ shop: "Tienda 2", product: "Tomate Daniela" }]);
     expect(view.oddCounts).toHaveLength(1);
     expect(view.rows.filter((r) => r.crates > 0).length).toBeGreaterThan(0);

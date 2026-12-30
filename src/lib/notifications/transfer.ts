@@ -57,12 +57,13 @@ const TransferRowSchema = z
     to_shop_id: DbInt,
     product_id: DbId,
     crates_requested: DbInt,
-    grams_amount: DbInt,
+    grams_amount: DbInt.nullable(),
+    units_amount: DbInt.nullish(),
     status: z.enum(["pending", "approved", "rejected"]),
     requested_by: z.string().nullable(),
   })
   .nullable();
-const ProductRowSchema = z.object({ name: z.string(), default_crate_weight_grams: DbInt });
+const ProductRowSchema = z.object({ name: z.string(), default_crate_weight_grams: DbInt, units_per_case: DbInt.nullish() });
 
 const NotificationUpdateSchema = z.object({
   notified_at: z.iso.datetime({ offset: true }),
@@ -87,7 +88,7 @@ async function loadSourceStock(client: ServiceClient, shopId: number, productId:
 export async function loadTransferRequestView(client: ServiceClient, transferId: string): Promise<LoadResult> {
   const transferQuery = client
     .from("stock_transfers")
-    .select("id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, status, requested_by")
+    .select("id, from_shop_id, to_shop_id, product_id, crates_requested, grams_amount, units_amount, status, requested_by")
     .eq("id", transferId)
     .maybeSingle();
   const t = readRows("stock_transfers", TransferRowSchema, await transferQuery);
@@ -95,7 +96,7 @@ export async function loadTransferRequestView(client: ServiceClient, transferId:
   if (t.status !== "pending") return { ok: false, reason: "not_pending" };
 
   const [productRes, shops, sourceStock] = await Promise.all([
-    client.from("products").select("name, default_crate_weight_grams").eq("id", t.product_id).maybeSingle(),
+    client.from("products").select("name, default_crate_weight_grams, units_per_case").eq("id", t.product_id).maybeSingle(),
     loadShopsOrLabels(client, "notifications"),
     loadSourceStock(client, t.from_shop_id, t.product_id),
   ]);
@@ -109,9 +110,10 @@ export async function loadTransferRequestView(client: ServiceClient, transferId:
       fromShopName: shopName(shops, t.from_shop_id),
       productName: product.name,
       crates: t.crates_requested,
-      grams: t.grams_amount,
+      grams: t.grams_amount ?? 0,
+      ...(t.units_amount == null ? {} : { units: t.units_amount }),
       sourceStock,
-      crateGrams: crateGramsOrNull(product.default_crate_weight_grams),
+      crateGrams: t.units_amount == null ? crateGramsOrNull(product.default_crate_weight_grams) : (product.units_per_case ?? null),
       requestedBy: t.requested_by,
     },
   };

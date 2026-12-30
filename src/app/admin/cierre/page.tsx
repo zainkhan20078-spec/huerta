@@ -5,6 +5,7 @@ import { CLOSING_DAYS_HREF } from "@/lib/closing-days";
 import { ShopIdSchema } from "@/lib/contracts";
 import { countList, oddCountItems, withOddCounts } from "@/lib/day-close/counts";
 import { loadDayClose } from "@/lib/day-close/data";
+import { hiddenShortItems } from "@/lib/day-close/hidden-short";
 import { loadEvenings } from "@/lib/day-close/evenings-data";
 import { shopEvening } from "@/lib/day-close/shop-evening";
 import { DAY_CLOSE_PATH, defaultCloseDay, parseDayParam } from "@/lib/day-close/day";
@@ -39,14 +40,16 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
   // Counts made before the step was switched off are still there, to be seen and taken back.
   const counts = evenings ? countList(dayView, evenings.counts, nameOf) : null;
   const odd = evenings ? oddCountItems(dayView, evenings.counts, (shop) => evenings.closings.find((c) => c.shop_id === shop)?.till_on ?? true, nameOf) : [];
-  const view = { ...dayView, closings: evenings?.closings, review: withOddCounts(dayView.review, odd) };
+  const drawerOf = (shop: number) => dayView.drawer?.[dayView.shops.findIndex((s) => s.id === shop)];
+  const view = { ...dayView, closings: evenings?.closings, review: [...hiddenShortItems(dayView.shops, dayView.drawer ?? []), ...withOddCounts(dayView.review, odd)] };
   const shopEvenings = (evenings?.closings ?? []).map((closing) =>
     shopEvening(closing, {
       now,
       shopName: view.shops.find((s) => s.id === closing.shop_id)?.name ?? "",
       nameOf,
       counts: evenings?.counts,
-      versions: view.drawer?.[view.shops.findIndex((s) => s.id === closing.shop_id)]?.counts,
+      versions: drawerOf(closing.shop_id)?.counts,
+      history: drawerOf(closing.shop_id)?.history,
       on: (key) => isOn(overrides, key, ShopIdSchema.parse(closing.shop_id)),
     }),
   );

@@ -16,7 +16,7 @@ import {
   type FeatureOverride,
 } from "@/lib/features/resolve";
 import { keepWithheld, withholdFromTill, withoutOffers } from "@/lib/features/till";
-import { inventoryFromRows, notCurrentFromRows, shownStockOf, stockGrams } from "@/lib/pos/catalog";
+import { inventoryFromRows, notCurrentFromRows, shownStockOf, stockGrams, unitsFromRows } from "@/lib/pos/catalog";
 import type { PosInventoryResponse } from "@/lib/pos/schemas";
 
 const off = (key: FeatureKey, shop_id: number | null = null): FeatureOverride => ({ key, shop_id, enabled: false });
@@ -29,7 +29,8 @@ const selling: FeatureOverride[] = [1, 2, 3].map((shop_id) => ({ key: "till", sh
 describe("what is on", () => {
   it("starts a new installation with the tills off, and a selling one with all but the simulator", () => {
     const offIn = (overrides: readonly FeatureOverride[]) => FEATURE_KEYS.filter((key) => !isOn(overrides, key, FEATURES[key].perShop ? 1 : null));
-    expect(offIn(NO_OVERRIDES)).toEqual(["till", "payment_cash", "payment_card", "payment_bizum", "scale_simulator", "cash_count"]);
+    // Packaged goods are for shops that charge on the tablet: where none does they start off (DECISIONS 49).
+    expect(offIn(NO_OVERRIDES)).toEqual(["till", "payment_cash", "payment_card", "payment_bizum", "scale_simulator", "cash_count", "packaged_goods"]);
     expect(offIn(selling)).toEqual(["scale_simulator", "cash_count"]);
   });
 
@@ -186,7 +187,7 @@ describe("what a tablet is sent", () => {
   });
 
   it("keeps showing what was withheld until the till applies the change", () => {
-    const state = (rows: typeof DATA.inventory, transfers: typeof DATA.transfers) => ({ inventory: inventoryFromRows(rows), notCurrent: notCurrentFromRows(rows), transfers });
+    const state = (rows: typeof DATA.inventory, transfers: typeof DATA.transfers) => ({ inventory: inventoryFromRows(rows), units: unitsFromRows(rows), notCurrent: notCurrentFromRows(rows), transfers });
     const current = state(DATA.inventory.map((r) => ({ ...r, ...(r.shop_id === 2 ? {} : { basis: "none" as const }) })), DATA.transfers);
     // The server sends only shop 1 and no transfers once the switch is off.
     const next = state([{ shop_id: 1, product_id: PRODUCT, remaining_grams: 900, remaining_crates: 0.9 }], []);

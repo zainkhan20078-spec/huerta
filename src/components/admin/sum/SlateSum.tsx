@@ -103,7 +103,7 @@ export function SlateSum({ label, sums, lastFirstOnPhones = false }: { label: st
         className={cn("rounded-card bg-pizarra px-4 pt-4 pb-5 text-white print:grid print:auto-cols-fr print:grid-flow-col print:gap-10 print:border print:border-ink print:bg-white print:text-ink print:**:text-ink", turned && "max-sm:flex max-sm:flex-col", look.panel)}
       >
         {sums.map((sum, i) => (
-          <Line key={sum.result.label} sum={sum} look={look} figure={figure} next={i > 0} place={turned ? (i === 0 ? "max-sm:mt-5" : "max-sm:order-first max-sm:mt-0") : undefined} />
+          <Line key={`${sum.result.label} ${sum.result.unit}`} sum={sum} look={look} figure={figure} next={i > 0} place={turned ? (i === 0 ? "max-sm:mt-5" : "max-sm:order-first max-sm:mt-0") : undefined} />
         ))}
       </div>
     </section>

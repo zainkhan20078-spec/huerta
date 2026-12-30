@@ -17,7 +17,10 @@ export function randomUuid(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-/** Stable per-browser id sent with every sale (sales.device_id), created on first use. */
+/**
+ * What this browser calls itself, created on first use. The server names it by its signed cookie and ignores this, except
+ * once for a tablet paired before that (src/lib/auth/till-name.ts): so it is still sent, and never changed.
+ */
 export function getDeviceId(): string | undefined {
   try {
     const existing = window.localStorage.getItem(DEVICE_ID_KEY);

@@ -1,7 +1,8 @@
 import type { BotLocale } from "@/lib/env";
-import { formatCratesCount, formatStockKg, gramsToCrates } from "@/lib/money";
+import { formatCount, formatCratesCount, formatInt, formatStockKg, gramsToCrates, UNIT_WORDS } from "@/lib/money";
+import { casesOf } from "@/lib/pos/unit-stock";
 import { countedWhen, NO_STOCK_DATA, quartersText, stockLabel, type ShownStock } from "@/lib/stock";
-import type { TransferShortfall } from "@/lib/supabase/rpc-errors";
+import type { AnyTransferShortfall } from "@/lib/supabase/rpc-errors";
 import { crateWord, fmtCrates, fmtKg, styleKit, type MessageStyle } from "./format";
 
 /**
@@ -31,8 +32,10 @@ export interface TransferRequestView {
   fromShopName: string;
   productName: string;
   crates: number;
-  /** stock_transfers.grams_amount */
+  /** stock_transfers.grams_amount; 0 for goods sold by unit. */
   grams: number;
+  /** stock_transfers.units_amount: goods sold by unit, and then crateGrams is the units of a case. */
+  units?: number;
   /** The stock of the product in the source shop, by the database's rule (rpc product_stock). */
   sourceStock: ShownStock;
   /** Grams of a crate; null when the stored weight is a mistake. */
@@ -58,10 +61,14 @@ export function transferRequestHeadline(locale: BotLocale, v: Pick<TransferReque
 type CountedStock = Extract<ShownStock, { kind: "counted" }>;
 
 /** The last count with its day: lib/stock's words in Spanish, the same facts in English. */
+/** "36 uds"; "36 units" in English. */
+const unitsText = (locale: BotLocale, units: number): string => (locale === "es" ? formatCount(units, UNIT_WORDS) : `${formatInt(units)} ${units === 1 ? "unit" : "units"}`);
+
 function countedText(locale: BotLocale, stock: CountedStock, crateGrams: number | null): string {
   const { amount } = stock.quantity;
   // Without a crate weight, what was weighed stays in kilos.
-  const weighed = crateGrams === null && stock.quarters === null && amount > 0;
+  const byUnit = stock.quantity.unit === "unit";
+  const weighed = !byUnit && crateGrams === null && stock.quarters === null && amount > 0;
   if (locale === "es" && !weighed) return stockLabel(stock, crateGrams ?? 0);
   const day = countedWhen(stock.at);
   const when =
@@ -69,6 +76,7 @@ function countedText(locale: BotLocale, stock: CountedStock, crateGrams: number 
   const more = !stock.arrivedSince ? "" : locale === "es" ? ", y ha llegado más" : ", and more has arrived";
   let counted = fmtKg(amount, locale);
   if (amount === 0) counted = "nothing";
+  else if (byUnit) counted = unitsText(locale, amount);
   else if (stock.quarters !== null) counted = quartersText(stock.quarters).replace(/cajas?$/, stock.quarters <= 4 ? "crate" : "crates");
   else if (!weighed && crateGrams !== null) counted = `${fmtCrates(gramsToCrates(amount, crateGrams), locale)} crates`;
   return `${counted}, ${when}${more}`;
@@ -78,6 +86,10 @@ function sourceStockText(locale: BotLocale, { sourceStock, crateGrams }: Transfe
   if (sourceStock.kind === "unknown") return locale === "es" ? NO_STOCK_DATA : "no data";
   if (sourceStock.kind === "counted") return countedText(locale, sourceStock, crateGrams);
   const grams = Math.max(0, sourceStock.quantity.amount);
+  if (sourceStock.quantity.unit === "unit") {
+    const units = unitsText(locale, grams);
+    return crateGrams === null ? units : `${fmtCrates(casesOf(grams, crateGrams), locale)} ${locale === "es" ? "cajas" : "cases"} (${units})`;
+  }
   const kg = fmtKg(grams, locale);
   // No crates for a product whose stored crate weight is a mistake.
   return crateGrams === null ? kg : `${fmtCrates(gramsToCrates(grams, crateGrams), locale)} ${locale === "es" ? "cajas" : "crates"} (${kg})`;
@@ -85,13 +97,15 @@ function sourceStockText(locale: BotLocale, { sourceStock, crateGrams }: Transfe
 
 function stockContext(locale: BotLocale, v: TransferRequestView): string {
   const stock = sourceStockText(locale, v);
-  return `≈ ${fmtKg(v.grams, locale)} · ${locale === "es" ? `Stock en ${v.fromShopName}` : `${v.fromShopName} stock`}: ${stock}`;
+  const asked = v.units === undefined ? `≈ ${fmtKg(v.grams, locale)}` : unitsText(locale, v.units);
+  return `${asked} · ${locale === "es" ? `Stock en ${v.fromShopName}` : `${v.fromShopName} stock`}: ${stock}`;
 }
 
 /** Only known stock can be too little. */
 function shortageWarning(locale: BotLocale, v: TransferRequestView): string | null {
-  if (v.sourceStock.kind !== "current" || v.sourceStock.quantity.amount >= v.grams) return null;
-  const have = fmtKg(Math.max(0, v.sourceStock.quantity.amount), locale);
+  if (v.sourceStock.kind !== "current" || v.sourceStock.quantity.amount >= (v.units ?? v.grams)) return null;
+  const amount = Math.max(0, v.sourceStock.quantity.amount);
+  const have = v.units === undefined ? fmtKg(amount, locale) : unitsText(locale, amount);
   return locale === "es"
     ? `Atención: ${v.fromShopName} solo tiene ${have} registrados.`
     : `Warning: ${v.fromShopName} only has ${have} on record.`;
@@ -175,9 +189,14 @@ export function notFoundReply(locale: BotLocale): string {
 const enShort = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 3 });
 
 /** An approval refused because the giving shop holds less than asked (null: how much is not known). */
-export function notEnoughStockReply(locale: BotLocale, s: TransferShortfall | null): string {
+export function notEnoughStockReply(locale: BotLocale, s: AnyTransferShortfall | null): string {
   const refused = locale === "es" ? "No se ha aprobado." : "Not approved.";
   if (!s) return locale === "es" ? `La tienda que da no tiene tanto stock. ${refused}` : `The giving shop does not have that much stock. ${refused}`;
+  if ("available_units" in s) {
+    return locale === "es"
+      ? `${s.shop} solo tiene ${unitsText(locale, s.available_units)} de ${s.product} y se piden ${s.requested_units}. ${refused}`
+      : `${s.shop} only has ${unitsText(locale, s.available_units)} of ${s.product} and ${s.requested_units} are asked. ${refused}`;
+  }
   // Short figures, as the owner screens write them ("5 kg", "1 caja").
   const amount = (grams: number) => {
     const crates = Math.round(gramsToCrates(grams, s.crate_grams) * 10) / 10;

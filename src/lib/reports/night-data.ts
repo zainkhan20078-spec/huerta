@@ -1,8 +1,10 @@
 import "server-only";
 import { z } from "zod";
 import { displayShopName } from "@/components/pos/shop-display-name";
+import { loadDrawers } from "@/lib/admin/cash-data";
 import { ClosingOverviewSchema } from "@/lib/closing/types";
 import { ShopIdSchema } from "@/lib/contracts";
+import type { FeatureKey } from "@/lib/features/registry";
 import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { ShopDaysSchema } from "@/lib/shop-day";
 import { readRows } from "@/lib/supabase/read";
@@ -28,7 +30,11 @@ export async function loadNight(client: ServiceClient, date: string, overrides: 
     loadShops(client),
     client.from("till_events").select("shop_id, actor").eq("kind", "day_finish").eq("day", date),
   ]);
-  const oddCounts = await loadOddCounts(client, date, overview.shops);
+  const on = (key: FeatureKey, shopId: number) => {
+    const shop = ShopIdSchema.safeParse(shopId);
+    return shop.success && isOn(overrides, key, shop.data);
+  };
+  const [oddCounts, drawers] = await Promise.all([loadOddCounts(client, date, overview.shops), loadDrawers(client, date, shops.map(({ id }) => ({ id, counts: on("cash_count", id) })))]);
   const odd = [...new Set([...overview.shops.flatMap((s) => s.waste.filter((w) => w.doubtful && w.voided_at === null).map((w) => w.product_id)), ...oddCounts.map((c) => c.productId)])];
   const names = odd.length === 0 ? [] : readRows("products.names", NamesSchema, await client.from("products").select("id, name").in("id", odd));
   return buildNight({
@@ -39,10 +45,8 @@ export async function loadNight(client: ServiceClient, date: string, overrides: 
     days,
     finishes: readRows("till_events.finishes", FinishesSchema, await finishes),
     nameOf: (id) => names.find((n) => n.id === id)?.name ?? "",
-    on: (key, shopId) => {
-      const shop = ShopIdSchema.safeParse(shopId);
-      return shop.success && isOn(overrides, key, shop.data);
-    },
+    histories: new Map(shops.map(({ id }, i) => [id, drawers[i]?.history ?? []])),
+    on,
   });
 }
 

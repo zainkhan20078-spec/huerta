@@ -10,6 +10,8 @@ import { Modal } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
 import { useTransient } from "@/hooks/useTransient";
 import type { WasteTarget } from "@/hooks/useSpoilageMode";
+import { soldByUnit } from "@/lib/pos/unit-stock";
+import { UnitWasteSheet } from "./UnitWasteSheet";
 import { WasteList } from "./WasteList";
 import { playAddChime, playErrorTone } from "@/lib/audio/chime";
 import type { TillEventPayload } from "@/lib/closing/events";
@@ -43,7 +45,7 @@ function correctedAmount({ correcting }: WasteTarget): WasteAmount {
 }
 
 /** "¿Seguro?" in the pad's place. */
-function SureQuestion({ words, onSure, onChange }: { words: AskWords; onSure: (payload: TillEventPayload<"waste">) => void; onChange: () => void }) {
+export function SureQuestion({ words, onSure, onChange }: { words: AskWords; onSure: (payload: TillEventPayload<"waste">) => void; onChange: () => void }) {
   const answer = (choice: Choice): AskAnswer => ({
     label: choice.label,
     onPress: () => ("payload" in choice ? onSure(choice.payload as TillEventPayload<"waste">) : onChange()),
@@ -51,12 +53,17 @@ function SureQuestion({ words, onSure, onChange }: { words: AskWords; onSure: (p
   return <AskPanel question={words.question} text={words.text} answers={[answer(words.answers[0]), answer(words.answers[1])]} english={words.english} />;
 }
 
+/** The sheet of what is thrown away: whole units for packaged goods, otherwise a weight. */
+export function WasteSheet(props: WasteSheetProps) {
+  return soldByUnit(props.target.product) ? <UnitWasteSheet {...props} /> : <WeighedWasteSheet {...props} />;
+}
+
 /**
  * What is thrown away of one product: weighed, typed, or a part of a crate; the last one stands. The green key
  * says what will be written. Something odd is asked about in the pad's place. It opens at once and works the
  * same without a scale and without a network: the entry is stored on the tablet and held ten seconds.
  */
-export function WasteSheet({ target, simulator, onClose, onStored }: WasteSheetProps) {
+function WeighedWasteSheet({ target, simulator, onClose, onStored }: WasteSheetProps) {
   const { product, id, correcting } = target;
   const { outbox, closing, clock, rowOf, scale, products } = useTill();
   // What its crates usually weigh, as the server reckons: the last delivery's own average would make ½ caja "8,991 kg".

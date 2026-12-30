@@ -35,6 +35,10 @@ export type ProductTileProps =
       size: "card";
       /** The price card, e.g. "2,99" beside "€/kg". Omit where the price is edited next to the tile. */
       pricePerKg?: number;
+      /** Goods sold by unit: "1,50" beside "€/ud", instead of pricePerKg. */
+      unitPrice?: number;
+      /** "2 por 2,80 €": a yellow card headed with it. */
+      offer?: string;
       /** A yellow price card headed OFERTA. */
       promo?: boolean;
       /** Bottom-right overlay (the till's "added" check). */
@@ -75,7 +79,7 @@ export function ProductTile(props: ProductTileProps) {
         />
       )}
       {card ? (
-        <CardFace name={name} hasPhoto={photo !== null} nameElsewhere={card.nameElsewhere ?? false} pricePerKg={card.pricePerKg} promo={card.promo ?? false} marker={card.marker} soldOut={soldOut} />
+        <CardFace name={name} hasPhoto={photo !== null} nameElsewhere={card.nameElsewhere ?? false} pricePerKg={card.pricePerKg} unitPrice={card.unitPrice} offer={card.offer} promo={card.promo ?? false} marker={card.marker} soldOut={soldOut} />
       ) : (
         !photo && <CategoryIcon category={category} className="absolute inset-0 m-auto size-8 text-ink-faint" />
       )}
@@ -95,6 +99,8 @@ function CardFace({
   hasPhoto,
   nameElsewhere,
   pricePerKg,
+  unitPrice,
+  offer,
   promo,
   marker,
   soldOut,
@@ -103,11 +109,13 @@ function CardFace({
   hasPhoto: boolean;
   nameElsewhere: boolean;
   pricePerKg: number | undefined;
+  unitPrice: number | undefined;
+  offer: string | undefined;
   promo: boolean;
   marker: ReactNode;
   soldOut: boolean;
 }) {
-  const tagged = pricePerKg !== undefined || promo;
+  const tagged = pricePerKg !== undefined || unitPrice !== undefined || promo;
   return (
     <>
       {hasPhoto && !NAME_BELOW_PHOTO && <p className="absolute inset-x-0 top-0 truncate bg-scrim px-2.5 py-1 text-base font-semibold text-white">{name}</p>}
@@ -115,7 +123,7 @@ function CardFace({
       <div className="absolute inset-x-2 bottom-2 flex flex-col items-start gap-1">
         {!hasPhoto && !nameElsewhere && <p className={cn("cartel line-clamp-2 max-w-full hyphens-auto wrap-break-word", nameSize(name), soldOut && "text-ink-muted")}>{name}</p>}
         {" "}
-        {tagged && <PriceCard pricePerKg={pricePerKg} promo={promo} soldOut={soldOut} />}
+        {tagged && <PriceCard price={unitPrice ?? pricePerKg} per={unitPrice !== undefined ? "€/ud" : "€/kg"} offer={offer} promo={promo} soldOut={soldOut} />}
       </div>
       {/* Bottom right, clear of the name. */}
       {marker && <div className="absolute right-2 bottom-2">{marker}</div>}
@@ -124,16 +132,17 @@ function CardFace({
 }
 
 /** The price card, as on a crate in the shop: dark slate, yellow for an offer, grey when sold out. */
-function PriceCard({ pricePerKg, promo, soldOut }: { pricePerKg: number | undefined; promo: boolean; soldOut: boolean }) {
-  const colours = soldOut ? "bg-line text-ink-muted" : promo ? "bg-cartel text-on-cartel" : "bg-pizarra text-white";
+function PriceCard({ price, per, offer, promo, soldOut }: { price: number | undefined; per: "€/kg" | "€/ud"; offer: string | undefined; promo: boolean; soldOut: boolean }) {
+  const yellow = promo || offer !== undefined;
+  const colours = soldOut ? "bg-line text-ink-muted" : yellow ? "bg-cartel text-on-cartel" : "bg-pizarra text-white";
   return (
     <p className={cn("num grid grid-cols-[auto_auto] items-baseline gap-x-1 rounded-tag px-2.5 py-1", colours)}>
       {/* The spaces take no room in the grid: they keep the words apart for those reading the card's text. */}
-      {promo && <span className="col-span-2 text-sm font-bold tracking-wide">OFERTA</span>}{" "}
-      {pricePerKg !== undefined && (
+      {offer !== undefined ? <span className="col-span-2 text-sm font-bold whitespace-nowrap">{offer}</span> : promo && <span className="col-span-2 text-sm font-bold tracking-wide">OFERTA</span>}{" "}
+      {price !== undefined && (
         <>
-          <span className={PRICE_FIGURE}>{formatPriceNumber(pricePerKg)}</span>{" "}
-          <span className={cn("text-sm font-semibold", !promo && !soldOut && "text-tiza")}>€/kg</span>
+          <span className={PRICE_FIGURE}>{formatPriceNumber(price)}</span>{" "}
+          <span className={cn("text-sm font-semibold", !yellow && !soldOut && "text-tiza")}>{per}</span>
         </>
       )}
     </p>

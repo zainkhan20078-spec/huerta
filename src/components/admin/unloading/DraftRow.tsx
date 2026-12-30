@@ -18,6 +18,7 @@ import {
   lossSentence,
   shareWords,
   PRICING_ISSUE_MESSAGES,
+  unitWords,
   setMarkup,
   setPrice,
   validatePricing,
@@ -27,7 +28,10 @@ import { cn } from "@/lib/cn";
 import type { IvaRate } from "@/lib/contracts";
 import { useFeature } from "@/lib/features/client";
 import { searchText } from "@/lib/day-close/view";
-import { formatInt, formatPercent, formatPercentWhole, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS, toCents } from "@/lib/money";
+import { formatCount, formatInt, formatPercent, formatPercentWhole, LOW_MARKUP_THRESHOLD_PERCENT, MARKUP_PRESETS, toCents, UNIT_WORDS } from "@/lib/money";
+import { offerSign } from "@/lib/offer-text";
+import { Button } from "@/components/ui/Button";
+import { TextField } from "@/components/ui/TextField";
 import type { Shop } from "@/lib/shops";
 import { TOGGLE_IN_COLUMN } from "../toggle-in-column";
 import { RateChooser } from "./RateChooser";
@@ -47,6 +51,10 @@ export interface DraftRowProps {
   onPricingChange: (invoiceLineId: string, next: PricingState) => void;
   onPromoChange: (invoiceLineId: string, isPromo: boolean) => void;
   onCorrect: (invoiceLineId: string) => void;
+  /** Goods by the case: the size typed (undefined = emptied), the offer key, "Se vende por peso". */
+  onUnitsPerCase?: (invoiceLineId: string, units: number | undefined) => void;
+  onTerms?: (invoiceLineId: string) => void;
+  onSoldBy?: (invoiceLineId: string) => void;
 }
 
 /**
@@ -67,9 +75,41 @@ export const DRAFT_CELL = {
 } as const;
 
 /** The messages of the issues of one field, or undefined when it has none. */
-function issueOf(pricing: PricingState, field: "MARKUP" | "PRICE"): string | undefined {
+function issueOf(pricing: PricingState, field: "MARKUP" | "PRICE", byUnit: boolean): string | undefined {
   const own = validatePricing(pricing).filter((i) => i.startsWith(field));
-  return own.length > 0 ? own.map((i) => PRICING_ISSUE_MESSAGES[i]).join(" ") : undefined;
+  return own.length > 0 ? own.map((i) => (byUnit ? unitWords(PRICING_ISSUE_MESSAGES[i]) : PRICING_ISSUE_MESSAGES[i])).join(" ") : undefined;
+}
+
+/** "¿Cuántas unidades trae la caja?": asked where the paper does not say, and never guessed. */
+function CaseSize({ draft, onChange, onSoldBy }: { draft: ResolvedDraft; onChange: (units: number | undefined) => void; onSoldBy?: () => void }) {
+  const unit = draft.unit!;
+  const { line } = draft;
+  return (
+    <div className="flex flex-wrap items-end gap-3 max-md:order-4 max-md:col-span-full md:col-span-4 md:col-start-2 md:row-start-3 min-[87.5rem]:col-span-7 min-[87.5rem]:row-start-2">
+      <TextField
+        id={`${line.invoice_line_id}-case`}
+        label="¿Cuántas unidades trae la caja?"
+        numeric
+        inputMode="numeric"
+        suffix="uds"
+        className="w-72 max-sm:w-full"
+        value={unit.unitsPerCase === null ? "" : String(unit.unitsPerCase)}
+        onValueChange={(raw) => {
+          const n = Number(raw.replace(/\D/g, ""));
+          onChange(n >= 1 && n <= 10_000 ? n : undefined);
+        }}
+      />
+      <p className="num min-h-16 flex-1 basis-40 self-end py-2 text-sm text-ink-muted">
+        {unit.asked && "La factura no lo dice. "}
+        {line.unit?.product_units_per_case != null && unit.unitsPerCase !== null && unit.unitsPerCase !== line.unit.product_units_per_case && (
+          <span className="font-semibold text-warn-ink">La última vez la caja traía {formatInt(line.unit.product_units_per_case)}.</span>
+        )}
+      </p>
+      {onSoldBy && (
+        <Button onClick={onSoldBy}>Se vende por peso</Button>
+      )}
+    </div>
+  );
 }
 
 function OnSale({ pricing, className }: { pricing: PricingState; className?: string }) {
@@ -78,18 +118,29 @@ function OnSale({ pricing, className }: { pricing: PricingState; className?: str
 }
 
 /** One product waiting for its price: what it cost, where its crates are, and the price it will have. */
-export function DraftRow({ draft, shops, withDelivery, today, onIva, onOpen, onPricingChange, onPromoChange, onCorrect }: DraftRowProps) {
-  const { line, pricing } = draft;
+export function DraftRow({ draft, shops, withDelivery, today, onIva, onOpen, onPricingChange, onPromoChange, onCorrect, onUnitsPerCase, onTerms, onSoldBy }: DraftRowProps) {
+  const { line, pricing, unit } = draft;
+  const byUnit = unit !== undefined;
+  /** Without the case there is no cost, and so no price. */
+  const sizeless = unit !== undefined && unit.unitsPerCase === null;
+  const per = byUnit ? "€/ud" : "€/kg";
   const offers = useFeature("offers");
   const purchaseCheck = useFeature("purchase_check");
   const id = line.invoice_line_id;
   const change = (next: PricingState) => onPricingChange(id, next);
-  const cost = eur(toCents(line.cost_per_kg));
+  const cost = sizeless ? "s/d" : eur(toCents(line.cost_per_kg));
   const crates = `${formatInt(line.crates_unloaded)} de ${formatInt(line.crates_bought)}`;
-  const inShops = line.product_is_active ? `En tienda, a ${eur(toCents(line.product_current_price_per_kg))} €/kg.` : "Producto nuevo.";
+  const inShops = line.product_is_active ? `En tienda, a ${eur(toCents(line.product_current_price_per_kg))} ${per}.` : "Producto nuevo.";
   // The invoice's own words help to check the product only when they say something else.
   const invoiceName = line.raw_product_name && searchText(line.raw_product_name) !== searchText(line.product_name) ? line.raw_product_name : null;
-  const goods = `${inShops} ${kg(line.total_weight_grams)} kg.${line.crates_unloaded > 0 ? ` ${crateSplit(line, shops)}.` : ""}`;
+  const amount = line.unit?.line_amount;
+  const units = unit?.unitsPerCase ? line.crates_bought * unit.unitsPerCase : null;
+  const bought = !byUnit
+    ? `${kg(line.total_weight_grams)} kg.`
+    : units === null
+      ? `${formatCount(line.crates_bought, { one: "caja", other: "cajas" })}.${amount == null ? "" : ` ${eur(toCents(amount))} €.`}`
+      : `${formatCount(line.crates_bought, { one: "caja", other: "cajas" })} de ${formatInt(unit.unitsPerCase!)}, ${formatCount(units, UNIT_WORDS)}.${amount == null ? "" : ` ${eur(toCents(amount))} € entre ${formatInt(units)} uds: ${cost} €/ud.`}`;
+  const goods = `${inShops} ${bought}${line.crates_unloaded > 0 ? ` ${crateSplit(line, shops)}.` : ""}`;
   // A delivery of today needs no date: it would be the same in every row.
   const delivery = deliveryLabel(line);
   const origin = [
@@ -103,7 +154,7 @@ export function DraftRow({ draft, shops, withDelivery, today, onIva, onOpen, onP
   const percent = last ? costChange(line.cost_per_kg, last.cost_per_kg) : null;
   const moved = changeWords(percent);
   const lowMargin = isLowMarkup(pricing) && validatePricing(pricing).length === 0;
-  const loss = validatePricing(pricing).length === 0 ? lossSentence(pricing) : null;
+  const loss = !sizeless && validatePricing(pricing).length === 0 ? lossSentence(pricing, byUnit ? "unidad" : "kilo") : null;
   // One amber thing a row: "Revisar", else the margin, else the cost that moved.
   const amberMove = isCostJump(percent) && !line.needs_review && !lowMargin;
   const rate = pricing.iva !== null && pricing.iva !== 4 ? `IVA ${formatPercent(pricing.iva)}` : null;
@@ -133,7 +184,7 @@ export function DraftRow({ draft, shops, withDelivery, today, onIva, onOpen, onP
         </div>
         <p className="num text-sm wrap-break-word text-ink-muted max-md:order-1 max-md:col-span-full">
           <span className="md:hidden">
-            Coste, {cost} €/kg{moved !== null && <span className={amberMove ? "text-warn-ink" : undefined}>, {moved}</span>}
+            Coste, {cost} {per}{moved !== null && <span className={amberMove ? "text-warn-ink" : undefined}>, {moved}</span>}
             {rate !== null && `, ${rate}`}.{" "}
           </span>
           {/* Between md and xl the date of the last purchase is in the sum only. */}
@@ -145,7 +196,7 @@ export function DraftRow({ draft, shops, withDelivery, today, onIva, onOpen, onP
 
       <div className="num flex min-h-16 flex-col items-end justify-center pr-3.25 max-md:hidden">
         <p className="leading-6 font-semibold">
-          <span className="sr-only">Coste, €/kg: </span>
+          <span className="sr-only">Coste, {per}: </span>
           {cost}
         </p>
         {moved !== null && <p className={cn("text-sm leading-5 whitespace-nowrap", amberMove ? "font-semibold text-warn-ink" : "text-ink-muted")}>{moved}</p>}
@@ -178,9 +229,9 @@ export function DraftRow({ draft, shops, withDelivery, today, onIva, onOpen, onP
 
       <div role="group" aria-label="Márgenes rápidos" className={cn(segmentGroupClass({ fullWidth: true }), "max-md:order-2 max-md:col-span-full [&>button]:px-1 max-lg:[&>button]:text-sm", DRAFT_CELL.presets)}>
         {MARKUP_PRESETS.map((preset) => {
-          const active = pricing.iva !== null && isPresetActive(pricing, preset.value);
+          const active = pricing.iva !== null && !sizeless && isPresetActive(pricing, preset.value);
           return (
-            <button key={preset.value} type="button" aria-pressed={active} disabled={pricing.iva === null} onClick={() => change(applyPreset(pricing, preset.value))} className={segmentClass({ selected: active, fullWidth: true })}>
+            <button key={preset.value} type="button" aria-pressed={active} disabled={pricing.iva === null || sizeless} onClick={() => change(applyPreset(pricing, preset.value))} className={segmentClass({ selected: active, fullWidth: true })}>
               <span className="num text-center leading-5">{preset.label}</span>
             </button>
           );
@@ -199,38 +250,51 @@ export function DraftRow({ draft, shops, withDelivery, today, onIva, onOpen, onP
             value={pricing.markupInput}
             onValueChange={(raw) => change(setMarkup(pricing, raw))}
             onBlur={() => change(normalizeMarkupInput(pricing))}
-            error={issueOf(pricing, "MARKUP")}
-            note={loss ?? (lowMargin ? `Por debajo del ${formatPercentWhole(LOW_MARKUP_THRESHOLD_PERCENT)}` : undefined)}
-            unknown={pricing.iva === null}
+            error={sizeless ? undefined : issueOf(pricing, "MARKUP", byUnit)}
+            note={loss ?? (lowMargin && !sizeless ? `Por debajo del ${formatPercentWhole(LOW_MARKUP_THRESHOLD_PERCENT)}` : undefined)}
+            unknown={pricing.iva === null || sizeless}
           />
           {/* On phones the share of the sale is in the sum. */}
-          <OnSale pricing={pricing} className="text-right max-[87.49rem]:hidden" />
+          {!sizeless && <OnSale pricing={pricing} className="text-right max-[87.49rem]:hidden" />}
         </div>
         <RowField
           id={`${id}-price`}
           label={
             <>
-              Precio<span className="sr-only"> de venta</span> (€/kg)
+              Precio<span className="sr-only"> de venta</span> ({per})
             </>
           }
           value={pricing.priceInput}
           onValueChange={(raw) => change(setPrice(pricing, raw))}
           onBlur={() => change(normalizePriceInput(pricing))}
-          error={issueOf(pricing, "PRICE")}
-          unknown={pricing.iva === null}
+          error={sizeless ? undefined : issueOf(pricing, "PRICE", byUnit)}
+          unknown={pricing.iva === null || sizeless}
           className={DRAFT_CELL.price}
         />
         {/* Between md and 1400 px the second line has room for it. */}
-        <OnSale pricing={pricing} className="self-center max-md:hidden min-[87.5rem]:hidden md:col-start-5 md:row-start-2" />
-        {offers && (
-          <Toggle
-            label="OFERTA"
-            checked={draft.isPromo}
-            onChange={(next) => onPromoChange(id, next)}
-            className={cn(TOGGLE_IN_COLUMN, DRAFT_CELL.offer)}
-          />
+        {!sizeless && <OnSale pricing={pricing} className="self-center max-md:hidden min-[87.5rem]:hidden md:col-start-5 md:row-start-2" />}
+        {byUnit ? (
+          <button
+            type="button"
+            aria-label={`Oferta y mínimo de ${line.product_name}: ${unit.offer ? offerSign(unit.offer) : "sin oferta"}`}
+            onClick={() => onTerms?.(id)}
+            className={cn("num min-h-16 rounded-key border px-1 text-center text-sm font-semibold leading-tight shadow-key active:scale-[0.98]", unit.offer && offers ? "border-cartel bg-cartel text-on-cartel" : "border-line bg-surface text-ink", DRAFT_CELL.offer)}
+          >
+            {!offers ? "Mínimo" : unit.offer ? offerSign(unit.offer) : "Sin oferta"}
+          </button>
+        ) : (
+          offers && (
+            <Toggle
+              label="OFERTA"
+              checked={draft.isPromo}
+              onChange={(next) => onPromoChange(id, next)}
+              className={cn(TOGGLE_IN_COLUMN, DRAFT_CELL.offer)}
+            />
+          )
         )}
       </div>
+
+      {unit && (unit.asked || line.needs_review) && <CaseSize draft={draft} onChange={(n) => onUnitsPerCase?.(id, n)} onSoldBy={onSoldBy && (() => onSoldBy(id))} />}
 
       {question && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-md:order-4 max-md:col-span-full md:col-span-4 md:col-start-2 md:row-start-3 min-[87.5rem]:col-span-7 min-[87.5rem]:row-start-2">
