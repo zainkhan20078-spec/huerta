@@ -123,7 +123,7 @@ export function LoginForm({ next, heading, detail, detailHidden, demoPin }: Logi
         message={error?.message}
         note={pending && slow ? "Comprobando el PIN…" : undefined}
         corner={
-          <Link href="/" className={cn(PIN_KEY, "text-lg")}>
+          <Link href="/" prefetch={demoPin ? false : undefined} className={cn(PIN_KEY, "text-lg")}>
             <ArrowLeft className="size-6 shrink-0" aria-hidden />
             Volver
           </Link>

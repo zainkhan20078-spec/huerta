@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { after } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { Spinner } from "@/components/ui/Spinner";
@@ -12,8 +13,10 @@ import { SignInWait } from "./SignInWait";
  * first screen is sent, while the visitor reads it and types the PIN. Whoever is faster than
  * that sees DemoOpening.
  */
-export function DemoShell({ children }: { children: ReactNode }) {
-  after(openDemoShop);
+export async function DemoShell({ children }: { children: ReactNode }) {
+  // Not for the redraw that answers a server action, the PIN above all: the next screen is asked for at
+  // once, and this server is to be free to take it. Whatever an action needs of the shop, it opens itself.
+  if (!(await headers()).has("next-action")) after(openDemoShop);
   return (
     <>
       <DemoBanner />
