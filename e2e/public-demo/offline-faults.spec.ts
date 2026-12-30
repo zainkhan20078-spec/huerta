@@ -384,7 +384,7 @@ for (const [what, spacing] of [["", "0"], [", with text a little wider", "0.4px"
   });
 }
 
-for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 600 }]) {
+for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, { width: 1024, height: 600 }]) {
   test(`with its page on the tablet the till does not ask to stay open, and its keys stay where they are (${size.width})`, async ({ page }) => {
     await page.setViewportSize(size);
     await openTill(page);
@@ -401,8 +401,22 @@ for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 600 }])
     await shoot(page, `pill-${size.width}`);
     expect(await height()).toBe(before);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-    await page.addStyleTag({ content: "body { letter-spacing: 0.4px }" }); // as another system draws it
-    expect(await height()).toBe(before);
+    // As another system or tablet draws it, and far wider than any was seen to.
+    for (const spacing of ["0.4px", "0.8px", "1px"]) {
+      await page.addStyleTag({ content: `body { letter-spacing: ${spacing} }` });
+      // The keys' row may have taken a second line before the pill came: here only the pill is asked about.
+      const without = await header.evaluate((el) => {
+        const pill = [...el.querySelectorAll("button")].find((b) => b.getAttribute("aria-label")?.startsWith("Sin conexi"))!;
+        const whole = el.getBoundingClientRect().height;
+        pill.style.display = "none";
+        const alone = el.getBoundingClientRect().height;
+        pill.style.display = "";
+        return [Math.round(whole), Math.round(alone)];
+      });
+      expect(without[0], spacing).toBe(without[1]);
+      // What is shown of it is shown whole.
+      expect(await page.locator("[data-till] header [role=status]").filter({ visible: true }).evaluateAll((all) => all.flatMap((el) => [el, ...el.querySelectorAll("span")]).filter((el) => el.clientWidth > 1 && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)).map((el) => el.textContent)), spacing).toEqual([]);
+    }
   });
 }
 
