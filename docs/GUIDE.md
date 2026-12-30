@@ -481,7 +481,7 @@ shortage any more and the manager did not change it himself, **Por revisar** and
   scale sold too, only what is more than its whole total is told. A shop that sells on its scale alone has no tickets to
   compare. While tickets may still be on their way only the shop's evening says it.
 - **The opening money,** in every shop, beside what the evening before left: "Para abrir: apuntado 50,00 €, la noche
-  anterior quedaron 100,00 €." Somebody may have taken money out without noting it. Nothing is said where nobody knows
+  anterior quedaron 100,00 €." Somebody may have taken money out without noting it, or noted it after the count. Nothing is said where nobody knows
   what was left.
 
 The shop does not see it, and it is not said of a figure the manager has saved himself. It goes with the switch **Contar

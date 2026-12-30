@@ -228,7 +228,7 @@ describe("2: a card or Bizum total that the tickets do not have", () => {
       await submitEntry(db, "cash_count", 1, d, { opening_float: 100, card_total: 0, bizum_total: 0, float_left, counted: 100, counted_at, typed_takings: 0, ...more });
       await clock("21:00");
     };
-    const OPENING = "Para abrir: apuntado 50,00 €, la noche anterior quedaron 100,00 €. Así el cajón cuadra; sin eso faltan 50,00 €. Puede que alguien sacara dinero sin apuntarlo.";
+    const OPENING = "Para abrir: apuntado 50,00 €, la noche anterior quedaron 100,00 €. Así el cajón cuadra; sin eso faltan 50,00 €. Puede que alguien sacara dinero sin apuntarlo, o que se apuntara después de contar.";
     it("typed lower than was left: told everywhere as the card is, and Resumen does not deny it", async () => {
       await before(100);
       await count({ opening_float: 50 });
@@ -253,7 +253,7 @@ describe("2: a card or Bizum total that the tickets do not have", () => {
       expect((await review())[0][0]).toBe("Shop 1: el dinero para abrir no es el que quedó, y la tarjeta no coincide con los tickets");
       await clock("21:05");
       await count({ opening_float: 70, card_total: 120 }, { unsent: 1 });
-      expect(await review()).toEqual([["Shop 1: el dinero para abrir no es el que quedó", "Para abrir: apuntado 70,00 €, la noche anterior quedaron 100,00 €. Puede que alguien sacara dinero sin apuntarlo."]]);
+      expect(await review()).toEqual([["Shop 1: el dinero para abrir no es el que quedó", "Para abrir: apuntado 70,00 €, la noche anterior quedaron 100,00 €. Puede que alguien sacara dinero sin apuntarlo, o que se apuntara después de contar."]]);
     }, 120_000);
 
     it("silent where the evening before says nothing, for what was noted since, within the tolerance, and for the owner's own figure", async () => {

@@ -144,7 +144,7 @@ function whys({ parts, waiting }: TypedDifference, en: boolean): string[] {
     ...(opening === undefined
       ? []
       : opening.typed < opening.known
-        ? [en ? "Somebody may have taken money out without noting it." : "Puede que alguien sacara dinero sin apuntarlo."]
+        ? [en ? "Somebody may have taken money out without noting it, or it was noted after the count." : "Puede que alguien sacara dinero sin apuntarlo, o que se apuntara después de contar."]
         : [en ? "Somebody may have put money in without noting it." : "Puede que alguien metiera dinero sin apuntarlo."]),
   ];
 }
