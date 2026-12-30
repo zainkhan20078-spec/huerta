@@ -23,6 +23,8 @@ export const WORDS = { old: "Ajustes de la balanza", new: "Balanza, segunda vers
 export class Gate {
   mode: "open" | "shut" | "silent" = "open";
   release: 1 | 2 = 1;
+  /** As after going back to a release that knows nothing of copies: no /sw.js, no mark, no header. */
+  older = false;
   /** The server behind it. */
   port = Number(process.env.GATE_UPSTREAM ?? DEMO_SERVERS[0].port);
   /** Pages that get no answer though the network is there. */
@@ -61,12 +63,25 @@ export class Gate {
     if (this.mode !== "open") return;
     if (this.block?.test(path)) return void req.socket.destroy();
     if (this.release === 2 && path.includes(OLD)) return void res.writeHead(404).end();
+    if (this.older && path === "/sw.js") return void res.writeHead(404).end();
     const upstream = request(
       { host: "localhost", port: this.port, path: path.replace(NEW, OLD), method: req.method, headers: { ...req.headers, "accept-encoding": "identity" } },
       (answer) => {
         this.log.push(`${req.method} ${path.split("?")[0]} ${answer.statusCode}`);
         const headers = { ...answer.headers };
-        if (headers.location) headers.location = headers.location.replace(DEMO_SERVERS[0].url, GATE_URL);
+        if (headers.location) headers.location = headers.location.replace(`http://localhost:${this.port}`, GATE_URL);
+        if (this.older) {
+          delete headers["x-huerta-copies"];
+          if (String(headers["content-type"]).includes("html")) {
+            const parts: Buffer[] = [];
+            answer.on("data", (part: Buffer) => parts.push(part));
+            answer.on("end", () => {
+              delete headers["content-length"];
+              res.writeHead(answer.statusCode ?? 502, headers).end(Buffer.concat(parts).toString("utf8").replaceAll("data-huerta-copy", "data-nothing"));
+            });
+            return;
+          }
+        }
         // At night the suite has another time (support/clock.js), the worker too.
         const shift = path === "/sw.js" && CLOCK_MS !== 0 ? `(${shiftClock.toString()})(${CLOCK_MS});` : "";
         if (shift !== "") {

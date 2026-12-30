@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { copyOf, onOutdated, renewCopy, setKeeping, startWorker, stopOffline } from "@/lib/offline-pages/copy";
+import { copyOf, keepsCopies, onOutdated, renewCopy, setKeeping, startWorker, stopOffline } from "@/lib/offline-pages/copy";
 import { WORKER_ALLOWED, type CopyMeta } from "@/lib/offline-pages/worker";
 
 /** After the page has settled, and after a change: one more may follow. */
@@ -26,12 +26,13 @@ export function useKeepCopy(address: string, on: boolean, changed = ""): boolean
   }, [keeps]);
 
   useEffect(() => {
-    if (!keeps) return;
+    // Also when the server has said since that nothing is to be kept: the switch, or a release with the brake on.
+    if (!keeps || !keepsCopies()) return;
     let over = false;
     let timer: ReturnType<typeof setTimeout>;
     const renew = async () => {
       const result = document.visibilityState === "hidden" ? "failed" : await renewCopy(address);
-      if (!over) plan(result === "failed" ? RETRY_MS : RENEW_MS);
+      if (!over && result !== "off") plan(result === "failed" ? RETRY_MS : RENEW_MS);
     };
     const plan = (ms: number) => {
       clearTimeout(timer);

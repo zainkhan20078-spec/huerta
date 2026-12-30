@@ -180,7 +180,8 @@ before that, the key **Conectar balanza** is what says there is none.
   last, and says so: **Sin red. Datos de ayer a las 21:40** (no network, data of yesterday at 21:40). If the prices are
   of another day, it asks first: compare them with the signs, then tap **Vender con estos precios** (sell at these
   prices). Prices more than three days old are not sold at. The tablet must have opened this till with a network
-  before, and its clock must be right.
+  before, and its clock must be right: if it is not, the page **Sin red** shows the date and time the tablet has. Put
+  them right in its settings and tap **Reintentar** (try again).
 - **A double tap on a product.** The second one is ignored: **Naranja ya está en el ticket con este peso.
   No se ha añadido otra vez.** If you do want it twice, tap **Añadir otra vez** (add again).
 - **A double tap on Cobrar** charges once.
@@ -480,6 +481,12 @@ A mistake is taken back from the same list. Both lines stay.
 The app calls whoever runs the shops **Encargado**, the manager. In these three shops that is the
 owner. The menu is at the top: **Resumen**, **Descarga**, **Cierre**, **Compra** and the gear
 (**Funciones**). **Salir** signs out, and the name **Huerta** leads to the start page.
+
+**Salir** also deletes from that device what the manager's screens had kept there, and so does a till that is opened on it
+with a PIN: the takings **Cierre** last showed (its notice that something has changed since you last looked starts anew),
+the ticks in **Compra**, and prices or lines of a scale's paper that were typed and not saved. **Save before you leave.**
+Sales, entries and changes to an order that wait to be sent are never deleted. If only the session ran out, your PIN
+brings you back to all of it.
 
 <p align="center">
   <img src="screenshots/13-dashboard-phone.jpg" width="240" alt="Resumen on a phone: the menu at the top, two requests for crates with the keys Rechazar and Aprobar, and last night's closing of the three shops">

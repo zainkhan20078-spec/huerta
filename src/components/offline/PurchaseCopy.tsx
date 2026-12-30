@@ -29,7 +29,7 @@ export function PurchaseCopy({ address, on, asOf }: { address: string; on: boole
       const result = await renewCopy(address);
       if (over) return;
       setNeedsPin(result === "login");
-      if (result === "kept" && document.querySelector("dialog[open]") === null) router.refresh();
+      if ((result === "kept" || result === "off") && document.querySelector("dialog[open]") === null) router.refresh();
     };
     const timer = setInterval(() => void look(), TRY_MS);
     const now = () => void look();

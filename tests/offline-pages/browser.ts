@@ -15,10 +15,12 @@ export class FakeCache {
   }
   async match(request: string | Request): Promise<Response | undefined> {
     if (this.store.hangs) return new Promise(() => undefined);
+    if (this.store.slowMs > 0) await new Promise((resolve) => setTimeout(resolve, this.store.slowMs));
     return this.items.get(key(request))?.response.clone();
   }
   async keys(): Promise<Request[]> {
     if (this.store.hangs) return new Promise(() => undefined);
+    if (this.store.slowMs > 0) await new Promise((resolve) => setTimeout(resolve, this.store.slowMs));
     return [...this.items.values()].map((i) => i.request);
   }
   async delete(request: string | Request): Promise<boolean> {
@@ -33,6 +35,8 @@ export class FakeCaches {
   room = Infinity;
   /** A disk that does not answer. */
   hangs = false;
+  /** One that takes its time over every reading. */
+  slowMs = 0;
   /** Every address put, in order. */
   written: string[] = [];
   async open(name: string): Promise<FakeCache> {

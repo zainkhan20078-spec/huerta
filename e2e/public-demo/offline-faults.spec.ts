@@ -183,6 +183,57 @@ test("what has ended is deleted when any page is opened: a clock set back does n
   await expect(page.getByText("Esta página necesita red.")).toBeVisible();
 });
 
+test("a tablet whose clock runs days ahead says so, and its till opens once the clock is right", async ({ page }) => {
+  await openTill(page);
+  gate.set("shut");
+  await age(page, 80 * 3_600_000);
+  for (const address of ["/pos/1", "/", "/pos/1"]) {
+    await page.goto(address);
+    await expect(page.getByText(/^Este aparato dice que es .*pon bien la fecha y la hora en los ajustes y toca «Reintentar»/)).toBeVisible();
+  }
+  await shoot(page, "clock-ahead");
+  expect(await kept(page)).toEqual(["/pos/1"]);
+  await age(page, -80 * 3_600_000);
+  await page.getByRole("button", { name: "Reintentar" }).click();
+  await expect(line(page)).toBeVisible();
+  await expect(page.locator("[data-till]")).toBeVisible();
+});
+
+test("after going back to an older release no old copy hides what was noted on it", async ({ page }) => {
+  await openTill(page);
+  gate.older = true;
+  await page.reload();
+  await expect(page.locator("[data-till]")).toBeVisible();
+  await expect.poll(() => kept(page)).toEqual([]);
+  gate.set("shut");
+  // The browser's own page or ours, as the worker is gone already or not.
+  await page.reload().catch(() => undefined);
+  await expect(page.locator("[data-till]")).toBeHidden();
+  await expect(line(page)).toBeHidden();
+});
+
+/** What the owner's screens leave in the browser, besides the copies. */
+const owners = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((key) => /^(huerta\.(cierre\.visto|compra\.|copy-|draft\..*\.productos$)|frt\.admin\.)/.test(key)));
+
+for (const leaves of ["with «Salir»", "without it, and staff enter"]) {
+  test(`the owner's takings do not stay in the browser: he leaves ${leaves}`, async ({ page }) => {
+    await openOwner(page, "/admin/cierre");
+    await page.goto(`/admin/cierre?dia=${await page.evaluate(() => new Date(Date.now() - 86_400_000).toLocaleDateString("sv", { timeZone: "Europe/Madrid" }))}`);
+    const seen = () => page.evaluate(() => localStorage.getItem("huerta.cierre.visto"));
+    await expect.poll(seen).toContain("cents");
+    // His own reload keeps it: the notice goes by it.
+    await page.reload();
+    expect(await seen()).toContain("cents");
+    await page.evaluate(() => localStorage.setItem("huerta.pedido.2026-12-29", "waits"));
+    if (leaves === "with «Salir»") {
+      await page.getByRole("button", { name: "Salir" }).click();
+      await expect(page.getByRole("heading", { name: "¿Dónde trabajas hoy?" })).toBeVisible();
+    } else await openTill(page);
+    expect(await owners(page)).toEqual([]);
+    expect(await page.evaluate(() => localStorage.getItem("huerta.pedido.2026-12-29"))).toBe("waits");
+  });
+}
+
 test("a full device: the sale goes before the copies", async ({ page, context }) => {
   await openTill(page);
   await showAllProducts(page);

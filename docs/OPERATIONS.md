@@ -57,7 +57,8 @@ others as an icon with the number of sales):
   with what the tablet takes for today. Prices of another day are asked about first. A till's copy
   opens for 72 hours, the owner's list for 24; what was drawn for the owner on a shop's tablet, his
   tills too, no longer than his session. Then, or with the tablet's clock set before the copy was
-  made, a page says why it does not open. A browser that has never opened the till, or has no
+  made, a page says why it does not open, with the tablet's own date and time. A shop's copy is refused then, not
+  deleted: if the clock was wrong, put it right and the till opens again. A browser that has never opened the till, or has no
   service workers, still needs the network. While the server answers but its database does not, **do
   not reload**: the copy is only for "no network", and the till that comes has no products until the
   database is back. What a tablet noted after the copy was made is kept beside it and shown.
@@ -65,9 +66,11 @@ others as an icon with the number of sales):
   a full tablet.
 - **If "Abrir sin red" itself is at fault**: switch it off in "Funciones". Every device deletes its copies and its
   worker at its next load with a network, whatever its pages do, because the browser asks for `/sw.js` by itself. If
-  "Funciones" cannot be reached, deploy with `WORKER_ALLOWED = false` (`src/lib/offline-pages/worker.ts`). Do not cure it
-  by going back to a release from before `/sw.js` existed: browsers keep a worker whose address is gone. It is harmless
-  even then (with a network every page comes from the server, and each copy has its end), but it stays.
+  "Funciones" cannot be reached, deploy with `WORKER_ALLOWED = false` (`src/lib/offline-pages/worker.ts`). **Never go
+  back to a release from before "Abrir sin red".** That release cannot add to a copy what is noted on it: a tablet that
+  has not loaded a page since would open the old copy when its network goes, for up to 72 hours, and a payment noted
+  meanwhile would not be listed and could be noted twice. If it has happened all the same: load any page once, online, on
+  every tablet. The worker sees that the release knows no copies, and deletes them and itself.
 - **After an update, reload each tablet once**, online and with nothing waiting to be sent: until then it sells as before and
   does not show what the update brought (packaged goods, for one).
 - **Sales older than 30 days are refused** (`SALE_TOO_OLD`): a tablet that stays offline for a

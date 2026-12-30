@@ -187,7 +187,9 @@ Counting the drawer is off in a new installation and after this update. Before s
 ## Rollback
 
 - **App**: Vercel → Deployments → the last good deployment → **Promote to Production** (instant).
-  Environment variables are not rolled back with it.
+  Environment variables are not rolled back with it. **Never to a release from before "Abrir sin red"**
+  (one without `src/app/sw.js/`): tablets could open an old copy of the till and money be noted twice.
+  Switch it off instead ([OPERATIONS.md](OPERATIONS.md), section 3).
 - **Database**: there is no automatic down-migration. Undo a schema change with a new migration.
   Keep migrations backward compatible (add first, deploy the code that uses it, remove later), so
   the previous deployment still works after a promote. For lost or corrupted data, restore a backup

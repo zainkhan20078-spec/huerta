@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { COPIES, META_HEADER, PAGE_TIMEOUT_MS, PICTURE_TIMEOUT_MS, PICTURES, STORAGE_TIMEOUT_MS, workerScript, type CopyMeta } from "@/lib/offline-pages/worker";
+import nextConfig from "../../next.config";
+import { APP_SIGN, COPIES, META_HEADER, PAGE_TIMEOUT_MS, PICTURE_TIMEOUT_MS, PICTURES, RELEASE_HEADER, STORAGE_TIMEOUT_MS, workerScript, type CopyMeta } from "@/lib/offline-pages/worker";
 import { FakeCaches, ORIGIN, redirected } from "./browser";
 
 const HOUR = 3_600_000;
@@ -121,7 +122,7 @@ describe("without a network", () => {
   it("past its end it does not open, by the server's clock as far as it is known", async () => {
     const w = worker();
     await w.keep("/pos/1", { until: NOW + 7 * HOUR });
-    expect(await text(await w.get("/pos/1"))).toContain("Eran demasiado viejos para vender con ellos y se han borrado.");
+    expect(await text(await w.get("/pos/1"))).toContain("los precios guardados son demasiado viejos para vender con ellos: son del lunes 28 de diciembre a las 21:40.");
     await w.keep("/pos/1", { until: NOW + 7 * HOUR, skew: -60_000 }, "2");
     expect(await text(await w.get("/pos/1"))).toBe("copy 2");
     await w.keep("/admin/compra", { kind: "purchase", until: NOW });
@@ -147,8 +148,52 @@ describe("without a network", () => {
     const w = worker();
     await w.keep("/pos/1");
     const said = await text(await w.get("/pos/1"));
-    expect(said).toContain("La hora de este aparato está mal: dice 1 de enero de 2015");
+    expect(said).toContain("La hora de este aparato está mal: dice jueves, 1 de enero de 2015, 1:10");
     expect(said).not.toContain("<h2>");
+  });
+
+  it("a clock days ahead: the shop's till is refused, not deleted, and opens once the clock is right", async () => {
+    const w = worker();
+    await w.keep("/pos/1");
+    await w.keep("/pos/2", { who: "owner" });
+    await w.keep("/admin/compra", { kind: "purchase", who: "owner", until: NOW + 24 * HOUR });
+    vi.setSystemTime(NOW + 80 * HOUR);
+    await w.wait("activate");
+    for (const path of ["/pos/1", "/", "/pos/1"]) {
+      const said = await text(await w.get(path));
+      expect(said).toContain("Este aparato dice que es viernes, 1 de enero de 2027, 5:40. Si no es así, pon bien la fecha y la hora en los ajustes y toca «Reintentar».");
+      expect(said).not.toContain("borrado");
+    }
+    vi.setSystemTime(NOW + HOUR);
+    expect(await text(await w.get("/pos/1"))).toBe("copy 1");
+    // What was drawn for the owner is gone for good.
+    for (const path of ["/pos/2", "/admin/compra"]) expect(await text(await w.get(path))).toContain("Esta página necesita red.");
+  });
+
+  it.each([
+    ["never answers", Infinity, "Sin red"],
+    ["needs 3 seconds for each reading", 3_000, "copy 1"],
+    ["needs 5 seconds for each reading", 5_000, "Sin red"],
+  ])("a disk that %s and a network that never does: an answer after 8 seconds all the same", async (_, ms, expected) => {
+    const w = worker(() => new Promise(() => undefined));
+    await w.keep("/pos/1");
+    if (ms === Infinity) w.caches.hangs = true;
+    else w.caches.slowMs = ms;
+    let said = "";
+    w.listeners.get("fetch")!({ request: { url: `${ORIGIN}/pos/1`, method: "GET", mode: "navigate", destination: "" }, waitUntil: () => undefined, respondWith: (p: Promise<Response>) => void p.then((r) => r.text()).then((t) => (said = t)) });
+    await vi.advanceTimersByTimeAsync(PAGE_TIMEOUT_MS);
+    expect(said).toContain(expected);
+  });
+
+  it("a page of which there is no copy waits for a slow network as in any browser, behind a slow disk too", async () => {
+    for (const slowMs of [0, 3_000]) {
+      const w = worker(() => new Promise((resolve) => setTimeout(() => resolve(new Response("late page")), 20_000)));
+      await w.keep("/pos/1");
+      w.caches.slowMs = slowMs;
+      const answer = w.get("/pos/2").then((r) => r!.text());
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await answer).toBe("late page");
+    }
   });
 
   it("every other page says what can be opened, and a name cannot break it", async () => {
@@ -160,6 +205,39 @@ describe("without a network", () => {
     const said = await answer.text();
     expect(said).toContain('<a href="/pos/1"><b>Caja &#60;1&#62;</b><small>Datos del lunes 28 de diciembre a las 21:40</small></a>');
     expect(said).not.toContain('href="/pos/2"');
+  });
+});
+
+describe("after going back to an older release", () => {
+  const app = { "content-type": "text/html; charset=utf-8", [APP_SIGN.header]: `${APP_SIGN.holds}, camera=(self)` };
+  const left = (w: ReturnType<typeof worker>) => w.caches.all.has(COPIES);
+
+  it("its first page with a network ends the copies and the worker: what is noted on it could not be added to them", async () => {
+    const w = worker(async () => new Response("old release", { headers: app }));
+    await w.keep("/pos/1");
+    expect(await text(await w.get("/pos/1"))).toBe("old release");
+    expect(left(w)).toBe(false);
+    expect(w.registration.unregister).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["this release", new Response("page", { headers: { ...app, [RELEASE_HEADER]: "1" } })],
+    ["the page of a Wi-Fi that wants a log-in", new Response("log in", { headers: { "content-type": "text/html" } })],
+    ["a fault of the server", new Response("broken", { status: 500, headers: app })],
+    ["the way to the PIN", redirected()],
+  ])("%s deletes nothing", async (_, answer) => {
+    const w = worker(async () => answer);
+    await w.keep("/pos/1");
+    await w.get("/pos/1");
+    expect(left(w)).toBe(true);
+    expect(w.registration.unregister).not.toHaveBeenCalled();
+  });
+
+  it("this release says on every address that it knows of copies, and which app it is", async () => {
+    const [{ source, headers }] = await nextConfig.headers!();
+    expect(source).toBe("/:path*");
+    expect(headers).toContainEqual({ key: RELEASE_HEADER, value: "1" });
+    expect(headers.find((h) => h.key.toLowerCase() === APP_SIGN.header)?.value).toContain(APP_SIGN.holds);
   });
 });
 
@@ -196,7 +274,7 @@ describe("the end", () => {
   it("a new worker takes over at once and removes what has ended", async () => {
     const w = worker();
     await w.keep("/pos/1");
-    await w.keep("/pos/2", { until: NOW });
+    await w.keep("/pos/2", { until: NOW, who: "owner" });
     await w.wait("install");
     await w.wait("activate");
     expect(w.scope.skipWaiting).toHaveBeenCalled();

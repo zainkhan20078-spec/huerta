@@ -7,6 +7,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { InEnglish } from "@/components/demo/InEnglish";
 import { PIN_KEY, PinPad } from "@/components/ui/PinPad";
 import { useMutation } from "@/hooks/useMutation";
+import { shopIdFromPosPath } from "@/lib/auth/session-token";
+import { forgetOwner } from "@/lib/client/owner-keys";
 import { forgetCopies } from "@/lib/offline-pages/copy";
 import { cn } from "@/lib/cn";
 import { loginWithPin } from "./actions";
@@ -47,7 +49,8 @@ export function LoginForm({ next, heading, detail, detailHidden, demoPin }: Logi
         setPin("");
         return;
       }
-      // Somebody else may have been here before.
+      // Somebody else may have been here before. A till is opened by its staff; elsewhere it is the owner who comes back.
+      if (shopIdFromPosPath(outcome.data.redirectTo) !== null) forgetOwner();
       await forgetCopies();
       router.replace(outcome.data.redirectTo);
       router.refresh();

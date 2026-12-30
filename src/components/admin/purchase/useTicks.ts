@@ -2,6 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { z } from "zod";
+import { TICKS_PREFIX } from "@/lib/client/owner-keys";
 import { log } from "@/lib/log";
 
 /**
@@ -9,7 +10,7 @@ import { log } from "@/lib/log";
  * it needs no signal and survives a reload.
  */
 
-const PREFIX = "huerta.compra.";
+const PREFIX = TICKS_PREFIX;
 const KEPT_DAYS = 7;
 const TicksSchema = z.array(z.string());
 const NONE: readonly string[] = [];

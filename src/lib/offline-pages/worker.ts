@@ -19,7 +19,11 @@ export const COPIES = "huerta-copy";
 export const PICTURES = "huerta-copy-pictures";
 /** Header of a stored page's request and of its answer: its CopyMeta, URI-encoded. */
 export const META_HEADER = "x-huerta-copy";
-/** The network has this long to deliver a page of which there is a copy. */
+/** On every answer of a release that knows of copies (next.config.ts). */
+export const RELEASE_HEADER = "x-huerta-copies";
+/** On every answer of every release of this app, the first one included (next.config.ts), and of hardly anything else: the scale is read with it. */
+export const APP_SIGN = { header: "permissions-policy", holds: "serial=(self)" } as const;
+/** From the tap to the page, whatever is slow: the network has this long to deliver a page of which there is a copy. */
 export const PAGE_TIMEOUT_MS = 8_000;
 /** The device's storage has this long to answer before the network is asked. */
 export const STORAGE_TIMEOUT_MS = 1_000;
@@ -57,6 +61,8 @@ export interface WorkerConfig {
   copies: string;
   pictures: string;
   header: string;
+  releaseHeader: string;
+  appSign: { header: string; holds: string };
   timeoutMs: number;
   storageMs: number;
   pictureMs: number;
@@ -122,9 +128,14 @@ export function pageWorker(self: WorkerScope, config: WorkerConfig): void {
     return found;
   };
 
-  /** What has ended goes the first time it is seen: a clock set back afterwards finds nothing. */
+  const isStaffTill = (meta: CopyMeta) => meta.kind === "till" && meta.who !== "owner";
+
+  /**
+   * What was the owner's goes the first time it is seen to have ended: a clock set back afterwards finds nothing. A till of
+   * the staff stays, refused: it may be the clock that is wrong, and once that is right the shop has to sell.
+   */
   const removeOld = async (found: readonly Found[]) => {
-    const old = found.filter((f) => f.state === "old");
+    const old = found.filter((f) => f.state === "old" && !isStaffTill(f.meta));
     if (old.length === 0) return;
     const cache = await store();
     await Promise.all(old.map((f) => cache.delete(f.request)));
@@ -134,15 +145,17 @@ export function pageWorker(self: WorkerScope, config: WorkerConfig): void {
 
   /** What stands in for the browser's own page: why, and what can be opened. */
   const noNetwork = (address: string, found: readonly Found[]) => {
-    const asked = found.find((f) => f.meta.address === address);
     const others = found.filter((f) => f.state === "open");
+    // On a tablet whose clock is wrong the till says so, and so does every other page while there is nothing to open.
+    const asked = found.find((f) => f.meta.address === address) ?? (others.length === 0 ? found.find((f) => isStaffTill(f.meta)) : undefined);
+    const here = new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid", dateStyle: "full", timeStyle: "short" });
     const why =
       asked?.state === "clock"
-        ? `La hora de este aparato está mal: dice ${new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid", dateStyle: "long", timeStyle: "short" })}. Ponla bien en los ajustes y toca «Reintentar».`
+        ? `La hora de este aparato está mal: dice ${here}. Ponla bien en los ajustes y toca «Reintentar».`
         : asked?.state === "old"
-          ? asked.meta.kind === "till"
-            ? `Los precios guardados eran del ${asked.meta.saved}. Eran demasiado viejos para vender con ellos y se han borrado.`
-            : `La compra guardada era del ${asked.meta.saved} y se ha borrado.`
+          ? isStaffTill(asked.meta)
+            ? `Este aparato dice que es ${here}. Si no es así, pon bien la fecha y la hora en los ajustes y toca «Reintentar». Si es así, los precios guardados son demasiado viejos para vender con ellos: son del ${asked.meta.saved}.`
+            : `Lo guardado era del ${asked.meta.saved} y se ha borrado.`
           : "Esta página necesita red.";
     const keys = others.map((f) => `<li><a href="${text(f.meta.address)}"><b>${text(f.meta.label)}</b><small>Datos del ${text(f.meta.saved)}</small></a></li>`).join("");
     const html = `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sin red · Huerta</title><style>
@@ -155,29 +168,62 @@ button{margin-top:24px;border-color:#15803d;background:#15803d;color:#fff;box-sh
     return new Response(html, { status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
   };
 
-  const page = async (request: Request, address: string, reading: Promise<Found[]>) => {
-    const find = (found: readonly Found[]) => found.find((f) => f.meta.address === address && f.state === "open");
-    const instead = async () => {
-      // Now there is nothing better to wait for.
-      const found = await within(reading, config.timeoutMs, [] as Found[]);
-      const copy = find(found);
-      const stored = copy && (await within((await store()).match(copy.request, { ignoreVary: true }), config.timeoutMs, undefined).catch(() => undefined));
-      return stored ?? noNetwork(address, found);
+  /**
+   * This app, in a release that knows nothing of copies: somebody has gone back to an older one. The sign has to be there:
+   * the page of a Wi-Fi that wants a log-in, or of a host in trouble, says nothing about our release.
+   */
+  const isOlderRelease = (answer: Response) => answer.status === 200 && (answer.headers.get(config.appSign.header) ?? "").includes(config.appSign.holds) && answer.headers.get(config.releaseHeader) === null;
+
+  /**
+   * An older release cannot make a copy anew, nor add to it what is noted from now on: one that stayed would show the day
+   * without it, and somebody would note it again.
+   */
+  const leave = async () => {
+    await forget();
+    await self.registration.unregister();
+  };
+
+  /** `fromNetwork` hears of every answer that came from the server. */
+  const page = async (request: Request, address: string, reading: Promise<Found[]>, fromNetwork: (answer: Response) => void) => {
+    const ask = async (init?: RequestInit) => {
+      const answer = await self.fetch(request, init);
+      if (answer.type !== "opaqueredirect") fromNetwork(answer);
+      return answer;
     };
-    const known = await within(reading, config.storageMs, null);
-    if (known === null || !find(known)) return self.fetch(request).catch(instead);
-    // Whole or not at all: with a weak signal a page can also stop half-way.
-    const patience = new AbortController();
-    const timer = setTimeout(() => patience.abort(), config.timeoutMs);
+    let timer: ReturnType<typeof setTimeout>;
+    const over = new Promise<"over">((resolve) => (timer = setTimeout(() => resolve("over"), config.timeoutMs)));
+    const none: Found[] = [];
+    let found: readonly Found[] | null = null;
+    /** The copy itself, read while the network is asked, so that nothing is left to wait for once its time is over. */
+    const copy = reading.then(async (all) => {
+      found = all;
+      const one = all.find((f) => f.meta.address === address && f.state === "open");
+      return one ? ((await (await store()).match(one.request, { ignoreVary: true })) ?? null) : null;
+    }).catch(() => null);
+    const there = () => found?.some((f) => f.meta.address === address && f.state === "open") ?? null;
     try {
-      const answer = await self.fetch(request, { signal: patience.signal });
-      if (answer.type === "opaqueredirect" || answer.body === null) return answer;
-      const body = await answer.arrayBuffer();
-      return new Response(body, { status: answer.status, statusText: answer.statusText, headers: answer.headers });
-    } catch {
-      return instead();
+      await within(reading, config.storageMs, null);
+      // As without a worker: the browser waits for as long as it likes.
+      if (there() === false) return await ask().catch(() => noNetwork(address, found ?? none));
+
+      const patience = new AbortController();
+      // Whole or not at all: with a weak signal a page can also stop half-way.
+      const whole = ask({ signal: patience.signal })
+        .then(async (answer) => {
+          if (answer.type === "opaqueredirect" || answer.body === null) return answer;
+          const body = await answer.arrayBuffer();
+          return new Response(body, { status: answer.status, statusText: answer.statusText, headers: answer.headers });
+        })
+        .catch(() => null);
+      const first = await Promise.race([whole, over]);
+      if (first !== null && first !== "over") return first;
+      // The storage has answered late that there is no copy: then the network is all there is.
+      if (first === "over" && there() === false) return (await whole) ?? noNetwork(address, found ?? none);
+      const kept = await Promise.race([copy, over]);
+      patience.abort();
+      return kept !== null && kept !== "over" ? kept : noNetwork(address, found ?? none);
     } finally {
-      clearTimeout(timer);
+      clearTimeout(timer!);
     }
   };
 
@@ -186,7 +232,14 @@ button{margin-top:24px;border-color:#15803d;background:#15803d;color:#fff;box-sh
   /** Their names change with their content, so a stored one is never an old one. */
   const file = async (request: Request) => {
     const reading = stored(config.copies, request);
-    return (await within(reading, config.storageMs, undefined)) ?? self.fetch(request).catch(async (err: unknown) => (await reading) ?? Promise.reject(err));
+    const soon = await within(reading, config.storageMs, undefined);
+    if (soon) return soon;
+    // Whichever comes first: behind a slow disk the network may be the one that never answers.
+    return new Promise<Response>((resolve, reject) => {
+      const asked = self.fetch(request);
+      void reading.then((late) => late && resolve(late));
+      asked.then(resolve, (err: unknown) => void reading.then((late) => (late ? resolve(late) : reject(err as Error))));
+    });
   };
 
   /** A picture is the network's while it answers. */
@@ -209,8 +262,10 @@ button{margin-top:24px;border-color:#15803d;background:#15803d;color:#fff;box-sh
     if (request.method !== "GET" || url.pathname.startsWith("/api/")) return;
     if (request.mode === "navigate") {
       const reading = copies().catch((): Found[] => []);
-      event.respondWith(page(request, url.pathname + url.search, reading));
-      return event.waitUntil(reading.then(removeOld).catch(() => undefined));
+      let older = false;
+      const answer = page(request, url.pathname + url.search, reading, (from) => (older = isOlderRelease(from)));
+      event.respondWith(answer);
+      return event.waitUntil(Promise.all([reading.then(removeOld), answer.then(() => (older ? leave() : undefined))]).catch(() => undefined));
     }
     if (url.pathname.startsWith("/_next/static/")) return event.respondWith(file(request));
     if (request.destination === "image") event.respondWith(picture(request));
@@ -238,6 +293,8 @@ export function workerScript(on: boolean, english: boolean): string {
     copies: COPIES,
     pictures: PICTURES,
     header: META_HEADER,
+    releaseHeader: RELEASE_HEADER,
+    appSign: APP_SIGN,
     timeoutMs: PAGE_TIMEOUT_MS,
     storageMs: STORAGE_TIMEOUT_MS,
     pictureMs: PICTURE_TIMEOUT_MS,
