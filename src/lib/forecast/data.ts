@@ -6,7 +6,7 @@ import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
 import type { FeatureOverride } from "@/lib/features/resolve";
 import { loadFeatureOverrides } from "@/lib/features/server";
 import type { StockHistory } from "@/lib/purchase/stock-outs";
-import { loadPartDays, loadStockCurrency, tillOffShops } from "@/lib/shop-facts";
+import { loadPartDays, loadTotalDays, loadStockCurrency, tillOffShops } from "@/lib/shop-facts";
 import { normalizeShops } from "@/lib/shops";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc, callRpcAllRows } from "@/lib/supabase/rpc-errors";
@@ -96,7 +96,7 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date, 
   const past = day < today;
   const from = addDays(past ? day : today, -HISTORY_DAYS);
   const to = addDays(day, CALENDAR_SEARCH_DAYS);
-  const [products, events, history, currency, closingDays, notOpened, overrides, partDays] = await Promise.all([
+  const [products, events, history, currency, closingDays, notOpened, overrides, partDays, totalDays] = await Promise.all([
     loadProducts(client, day),
     loadEvents(client, from, to),
     callRpc(client, "stock_history", { p_from: from, p_to: past ? addDays(day, -1) : today }, HistorySchema),
@@ -105,6 +105,7 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date, 
     loadNotOpened(client, from, today),
     switches,
     switches.then((overrides) => loadPartDays(client, overrides)),
+    loadTotalDays(client, from),
   ]);
   const read: AdviceInputs = {
     day,
@@ -119,6 +120,7 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date, 
     notOpened,
     tillsOff: tillOffShops(overrides),
     partDays,
+    totalDays,
   };
   // Whether he writes his order or not: a switch hides his numbers and never changes the calculation.
   return withUsualOrders(client, read);
