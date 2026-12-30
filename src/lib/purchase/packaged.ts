@@ -52,6 +52,8 @@ function rowOf(p: PackagedRow): PurchaseRow {
 
 export function withPackaged(view: PurchaseView, inputs: BuyingInputs): PurchaseView {
   if (view.closed !== null) return view;
-  const { rows, noMinimum } = packagedNeed(inputs, view.shops);
-  return { ...view, rows: [...view.rows, ...rows.map(rowOf)], ...(noMinimum > 0 && { noMinimum }) };
+  const { rows, enough, noMinimum } = packagedNeed(inputs, view.shops);
+  // The calculation asks nothing for these. They come on the list only with a number of his (./order.ts), and say why.
+  const quiet = enough.map((p): PurchaseRow => ({ ...rowOf({ ...p, lines: [] }), unsure: false, listed: false, kept: `Ya no hace falta por el mínimo: ${p.lines[0]}` }));
+  return { ...view, rows: [...view.rows, ...rows.map(rowOf)], quiet, ...(noMinimum > 0 && { noMinimum }) };
 }

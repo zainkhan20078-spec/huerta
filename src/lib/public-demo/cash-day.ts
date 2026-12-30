@@ -65,6 +65,6 @@ export function cashDay({ shop, day, takings, card, bizum, typed, filled = false
   const version = (name: string, cash: number, made: string, received: string) => [dayId(`${day} ${name} ${shop}`), shop, day, evening, made, received, filled ? null : FLOAT / 100, card / 100, byTickets ? null : bizum / 100, typed ? takings / 100 : null, cash / 100, FLOAT / 100, filled, byTickets];
   return {
     cash_movements: [paid],
-    cash_counts: slip ? [version("count", counted - slip.cents, slip.first, evening), version("count again", counted, slip.at, slip.at)] : [version("count", counted, noon, evening)],
+    cash_counts: slip ? [version("count", counted - slip.cents, slip.first, evening), version("count again", counted, slip.at, slip.at)] : [version("count", counted, evening, evening)],
   };
 }

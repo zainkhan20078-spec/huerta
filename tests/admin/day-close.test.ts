@@ -248,6 +248,11 @@ describe("the day in kilos and the review list", () => {
     // A shop that opened the day below zero is not said to have "had" a negative amount.
     const below = view({ stock: [stock(2, A, { opening_grams: -500, sold_grams: 100, closing_grams: -600 })], sales: [sale(2, A, 100, 1, 0)] });
     expect(below.review.find((r) => r.kind === "negative")?.reason).toBe("Ya empezó el día en negativo y se vendieron 0,100. Puede faltar una entrada.");
+    // What a count took away is part of the sum, and then no delivery is missing: what was sold was there.
+    const counted = (figures: Parameters<typeof stock>[2], grams: number) =>
+      view({ stock: [stock(2, A, figures)], sales: [sale(2, A, figures!.sold_grams!, 1, 0)], other_movements: [{ shop_id: 2, product_id: A, kind: "count", grams }] }).review.find((r) => r.kind === "negative")?.reason;
+    expect(counted({ opening_grams: 48_100, sold_grams: 27_220, closing_grams: -16_720 }, -37_600)).toBe("Había 48,100, se vendieron 27,220 y el recuento quitó 37,600. Comprueba el recuento.");
+    expect(counted({ opening_grams: 1_000, sold_grams: 3_000, closing_grams: -2_500 }, -500)).toBe("Había 1,000, se vendieron 3,000 y el recuento quitó 0,500. Puede faltar una entrada.");
     expect(v.review.filter((r) => r.kind !== "money").map((r) => [r.kind, r.title])).toEqual([
       ["no_detail", "Shop 3: sin datos de ventas"],
       ["negative", "Limón, Shop 2"],

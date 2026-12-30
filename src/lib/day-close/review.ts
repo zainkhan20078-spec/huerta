@@ -13,7 +13,7 @@ import type { DayCloseProduct, DayCloseShop, DayCloseView, Figures, Source } fro
  * closing days nobody has set: without them a day off reads as a day without data.
  */
 
-export type ReviewKind = "money" | "hidden_short" | "difference" | "no_detail" | "odd_count" | "negative" | "unpublished" | "high_waste" | "off_list" | "sold_out" | "closing_days";
+export type ReviewKind = "money" | "hidden_short" | "typed_figure" | "difference" | "no_detail" | "odd_count" | "negative" | "unpublished" | "high_waste" | "off_list" | "sold_out" | "closing_days";
 
 /** The screen where it is put right, when there is one. */
 export type ReviewTarget = "unloading" | "buying" | "closing_days";
@@ -153,11 +153,29 @@ export function reviewItems(view: Input): ReviewItem[] {
     .map((h) => {
       const had = h.f.opening + h.f.received + h.f.transferIn - h.f.transferOut;
       const q = (amount: number) => said(h.product.unit, amount);
-      const gone = h.f.waste > 0 ? `se vendieron ${q(h.f.sold)} y se tiraron ${q(h.f.waste)}` : `se vendieron ${q(h.f.sold)}`;
+      // Everything else that moved the figure: without it the sentence does not give the result shown beside it.
+      const counted = h.f.other.count ?? 0;
+      const adjusted = Object.entries(h.f.other).reduce((sum, [kind, amount]) => (kind === "count" ? sum : sum + amount), 0);
+      const moved = [
+        ...(h.f.sold > 0 ? [`se vendieron ${q(h.f.sold)}`] : []),
+        ...(h.f.waste > 0 ? [`se tiraron ${q(h.f.waste)}`] : []),
+        ...(counted === 0 ? [] : [`el recuento ${counted < 0 ? "quitó" : "añadió"} ${q(Math.abs(counted))}`]),
+        ...(adjusted === 0 ? [] : [`otros ajustes ${adjusted < 0 ? "quitaron" : "añadieron"} ${q(Math.abs(adjusted))}`]),
+      ];
+      const list = moved.length > 1 ? `${moved.slice(0, -1).join(", ")} y ${moved.at(-1)}` : moved.at(0);
       const crates = h.product.unpublishedCrates[h.i];
-      const why = crates > 0 ? `Hay ${formatCount(crates, CRATE_WORDS)} ${crates === 1 ? "descargada" : "descargadas"} sin publicar.` : "Puede faltar una entrada.";
+      // A delivery is missing where more went out than there was; where only a count or an adjustment took it below zero, that is what to look at.
+      const short = had < 0 || h.f.sold + h.f.waste > had || counted + adjusted >= 0;
+      const why =
+        crates > 0
+          ? `Hay ${formatCount(crates, CRATE_WORDS)} ${crates === 1 ? "descargada" : "descargadas"} sin publicar.`
+          : short
+            ? "Puede faltar una entrada."
+            : counted < 0
+              ? "Comprueba el recuento."
+              : "Comprueba los ajustes.";
       const start = had < 0 ? "Ya empezó el día en negativo" : `Había ${q(had)}`;
-      const what = h.f.sold > 0 || h.f.waste > 0 ? `${start} y ${gone}.` : "Sigue en negativo, sin ventas ese día.";
+      const what = list === undefined ? "Sigue en negativo, sin ventas ese día." : `${start}${moved.length > 1 ? ", " : " y "}${list}.`;
       return item("negative", "error", h, `${what} ${why}`, quantity(h, h.f.closing), crates > 0 ? "unloading" : null);
     });
 

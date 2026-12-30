@@ -46,6 +46,7 @@ export async function loadNight(client: ServiceClient, date: string, overrides: 
     finishes: readRows("till_events.finishes", FinishesSchema, await finishes),
     nameOf: (id) => names.find((n) => n.id === id)?.name ?? "",
     histories: new Map(shops.map(({ id }, i) => [id, drawers[i]?.history ?? []])),
+    drawers: new Map(shops.map(({ id }, i) => [id, drawers[i]])),
     on,
   });
 }

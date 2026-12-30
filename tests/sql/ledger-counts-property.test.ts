@@ -38,7 +38,7 @@ const iso = (t: number) => new Date(t).toISOString();
 const OPS = 70;
 const HISTORIES = 30;
 /** Counting, and the ledger's trigger as it is now. The second replaces a function of the first. */
-const LEDGER = ["supabase/migrations/20261229000100_ledger_counts.sql", "supabase/migrations/20261230000000_stock_rule.sql"];
+const LEDGER = ["supabase/migrations/20261229000100_ledger_counts.sql", "supabase/migrations/20261230000000_stock_rule.sql", "supabase/migrations/20270105000000_between_features.sql"];
 
 interface Product {
   id: string;
@@ -63,11 +63,6 @@ async function run(db: PGlite, seed: number): Promise<{ late: number; voids: num
   let now = Date.parse("2026-11-10T08:00:00Z") + seed * 30 * 86_400_000;
   const restarted: Record<number, number> = { 1: 0, 2: 0 };
   const ago = () => now - r.int(0, 40) * HOUR;
-  // Crates priced after a restart are new stock whenever they were left there, so here they are left after it.
-  const since = (shop: number) => {
-    const t = ago();
-    return t > restarted[shop] ? t : Math.ceil(restarted[shop] / HOUR) * HOUR;
-  };
   const facts = new Map<string, Map<string, Fact>>();
   const book = (shop: number, product: string) => {
     const key = `${shop}:${product}`;
@@ -81,7 +76,7 @@ async function run(db: PGlite, seed: number): Promise<{ late: number; voids: num
   let restarts = 0;
   const waste: Array<{ id: string; shop: number; product: string }> = [];
   const counts: Array<{ id: string; shop: number; product: string }> = [];
-  let drafts: Array<{ line: string; product: string; events: Array<{ id: string; shop: number; grams: number; t: number }> }> = [];
+  const drafts: Array<{ line: string; product: string; events: Array<{ id: string; shop: number; grams: number; t: number }> }> = [];
 
   for (let n = 0; n < OPS; n += 1) {
     now += r.int(1, 3) * HOUR;
@@ -122,7 +117,7 @@ async function run(db: PGlite, seed: number): Promise<{ late: number; voids: num
         if (left === 0) break;
         const c = r.int(1, left);
         left -= c;
-        const at = since(s);
+        const at = ago();
         const ev = await unload(db, line, s, c);
         await db.exec("set session_replication_role = replica");
         await db.query("update public.unloading_events set created_at = $2 where id = $1", [ev.unloading_event_id, iso(at)]);
@@ -133,7 +128,8 @@ async function run(db: PGlite, seed: number): Promise<{ late: number; voids: num
     } else if (op < 72 && drafts.length > 0) {
       const [d] = drafts.splice(r.int(0, drafts.length - 1), 1);
       await publish(db, [{ invoice_line_id: d.line, final_retail_price_per_kg: 2 }]);
-      for (const e of d.events) book(e.shop, d.product).set(e.id, { kind: "move", t: e.t, delta: e.grams });
+      // Crates priced after a restart are new stock whenever they were left there, counted before it or not.
+      for (const e of d.events) book(e.shop, d.product).set(e.id, { kind: "move", t: Math.max(e.t, restarted[e.shop] + 1), delta: e.grams });
     } else if (op < 77) {
       const other = shop === 1 ? 2 : 1;
       const res = await value<{ transfer: { id: string } }>(db, "public.request_stock_transfer($1::smallint, $2::smallint, $3, 1)", [shop, other, product.id]);
@@ -166,8 +162,6 @@ async function run(db: PGlite, seed: number): Promise<{ late: number; voids: num
       now += HOUR / 2;
       seq += 1;
       for (const p of products) book(shop, p.id).set(`restart-${n}`, { kind: "count", t: restarted[shop], seq, quantity: 0 });
-      // Crates left before it and priced after it are a late delivery.
-      drafts = drafts.filter((d) => d.events.every((e) => e.shop !== shop));
       restarts += 1;
     }
 
@@ -181,7 +175,7 @@ async function run(db: PGlite, seed: number): Promise<{ late: number; voids: num
     for (const [key, f] of facts) expect(stock.get(key) ?? 0, `seed ${seed}, op ${n}, ${key}`).toBe(replay(f.values()));
   }
 
-  // I1: every count that was not undone still says what was counted.
+  // I1: every count that was not undone still says what was counted. Crates priced since, after a later restart, are no part of it: they begin after that.
   const broken = await rows(
     db,
     `select c.id from public.stock_counts c
@@ -190,6 +184,7 @@ async function run(db: PGlite, seed: number): Promise<{ late: number; voids: num
           select coalesce(sum(l.grams_delta), 0) + coalesce(sum(l.units_delta), 0) from public.inventory_ledger l
             left join public.stock_counts k on l.movement_type = 'count' and k.id = l.reference_id
            where l.shop_id = c.shop_id and l.product_id = c.product_id
+             and not (l.movement_type = 'unloading' and exists (select 1 from public.shop_stock_restarts r where r.shop_id = c.shop_id and r.restarted_at >= c.counted_at and r.restarted_at < l.created_at) and l.created_at > c.created_at)
              and (l.happened_at < c.counted_at or (l.happened_at = c.counted_at and (k.id is null or k.seq <= c.seq))))`,
     [products.map((p) => p.id)],
   );
@@ -232,6 +227,7 @@ const BREAKS: Readonly<Record<string, readonly [string | RegExp, string]>> = {
   "an undone count still balances": ["and x.voided_at is null\n             and x.counted_at >=", "and x.counted_at >="],
   "a count that arrives late ignores the counts after it": ["and (own.id is null or (x.counted_at, x.seq) > (own.counted_at, own.seq))", "and own.id is null"],
   "a count reads when rows were posted, not when they happened": ["and coalesce(l.happened_at, l.created_at) <= v_at", "and l.created_at <= v_at"],
+  "a count from before a restart holds crates priced after it": ["r.restarted_at >= x.counted_at))", "r.restarted_at >= x.counted_at and false))"],
   "a restart takes nothing back": ["(n.movement_type in ('sale', 'spoilage') or own.id is not null or n.corrects_id is not null) and r.shop_id", "false and r.shop_id"],
   "a restart does not take back a late sale": ["(n.movement_type in ('sale', 'spoilage') or own.id is not null or n.corrects_id is not null) and r.shop_id", "(own.id is not null or n.corrects_id is not null) and r.shop_id"],
   "a restart takes back the counts and not the corrections": ["(n.movement_type in ('sale', 'spoilage') or own.id is not null or n.corrects_id is not null) and r.shop_id", "(n.corrects_id is null and (n.movement_type in ('sale', 'spoilage') or own.id is not null)) and r.shop_id"],

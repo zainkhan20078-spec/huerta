@@ -39,6 +39,8 @@ export interface AdviceInputs {
   /** The shops whose till is off now, and the days one was switched halfway, however long ago. */
   tillsOff: readonly number[];
   partDays: ReadonlyArray<{ shop_id: number; day: string }>;
+  /** The days with a scale's total and no products: tickets of such a day are not all that was sold. Left out: none. */
+  totalDays?: ReadonlyArray<{ shop_id: number; day: string }>;
   /** While "buy_order" is on: his order and what it rests on, read with the advice, and the usual orders worked out from it. */
   buying?: BuyingInputs;
   usual?: ReadonlyMap<string, Usual>;

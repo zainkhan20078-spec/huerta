@@ -25,6 +25,8 @@ export interface QueuedSale {
   last_message?: string;
   /** Others have reached the server while it failed on this one. */
   passed?: boolean;
+  /** The error of the tablet's clock when it was sold, in ms, if that was certain: sold_at plus this is its time, for good. */
+  clock_error?: number;
 }
 
 export interface FailedSale extends QueuedSale {
@@ -45,6 +47,7 @@ export const QueuedSaleSchema = z.object({
   server_errors: z.number().int().nonnegative().optional(),
   last_message: z.string().optional(),
   passed: z.boolean().optional(),
+  clock_error: z.number().optional(),
 });
 
 export const FailedSaleSchema = QueuedSaleSchema.extend({
@@ -81,7 +84,7 @@ function parseAll<T>(schema: z.ZodType<T>, values: readonly unknown[], label: st
 }
 
 function toPending(failed: FailedSale): QueuedSale {
-  return { sale_id: failed.sale_id, request: failed.request, enqueued_at: failed.enqueued_at, attempts: 0, last_error: null };
+  return { sale_id: failed.sale_id, request: failed.request, enqueued_at: failed.enqueued_at, attempts: 0, last_error: null, ...(failed.clock_error === undefined ? {} : { clock_error: failed.clock_error }) };
 }
 
 // ---------------------------------------------------------------------------

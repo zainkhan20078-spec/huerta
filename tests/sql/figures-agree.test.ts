@@ -5,12 +5,15 @@ import { hiddenReason, hiddenShortage, historyLines } from "@/lib/closing/drawer
 import { CashDaysSchema } from "@/lib/closing/types";
 import { dayCloseCsv } from "@/lib/day-close/csv";
 import { loadDayClose } from "@/lib/day-close/data";
+import { typedFigureItems } from "@/lib/day-close/hidden-short";
 import { dayShopTable } from "@/lib/day-close/shop-table";
 import type { DayCloseView } from "@/lib/day-close/types";
 import { NO_FILTER } from "@/lib/day-close/view";
 import { dayVerdict, togetherSentence } from "@/lib/day-close/words";
 import { loadFeatureOverrides } from "@/lib/features/server";
-import { loadPurchase } from "@/lib/purchase/data";
+import { purchaseCsv } from "@/lib/purchase/csv";
+import { loadOrdering, loadPurchase } from "@/lib/purchase/data";
+import { applyOrder } from "@/lib/purchase/order";
 import { loadNight } from "@/lib/reports/night-data";
 import { composeNight } from "@/lib/reports/nightly-job";
 import type { NightlyReport } from "@/lib/reports/nightly-report";
@@ -179,7 +182,7 @@ async function agree(truth: Record<number, Truth>, label = ""): Promise<void> {
     if (productsShown) expect(said(shop, "Tickets"), `${where}, night, tickets`).toBe(night.tickets === null ? null : night.tickets * 100);
     // Margin.
     expect(row("Margen").cells[i], `${where}, margin`).toBe(measure("Margen, €").cells[i]);
-    expect(row("Margen,\u00a0%").cells[i], `${where}, margin %`).toBe(measure("Margen, %").cells[i]);
+    expect(row("Margen,\u00a0%").cells[i], `${where}, margin %`).toBe(measure("Margen sobre venta, %").cells[i]);
     if (t.grams !== null) {
       expect(Math.round(report.shop_totals[i].gross_margin_eur * 100), `${where}, night, margin`).toBe(view.summary.shops[i].marginCents);
       const inFiles = [csvTotals(view, view.products, "Margen (€)"), csvTotals(view, view.unitProducts ?? [], "Margen (€)")].reduce((sum, f) => sum + (f[i] ?? 0), 0);
@@ -535,6 +538,96 @@ describe("every place says the same of a day", () => {
     await count(150);
     await agree(truth);
     expect((await night()).text).toContain("faltaban 10,00 €");
+  });
+
+  it("a card total the tickets do not have: every figure stays, and Cierre and the message say it in the same words", async () => {
+    await kilos(1, apple, 25_000); // 50,00
+    await kilos(1, apple, 5_000, "card"); // 10,00
+    await clock("21:00");
+    const typed = async (card_total: number) => {
+      await submitEntry(db, "cash_count", 1, DAY, { opening_float: 100, card_total, bizum_total: 0, float_left: 100, counted: 130, counted_at: (await now()).toISOString() });
+      await end();
+    };
+    await typed(30);
+    await clock("21:45");
+    const truth = { 1: till(6_000, 2, 30_000), 2: NOTHING, 3: NOTHING };
+    await agree(truth);
+    const view = await cierre();
+    const [item] = typedFigureItems(view.shops, view.drawer ?? []);
+    expect(plain(item.reason)).toContain("Tarjeta: apuntado 30,00 €, en los tickets 10,00 €. Así el cajón cuadra; sin eso faltan 20,00 €.");
+    expect((await night()).text.split(plain(item.reason))).toHaveLength(2);
+    await typed(10);
+    await agree(truth);
+    expect((await night()).text).not.toContain("Tarjeta: apuntado");
+  });
+
+  it("an opening money that is not what was left, beside a scale that explains part of the card: every figure stays", async () => {
+    await clock("21:00", addDays(DAY, -1));
+    await submitEntry(db, "cash_count", 1, addDays(DAY, -1), { opening_float: 100, card_total: 0, bizum_total: 0, typed_takings: 0, float_left: 100, counted: 100, counted_at: (await now()).toISOString() });
+    await clock("12:00");
+    await kilos(1, apple, 25_000); // 50,00
+    await clock("21:00");
+    await total(1, 10);
+    await submitEntry(db, "cash_count", 1, DAY, { opening_float: 80, card_total: 30, bizum_total: 0, float_left: 80, counted: 110, counted_at: (await now()).toISOString() });
+    await end();
+    await clock("21:45");
+    await agree({ 1: scale(6_000), 2: NOTHING, 3: NOTHING });
+    const view = await cierre();
+    const [item] = typedFigureItems(view.shops, view.drawer ?? []);
+    expect(plain(item.reason)).toContain("Para abrir: apuntado 80,00 €, la noche anterior quedaron 100,00 €. Tarjeta: apuntado 30,00 €, en los tickets 0,00 €. En la balanza se vendieron 10,00 €. Así el cajón cuadra; sin eso faltan al menos 40,00 €.");
+    expect((await night()).text.split(plain(item.reason))).toHaveLength(2);
+  });
+
+  it("a till tried for a minute in the shop with the scale: its day is as known as any other", async () => {
+    const turn = async (enabled: boolean) => {
+      const revision = await value<number>(db, "(select coalesce(max(id), 0) from public.feature_setting_changes)::int");
+      await value(db, "public.set_feature_settings($1::jsonb, $2::bigint, 'owner')", [JSON.stringify([{ key: "till", shop_id: 3, enabled }]), revision]);
+    };
+    await kilos(1, apple, 1_500);
+    await clock("12:00");
+    await turn(true);
+    await clock("12:01");
+    await turn(false);
+    await clock("21:00");
+    await lines(3, 30_000, 4);
+    await clock("21:45");
+    await agree({ 1: till(300, 1, 1_500), 2: NOTHING, 3: scale(6_560, 30_000, 4) });
+    const view = await cierre();
+    expect([view.shops[2].partDay, view.shops[2].state]).toEqual([false, "detail"]);
+  });
+
+  it("his cases of a packaged product, through a transfer that lifts the shop over its minimum, and a closed day", async () => {
+    // A case each in Tienda 1 and 2, minimum 11, and three sold in Tienda 1; then one comes over from Tienda 2.
+    const beans = await packaged("Judías", 1, { min_units: 11 }, [1, 2]);
+    await recordSale(db, { shopId: 1, items: [{ product_id: beans, units_sold: 3, unit_price: 1.5 }] });
+    const next = addDays(DAY, 1);
+    const written_at = (await now()).toISOString();
+    await value(db, "public.save_purchase_order($1::date, $2::jsonb)", [next, JSON.stringify({ lines: [{ product_id: beans, crates: 4, calculated: 1, written_at }] })]);
+    const order = async () => {
+      const { view, data, switches } = await loadOrdering(supabaseOver(inside), next, await now(), loadFeatureOverrides(supabaseOver(inside)));
+      return applyOrder(view, data!, switches);
+    };
+    const his = (view: Awaited<ReturnType<typeof order>>) => view.rows.find((r) => r.id === beans);
+    const before = await order();
+    expect(his(before)).toMatchObject({ crates: 4, stockByShop: [9, 12, null], own: { calculated: 1, mine: 4 } });
+    const { transfer } = await value<{ transfer: { id: string } }>(db, "public.request_stock_transfer(2::smallint, 1::smallint, $1, 1)", [beans]);
+    await value(db, "public.approve_stock_transfer($1)", [transfer.id]);
+    const moved = await order();
+    // Tienda 2 is empty now, so there is something to buy for it; its goods come back and there is nothing.
+    expect(his(moved)).toMatchObject({ crates: 4, stockByShop: [21, 0, null], own: { mine: 4 } });
+    await submitEntry(db, "counts", 2, DAY, { context: "anytime", items: [{ id: crypto.randomUUID(), product_id: beans, units: 13, counted_at: (await now()).toISOString(), answers: { far_off: "yes" } }] });
+    const after = await order();
+    expect(his(after)).toMatchObject({ crates: 4, stockByShop: [21, 13, null], own: { calculated: 0, mine: 4 }, doubt: "Ya no hace falta por el mínimo: Shop 1 tiene 21 uds, Shop 2 tiene 13 uds; el mínimo es 11" });
+    expect(after.order!.total).toEqual(before.order!.total);
+    expect(purchaseCsv(after.rows, { view: after })).toContain("Judías");
+    const left = (await cierre()).unitProducts!.find((p) => p.id === beans)!;
+    expect(his(after)!.stockByShop.slice(0, 2)).toEqual(left.shops.slice(0, 2).map((s) => s.closing));
+    // The shops close that day: nothing is asked for, and what he wrote is there when they do not.
+    await db.query("insert into public.calendar_events (event_date, event_name, shops_closed) values ($1, 'Fiesta', true)", [next]);
+    const closed = await order();
+    expect([closed.closed !== null, his(closed)]).toEqual([true, undefined]);
+    await db.query("delete from public.calendar_events where event_date = $1", [next]);
+    expect(his(await order())).toMatchObject({ crates: 4 });
   });
 
   it("days made up at random", async () => {

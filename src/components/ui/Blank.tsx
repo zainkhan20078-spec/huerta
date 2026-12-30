@@ -6,5 +6,6 @@ import { cn } from "@/lib/cn";
  * Size it with `className` (h-*, w-*, aspect-*).
  */
 export function Blank({ className }: { className?: string }) {
-  return <span aria-hidden className={cn("block rounded-tag bg-line", className)} />;
+  // data-blank: the public demo can see that a screen is still loading (components/demo/SignInWait.tsx).
+  return <span aria-hidden data-blank={process.env.PUBLIC_DEMO === "1" ? "" : undefined} className={cn("block rounded-tag bg-line", className)} />;
 }

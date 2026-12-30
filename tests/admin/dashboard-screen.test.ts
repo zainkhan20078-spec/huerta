@@ -102,7 +102,7 @@ describe("a week with one shop on its scale (test 1)", () => {
       "Tickets | 80 | 74 | s/d | 154",
       "Ticket medio, € | 10,16 | 10,07 | s/d | 10,11",
       "Margen, € | 243,72 | 223,53 | s/d | 467,25",
-      "Margen, % | 30 | 30 | s/d | 30",
+      "Margen sobre venta, % | 30 | 30 | s/d | 30",
     ]);
     expect(togetherHead(view)).toBe("Total");
   });

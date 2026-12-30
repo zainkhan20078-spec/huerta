@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import type { ShopId } from "@/lib/contracts";
 import { blockedReason, waitingFor, type ShopNames } from "@/lib/features/menu";
 import { FEATURES, type FeatureKey } from "@/lib/features/registry";
-import { defaultOf, scopesOf, switchValue, type FeatureOverride } from "@/lib/features/resolve";
+import { defaultOf, missingRequirements, scopesOf, switchValue, type FeatureOverride } from "@/lib/features/resolve";
 import { TOGGLE_IN_COLUMN } from "../toggle-in-column";
 
 /** What it does, then a column per shop; a feature that is the same everywhere has its switch across the three. */
@@ -45,7 +45,8 @@ export function FeatureRow({
   const headingId = `feature-${featureKey}`;
   const switches = scopesOf(featureKey).map((shopId) => {
     const checked = switchValue(overrides, featureKey, shopId);
-    return { shopId, checked, blocked: blockedReason(overrides, featureKey, shopId) };
+    const idle = checked && missingRequirements(overrides, featureKey, shopId).length > 0;
+    return { shopId, checked, idle, blocked: blockedReason(overrides, featureKey, shopId) };
   });
   const changed = switches.some((s) => s.checked !== defaultOf(overrides, featureKey, s.shopId));
   const notes = [
@@ -71,13 +72,14 @@ export function FeatureRow({
       {spec.locked !== undefined ? (
         <p className="text-right text-sm text-ink-muted max-md:max-w-20 md:col-span-3 md:text-center">No se puede apagar</p>
       ) : (
-        switches.map(({ shopId, checked, blocked }) => (
+        switches.map(({ shopId, checked, idle, blocked }) => (
           <Toggle
             key={shopId ?? "all"}
             tone="primary"
             label={shopId === null ? spec.name : shopName(shopId)}
             showLabel={shopId !== null}
             checked={checked}
+            idle={idle}
             disabled={disabled || blocked !== null}
             onChange={(enabled) => onToggle(featureKey, shopId, enabled)}
             className={shopId === null ? "max-md:px-0 md:col-span-3 md:justify-self-center md:px-0" : TOGGLE_IN_COLUMN}

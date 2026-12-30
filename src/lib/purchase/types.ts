@@ -89,6 +89,8 @@ export interface PurchaseRow {
   own?: OwnLine;
   /** Packaged goods: on the list although there is nothing to buy yet. */
   listed?: boolean;
+  /** Packaged goods on the list only because he wrote a number: why the calculation does not ask for them. */
+  kept?: string;
   /** Packaged goods: how many cases cannot be said before somebody counts. Shown as "–", never as 0. */
   unsure?: boolean;
 }
@@ -207,6 +209,8 @@ export interface PurchaseView {
   /** The shops counted have sales on a different number of days: their sum is brought to the same one. */
   adjusted: boolean;
   rows: PurchaseRow[];
+  /** Packaged goods above their minimum, on no list. Set while packaged goods are used: a number he wrote brings one back (./order.ts). */
+  quiet?: PurchaseRow[];
   /** Count id -> every count of its shop, product and evening that stands: "Anular" takes back all the answers. */
   countIds?: Record<string, string[]>;
   oddCounts?: OddCountLine[];

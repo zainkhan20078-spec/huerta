@@ -10,7 +10,7 @@ export interface DrawerDayProps {
 
 /** The sum of the drawer in the shop's evening, with "Ver el mes". The step around it has "Cambiar" already. */
 function EveningDrawer({ shopId, day, drawer }: DrawerDayProps) {
-  return <DrawerDay shopId={shopId} cash={{ ...drawer.cash, day, movements: drawer.movements, counts: drawer.counts ?? [], history: drawer.history }} correct={false} />;
+  return <DrawerDay shopId={shopId} cash={{ ...drawer.cash, day, movements: drawer.movements, counts: drawer.counts ?? [], history: drawer.history, typed: drawer.typed }} correct={false} />;
 }
 
 export const drawerDay: ComponentType<DrawerDayProps> | null = EveningDrawer;

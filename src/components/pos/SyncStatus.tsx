@@ -14,6 +14,7 @@ import type { ShopId } from "@/lib/contracts";
 import { formatInt } from "@/lib/money";
 import type { Entry } from "@/lib/offline/outbox";
 import { tillPill, type QueuePill } from "@/lib/offline/sync-status";
+import { useTillStored } from "./closing/offline-note";
 import { FailedSalesModal } from "./FailedSalesModal";
 import { PendingModal } from "./pending/PendingModal";
 import { useTill } from "./till-context";
@@ -59,6 +60,13 @@ const AMBER =
   "ml-auto inline-flex min-h-16 items-center text-warn-ink max-sm:ml-0 max-sm:size-16 max-sm:shrink-0 max-sm:justify-center max-sm:gap-1 max-sm:rounded-key max-sm:border max-sm:border-warn/40 max-sm:bg-warn-soft low:ml-0 low:size-16 low:shrink-0 low:justify-center low:gap-1 low:rounded-key low:border low:border-warn/40 low:bg-warn-soft";
 
 /**
+ * Takes what the keys leave of their row and never more: its width is the row's, not its words', so no sentence of it
+ * puts the status on a row of its own or makes it taller, however wide another system or tablet draws text. The long
+ * sentence asks how much that is (a container query). Not on phones and low windows, where the status is an icon.
+ */
+const WIDE = "sm:@container sm:min-w-56 sm:flex-1 sm:basis-56 sm:justify-end low:@container-normal low:min-w-16 low:flex-none low:basis-auto";
+
+/**
  * The one status of the till, the worst first: session ended (to the PIN screen), something refused, a question,
  * offline, stock not refreshing, and otherwise all is well, said quietly (and hidden on phones). What needs a
  * look opens its list: the refused sales, or "Por enviar" once an entry is among it. Each key's name says what
@@ -82,7 +90,8 @@ export function SyncStatus({
   const { outbox } = useTill();
   const [open, setOpen] = useState<"failed" | "pending" | null>(null);
   const leave = useLeaveTill(onStay);
-  const pill = tillPill(queue, { ...outbox.status, entries: outbox.all() }, queue.online);
+  const stored = useTillStored(shopId, !queue.online || queue.offline || outbox.status.offline);
+  const pill = tillPill(queue, { ...outbox.status, entries: outbox.all() }, queue.online, stored);
   const sessionEnded = pill.action === "login" || (catalogError !== null && isSessionError(catalogError));
   const failed = !sessionEnded && pill.tone === "error" && pill.action !== "login";
   const offline = !sessionEnded && !failed && pill.tone === "warn";
@@ -98,13 +107,16 @@ export function SyncStatus({
   };
   // Selling goes on with the stock the till has; the cashier only needs to know it may be old.
   const stale = !sessionEnded && !failed && !offline ? (neverLoaded ? "Sin catálogo: reintentando" : (catalogError?.message ?? null)) : null;
+  // The long sentence is shown only where the row has room for it, and takes none of its own: see WIDE.
+  const long = offline && stored && pill.hint !== undefined;
   const sessionLabel = pill.action === "login" ? pill.label : "Sesión caducada";
   const amber = (
     <>
       <StatusPill tone="warn" icon={offline && pill.label.startsWith("Sin conexión") ? <PillIcon pill={pill} /> : offline ? <TriangleAlert aria-hidden /> : <CloudOff aria-hidden />} className="max-sm:border-0 max-sm:p-0 max-sm:[&>svg]:size-7 low:border-0 low:p-0 low:[&>svg]:size-7">
         <span className="max-sm:sr-only low:sr-only">
           {offline ? pill.label : stale}
-          {offline && pill.hint && <span className="block text-sm leading-tight font-normal">{pill.hint}</span>}
+          {/* The long one asks for nothing, and "Por enviar" says it too: without room it is for screen readers only. */}
+          {offline && pill.hint && <span className={cn("block text-sm leading-tight font-normal", long && "sr-only @min-[22rem]:not-sr-only @min-[22rem]:block @min-[22rem]:w-72")}>{pill.hint}</span>}
         </span>
       </StatusPill>
       {offline && <PhoneCount count={pill.count} />}
@@ -121,11 +133,11 @@ export function SyncStatus({
         </div>
       )}
       {offline && pill.action === "pending" ? (
-        <button type="button" aria-label={pill.label} onClick={() => setOpen("pending")} className={cn(AMBER, "active:scale-[0.98]")}>
+        <button type="button" aria-label={pill.label} onClick={() => setOpen("pending")} className={cn(AMBER, long && WIDE, "active:scale-[0.98]")}>
           {amber}
         </button>
       ) : (
-        (offline || stale !== null) && <div className={AMBER}>{amber}</div>
+        (offline || stale !== null) && <div className={cn(AMBER, long && WIDE)}>{amber}</div>
       )}
       {sessionEnded && (
         <Link href={loginHref(`/pos/${shopId}`)} onNavigate={leave(loginHref(`/pos/${shopId}`))} aria-label={`${sessionLabel}. Introducir el PIN`} className={ALARM}>

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
 import type { PGlite, Transaction } from "@electric-sql/pglite";
@@ -94,6 +95,34 @@ const ProductsSchema = z.array(
   z.object({ id: z.string(), name: z.string(), category: z.string(), priceCents: z.number(), crateGrams: z.number(), cost: z.number(), dailyGrams: z.number(), basketGrams: z.number(), isPromo: z.boolean(), months: z.array(z.number()).nullable(), iva: IvaRateSchema }),
 );
 
+/**
+ * While a shop is built, its server still answers whoever needs no shop: the PIN, the PIN screen. The
+ * database does its work on the only thread, so at the end of a step of the build, once STEP_MS have
+ * gone by, the thread is left alone for GIVE_WAY_MS, and for as long again while somebody is using it,
+ * at most MAX_WAY_MS.
+ */
+const STEP_MS = 40;
+const GIVE_WAY_MS = 10;
+const MAX_WAY_MS = 500;
+/** Rows copied in one step of a build: some 50 ms. */
+const ROWS_AT_ONCE = 1_500;
+
+let gaveWayAt = 0;
+async function giveWay(): Promise<void> {
+  if (performance.now() - gaveWayAt < STEP_MS) return;
+  const until = performance.now() + MAX_WAY_MS;
+  let busy = true;
+  while (busy && performance.now() < until) {
+    const before = performance.eventLoopUtilization();
+    await sleep(GIVE_WAY_MS);
+    busy = performance.eventLoopUtilization(before).utilization > 0.5;
+  }
+  gaveWayAt = performance.now();
+}
+
+/** Nobody is waiting on an open shop's next customers: they are loaded in one go. */
+const goOn = (): Promise<void> => Promise.resolve();
+
 /** Opening days of trade before the current one: "Qué queda" has a count of each, and "Compra" needs two a week apart. */
 export const HISTORY_OPENING_DAYS = 10;
 
@@ -175,6 +204,7 @@ export class DemoShop {
         )
       ).rows[0],
     );
+    await giveWay();
     const day = currentTradingDay(events, now());
     const morning = `${day}T07:00:00Z`;
     // The season, and the delivery that waits to be unloaded, belong to the current day.
@@ -190,12 +220,14 @@ export class DemoShop {
     await pg.query("update public.invoices set invoice_date = $1::date, created_at = $2, updated_at = $2, invoice_number = $3 where status = 'draft'", [day, morning, `${day.slice(0, 4)}/${invoiceNumberOn(day)}`]);
     await pg.query("update public.invoice_lines set created_at = $1, updated_at = $1 where status = 'draft'", [morning]);
     await pg.query("update public.unloading_events set created_at = $1 where posted_to_ledger_at is null", [morning]);
+    await giveWay();
     // The packaged goods: drinks, tins, jars and eggs, sold by the unit (./packaged-goods.ts). Their prices are as old as the others.
     const packaged = packagedGoodsRows(`${from}T07:00:00Z`, new Date(madridTime(day, 8 * 60 + 30)).toISOString());
     for (const [table, columns] of Object.entries(PACKAGED_COLUMNS) as [keyof typeof PACKAGED_COLUMNS, string][]) {
       for (const row of packaged[table]) await pg.query(`insert into public.${table} (${columns}) values (${row.map((_, i) => `$${i + 1}`).join(", ")})`, row);
     }
     await pg.exec("set session_replication_role = origin");
+    await giveWay();
     const products = ProductsSchema.parse(
       (
         await pg.query(
@@ -212,12 +244,20 @@ export class DemoShop {
     let marketDay = addDays(day, 1);
     while (isClosed(events, marketDay)) marketDay = addDays(marketDay, 1);
     const shop = new DemoShop(pg, day, events, trade, new VisitorCodec(secret, catalogue), sequences, now);
-    await shop.load(earlierDrawers(events, shops, day, addDays(day, -history)));
-    await shop.load(standingWords(products, { first: addDays(day, -history), current: day, confirmed: openingDayBefore(events, day, 2), marketDay }));
-    await shop.catchUp();
-    // What the last evenings came to, written as the shop would have: loaded without its triggers.
-    await pg.query("select private.begin_drawer_histories($1::date, $2::date)", [addDays(day, -3), day]);
-    await pg.exec("analyze public.sales, public.sale_items, public.inventory_ledger, public.invoice_lines");
+    await giveWay();
+    await shop.load(earlierDrawers(events, shops, day, addDays(day, -history)), giveWay);
+    await shop.load(standingWords(products, { first: addDays(day, -history), current: day, confirmed: openingDayBefore(events, day, 2), marketDay }), giveWay);
+    await shop.catchUp(giveWay);
+    // What the last evenings came to, written as the shop would have: loaded without its triggers. Day by
+    // day, oldest first: the same rows in the same order as all at once.
+    for (let past = addDays(day, -3); past <= day; past = addDays(past, 1)) {
+      await pg.query("select private.begin_drawer_histories($1::date, $1::date)", [past]);
+      await giveWay();
+    }
+    for (const table of ["sales", "sale_items", "inventory_ledger", "invoice_lines"]) {
+      await pg.exec(`analyze public.${table}`);
+      await giveWay();
+    }
     return shop;
   }
 
@@ -416,7 +456,7 @@ export class DemoShop {
   }
 
   /** Loads the invented trade up to this minute. Does nothing until the next customers are due. */
-  private async catchUp(): Promise<void> {
+  private async catchUp(pause = goOn): Promise<void> {
     const now = this.now();
     const eveningDue = () => this.evenings.length > 0 && eveningDueAt(this.evenings[0].day) <= now;
     if ((this.nextTrade.done || this.nextTrade.value.at > now) && !eveningDue()) return;
@@ -425,6 +465,7 @@ export class DemoShop {
     for (; !this.nextTrade.done && this.nextTrade.value.at <= now; this.nextTrade = this.trade.next()) {
       for (const table of Object.keys(rows) as TradeTable[]) rows[table].push(...this.nextTrade.value.rows[table]);
       if (this.nextTrade.value.closing) this.evenings.push(this.nextTrade.value.closing);
+      await pause();
     }
     const evenings = emptyEvenings();
     while (eveningDue()) {
@@ -435,25 +476,34 @@ export class DemoShop {
       rows.unit_counts.push(...counts.unit_counts);
       rows.unit_ledger.push(...counts.unit_ledger);
       for (const table of Object.keys(evenings) as EveningTable[]) evenings[table].push(...made[table]);
+      await pause();
     }
     await this.pg.exec("begin; set local session_replication_role = replica");
     for (const [table, columns] of Object.entries(TRADE_COLUMNS) as [TradeTable, string][]) {
-      if (rows[table].length > 0) await this.pg.query(`copy public.${TRADE_TABLES[table] ?? table} (${columns}) from '/dev/blob'`, [], { blob: new Blob([copyText(rows[table])]) });
+      await this.copy(TRADE_TABLES[table] ?? table, columns, rows[table], pause);
     }
-    await this.copyEvenings(evenings);
+    await this.copyEvenings(evenings, pause);
     // Without its trigger the ledger did not add up the stock of each product (public.stock_levels).
     await this.pg.exec("select private.rebuild_stock_levels(); commit");
   }
 
-  private async load(evenings: EveningRows): Promise<void> {
+  private async load(evenings: EveningRows, pause = goOn): Promise<void> {
     await this.pg.exec("begin; set local session_replication_role = replica");
-    await this.copyEvenings(evenings);
+    await this.copyEvenings(evenings, pause);
     await this.pg.exec("commit");
   }
 
-  private async copyEvenings(rows: EveningRows): Promise<void> {
+  private async copyEvenings(rows: EveningRows, pause: () => Promise<void>): Promise<void> {
     for (const [table, columns] of Object.entries(EVENING_COLUMNS) as [EveningTable, string][]) {
-      if (rows[table].length > 0) await this.pg.query(`copy public.${EVENING_TABLES[table] ?? table} (${columns}) from '/dev/blob'`, [], { blob: new Blob([copyText(rows[table])]) });
+      await this.copy(EVENING_TABLES[table] ?? table, columns, rows[table], pause);
+    }
+  }
+
+  /** In the transaction that is open, ROWS_AT_ONCE at a time, with a pause after each. */
+  private async copy(table: string, columns: string, rows: Parameters<typeof copyText>[0], pause: () => Promise<void>): Promise<void> {
+    for (let from = 0; from < rows.length; from += ROWS_AT_ONCE) {
+      await this.pg.query(`copy public.${table} (${columns}) from '/dev/blob'`, [], { blob: new Blob([copyText(rows.slice(from, from + ROWS_AT_ONCE))]) });
+      await pause();
     }
   }
 

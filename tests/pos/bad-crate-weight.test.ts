@@ -27,6 +27,27 @@ const BAD: Product = {
 };
 const stockOf = { [`1:${BAD.id}`]: 2_000, [`2:${BAD.id}`]: 5_000 };
 
+describe("a stock just under one crate", () => {
+  it("is not said to be a whole one, here or in the other shops", () => {
+    const product = { ...BAD, default_crate_weight_grams: 5_000 };
+    const inventory = { [`1:${BAD.id}`]: 4_880, [`2:${BAD.id}`]: 4_990 };
+    const table = renderToStaticMarkup(createElement(StockTable, { products: [product], inventory, units: {}, notCurrent: {}, today: "2027-02-01", shopId: 1, shops: normalizeShops([]), onRequestTransfer: () => {}, empty: "" }));
+    expect(table).toContain("0,9");
+    expect(table).not.toContain("1,0");
+    const tile = renderToStaticMarkup(createElement(ProductGrid, { products: [product], inventory, units: {}, notCurrent: {}, today: "2027-02-01", shopId: 1, flashProductId: null, onSelect: () => {} }));
+    expect(tile).toContain("0,9 cajas");
+  });
+});
+
+describe("the two lists of «Más vendidos»", () => {
+  it("are told apart by words before the second", () => {
+    const second = { ...BAD, id: "00000000-0000-4000-8000-0000000000ab", name: "Apio" };
+    const html = renderToStaticMarkup(createElement(ProductGrid, { products: [BAD, second], inventory: {}, units: {}, notCurrent: {}, today: "2027-02-01", shopId: 1, flashProductId: null, secondFrom: second.id, onSelect: () => {} }));
+    expect(html.indexOf("También se venden")).toBeGreaterThan(html.indexOf("Mora"));
+    expect(html.indexOf("También se venden")).toBeLessThan(html.indexOf("Apio"));
+  });
+});
+
 describe("a bad stored crate weight", () => {
   it("leaves the till's tile without a crate count", () => {
     const html = renderToStaticMarkup(createElement(ProductGrid, { products: [BAD], inventory: stockOf, units: {}, notCurrent: {}, today: "2027-02-01", shopId: 1, flashProductId: null, onSelect: () => {} }));

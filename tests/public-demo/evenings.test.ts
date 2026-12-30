@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import type { DemoShop } from "@/lib/public-demo/engine";
 import { loadDayClose } from "@/lib/day-close/data";
-import { hiddenShortItems } from "@/lib/day-close/hidden-short";
+import { hiddenShortItems, typedFigureItems } from "@/lib/day-close/hidden-short";
 import { forgottenNight } from "@/lib/public-demo/evenings";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { Browser, closeAll, open, read, sql } from "./harness";
@@ -101,6 +101,16 @@ describe("the evenings of the public demo", () => {
     const late = await open(clock);
     expect(await sql(early, fingerprint)).toEqual(await sql(late, fingerprint));
   });
+});
+
+it("the drawers are counted at 21:00, but for the one counted twice, and no typed total differs from the tickets", async () => {
+  const shop = await open(at("2027-01-23T11:00"));
+  const made = await sql<{ made: string; n: number }>(shop, "select to_char(made_at at time zone 'Europe/Madrid', 'HH24:MI') as made, count(*)::int as n from public.cash_counts group by 1 order by 1");
+  expect(made.map((m) => m.made)).toEqual(["21:00", "21:03", "21:14"]);
+  for (const day of ["2027-01-20", "2027-01-21", "2027-01-22"]) {
+    const view = await loadDayClose(new Browser().client(shop) as unknown as ServiceClient, day);
+    expect([day, typedFigureItems(view.shops, view.drawer ?? [])]).toEqual([day, []]);
+  }
 });
 
 describe("a visitor's evening", () => {

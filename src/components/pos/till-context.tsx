@@ -81,7 +81,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
   const outbox = useOutbox(shopId);
   const [clock] = useState(() => {
     const clock = typeof window === "undefined" ? new TillClock() : getBrowserOutbox().clock;
-    clock.observe(timeOfDrawing(serverTime));
+    clock.assume(timeOfDrawing(serverTime));
     return clock;
   });
   const { applyLedger, refresh, closing, polledAt, inventory, units, notCurrent } = catalog;

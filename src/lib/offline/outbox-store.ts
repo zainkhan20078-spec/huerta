@@ -21,6 +21,8 @@ export const StoredEntrySchema = z.object({
   label: LabelSchema,
   /** Tries the server answered with a fault of its own. */
   attempts: z.number().int().nonnegative(),
+  /** The error of the tablet's clock when it was noted, in ms, if that was certain: its times plus this stand for good. */
+  clock_error: z.number().optional(),
   hold_until: z.number().optional(),
   question: QuestionSchema.optional(),
   refusal: z.object({ status: z.number().int(), code: z.string(), message: z.string() }).optional(),

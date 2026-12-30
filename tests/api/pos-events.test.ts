@@ -116,10 +116,16 @@ describe("POST /api/pos/events", () => {
     expect(actors()).toEqual(["staff", "staff", "staff", "staff", "staff", "owner", "owner"]);
   });
 
+  it("takes an entry without sent_at as it stands: a tablet leaves it out where its times are right and its clock may not be", async () => {
+    await asStaff(1);
+    expect((await post(wasteAt("12:20", { sent_at: undefined }))).status).toBe(200);
+    expect(submitted()).toMatchObject([{ occurred_at: wasteAt("12:20").occurred_at }]);
+  });
+
   it("403 for another shop, 400 for what is no entry", async () => {
     await asStaff(1);
     expect((await post(wasteAt("12:20", { shop_id: 3 }))).status).toBe(403);
-    for (const wrong of [{ kind: "party" }, { sent_at: undefined }, { unsent_sales: -1 }, { payload: { product_id: PRODUCT, grams: 1, units: 1, entry: "typed" } }]) {
+    for (const wrong of [{ kind: "party" }, { unsent_sales: -1 }, { payload: { product_id: PRODUCT, grams: 1, units: 1, entry: "typed" } }]) {
       const res = await post(wasteAt("12:20", wrong));
       expect([res.status, ((await res.json()) as { error: { code: string } }).error.code]).toEqual([400, "VALIDATION_ERROR"]);
     }

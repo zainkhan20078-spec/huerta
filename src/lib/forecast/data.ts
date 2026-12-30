@@ -3,10 +3,10 @@ import { z } from "zod";
 import { BuyingInputsSchema } from "@/lib/buying";
 import { isWeeklyClosure, weeklyClosures } from "@/lib/closing-days";
 import { loadClosingDays, loadNotOpened } from "@/lib/closing-days-data";
-import { isOn, type FeatureOverride } from "@/lib/features/resolve";
+import type { FeatureOverride } from "@/lib/features/resolve";
 import { loadFeatureOverrides } from "@/lib/features/server";
 import type { StockHistory } from "@/lib/purchase/stock-outs";
-import { loadPartDays, loadStockCurrency, tillOffShops } from "@/lib/shop-facts";
+import { loadPartDays, loadTotalDays, loadStockCurrency, tillOffShops } from "@/lib/shop-facts";
 import { normalizeShops } from "@/lib/shops";
 import { readRows } from "@/lib/supabase/read";
 import { callRpc, callRpcAllRows } from "@/lib/supabase/rpc-errors";
@@ -16,7 +16,6 @@ import { addDays, madridToday } from "@/lib/time";
 import type { AdviceInputs } from "./advice";
 import { FIESTA_WINDOW_DAYS, type CalendarEventRow, type ForecastProductRow } from "./advisor";
 import { usualOrders } from "./usual";
-import { shopFacts } from "./shop-facts";
 
 /**
  * Every read behind the buying advice, for the message and the screen alike, Zod-parsed: a failed
@@ -97,7 +96,7 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date, 
   const past = day < today;
   const from = addDays(past ? day : today, -HISTORY_DAYS);
   const to = addDays(day, CALENDAR_SEARCH_DAYS);
-  const [products, events, history, currency, closingDays, notOpened, overrides, partDays] = await Promise.all([
+  const [products, events, history, currency, closingDays, notOpened, overrides, partDays, totalDays] = await Promise.all([
     loadProducts(client, day),
     loadEvents(client, from, to),
     callRpc(client, "stock_history", { p_from: from, p_to: past ? addDays(day, -1) : today }, HistorySchema),
@@ -106,6 +105,7 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date, 
     loadNotOpened(client, from, today),
     switches,
     switches.then((overrides) => loadPartDays(client, overrides)),
+    loadTotalDays(client, from),
   ]);
   const read: AdviceInputs = {
     day,
@@ -120,16 +120,15 @@ export async function readAdvice(client: ServiceClient, day: string, now: Date, 
     notOpened,
     tillsOff: tillOffShops(overrides),
     partDays,
+    totalDays,
   };
-  if (isOn(overrides, "buy_order")) return withUsualOrders(client, read);
-  // Without his order only the counts are wanted, and only where a shop's sales or stock are not known.
-  const wanted = read.tillsOff.length > 0 || read.currency.since.length > 0 || shopFacts(read).some((s) => s.opensThen && !s.salesKnown);
-  return wanted ? { ...read, buying: await callRpc(client, "buying_inputs", { p_day: read.day }, BuyingInputsSchema) } : read;
+  // Whether he writes his order or not: a switch hides his numbers and never changes the calculation.
+  return withUsualOrders(client, read);
 }
 
 /**
- * While he writes his orders, the usual order of a weekday leaves out the days a fiesta moved, and what
- * was bought on fewer than half of them is no usual order (usualOrders). What he set by hand stays.
+ * The usual order of a weekday leaves out the days a fiesta moved, and what was bought on fewer than
+ * half of them is no usual order (usualOrders). What he set by hand stays.
  */
 async function withUsualOrders(client: ServiceClient, read: AdviceInputs): Promise<AdviceInputs> {
   const [buying, fiestas] = await Promise.all([

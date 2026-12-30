@@ -133,7 +133,7 @@ export async function requestTransfer(db: Connection, from: number, to: number, 
 export const approveTransfer = (db: Connection, id: string) => call(db, "public.approve_stock_transfer($1::uuid)", [id]);
 
 /**
- * Every count that stands says what was counted, the kept stock is the sum of the ledger, every total of a scale that
+ * Every count that stands says what was counted (but for crates priced after a later restart, which begin after that), the kept stock is the sum of the ledger, every total of a scale that
  * stands has its money, its products have left the stock once (and those of one that does not stand not at all), and no
  * day with one is marked as "no abrió". A product is sold by unit exactly if it is "Envasados", and so are its lines.
  */
@@ -146,7 +146,10 @@ export async function broken(db: Connection): Promise<unknown[]> {
             from public.inventory_ledger l
             left join public.stock_counts k on l.movement_type = 'count' and k.id = l.reference_id
            where l.shop_id = c.shop_id and l.product_id = c.product_id
-             and (l.happened_at < c.counted_at or (l.happened_at = c.counted_at and (k.id is null or k.seq <= c.seq))))`,
+             and (l.happened_at < c.counted_at or (l.happened_at = c.counted_at and (k.id is null or k.seq <= c.seq))))
+        and not (exists (select 1 from public.shop_stock_restarts r where r.shop_id = c.shop_id and r.restarted_at >= c.counted_at)
+                 and exists (select 1 from public.inventory_ledger u where u.shop_id = c.shop_id and u.product_id = c.product_id and u.movement_type = 'unloading'
+                                and u.happened_at <= c.counted_at and not exists (select 1 from public.inventory_ledger b where b.corrects_id = u.id)))`,
   );
   const levels = await db.query("select 'level' as what, shop_id, product_id from private.stock_levels_check()");
   const totals = await db.query(

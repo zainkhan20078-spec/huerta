@@ -140,7 +140,7 @@ export function PosTopBar({
   };
   return (
     // In a window 480 px high or less (low), both rows are one: name, weight, screens, keys.
-    <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1 max-sm:px-2 max-sm:py-1 low:flex-row low:flex-wrap low:items-center low:gap-2 low:px-2 low:py-1">
+    <header className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2 max-sm:gap-1 max-sm:px-2 max-sm:py-1 snug:gap-1 snug:py-1 low:flex-row low:flex-wrap low:items-center low:gap-2 low:px-2 low:py-1">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:flex-nowrap max-sm:gap-x-1 low:contents">
         {/* The demo tag sits beside the heading, never inside it (the h1 stays "Caja Tienda 1").
             With the till off the shop's name alone says it. */}

@@ -41,12 +41,12 @@ async function lastNightLines(client: ServiceClient, today: string): Promise<{ e
  * message is the calculation's. A failed read fails the job: never half an order.
  */
 async function writtenOrder(client: ServiceClient, read: AdviceInputs): Promise<PurchaseView | null> {
-  // readAdvice brings the order while "buy_order" is on.
+  // readAdvice brings the order always: whether it counts is asked below.
   if (!read.buying || read.buying.order.lines.length === 0) return null;
   const switches = orderSwitches(await loadFeatureOverrides(client));
   if (!switches.writing) return null;
   const overrides = await loadFeatureOverrides(client);
-  const view = applyOrder(await withCounts(client, read, await withGoods(client, read, buildPurchase(read), overrides), overrides), orderDataOf(read.buying, read), switches);
+  const view = applyOrder(await withCounts(client, read, await withGoods(client, read, buildPurchase(read), overrides)), orderDataOf(read.buying, read), switches);
   return view.closed === null ? view : null;
 }
 
@@ -79,7 +79,7 @@ export function createMorningForecastJob(getClient: () => ServiceClient = getSer
       const gaps = gapsOf(advice);
       const order = await writtenOrder(getClient(), read);
       // His order's message has them in its view already.
-      const odd = order || forecast.closed ? [] : (await loadOddLines(getClient(), read, await loadFeatureOverrides(getClient()))).map(oddSentence);
+      const odd = order || forecast.closed ? [] : (await loadOddLines(getClient(), read)).map(oddSentence);
       const goods = order || forecast.closed ? null : await packagedBlock(getClient(), read);
       // While he writes his orders: with no figure, closure, fiesta or last evening to tell, nothing is sent.
       const silent =

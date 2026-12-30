@@ -2,7 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { copyOf, keepsCopies, onOutdated, renewCopy, setKeeping, startWorker, stopOffline } from "@/lib/offline-pages/copy";
-import { WORKER_ALLOWED, type CopyMeta } from "@/lib/offline-pages/worker";
+import { CLOCK_ANSWER, WORKER_ALLOWED, type CopyMeta } from "@/lib/offline-pages/worker";
 
 /** After the page has settled, and after a change: one more may follow. */
 const SETTLE_MS = 1_500;
@@ -21,6 +21,8 @@ export function useKeepCopy(address: string, on: boolean, changed = ""): boolean
 
   useEffect(() => {
     setKeeping(keeps);
+    // The answer to "¿Qué hora es?" (worker.ts) holds for one opening: a page that came from the server must not carry it on.
+    if (window.location.search.startsWith(`?${CLOCK_ANSWER}=`)) window.history.replaceState(null, "", window.location.pathname);
     if (!keeps) void stopOffline();
     else void startWorker();
   }, [keeps]);

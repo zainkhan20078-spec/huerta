@@ -76,6 +76,7 @@ describe("migration", () => {
       "supabase/migrations/20270102300000_poll_time.sql",
       "supabase/migrations/20270104000000_drawer_history.sql",
       "supabase/migrations/20270104100000_till_names.sql",
+      "supabase/migrations/20270105000000_between_features.sql",
     ]);
   });
 

@@ -82,7 +82,7 @@ const isStep = (kind: string): kind is ClosingStepId => (CLOSING_STEPS as readon
  */
 const TICKET_SIZE = "[--ticket-w:24rem] [--ticket-max-h:48dvh] xl:[--ticket-w:26rem]";
 const TICKET_PANEL_CLASS =
-  "max-h-(--ticket-max-h) border-t tall:lg:max-h-none tall:lg:w-(--ticket-w) tall:lg:shrink-0 tall:lg:border-l tall:lg:border-t-0 short:sticky short:bottom-0 short:z-20 short:max-h-none";
+  "max-h-(--ticket-max-h) border-t tall:lg:max-h-none tall:lg:w-(--ticket-w) tall:lg:shrink-0 tall:lg:border-l tall:lg:border-t-0 short:sticky short:bottom-0 short:z-20 short:max-h-none big-text:max-h-none big-text:w-full big-text:border-t big-text:border-l-0";
 
 /** Long enough to read why a second tap was ignored and to add it anyway. */
 const REPEAT_NOTICE_MS = 6_000;
@@ -344,7 +344,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
 
   return inTill(
     // Under 600 px high the page scrolls: a fixed frame would leave no room for the products.
-    <div data-till className={cn("flex min-h-dvh flex-col bg-canvas text-ink tall:h-dvh tall:overflow-hidden", TICKET_SIZE)}>
+    // With very large text the header alone takes most of the screen: there too the page scrolls (globals.css, "big-text").
+    <div data-till className={cn("flex min-h-dvh flex-col bg-canvas text-ink tall:h-dvh tall:overflow-x-hidden tall:overflow-y-auto", TICKET_SIZE)}>
       {!countingUnits && (
       <PosTopBar
         shopId={shopId}
@@ -379,8 +380,10 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
         </div>
       )}
 
+      {/* What "big-text" is measured against. */}
+      <div className="@container/page flex min-h-0 flex-1 flex-col">
       {shownTab === "venta" ? (
-        <div className="flex min-h-0 flex-1 flex-col tall:lg:flex-row">
+        <div className="flex min-h-0 flex-1 flex-col tall:lg:flex-row big-text:flex-none big-text:flex-col">
           <SaleView
             products={products}
             inventory={catalog.inventory}
@@ -432,7 +435,8 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
               error={checkout.error}
               storageWarning={queue.storage === "memory"}
               // Over the ticket header from lg, so no product tile sits under it and swallows a tap.
-              toast={<Toast text={toast} onDismiss={clearToast} placement="ticket-header" />}
+              // Stacked under the products (big-text) the ticket's header may be out of sight: the toast stays at the bottom.
+              toast={<Toast text={toast} onDismiss={clearToast} placement="ticket-header" className="big-text:fixed big-text:inset-auto big-text:inset-x-0 big-text:bottom-4" />}
             />
           )}
         </div>
@@ -449,11 +453,13 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
           shopId={shopId}
           shops={shops}
           mode={catalog.mode}
-          old={copy !== null}
+          // Also when the network goes with the page open: then nothing "is updated every few seconds".
+          old={copy !== null || !queue.online || catalog.syncError?.code === "NETWORK"}
           onTransferRequested={showToast}
           onCounting={setCountingUnits}
         />
       )}
+      </div>
 
       {settingsOpen && <ScaleSettingsModal controller={scale} onClose={() => setSettingsOpen(false)} />}
 

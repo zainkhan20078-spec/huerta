@@ -4,6 +4,7 @@ import { log } from "@/lib/log";
 import { makeRoom } from "@/lib/offline-pages/copy";
 import { logCharged } from "./charged";
 import { openBestSaleStore, type FailedSale, type QueuedSale, type SaleStore, type SaleStoreKind } from "./sale-store";
+import { getBrowserClock, type TillClock } from "./till-clock";
 import { withRoom } from "./with-room";
 
 /**
@@ -145,6 +146,8 @@ export interface SaleQueueOptions {
   broadcast?: BroadcastLike | null;
   /** The server has it. Called before it leaves the device, so it is never on neither side. */
   onSent?: (sale: QueuedSale) => void;
+  /** Knows whether the clock's error is certain. */
+  clock?: TillClock;
 }
 
 export class SaleQueue {
@@ -159,6 +162,7 @@ export class SaleQueue {
   private readonly autoRetry: boolean;
   private readonly broadcast: BroadcastLike | null;
   private readonly onSent: (sale: QueuedSale) => void;
+  private readonly clock: TillClock | undefined;
   /** Both lists as last read or written by this tab. */
   private held: readonly QueuedSale[] = [];
   private inflight: Promise<FlushResult> | null = null;
@@ -178,6 +182,7 @@ export class SaleQueue {
     this.autoRetry = opts.autoRetry ?? false;
     this.broadcast = opts.broadcast ?? null;
     this.onSent = opts.onSent ?? (() => undefined);
+    this.clock = opts.clock;
     if (this.broadcast) {
       this.broadcast.onmessage = () => {
         void this.refresh();
@@ -231,9 +236,15 @@ export class SaleQueue {
     return { pendingCount: pending.length, failedCount: failed.length, stuckCount: pending.filter((s) => s.passed).length, lastSale: last === null || last.fate === fate ? last : { ...last, fate } };
   }
 
-  /** The sales the server does not have yet, waiting or refused. */
+  /** By the clock of now: who reads sold_at adds the clock's error of now. */
+  private onNow<S extends QueuedSale>(sale: S): S {
+    const by = this.clock?.toNow(sale.clock_error) ?? 0;
+    return by === 0 ? sale : { ...sale, request: { ...sale.request, sold_at: new Date(Date.parse(sale.request.sold_at) + by).toISOString() } };
+  }
+
+  /** The sales the server does not have yet, waiting or refused; sold_at by the clock of now. */
   unsentSales(): readonly QueuedSale[] {
-    return this.held;
+    return this.held.map((sale) => this.onNow(sale));
   }
 
   private notifyOtherTabs(): void {
@@ -252,6 +263,8 @@ export class SaleQueue {
    * storage failure (the ticket must then be kept).
    */
   async enqueue(request: RecordSaleRequest): Promise<void> {
+    // Once, and before anything is waited for.
+    const clock_error = this.clock?.errorAt([Date.parse(request.sold_at)]);
     const store = await this.store();
     const sale: QueuedSale = {
       sale_id: request.sale_id,
@@ -259,6 +272,7 @@ export class SaleQueue {
       enqueued_at: new Date(this.now()).toISOString(),
       attempts: 0,
       last_error: null,
+      ...(clock_error === undefined ? {} : { clock_error }),
     };
     await withRoom(() => store.put(sale), this.makeRoom);
     this.held = [...this.held, sale];
@@ -268,7 +282,7 @@ export class SaleQueue {
   }
 
   async listFailed(): Promise<FailedSale[]> {
-    return (await (await this.store()).listFailed()).sort((a, b) => compareQueuedSales(a, b));
+    return (await (await this.store()).listFailed()).map((sale) => this.onNow(sale)).sort((a, b) => compareQueuedSales(a, b));
   }
 
   /** Staff tapped "Reintentar" on a failed sale: back to pending and send now. */
@@ -435,11 +449,18 @@ export class SaleQueue {
     this.set({ nextRetryAt: broken.some((s) => !s.passed) ? this.brokenUntil : null });
   }
 
+  private bodyOf({ request, clock_error }: QueuedSale): RecordSaleRequest {
+    // What the tablet's clock reads at this try: the server puts sold_at right with it (src/lib/closing/clock.ts).
+    if (clock_error === undefined) return { ...request, sent_at: new Date(this.now()).toISOString() };
+    const sent_at = this.clock?.certainNow()?.toISOString();
+    const sold_at = clock_error === 0 ? request.sold_at : new Date(Date.parse(request.sold_at) + clock_error).toISOString();
+    return { ...request, sold_at, ...(sent_at === undefined ? {} : { sent_at }) };
+  }
+
   private async send(fetchImpl: FetchLike, sale: QueuedSale): Promise<SendOutcome> {
     const result = await requestJson(SALES_ENDPOINT, {
       method: "POST",
-      // What the tablet's clock reads at this try: the server puts sold_at right with it (src/lib/closing/clock.ts).
-      json: { ...sale.request, sent_at: new Date(this.now()).toISOString() } satisfies RecordSaleRequest,
+      json: this.bodyOf(sale),
       schema: RecordSaleResponseSchema,
       timeoutMs: REQUEST_TIMEOUT_MS,
       fetchImpl,
@@ -506,6 +527,7 @@ export function getBrowserSaleQueue(): SaleQueue {
       autoRetry: true,
       broadcast: typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(BROADCAST_CHANNEL) : null,
       onSent: logCharged,
+      clock: getBrowserClock(),
     });
   }
   return browserQueue;

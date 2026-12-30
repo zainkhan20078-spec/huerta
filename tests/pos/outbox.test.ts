@@ -87,7 +87,7 @@ describe("an entry", () => {
     const { event } = await tab.outbox.submit(waste());
     expect(event).toMatchObject({ day: "2026-12-28", occurred_at: "2026-12-29T00:30:00.000Z" });
     await pass(10);
-    expect(server.bodies[0].sent_at.slice(0, 16)).toBe("2026-12-29T00:30");
+    expect(server.bodies[0].sent_at?.slice(0, 16)).toBe("2026-12-29T00:30");
   });
 
   it("the browser has cleared the storage while the page is open: what waits is put back and arrives", async () => {

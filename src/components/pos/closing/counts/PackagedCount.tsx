@@ -10,6 +10,7 @@ import { Notice } from "@/components/ui/Notice";
 import { useDraft } from "@/hooks/useDraft";
 import { useTransient } from "@/hooks/useTransient";
 import { productsWord } from "@/lib/closing/count-draft";
+import { cn } from "@/lib/cn";
 import { closingDayAt } from "@/lib/closing/closing-day";
 import { countQuestion } from "@/lib/closing/questions";
 import { COUNTED_STEP, UnitCountDraftSchema, unitCountItems, unitQuestionText, unitTotal, type UnitCountDraft, type UnitCountRow as Typed } from "@/lib/closing/unit-count";
@@ -172,7 +173,8 @@ export function PackagedCount({ onDone, say, onBack }: { onDone: () => void; say
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-16 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-surface px-3 py-1">
+      {/* Opened as a step, this row holds only the count: on a low tablet its height is the keypad's. */}
+      <div className={cn("flex min-h-16 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-surface px-3 py-1", !onBack && "snug:min-h-0")}>
         {onBack && (
           <Button icon={<ArrowLeft className="size-6" aria-hidden />} onClick={onBack}>
             Volver

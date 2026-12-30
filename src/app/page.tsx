@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 import type { CSSProperties } from "react";
+import { AfterLogout } from "@/components/admin/AfterLogout";
 import { displayShopName } from "@/components/pos/shop-display-name";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { cn } from "@/lib/cn";
@@ -39,6 +40,9 @@ export default async function Home() {
   const [shops, overrides] = await Promise.all([loadShopsOrLabels(getServiceClient(), "launcher"), loadFeatureOverrides()]);
   const demo = process.env.PUBLIC_DEMO === "1"; // written out: a real shop's build leaves the rest of it out
   const day = madridToday();
+  // Public demo: nothing is read ahead. Signed out, every key leads to the PIN screen, and each page read ahead
+  // there set one more server to work at building its shop (docs/PUBLIC_DEMO.md).
+  const prefetch = demo ? false : undefined;
 
   return (
     <main
@@ -48,6 +52,7 @@ export default async function Home() {
         demo && "sm:h-[calc(100dvh-var(--demo-strip,0px))] sm:min-h-176 sm:grid-rows-[auto_auto_minmax(220px,46vw)_auto_auto_auto] lg:min-h-166 lg:grid-rows-[auto_auto_minmax(240px,min(40vw,720px))_auto_auto_auto]",
       )}
     >
+      <AfterLogout />
       <header className={MAST}>
         <BrandMark className="lg:h-11.5" />
         {demo && (
@@ -78,6 +83,7 @@ export default async function Home() {
             <Link
               key={shop.id}
               href={`/pos/${shop.id}`}
+              prefetch={prefetch}
               className={cn(CRATE, PRESS, label ? CRATE_EDGE : CRATE_PLAIN)}
               style={label ? ({ "--ground": label.ground, "--y": label.y } as CSSProperties) : undefined}
             >
@@ -100,7 +106,7 @@ export default async function Home() {
       </h2>
       <nav aria-labelledby="encargado" className="mt-2 grid grid-cols-2 gap-2.5 lg:mt-3 lg:grid-cols-4 lg:gap-4">
         {DESK.filter((key) => !key.feature || isOn(overrides, key.feature)).map(({ href, title, caption, en, enMore, Icon }) => (
-          <Link key={href} href={href} className={cn(DESK_KEY, PRESS, "min-h-20 lg:min-h-22 lg:gap-4 lg:px-5")}>
+          <Link key={href} href={href} prefetch={prefetch} className={cn(DESK_KEY, PRESS, "min-h-20 lg:min-h-22 lg:gap-4 lg:px-5")}>
             <Icon className="size-7 shrink-0" aria-hidden />
             <span>
               <b className="block text-base leading-5 font-semibold text-balance lg:text-lg">{title}</b>

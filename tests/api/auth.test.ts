@@ -26,7 +26,7 @@ describe("POST /api/auth/logout", () => {
       new Request("https://frut.example.com/api/auth/logout", { method: "POST", headers: { cookie: `${SESSION_COOKIE}=abc; ${DEVICE_COOKIE}=def` } }),
     );
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("https://frut.example.com/");
+    expect(res.headers.get("location")).toBe("https://frut.example.com/?salir");
     expect(res.headers.get("cache-control")).toBe("no-store");
     const setCookies = res.headers.getSetCookie();
     expect(setCookies).toHaveLength(1);

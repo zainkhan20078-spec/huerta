@@ -8,6 +8,7 @@ import { useTill } from "@/components/pos/till-context";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
+import { STORING_ENTRY, useSlow } from "@/hooks/useSlow";
 import { useTransient } from "@/hooks/useTransient";
 import type { WasteTarget } from "@/hooks/useSpoilageMode";
 import { soldByUnit } from "@/lib/pos/unit-stock";
@@ -85,6 +86,8 @@ function WeighedWasteSheet({ target, simulator, onClose, onStored }: WasteSheetP
   const settled = useRef(correcting !== undefined || amount.from === "scale");
   const openedAt = useRef(Number.POSITIVE_INFINITY);
   const saving = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const slow = useSlow(busy);
   /** What could not be stored, with its answer: "Probar otra vez" asks nothing again. */
   const unsaved = useRef<TillEventPayload<"waste"> | null>(null);
 
@@ -120,6 +123,7 @@ function WeighedWasteSheet({ target, simulator, onClose, onStored }: WasteSheetP
   const store = async (payload: TillEventPayload<"waste">) => {
     if (saving.current) return;
     saving.current = true;
+    setBusy(true);
     unsaved.current = payload;
     const label = { title: "Merma", detail: `${product.name}, ${said}` };
     try {
@@ -132,6 +136,7 @@ function WeighedWasteSheet({ target, simulator, onClose, onStored }: WasteSheetP
       return;
     } finally {
       saving.current = false;
+      setBusy(false);
     }
     playAddChime();
     onStored(id, text, correcting === undefined);
@@ -153,7 +158,8 @@ function WeighedWasteSheet({ target, simulator, onClose, onStored }: WasteSheetP
   const before = lines.filter((l) => l.product_id === product.id).reduce((sum, l) => sum + (l.grams ?? 0), 0);
   const close = () => {
     // The second tap on the tile lands beside the sheet.
-    if (performance.now() - openedAt.current >= DEAF_MS) onClose();
+    // Nor while it is being stored: opened again, the sheet would note it a second time.
+    if (performance.now() - openedAt.current >= DEAF_MS && !saving.current) onClose();
   };
 
   return (
@@ -222,7 +228,7 @@ function WeighedWasteSheet({ target, simulator, onClose, onStored }: WasteSheetP
                 </Button>
               </div>
             ) : (
-              <Button variant="primary" size="lg" fullWidth disabled={!weight.ok} className="num min-h-18" onClick={(event) => save(event.timeStamp)}>
+              <Button variant="primary" size="lg" fullWidth loading={busy} disabled={!weight.ok} className="num min-h-18" onClick={(event) => save(event.timeStamp)}>
                 {weight.ok ? (
                   <span className="flex flex-col leading-tight">
                     <span>Apuntar {said}</span>
@@ -238,6 +244,11 @@ function WeighedWasteSheet({ target, simulator, onClose, onStored }: WasteSheetP
               </Button>
             )}
           </>
+        )}
+        {slow && (
+          <p role="status" className="font-semibold text-warn-ink">
+            {STORING_ENTRY}
+          </p>
         )}
       </div>
     </Modal>
