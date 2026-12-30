@@ -1,10 +1,10 @@
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import { DEAF_MS, openClosing, typeAmount } from "../support/closing";
 import { expect, test } from "../support/fixtures";
 import { enterPin } from "../support/login";
 import { showAllProducts, ticket, weighAndTap } from "../support/till";
-import { Gate, GATE_URL } from "./gate";
+import { Gate, GATE_URL, settableClock } from "./gate";
 
 /** What an attacker found in "Abrir sin red" (specs/OFFLINE.md): each of these was wrong once. */
 
@@ -183,21 +183,76 @@ test("what has ended is deleted when any page is opened: a clock set back does n
   await expect(page.getByText("Esta página necesita red.")).toBeVisible();
 });
 
-test("a tablet whose clock runs days ahead says so, and its till opens once the clock is right", async ({ page }) => {
+/** For somebody who sets the tablet's clock: to so many hours from the right time. Before the first page. */
+async function clockOf(page: Page, context: BrowserContext): Promise<(hours: number) => Promise<void>> {
+  gate.clock = true;
+  await context.addInitScript(settableClock);
+  return async (hours) => {
+    await page.evaluate(async (ms) => {
+      localStorage.setItem("test.clock", String(ms));
+      window.postMessage({ testClock: ms });
+      (await navigator.serviceWorker.getRegistration())?.active?.postMessage({ testClock: ms });
+    }, hours * 3_600_000);
+    await page.waitForTimeout(300);
+  };
+}
+
+test("a tablet whose clock runs days ahead says so, and its till opens once the clock is right", async ({ page, context }) => {
+  const setClock = await clockOf(page, context);
   await openTill(page);
   gate.set("shut");
-  await age(page, 80 * 3_600_000);
+  await setClock(80);
   for (const address of ["/pos/1", "/", "/pos/1"]) {
     await page.goto(address);
     await expect(page.getByText(/^Este aparato dice que es .*pon bien la fecha y la hora en los ajustes y toca «Reintentar»/)).toBeVisible();
   }
   await shoot(page, "clock-ahead");
   expect(await kept(page)).toEqual(["/pos/1"]);
-  await age(page, -80 * 3_600_000);
+  await setClock(0);
   await page.getByRole("button", { name: "Reintentar" }).click();
   await expect(line(page)).toBeVisible();
   await expect(page.locator("[data-till]")).toBeVisible();
 });
+
+for (const [hours, asks] of [[80, false], [-80, true], [-5, true]] as const) {
+  test(`a till stored with a clock ${hours} hours wrong opens once the clock is right, and what waited keeps its day`, async ({ page, context }) => {
+    const setClock = await clockOf(page, context);
+    const sold: { sold_at: string; sent_at: string }[] = [];
+    page.on("request", (r) => void (r.url().endsWith("/api/pos/sales") && r.method() === "POST" && sold.push(r.postDataJSON() as (typeof sold)[number])));
+    const sell = async () => {
+      await showAllProducts(page);
+      await weighAndTap(page, "Naranja", 500);
+      await ticket(page).getByRole("button", { name: "Cobrar" }).click();
+      await expect(ticket(page).getByText(/^Cobrado /)).toBeVisible();
+    };
+
+    await openTill(page);
+    await setClock(hours);
+    await page.reload();
+    await expect(page.locator("[data-till]")).toBeVisible();
+    const skew = () => page.evaluate(async () => (JSON.parse(decodeURIComponent((await caches.match("/pos/1"))!.headers.get("x-huerta-copy")!)) as { skew: number }).skew / 3_600_000);
+    await expect.poll(async () => Math.round(await skew()), { timeout: 40_000 }).toBe(-hours);
+    gate.set("shut");
+    await sell();
+    sold.length = 0;
+    await setClock(0);
+    await page.goto("/pos/1");
+    if (asks) {
+      await expect(page.getByRole("heading", { name: "¿Qué hora es?" })).toBeVisible();
+      await shoot(page, `which-time${hours}`);
+      await page.getByRole("link", { name: /Es la que dice este aparato/ }).click();
+    }
+    await expect(line(page)).toBeVisible();
+    expect(new URL(page.url()).search).toBe("");
+    await expect(page.getByText(/^La hora de esta tablet está mal/)).toBeHidden();
+    await shoot(page, `put-right${hours}`);
+    await sell();
+    gate.set("open");
+    await expect.poll(() => gate.count("POST /api/pos/sales 200"), { timeout: 40_000 }).toBe(2);
+    // The server takes them to be as old as they were by one clock at the moment of sending: a few minutes, both.
+    for (const { sold_at, sent_at } of sold.slice(-2)) expect(Math.abs(Date.parse(sent_at) - Date.parse(sold_at))).toBeLessThan(3 * 60_000);
+  });
+}
 
 test("after going back to an older release no old copy hides what was noted on it", async ({ page }) => {
   await openTill(page);

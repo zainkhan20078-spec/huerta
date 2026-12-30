@@ -20,7 +20,23 @@ const OLD = "static/chunks/";
 const NEW = "static/chunks-2/";
 export const WORDS = { old: "Ajustes de la balanza", new: "Balanza, segunda version" };
 
+/** A tablet's clock that a test sets: `localStorage["test.clock"]` in a page, a message to the worker. */
+export function settableClock(): void {
+  const Real = Date;
+  let off = typeof localStorage === "undefined" ? 0 : Number(localStorage.getItem("test.clock") ?? 0);
+  addEventListener("message", (event) => {
+    const data = event.data as { testClock?: number } | null;
+    if (typeof data?.testClock === "number") off = data.testClock;
+  });
+  globalThis.Date = new Proxy(Real, {
+    construct: (target, args) => (args.length > 0 ? new target(...(args as [number])) : new target(Real.now() + off)),
+    get: (target, key) => (key === "now" ? () => Real.now() + off : (Reflect.get(target, key) as unknown)),
+  });
+}
+
 export class Gate {
+  /** The worker's clock can be set (settableClock). */
+  clock = false;
   mode: "open" | "shut" | "silent" = "open";
   release: 1 | 2 = 1;
   /** As after going back to a release that knows nothing of copies: no /sw.js, no mark, no header. */
@@ -83,7 +99,8 @@ export class Gate {
           }
         }
         // At night the suite has another time (support/clock.js), the worker too.
-        const shift = path === "/sw.js" && CLOCK_MS !== 0 ? `(${shiftClock.toString()})(${CLOCK_MS});` : "";
+        const night = CLOCK_MS === 0 ? "" : `(${shiftClock.toString()})(${CLOCK_MS});`;
+        const shift = path === "/sw.js" ? night + (this.clock ? `(${settableClock.toString()})();` : "") : "";
         if (shift !== "") {
           delete headers["content-length"];
           res.writeHead(answer.statusCode ?? 502, headers).write(shift);

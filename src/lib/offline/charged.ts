@@ -1,8 +1,9 @@
 import { z } from "zod";
-import type { RecordSaleRequest } from "@/lib/contracts";
+import { SHOP_IDS, type RecordSaleRequest } from "@/lib/contracts";
 import { log } from "@/lib/log";
 import { sumEur } from "@/lib/money";
 import { saleItemTotal } from "@/lib/pos/sale-items";
+import { movedSince } from "./clock-moved";
 import type { QueuedSale } from "./sale-store";
 
 /**
@@ -10,7 +11,7 @@ import type { QueuedSale } from "./sale-store";
  * so its amount is written down then ("Cobrar" itself writes nothing more); the ones still here are in
  * the queue. A sale can be in both for a moment, or after a crash between the two: its id counts once.
  *
- * Every time is the tablet's own clock, as in sold_at.
+ * Every time is the tablet's own clock, as in sold_at; asked about after somebody has moved it, as the clock of now.
  */
 
 const KEEP_MS = 2 * 24 * 60 * 60_000;
@@ -68,15 +69,24 @@ export class ChargedLog {
     }
   }
 
-  /** Charged at `time` or later in that shop; `unsent` is what the sale queue still has. */
+  ids(shopId: number): string[] {
+    return [...this.read(shopId).map((s) => s.id), ...this.unsaved.keys()];
+  }
+
+  /** Charged at `time` or later in that shop; `unsent` is what the sale queue still has, on the clock of now. */
   since(shopId: number, time: Date, unsent: readonly QueuedSale[]): Charged {
     const sales = new Map<string, ChargedSale>();
-    for (const sale of this.read(shopId)) sales.set(sale.id, sale);
-    for (const { shop, sale } of this.unsaved.values()) if (shop === shopId) sales.set(sale.id, sale);
+    const own = [...this.read(shopId), ...[...this.unsaved.values()].flatMap(({ shop, sale }) => (shop === shopId ? [sale] : []))];
+    for (const sale of own) sales.set(sale.id, { ...sale, at: sale.at + movedSince(sale.id) });
     for (const { request } of unsent) if (request.shop_id === shopId) sales.set(request.sale_id, entryOf(request));
     const charged = [...sales.values()].filter((s) => s.at >= time.getTime());
     return { count: charged.length, total: sumEur(charged.map((s) => s.total)), cash: sumEur(charged.filter((s) => s.cash).map((s) => s.total)), bizum: sumEur(charged.filter((s) => s.bizum).map((s) => s.total)) };
   }
+}
+
+/** Every sale there is a note of, whichever shop's. */
+export function chargedIds(): string[] {
+  return SHOP_IDS.flatMap((shop) => browserLog.ids(shop));
 }
 
 /** localStorage, or null where the browser refuses it. */

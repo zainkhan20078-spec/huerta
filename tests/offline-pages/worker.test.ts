@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import nextConfig from "../../next.config";
-import { APP_SIGN, COPIES, META_HEADER, PAGE_TIMEOUT_MS, PICTURE_TIMEOUT_MS, PICTURES, RELEASE_HEADER, STORAGE_TIMEOUT_MS, workerScript, type CopyMeta } from "@/lib/offline-pages/worker";
+import { APP_SIGN, COPIES, LATE_ANSWER_MS, META_HEADER, PAGE_TIMEOUT_MS, PICTURE_TIMEOUT_MS, PICTURES, RELEASE_HEADER, STORAGE_TIMEOUT_MS, workerScript, type CopyMeta } from "@/lib/offline-pages/worker";
 import { FakeCaches, ORIGIN, redirected } from "./browser";
 
 const HOUR = 3_600_000;
@@ -115,7 +115,8 @@ describe("without a network", () => {
     });
     await w.keep("/pos/1");
     const answer = w.get("/pos/1").then((response) => response!.text());
-    await vi.advanceTimersByTimeAsync(PAGE_TIMEOUT_MS);
+    // The page itself comes after 8 seconds (below); the worker then listens for a while whose answer it was.
+    await vi.advanceTimersByTimeAsync(PAGE_TIMEOUT_MS + LATE_ANSWER_MS);
     expect(await answer).toBe("copy 1");
   });
 
@@ -208,6 +209,95 @@ describe("without a network", () => {
   });
 });
 
+describe("a till stored while the tablet's clock was wrong", () => {
+  const AT = NOW;
+  /** What the page is told: null = refused, "ask" = it asks. `wrong`, `after` in hours: the clock at storing, the time since. */
+  async function openAt(wrong: number, after: number, corrected: boolean, answer = "", who = "staff-1") {
+    const w = worker();
+    const skew = -wrong * HOUR;
+    vi.setSystemTime(AT + (after + (corrected ? 0 : wrong)) * HOUR);
+    const meta = { skew, asked: AT - skew, at: AT, until: AT + 72 * HOUR, who };
+    await w.keep("/pos/1", meta);
+    const headers = { [META_HEADER]: encodeURIComponent(JSON.stringify({ address: "/pos/1", kind: "till", label: "Caja", saved: "lunes 28 de diciembre a las 21:40", delivered: 0, files: [], ...meta })) };
+    await (await w.caches.open(COPIES)).put(new Request(`${ORIGIN}/pos/1`, { headers }), new Response(`<head><script>window.__huertaCopy=${JSON.stringify({ address: "/pos/1", label: "a < b", ...meta }).replaceAll("<", "\\u003c")};document.currentScript.remove()</script>`, { headers }));
+    const said = await text(await w.get(`/pos/1${answer}`));
+    const json = /window\.__huertaCopy=(\{.*?\});document/.exec(said)?.[1];
+    const copy = json === undefined ? null : (JSON.parse(json) as CopyMeta);
+    return { said, copy, state: copy ? `skew ${copy.skew / HOUR}` : said.includes("¿Qué hora es?") ? "ask" : /está mal|dice que es|demasiado viejos|ha cambiado/.exec(said)?.[0] };
+  }
+
+  it.each([
+    // Hours wrong at storing, hours since, put right without a network -> what happens.
+    [0, 1, true, "skew 0"],
+    [0, 71, true, "skew 0"],
+    [0, 73, true, "dice que es"],
+    // Behind.
+    [-5, 1, true, "ask"],
+    [-5, 1, false, "skew 5"], // reads earlier than the copy: as wrong as before
+    [-5, 10, false, "ask"],
+    [-80, 5, true, "ask"],
+    [-80, 5, false, "skew 80"],
+    [-80, 85, false, "ask"], // reads as five hours after: only a person can tell it from the line above but one
+    [-80, 73, true, "dice que es"],
+    [-80, 75, false, "está mal"],
+    // Ahead.
+    [5, 1, true, "skew 0"],
+    [5, 1, false, "ask"],
+    [5, 6, true, "ask"],
+    [80, 1, true, "skew 0"],
+    [80, 1, false, "skew -80"],
+    [80, 71, true, "skew 0"],
+    [80, 73, true, "dice que es"],
+    [80, 73, false, "dice que es"],
+    // A few minutes are nobody's business.
+    [0.05, 1, true, "skew -0.05"],
+  ])("%d h wrong, %d h later, corrected: %s -> %s", async (wrong, after, corrected, expected) => {
+    expect((await openAt(wrong, after, corrected)).state).toBe(expected);
+  });
+
+  it.each([
+    [-80, 5, true, "bien", "skew 0"],
+    [-80, 85, false, "vieja", "demasiado viejos"],
+    [-5, 10, false, "mal", "skew 5"],
+    [5, 1, false, "mal", "skew -5"],
+    [5, 6, true, "bien", "skew 0"],
+    // Somebody asks for what is not on offer: too old is too old.
+    [-80, 85, false, "mal", "ask"],
+    [0, 73, true, "bien", "dice que es"],
+    [-80, 73, true, "bien", "dice que es"],
+  ])("%d h wrong, %d h later, corrected: %s, the answer «%s» -> %s", async (wrong, after, corrected, answer, expected) => {
+    expect((await openAt(wrong, after, corrected, `?reloj=${answer}`)).state).toBe(expected);
+  });
+
+  it("the question names both times and offers the opening only of what is not too old", async () => {
+    const { said } = await openAt(-80, 85, false);
+    expect(said).toContain('<a href="/pos/1?reloj=bien"><b>martes, 29 de diciembre de 2026, 2:40</b>');
+    expect(said).toContain('<a href="/pos/1?reloj=vieja"><b>viernes, 1 de enero de 2027, 10:40</b>');
+    expect((await openAt(5, 1, false)).said).toContain('<a href="/pos/1?reloj=mal">');
+  });
+
+  it("once put right the page drops the difference, knows how far the clock was moved, and leaves the address as it was", async () => {
+    const { said, copy } = await openAt(80, 1, true);
+    expect(copy).toMatchObject({ skew: 0, asked: AT, at: AT, moved: { by: -80 * HOUR, from: AT + 80 * HOUR }, label: "a < b" });
+    expect(said).toContain('history.replaceState(null,"","/pos/1");');
+    expect(said).toContain("a \\u003c b");
+  });
+
+  it("no text shows a time that is not the tablet's, nor the same date as too old", async () => {
+    for (const [wrong, after, corrected] of [[-80, 73, true], [80, 73, true], [-80, 75, false]] as const) {
+      const { said } = await openAt(wrong, after, corrected);
+      expect(said).toContain(new Date().toLocaleString("es-ES", { timeZone: "Europe/Madrid", dateStyle: "full", timeStyle: "short" }));
+      if (said.includes("demasiado viejos")) expect(Date.now()).toBeGreaterThanOrEqual(AT + 72 * HOUR);
+    }
+  });
+
+  it("the owner's is not opened by a changed clock, and does not say that a right clock is wrong", async () => {
+    expect((await openAt(5, 1, true, "", "owner")).state).toBe("ha cambiado");
+    expect((await openAt(-80, 5, true, "?reloj=bien", "owner")).said).toContain("se ha borrado");
+    expect((await openAt(-5, 1, false, "", "owner")).state).toBe("skew 5");
+  });
+});
+
 describe("after going back to an older release", () => {
   const app = { "content-type": "text/html; charset=utf-8", [APP_SIGN.header]: `${APP_SIGN.holds}, camera=(self)` };
   const left = (w: ReturnType<typeof worker>) => w.caches.all.has(COPIES);
@@ -216,6 +306,18 @@ describe("after going back to an older release", () => {
     const w = worker(async () => new Response("old release", { headers: app }));
     await w.keep("/pos/1");
     expect(await text(await w.get("/pos/1"))).toBe("old release");
+    expect(left(w)).toBe(false);
+    expect(w.registration.unregister).toHaveBeenCalled();
+  });
+
+  it("also when it answers after the copy has been opened", async () => {
+    const w = worker(() => new Promise((resolve) => setTimeout(() => resolve(new Response("old release", { headers: app })), 12_000)));
+    await w.keep("/pos/1");
+    const answer = w.get("/pos/1").then((r) => r!.text());
+    await vi.advanceTimersByTimeAsync(PAGE_TIMEOUT_MS + 1);
+    expect(left(w)).toBe(true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await answer).toBe("copy 1");
     expect(left(w)).toBe(false);
     expect(w.registration.unregister).toHaveBeenCalled();
   });

@@ -1,9 +1,11 @@
 import { requestJson, type FetchLike } from "@/lib/client/request";
 import { RecordSaleResponseSchema, type RecordSaleRequest } from "@/lib/contracts";
 import { log } from "@/lib/log";
-import { makeRoom } from "@/lib/offline-pages/copy";
-import { logCharged } from "./charged";
+import { clockChangeOfCopy, makeRoom } from "@/lib/offline-pages/copy";
+import { chargedIds, logCharged } from "./charged";
+import { noteClockMoved, onClockOfNow, sentAt, type ClockChange } from "./clock-moved";
 import { openBestSaleStore, type FailedSale, type QueuedSale, type SaleStore, type SaleStoreKind } from "./sale-store";
+import { getBrowserClock } from "./till-clock";
 import { withRoom } from "./with-room";
 
 /**
@@ -145,7 +147,14 @@ export interface SaleQueueOptions {
   broadcast?: BroadcastLike | null;
   /** The server has it. Called before it leaves the device, so it is never on neither side. */
   onSent?: (sale: QueuedSale) => void;
+  /** `look`: before a sale is timed or sent; `changed`: how the clock was moved before this page was opened. */
+  clock?: { look(): void; changed(): ClockChange | null };
 }
+
+const onNow = <S extends QueuedSale>(sale: S): S => {
+  const sold_at = onClockOfNow(sale.sale_id, sale.request.sold_at);
+  return sold_at === sale.request.sold_at ? sale : { ...sale, request: { ...sale.request, sold_at } };
+};
 
 export class SaleQueue {
   private snapshot: SaleQueueSnapshot = INITIAL_QUEUE_SNAPSHOT;
@@ -159,6 +168,7 @@ export class SaleQueue {
   private readonly autoRetry: boolean;
   private readonly broadcast: BroadcastLike | null;
   private readonly onSent: (sale: QueuedSale) => void;
+  private readonly clock: SaleQueueOptions["clock"];
   /** Both lists as last read or written by this tab. */
   private held: readonly QueuedSale[] = [];
   private inflight: Promise<FlushResult> | null = null;
@@ -178,6 +188,7 @@ export class SaleQueue {
     this.autoRetry = opts.autoRetry ?? false;
     this.broadcast = opts.broadcast ?? null;
     this.onSent = opts.onSent ?? (() => undefined);
+    this.clock = opts.clock;
     if (this.broadcast) {
       this.broadcast.onmessage = () => {
         void this.refresh();
@@ -207,12 +218,31 @@ export class SaleQueue {
   private store(): Promise<SaleStore> {
     if (!this.storePromise) {
       const src = this.storeSource;
-      this.storePromise = (typeof src === "function" ? src() : Promise.resolve(src)).then((s) => {
+      this.storePromise = (typeof src === "function" ? src() : Promise.resolve(src)).then(async (s) => {
+        // Before anything new is timed or sent: what is there was timed by the clock as it was.
+        const change = this.clock?.changed();
+        if (change) {
+          await Promise.all([s.list(), s.listFailed()]).then(
+            ([pending, failed]) => this.noteMoved(change, [...pending, ...failed]),
+            // Selling goes on.
+            (err: unknown) => log.warn("pos.sale_queue.clock_not_noted", {}, err),
+          );
+        }
         this.set({ storage: s.kind });
         return s;
       });
     }
     return this.storePromise;
+  }
+
+  private noteMoved(change: ClockChange, sales: readonly QueuedSale[]): void {
+    noteClockMoved("sales", change, [...sales.map((s) => s.sale_id), ...chargedIds()]);
+  }
+
+  /** Somebody has moved the clock while this page is open. */
+  clockMoved(change: ClockChange): void {
+    this.noteMoved(change, this.held);
+    void this.refresh();
   }
 
   /** Re-reads the counts from storage (other tabs may have changed them). */
@@ -224,14 +254,14 @@ export class SaleQueue {
 
   /** What the two lists say, whichever tab changed them. The last sale is on neither once the server has it. */
   private counted(pending: readonly QueuedSale[], failed: readonly FailedSale[]): Pick<SaleQueueSnapshot, "pendingCount" | "failedCount" | "stuckCount" | "lastSale"> {
-    this.held = [...pending, ...failed];
+    this.held = [...pending, ...failed].map(onNow);
     const last = this.snapshot.lastSale;
     const on = (sales: readonly QueuedSale[]) => sales.some((s) => s.sale_id === last?.id);
     const fate = on(pending) ? "waiting" : on(failed) ? "rejected" : "sent";
     return { pendingCount: pending.length, failedCount: failed.length, stuckCount: pending.filter((s) => s.passed).length, lastSale: last === null || last.fate === fate ? last : { ...last, fate } };
   }
 
-  /** The sales the server does not have yet, waiting or refused. */
+  /** The sales the server does not have yet, waiting or refused; sold_at by the clock of now. */
   unsentSales(): readonly QueuedSale[] {
     return this.held;
   }
@@ -252,6 +282,8 @@ export class SaleQueue {
    * storage failure (the ticket must then be kept).
    */
   async enqueue(request: RecordSaleRequest): Promise<void> {
+    // This sale is of the clock of now: a change is noted before it is among the others.
+    this.clock?.look();
     const store = await this.store();
     const sale: QueuedSale = {
       sale_id: request.sale_id,
@@ -268,7 +300,7 @@ export class SaleQueue {
   }
 
   async listFailed(): Promise<FailedSale[]> {
-    return (await (await this.store()).listFailed()).sort((a, b) => compareQueuedSales(a, b));
+    return (await (await this.store()).listFailed()).map(onNow).sort((a, b) => compareQueuedSales(a, b));
   }
 
   /** Staff tapped "Reintentar" on a failed sale: back to pending and send now. */
@@ -436,10 +468,11 @@ export class SaleQueue {
   }
 
   private async send(fetchImpl: FetchLike, sale: QueuedSale): Promise<SendOutcome> {
+    this.clock?.look();
     const result = await requestJson(SALES_ENDPOINT, {
       method: "POST",
       // What the tablet's clock reads at this try: the server puts sold_at right with it (src/lib/closing/clock.ts).
-      json: { ...sale.request, sent_at: new Date(this.now()).toISOString() } satisfies RecordSaleRequest,
+      json: { ...sale.request, sent_at: sentAt(sale.sale_id, this.now()) } satisfies RecordSaleRequest,
       schema: RecordSaleResponseSchema,
       timeoutMs: REQUEST_TIMEOUT_MS,
       fetchImpl,
@@ -506,6 +539,7 @@ export function getBrowserSaleQueue(): SaleQueue {
       autoRetry: true,
       broadcast: typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(BROADCAST_CHANNEL) : null,
       onSent: logCharged,
+      clock: { look: () => getBrowserClock().look(), changed: clockChangeOfCopy },
     });
   }
   return browserQueue;

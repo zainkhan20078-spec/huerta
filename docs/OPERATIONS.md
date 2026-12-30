@@ -58,8 +58,9 @@ others as an icon with the number of sales):
   opens for 72 hours, the owner's list for 24; what was drawn for the owner on a shop's tablet, his
   tills too, no longer than his session. Then, or with the tablet's clock set before the copy was
   made, a page says why it does not open, with the tablet's own date and time. A shop's copy is refused then, not
-  deleted: if the clock was wrong, put it right and the till opens again. A browser that has never opened the till, or has no
-  service workers, still needs the network. While the server answers but its database does not, **do
+  deleted: if the clock was wrong, put it right and the till opens again. If the clock was
+  already wrong when the copy was made, the tablet may not be able to tell whether it has been put right since: then the
+  page asks, "¿Qué hora es?". A browser that has never opened the till, or has no service workers, still needs the network. While the server answers but its database does not, **do
   not reload**: the copy is only for "no network", and the till that comes has no products until the
   database is back. What a tablet noted after the copy was made is kept beside it and shown.
   "Salir", a new PIN and "Empezar de nuevo" delete the copies; so does a sale that finds no room on

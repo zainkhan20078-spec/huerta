@@ -16,7 +16,7 @@ import {
 import { CashResultSchema, type CashResult } from "@/lib/closing/types";
 import type { ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
-import { copyOf, copyOutdated, forgetCopies, keepsCopies, makeRoom } from "@/lib/offline-pages/copy";
+import { clockChangeOfCopy, copyOf, copyOutdated, forgetCopies, keepsCopies, makeRoom } from "@/lib/offline-pages/copy";
 import { deliveredAfter, keepDelivered } from "@/lib/offline-pages/delivered-kept";
 import { getDeviceId, randomUuid } from "@/lib/pos/device";
 import { isPublicDemo } from "@/lib/public-demo/config";
@@ -24,7 +24,8 @@ import { addDays } from "@/lib/time";
 import { IdbOutboxStore, StoredEntrySchema, type OutboxStore, type StoreAnswer, type StoreChange, type StoredEntries, type StoredEntry } from "./outbox-store";
 import { backoffDelay, getBrowserSaleQueue, waitIsOver, type FlushResult, type SaleQueueSnapshot } from "./sale-queue";
 import type { QueuedSale } from "./sale-store";
-import { TillClock } from "./till-clock";
+import { noteClockMoved, onClockOfNow, sentAt, type ClockChange } from "./clock-moved";
+import { getBrowserClock, type TillClock } from "./till-clock";
 import { withRoom } from "./with-room";
 
 /**
@@ -159,6 +160,8 @@ export interface SalesQueue {
   getSnapshot(): SaleQueueSnapshot;
   subscribe(listener: () => void): () => void;
   unsentSales(): readonly QueuedSale[];
+  /** Somebody has moved the clock while the page is open. */
+  clockMoved?(change: ClockChange): void;
 }
 
 interface ChannelLike {
@@ -180,6 +183,8 @@ export interface OutboxOptions {
   /** Called when an entry finds no room on the device: true once there is some more. */
   makeRoom?: () => Promise<boolean>;
   kept?: DeliveredKept;
+  /** How the clock was moved before this page was opened, with entries waiting on the tablet. */
+  clockChanged?: ClockChange | null;
   /** Says with a count, and with every poll, what this tablet has not sent. Not in the public demo: nobody has a second tablet there. */
   tellsWaiting?: boolean;
 }
@@ -261,6 +266,7 @@ export class EntryOutbox {
   private readonly tellsWaiting: boolean;
   private readonly makeRoom: OutboxOptions["makeRoom"];
   private readonly kept: DeliveredKept | undefined;
+  private clockChanged: ClockChange | null;
 
   private snapshot: OutboxSnapshot = EMPTY_OUTBOX;
   private readonly subscribers = new Set<() => void>();
@@ -305,6 +311,11 @@ export class EntryOutbox {
     this.tellsWaiting = options.tellsWaiting ?? true;
     this.makeRoom = options.makeRoom;
     this.kept = options.kept;
+    this.clockChanged = options.clockChanged ?? null;
+    this.clock.onMoved = (change) => {
+      this.sales.clockMoved?.(change);
+      this.clockMoved(change);
+    };
     // As if they had just been delivered: they are part of the day until a poll that starts now has them.
     for (const { entry, result } of this.kept?.since() ?? []) this.delivered.set(entry.id, { entry: { ...entry, state: "delivered", result }, no: ++this.deliveries });
     this.lastSeq = Math.max(0, ...[...this.delivered.values()].map((d) => d.entry.seq));
@@ -337,9 +348,19 @@ export class EntryOutbox {
     };
   }
 
+  /** Everything here was timed by the clock as it was. Told in the middle of drawing a screen, so the screens hear of it after. */
+  private clockMoved(change: ClockChange): void {
+    noteClockMoved("entries", change, [...this.stored.entries, ...this.lost, ...[...this.delivered.values()].map((d) => d.entry)].map((e) => e.id));
+    queueMicrotask(() => this.publish());
+  }
+
   private publish(patch: Partial<OutboxStatus> = {}): void {
     const here = this.here();
     const entries: Entry[] = [...here, ...[...this.delivered.values()].map((d) => d.entry)];
+    for (const [i, entry] of entries.entries()) {
+      const occurred_at = onClockOfNow(entry.id, entry.event.occurred_at);
+      if (occurred_at !== entry.event.occurred_at) entries[i] = { ...entry, event: { ...entry.event, occurred_at } };
+    }
     entries.sort((a, b) => a.seq - b.seq);
     const unreadable = this.stored.unreadable.length;
     this.snapshot = { ...this.snapshot, ...patch, entries, unreadable, waiting: here.length + unreadable };
@@ -371,6 +392,9 @@ export class EntryOutbox {
     if (turn > this.answered) {
       this.answered = turn;
       this.stored = answer.after;
+      const change = this.clockChanged;
+      this.clockChanged = null;
+      if (change) this.clockMoved(change);
       this.lastSeq = Math.max(this.lastSeq, ...answer.after.entries.map((e) => e.seq), ...answer.after.unreadable.map((e) => e.seq));
     }
     this.publish({ storageFailed: false });
@@ -501,8 +525,9 @@ export class EntryOutbox {
 
   /** What only this moment knows of an entry. */
   private attempt(event: TillEvent): Omit<TillEventRequest, keyof TillEvent> {
+    this.clock.look();
     return {
-      sent_at: new Date(this.now()).toISOString(),
+      sent_at: sentAt(event.event_id, this.now()),
       unsent_sales: this.sales.unsentSales().filter(({ request }) => request.shop_id === event.shop_id && this.eveningOf(request.sold_at) === event.day).length,
       ...(event.kind === "cash_count" && this.tellsWaiting ? { waiting: this.waiting(event.shop_id, event) } : {}),
     };
@@ -519,6 +544,8 @@ export class EntryOutbox {
   }
 
   private async submit(shopId: ShopId, entry: AnyEntry): Promise<Entry> {
+    if (this.clockChanged) await this.refresh();
+    this.clock.look();
     const at = entry.at ?? new Date(this.now());
     const id = entry.id ?? randomUuid();
     const already = this.delivered.get(id);
@@ -942,7 +969,8 @@ export function getBrowserOutbox(): EntryOutbox {
       store: new IdbOutboxStore(),
       sales: getBrowserSaleQueue(),
       fetchImpl: (input, init) => fetch(input, init),
-      clock: new TillClock(),
+      clock: getBrowserClock(),
+      clockChanged: clockChangeOfCopy(),
       locks: "locks" in navigator ? navigator.locks : null,
       channel: typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(CHANNEL),
       deviceId: getDeviceId,

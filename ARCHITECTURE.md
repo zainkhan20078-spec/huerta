@@ -383,7 +383,9 @@ const on = useFeature("loyalty_points");
   `/api/*`, no POST and no redirect is ever stored. Only in production builds. `copyOf(drawn)` tells code that compares a
   page's time with now that the page is an old one; `delivered-kept.ts` holds what the outbox delivered after it.
   Every answer carries `x-huerta-copies` (`next.config.ts`): without it the worker takes the release for an older one and
-  removes itself. What the owner's screens keep in localStorage is listed in `src/lib/client/owner-keys.ts` and goes with
+  removes itself. When somebody puts a wrong clock right with sales or entries
+  waiting, `src/lib/offline/clock-moved.ts` remembers by how much, and `sent_at` goes by the clock that timed them.
+  What the owner's screens keep in localStorage is listed in `src/lib/client/owner-keys.ts` and goes with
   "Salir": add a new key there. Runbook: docs/OPERATIONS.md §3.
 - The offline sale queue (`src/lib/offline/`, IndexedDB) and the live catalog
   (`src/lib/pos/live-catalog-store.ts`) add their own classification on top of `ApiResult`: no answer

@@ -181,7 +181,9 @@ before that, the key **Conectar balanza** is what says there is none.
   of another day, it asks first: compare them with the signs, then tap **Vender con estos precios** (sell at these
   prices). Prices more than three days old are not sold at. The tablet must have opened this till with a network
   before, and its clock must be right: if it is not, the page **Sin red** shows the date and time the tablet has. Put
-  them right in its settings and tap **Reintentar** (try again).
+  them right in its settings and tap **Reintentar** (try again). If the clock was wrong when the tablet last had a
+  network, it may ask **¿Qué hora es?** (what time is it?) with two times: tap the true one. Sales and entries made
+  before the clock was put right keep their own day.
 - **A double tap on a product.** The second one is ignored: **Naranja ya está en el ticket con este peso.
   No se ha añadido otra vez.** If you do want it twice, tap **Añadir otra vez** (add again).
 - **A double tap on Cobrar** charges once.
