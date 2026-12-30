@@ -69,6 +69,72 @@ test("a manual item priced with the markup presets reaches the open till without
 });
 
 /**
+ * After "Añadir" the form closes, and the list with the new line comes a moment later: with a slow network, seconds. The
+ * first part of the answer says that the line is stored, the rest brings the page: here the rest is held back. "Publicar"
+ * pressed meanwhile must not publish the list of before, which leaves the new line behind as a draft. Pressed with the
+ * keyboard: Next's development badge ("Rendering…") lies over the key just then, and a click would wait for it to go, which
+ * hid this fault in most runs. A shop has no such badge.
+ */
+test("publishing right after adding by hand takes the new line with it, however late the list comes", async ({ owner }) => {
+  await owner.addInitScript((heldMs) => {
+    const plain = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const response = await plain(input, init);
+      const action = new Headers(init?.headers).has("next-action");
+      if (!action || response.body === null) return response;
+      const reader = response.body.getReader();
+      let [stored, held] = [false, false];
+      const body = new ReadableStream<Uint8Array>({
+        async pull(out) {
+          const { done, value } = await reader.read();
+          if (done) return out.close();
+          if (stored && !held) {
+            held = true;
+            await new Promise((go) => setTimeout(go, heldMs));
+          }
+          // The answer of the action, before the page of afterwards.
+          const at = stored ? -1 : new TextDecoder("latin1").decode(value).search(/"invoice_line_id":"[^\n]*\n/);
+          stored ||= at >= 0;
+          const end = at < 0 ? value.length : value.indexOf(10, at) + 1;
+          out.enqueue(value.slice(0, end));
+          if (end === value.length) return;
+          held = true;
+          await new Promise((go) => setTimeout(go, heldMs));
+          out.enqueue(value.slice(end));
+        },
+      });
+      const { status, statusText, headers } = response;
+      const slow = new Response(body, { status, statusText, headers });
+      Object.defineProperty(slow, "url", { value: response.url });
+      return slow;
+    };
+  }, 3_000);
+  await openUnloading(owner);
+  const name = "Nabo E2E recién añadido";
+  await owner.getByRole("button", { name: "Añadir a mano" }).click();
+  const form = owner.getByRole("dialog", { name: "Añadir producto a mano" });
+  await form.getByLabel("Producto", { exact: true }).fill(name);
+  await form.getByLabel("Coste proveedor", { exact: true }).fill("2,00");
+  await form.getByLabel("Peso total", { exact: true }).fill("10");
+  await form.getByRole("group", { name: "Cajas para Tienda 1" }).getByRole("button", { name: "Sumar 1" }).click();
+  await form.getByRole("button", { name: "Añadir", exact: true }).click();
+  await expect(form).toBeHidden();
+  // The list has not come yet: this is the moment in question.
+  await expect(owner.getByRole("article", { name, exact: true })).toHaveCount(0);
+
+  const key = owner.getByRole("button", { name: /^Publicar (en las 3 tiendas|precios)/ });
+  await expect(key).toBeEnabled();
+  await key.press("Enter");
+  const publish = owner.getByRole("dialog", { name: /^Publicar (en las 3 tiendas|precios)$/ });
+  await publish.getByRole("button", { name: "Publicar", exact: true }).press("Enter");
+  await expect(publish).toBeHidden();
+  await expect.poll(async () => findProduct(await inventory(owner), name)?.name).toBe(name);
+  await owner.reload();
+  await expect(owner.getByRole("heading", { name: "Descarga y precios" })).toBeVisible();
+  await expect(owner.getByRole("article", { name, exact: true })).toHaveCount(0);
+});
+
+/**
  * Two owner tabs over the real `publish_invoice_lines`: one still shows the old price of a waiting line while the other
  * changes it. Publishing from the first must leave that line a draft, say both prices, and keep the direct price.
  * The line is a scanned one (the demo's canned factura): it follows the shops' price. A line added by hand keeps the

@@ -5,6 +5,7 @@ import { AssignShopModal } from "@/components/admin/unloading/AssignShopModal";
 import { CorrectUnloadingModal } from "@/components/admin/unloading/CorrectUnloadingModal";
 import { InvoiceScanSummary } from "@/components/admin/unloading/InvoiceScanSummary";
 import { PublishConfirmModal } from "@/components/admin/unloading/PublishConfirmModal";
+import { PublishBar } from "@/components/admin/unloading/PublishBar";
 import { CrateScanNotice, InvoiceScanNotice } from "@/components/admin/unloading/ScanNotices";
 import { UnloadingWorkspace } from "@/components/admin/unloading/UnloadingWorkspace";
 import { resolveDraft } from "@/lib/admin/drafts";
@@ -75,6 +76,19 @@ describe("the list to publish", () => {
   it("drops OFERTA with its switch", () => {
     expect(workspace({ drafts: [tomato] })).toContain('role="switch"');
     expect(workspace({ drafts: [tomato] }, [off("offers")])).not.toContain("OFERTA");
+  });
+});
+
+describe("the key while the list is about to change", () => {
+  const bar = (over: object) => render(createElement(PublishBar, { summary: computePublishSummary([]), shops, onOpen: () => undefined, ...over }), TILLS_ON);
+
+  it("publishes nothing from the list of before, and says what is missing", () => {
+    expect(bar({})).not.toMatch(/<button[^>]* disabled=""/);
+    const page = bar({ waiting: true, arriving: "Zumo" });
+    expect(page).toMatch(/<button[^>]* disabled=""/);
+    expect(text(page)).toContain("Falta Zumo en la lista: ya llega…");
+    expect(text(page)).not.toMatch(/\d productos?/);
+    expect(text(bar({ waiting: true }))).toContain("Llegan los productos de la factura…");
   });
 });
 

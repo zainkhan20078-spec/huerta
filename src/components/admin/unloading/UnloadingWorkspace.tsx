@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useMemo, useState, useTransition } from "react";
 import { Notice } from "@/components/ui/Notice";
 import { Toast, TOAST_MS } from "@/components/ui/Toast";
 import { useTransient } from "@/hooks/useTransient";
@@ -31,6 +32,9 @@ import { useDraftPriceEdits } from "./useDraftPriceEdits";
 
 /** The one modal of the workspace that is open (the crate scan's AssignShopModal lives in UnloadingHead). */
 type OpenModal = { kind: "manual" } | { kind: "publish" } | { kind: "correct"; invoiceLineId: string } | { kind: "sum"; invoiceLineId: string } | { kind: "leftover"; invoiceLineId: string } | { kind: "price" } | { kind: "terms"; invoiceLineId: string } | { kind: "soldBy"; invoiceLineId: string } | null;
+
+/** Longer than any page takes to come: after it a list that never came does not hold the key for ever. */
+const LIST_MS = 30_000;
 
 /**
  * /admin/unloading client root (§S3): scan facturas and crates, review and edit prices,
@@ -63,6 +67,14 @@ export function UnloadingWorkspace({ drafts: allDrafts, openPublished: allOpen, 
   const book = changed.of === products ? changed.rows.reduce((list, one) => list.map((p) => (p.product_id === one.product_id ? { ...p, ...one } : p)), products) : products;
   // Said until the next publication: a toast is gone before it is read.
   const [unpublished, setUnpublished] = useState<readonly string[]>([]);
+  // A form closes when its line is stored, and the list with it comes a moment later, on a slow line seconds. Until then
+  // "Publicar" would publish the list of before and leave the new line behind, so the key waits for it.
+  const [added, setAdded] = useTransient<{ id: string; name: string }>(LIST_MS);
+  const arriving = added !== null && ![...allDrafts, ...allOpen].some((d) => d.invoice_line_id === added.id) ? added.name : null;
+  // An invoice that was read brings its lines the same way.
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
+  const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
   const close = () => setModal(null);
   const closeWith = (message: string) => {
     setModal(null);
@@ -80,7 +92,7 @@ export function UnloadingWorkspace({ drafts: allDrafts, openPublished: allOpen, 
     <div className={cn("flex flex-col gap-8", drafts.length > 0 && "pb-24")}>
       <Toast text={toast} onDismiss={clearToast} placement="owner" />
 
-      <UnloadingHead lines={unloadable} shops={shops} hasDrafts={drafts.length > 0} waiting={drafts.length + open.today.length} onAddManual={() => setModal({ kind: "manual" })} onChangePrice={() => setModal({ kind: "price" })} onDone={showToast} />
+      <UnloadingHead refresh={refresh} lines={unloadable} shops={shops} hasDrafts={drafts.length > 0} waiting={drafts.length + open.today.length} onAddManual={() => setModal({ kind: "manual" })} onChangePrice={() => setModal({ kind: "price" })} onDone={showToast} />
 
       {unpublished.length > 0 && (
         <div className="max-w-[40rem]">
@@ -126,9 +138,12 @@ export function UnloadingWorkspace({ drafts: allDrafts, openPublished: allOpen, 
         <LeftoverList lines={open.old} cleared={cleared} canOpen={cratesEverScanned} onPick={pick} onDone={showToast} />
       )}
 
-      {drafts.length > 0 && <PublishBar summary={summary} shops={shops} onOpen={() => setModal({ kind: "publish" })} />}
+      {drafts.length > 0 && <PublishBar summary={summary} shops={shops} arriving={arriving} waiting={arriving !== null || refreshing} onOpen={() => setModal({ kind: "publish" })} />}
 
-      {modal?.kind === "manual" && <ManualItemModal shops={shops} products={book} onClose={close} onDone={closeWith} />}
+      {modal?.kind === "manual" && <ManualItemModal shops={shops} products={book} onClose={close} onDone={(line) => {
+            setAdded(line);
+            closeWith(`${line.name} añadido`);
+          }} />}
       {summed && (
         <CostModal
           draft={summed}
