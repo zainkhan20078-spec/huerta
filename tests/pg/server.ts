@@ -85,8 +85,13 @@ export interface TestServer {
   /** For setting up and for looking at the result. */
   db: Session;
   open(): Promise<Session>;
+  /** For a connection of a test's own. */
+  url: string;
   drop(): Promise<void>;
 }
+
+/** Any number: nothing else takes advisory locks in that database. */
+const ROLES_LOCK = 4_902_001;
 
 /** A new database with every migration, as `supabase db push` leaves it. */
 export async function createServerDb(): Promise<TestServer> {
@@ -108,11 +113,22 @@ export async function createServerDb(): Promise<TestServer> {
   };
   const db = await open();
   const root = fileURLToPath(new URL("../../", import.meta.url));
+  const [stubs, ...migrations] = schemaScripts(root);
+  // The stubs create the API roles where there are none, and roles belong to the whole server: two files that set up at
+  // once on a new one both saw none and both created them. An advisory lock holds within one database only, so every
+  // file takes it in the one the variable names.
+  await admin.query("select pg_advisory_lock($1)", [ROLES_LOCK]);
+  try {
+    await db.query(stubs.sql);
+  } finally {
+    await admin.query("select pg_advisory_unlock($1)", [ROLES_LOCK]);
+  }
   // One file per call, so per transaction: a new enum value cannot be used in the one that adds it.
-  for (const script of schemaScripts(root)) await db.query(script.sql);
+  for (const script of migrations) await db.query(script.sql);
   return {
     db,
     open,
+    url: url.href,
     async drop() {
       await Promise.allSettled([...sessions.map((s) => s.close()), watcher.end()]);
       await admin.query(`drop database if exists ${name} with (force)`);

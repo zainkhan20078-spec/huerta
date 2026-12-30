@@ -31,7 +31,7 @@ function before(name: string): string {
   const at = sql.lastIndexOf(start);
   return sql.slice(at, sql.indexOf("\n$$;\n", at) + 5);
 }
-const OLD = ["private.last_unrecorded_day", "private.closing_day", "private.closing_info"].map(before).join("\n");
+const OLD = ["private.last_unrecorded_day", "private.closing_day", "private.closing_info", "private.shop_days"].map(before).join("\n");
 const seen = { days: 0, none: 0, answers: 0, totals: 0, off: 0 };
 
 async function weeks(db: PGlite, seed: number): Promise<void> {
@@ -88,6 +88,8 @@ async function weeks(db: PGlite, seed: number): Promise<void> {
         evenings: [await value(db, "public.closing_overview($1)", [at]), await value(db, "public.closing_overview($1)", [addDays(at, -1)]), await value(db, "public.closing_info(3::smallint, $1)", [addDays(at, -3)])],
         currency: [await value(db, "public.stock_currency($1)", [at]), await value(db, "public.stock_currency($1)", [addDays(at, -7)])],
         buying: await value(db, "public.buying_inputs($1)", [addDays(at, 1)]),
+        // Of a stretch, of one day, and of none.
+        shops: await Promise.all([[-24, 3], [0, 0], [1, 0]].map(([a, b]) => value(db, "(select jsonb_agg(to_jsonb(d) order by d.day, d.shop_id) from private.shop_days($1::date, $2::date) d)", [addDays(at, a), addDays(at, b)]))),
         // Every stretch of days, backwards and empty ones too.
         days: await rows<{ day: string | null }>(db, `select s.id, x.a, x.b, private.last_unrecorded_day(s.id, $1::date - x.a, $1::date - x.b)::text as day
             from public.shops s, (select a.n, b.n from generate_series(-1, 48, 7) a (n), generate_series(-1, 43, 11) b (n) union select n, n + 1 from generate_series(0, 23) n) x (a, b) order by 1, 2, 3`, [at]),
@@ -123,5 +125,6 @@ describe("the faster poll", () => {
   it("the old functions are really asked: they are not the new ones", () => {
     expect(OLD).toContain("while v_day >= p_from loop");
     expect(OLD).not.toContain("closing_day_with");
+    expect(OLD).toContain("cross join generate_series(p_from::timestamp");
   });
 });

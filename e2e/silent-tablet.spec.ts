@@ -1,6 +1,7 @@
 import { expect, test } from "./support/fixtures";
 import { DEAF_MS, expectOneLook, openClosing, pictures, pressGreen, silentTablet, SIZES, tabletOf, typeAmount } from "./support/closing";
 import type { Page } from "@playwright/test";
+import { nextPost } from "./support/till";
 
 /** Another tablet of the shop sold today and does not answer: one question, on the tablet and in the shop's evening (decision 81). */
 
@@ -52,7 +53,10 @@ test("the drawer asks about the tablet that does not answer, and one answer brin
   await typeAmount(page, "0");
   await pressGreen(page, "Ver resultado");
   await expect(question).toContainText("¿Se ha usado después?");
+  // The count goes from the tablet's queue: the owner looks only once the server has it.
+  const stored = nextPost(page, "/api/pos/events");
   await pressGreen(page, /^Guardar/);
+  expect((await stored).status()).toBe(200);
 
   await owner.goto("/admin/cierre");
   await owner.getByRole("table", { name: "El día de cada tienda" }).getByRole("button", { name: "Tienda 2" }).click();

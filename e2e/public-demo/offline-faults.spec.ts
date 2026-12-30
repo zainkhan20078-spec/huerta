@@ -282,26 +282,63 @@ test("switched off, nothing of the order is written for a copy", async ({ page }
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("huerta.copy-")))).toEqual([]);
 });
 
-test("at 1024x600 the bar without a network leaves the newest line of the ticket whole", async ({ page }) => {
+/** Nothing of the line named `name` is above or below the part of the ticket's list that can be seen: [above, below] in px. */
+const cut = (page: Page, name: RegExp) =>
+  ticket(page)
+    .getByRole("listitem")
+    .filter({ hasText: name })
+    .evaluate((li) => {
+      const list = li.closest("ol")!.parentElement!.getBoundingClientRect(); // what scrolls
+      const box = li.getBoundingClientRect();
+      return [Math.max(0, Math.round(list.top - box.top)), Math.max(0, Math.round(box.bottom - list.bottom))];
+    });
+const packaged = async (page: Page, names: RegExp[]) => {
+  await page.getByRole("radiogroup", { name: "Categoría" }).getByRole("radio", { name: "Envasados" }).click();
+  for (const name of names) {
+    await page.locator("[data-till] button[data-initial]").filter({ hasText: name }).click();
+    await expect.poll(() => cut(page, name)).toEqual([0, 0]);
+  }
+};
+
+// Another system draws text a little wider: Chromium on Linux does, and a tablet may (staff-faults.spec.ts).
+for (const [what, spacing] of [["", "0"], [", with text a little wider", "0.4px"]] as const) {
+  test(`at 1024x600 the bar without a network leaves the newest line of the ticket whole${what}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 600 });
+    await openTill(page);
+    gate.set("shut");
+    await page.reload();
+    await expect(line(page)).toBeVisible();
+    await page.addStyleTag({ content: `body { letter-spacing: ${spacing} }` });
+    await packaged(page, [/Refresco de cola/, /Huevos Demo/]);
+    // One row, also with the longest words, day and month there are.
+    const bar = page.getByRole("status").filter({ hasText: /\. Datos del / });
+    await bar.evaluate((el) => {
+      const words = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (words.nextNode()) words.currentNode.nodeValue = words.currentNode.nodeValue!.replace(/(lunes|martes|miércoles|jueves|viernes|sábado|domingo),? \d+ de [a-z]+/, "miércoles 30 de septiembre").replace("Sin red", "Sesión caducada");
+    });
+    await expect(bar).toContainText("Sesión caducada. Datos del miércoles 30 de septiembre");
+    expect((await bar.boundingBox())!.height).toBeLessThan(30);
+    await shoot(page, `bar-1024x600${spacing === "0" ? "" : "-wider"}`);
+  });
+}
+
+test("a bar that comes and goes over an open ticket leaves its newest line whole", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   await openTill(page);
   gate.set("shut");
   await page.reload();
   await expect(line(page)).toBeVisible();
-  await page.getByRole("radiogroup", { name: "Categoría" }).getByRole("radio", { name: "Envasados" }).click();
-  for (const name of [/Refresco de cola/, /Huevos Demo/]) {
-    await page.locator("[data-till] button[data-initial]").filter({ hasText: name }).click();
-    const newest = ticket(page).getByRole("listitem").filter({ hasText: name });
-    await expect
-      .poll(() =>
-        newest.evaluate((li) => {
-          const list = li.closest("ol")!.parentElement!.getBoundingClientRect(); // what scrolls
-          const box = li.getBoundingClientRect();
-          return [Math.max(0, Math.round(list.top - box.top)), Math.max(0, Math.round(box.bottom - list.bottom))];
-        }),
-      )
-      .toEqual([0, 0]);
-  }
+  const bar = page.locator("[role=status]").filter({ has: page.getByText(/^(Sin red|Sesión caducada)\. Datos /) });
+  await bar.evaluate((el) => (el.style.display = "none"));
+  await packaged(page, [/Huevos Demo/, /Miel Demo/, /Zacusc/, /Agua Demo/]);
+  await bar.evaluate((el) => (el.style.display = ""));
+  await expect(line(page)).toBeVisible();
+  await expect.poll(() => cut(page, /Agua Demo/)).toEqual([0, 0]);
+  await shoot(page, "bar-appears");
+  // And when it goes by itself, with the network back.
+  gate.set("open");
+  await expect(line(page)).toBeHidden({ timeout: 40_000 });
+  await expect.poll(() => cut(page, /Agua Demo/)).toEqual([0, 0]);
 });
 
 test("a picture that does not come, network or not, switch on or off: the name takes its place", async ({ page }) => {
