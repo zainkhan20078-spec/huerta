@@ -233,6 +233,10 @@ for (const [hours, asks] of [[80, false], [-80, true], [-5, true]] as const) {
     await expect(page.locator("[data-till]")).toBeVisible();
     const skew = () => page.evaluate(async () => (JSON.parse(decodeURIComponent((await caches.match("/pos/1"))!.headers.get("x-huerta-copy")!)) as { skew: number }).skew / 3_600_000);
     await expect.poll(async () => Math.round(await skew()), { timeout: 40_000 }).toBe(-hours);
+    // The first poll tells the tablet how wrong its clock is; from then on what it notes has its time for good.
+    const polls = gate.count("GET /api/pos/inventory 200");
+    await expect.poll(() => gate.count("GET /api/pos/inventory 200"), { timeout: 40_000 }).toBeGreaterThan(polls);
+    await page.waitForTimeout(500);
     gate.set("shut");
     await sell();
     sold.length = 0;
@@ -271,7 +275,7 @@ test("after going back to an older release no old copy hides what was noted on i
 /** What the owner's screens leave in the browser, besides the copies. */
 const owners = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((key) => /^(huerta\.(cierre\.visto|compra\.|copy-|draft\..*\.productos$)|frt\.admin\.)/.test(key)));
 
-for (const leaves of ["with «Salir»", "without it, and staff enter"]) {
+for (const leaves of ["with «Salir»", "with «Salir» before the page has its code", "without it, and staff enter"]) {
   test(`the owner's takings do not stay in the browser: he leaves ${leaves}`, async ({ page }) => {
     await openOwner(page, "/admin/cierre");
     await page.goto(`/admin/cierre?dia=${await page.evaluate(() => new Date(Date.now() - 86_400_000).toLocaleDateString("sv", { timeZone: "Europe/Madrid" }))}`);
@@ -281,11 +285,13 @@ for (const leaves of ["with «Salir»", "without it, and staff enter"]) {
     await page.reload();
     expect(await seen()).toContain("cents");
     await page.evaluate(() => localStorage.setItem("huerta.pedido.2026-12-29", "waits"));
-    if (leaves === "with «Salir»") {
-      await page.getByRole("button", { name: "Salir" }).click();
+    if (leaves.startsWith("with «Salir»")) {
+      if (leaves === "with «Salir»") await page.getByRole("button", { name: "Salir" }).click();
+      else await page.evaluate(() => document.querySelector<HTMLFormElement>('form[action="/api/auth/logout"]')!.submit());
       await expect(page.getByRole("heading", { name: "¿Dónde trabajas hoy?" })).toBeVisible();
     } else await openTill(page);
-    expect(await owners(page)).toEqual([]);
+    await expect.poll(() => owners(page)).toEqual([]);
+    expect(new URL(page.url()).search).toBe("");
     expect(await page.evaluate(() => localStorage.getItem("huerta.pedido.2026-12-29"))).toBe("waits");
   });
 }
