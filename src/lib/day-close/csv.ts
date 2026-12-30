@@ -89,7 +89,8 @@ export function dayCloseCsv(view: DayCloseView, rows: readonly DayCloseProduct[]
   const rest = view.summary.shops.map((s, i) =>
     isFiltered(filter) || unit === "unit" || !s.moneyKnown ? 0 : s.revenueCents - allProducts(view).reduce((acc, p) => acc + (view.shops[i].salesKnown ? p.shops[i].revenueCents : 0), 0),
   );
-  const inTotal = (i: number) => (counted.length > 0 ? counted.includes(i) : view.shops[i].salesKnown);
+  // The shops its head names. Where none has its sales by product nobody is left out, and there is only this money.
+  const inTotal = (i: number) => (counted.length > 0 ? counted.includes(i) : view.shops[i].salesKnown || left.length === view.shops.length);
   const restOfTotal = rest.reduce((acc, cents, i) => acc + (inTotal(i) ? cents : 0), 0);
   const restOf = [...rest, restOfTotal];
   const onlyScale = rest.every((cents, i) => cents === 0 || view.summary.shops[i].paidCents === 0);

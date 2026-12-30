@@ -1,3 +1,4 @@
+import { closingDayAt } from "@/lib/closing/closing-day";
 import { randomUUID } from "node:crypto";
 import { addDays, madridToday } from "@/lib/time";
 
@@ -35,8 +36,8 @@ export const voidCount = (db: Connection, id: string) => call(db, "private.void_
 /** Takes several counts back together, whatever their shops. */
 export const voidCounts = (db: Connection, ids: readonly string[]) => call(db, "public.void_stock_counts($1::uuid[])", [ids]);
 
-/** A Madrid day, so many days ago. */
-export const daysAgo = (n: number) => addDays(madridToday(), -n);
+/** A shop's day, so many days ago. It ends at 06:00: before that, "today" of an entry is still the evening before. */
+export const daysAgo = (n: number) => addDays(closingDayAt(new Date()), -n);
 
 /** One entry of a tablet's queue, made now. */
 export const entry = (db: Connection, kind: string, shop: number, day: string, payload: object, actor: "staff" | "owner" = "owner", id: string = randomUUID()) =>

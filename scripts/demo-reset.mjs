@@ -13,7 +13,7 @@ import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const KNOWN_ENTRIES = new Set(["pgdata", "pgdata.json", "schema.sha256", "storage"]);
+const KNOWN_ENTRIES = new Set(["pgdata", "pgdata.json", "open-by.pid", "schema.sha256", "storage"]);
 
 const projectRoot = process.cwd();
 const override = process.env.DEMO_DATA_DIR?.trim();

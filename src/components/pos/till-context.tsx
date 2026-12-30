@@ -84,7 +84,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
     clock.observe(timeOfDrawing(serverTime));
     return clock;
   });
-  const { applyLedger, refresh, closing, polledAt, inventory, notCurrent } = catalog;
+  const { applyLedger, refresh, closing, polledAt, inventory, units, notCurrent } = catalog;
 
   useEffect(
     () =>
@@ -129,7 +129,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
       closing,
       polledAt,
       rowOf: (productId) => {
-        const row = stockRowOf({ inventory, notCurrent }, shopId, productId);
+        const row = stockRowOf({ inventory, units, notCurrent }, shopId, productId);
         return row && lessWaiting(row, { sales: getBrowserSaleQueue().unsentSales(), entries: outbox.all() });
       },
       sales,
@@ -144,7 +144,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
         return entries.unsent() === 0;
       },
     }),
-    [shopId, shopName, products, scale, clock, outbox, ownerSession, closing, polledAt, inventory, notCurrent, sales, refresh],
+    [shopId, shopName, products, scale, clock, outbox, ownerSession, closing, polledAt, inventory, units, notCurrent, sales, refresh],
   );
   return <TillContext value={till}>{children}</TillContext>;
 }

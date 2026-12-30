@@ -179,7 +179,7 @@ describe("storage", () => {
     expect(validateObjectKey(["products", "naranja", "2026-12-16 foto (1).png"])).toHaveLength(3);
 
     // Nothing escaped: the data dir contains only what the backend itself created.
-    expect(readdirSync(env.dataDir).sort()).toEqual(["pgdata", "schema.sha256", "storage"]);
+    expect(readdirSync(env.dataDir).sort()).toEqual(["open-by.pid", "pgdata", "schema.sha256", "storage"]);
     expect(existsSync(path.join(env.dataDir, "secret.png"))).toBe(false);
   });
 

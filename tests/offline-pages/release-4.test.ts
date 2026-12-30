@@ -1,5 +1,7 @@
-import { isValidElement } from "react";
+import { createElement, isValidElement, type ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { PurchaseWorkspace } from "@/components/admin/purchase/PurchaseWorkspace";
 import type { PosTerminalProps } from "@/components/pos/PosTerminal";
 import type { CopyMark as Mark } from "@/lib/offline-pages/mark";
 import { shownUnitsOf, soldByUnit } from "@/lib/pos/unit-stock";
@@ -20,7 +22,11 @@ const h = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock("@/lib/supabase/server", async (original) => ({ ...(await original<typeof import("@/lib/supabase/server")>()), getServiceClient: () => h.client }));
 vi.mock("next/headers", async () => (await import("../support/session")).nextHeadersMock());
 
+vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), connection: async () => undefined }));
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ refresh: () => undefined }), usePathname: () => "/admin/compra" }));
+
 const { default: PosPage } = await import("@/app/pos/[shopId]/page");
+const { default: PurchasePage } = await import("@/app/admin/compra/page");
 
 let visitor: Browser;
 let shop: Awaited<ReturnType<typeof open>>;
@@ -104,13 +110,57 @@ describe("nothing of the owner's", () => {
   });
 });
 
+describe("the stored page of «Compra»", () => {
+  const compra = async () => elements(await PurchasePage({ searchParams: Promise.resolve({}) }));
+
+  it("has his order with packaged goods in cases, their minimums and money, and draws the list from that alone", async () => {
+    await asOwner();
+    const page = await compra();
+    const props = JSON.parse(JSON.stringify(page.find((e) => e.type === PurchaseWorkspace)!.props)) as ComponentProps<typeof PurchaseWorkspace>;
+    expect(page.find((e) => "mark" in e.props)?.props.mark).toMatchObject({ kind: "purchase", who: "owner" });
+    expect(page.at(-1)?.props).toHaveProperty("mark"); // last: a page that stops half-way has none, and is not kept
+    expect([props.priceChange, props.switches]).toEqual([true, { writing: true, money: true }]);
+
+    const packaged = props.view.rows.filter((row) => row.category === "Envasados");
+    expect(packaged.length).toBeGreaterThan(0);
+    expect(packaged.every((row) => row.crateSize > 0 && row.crateSize < 100)).toBe(true); // units of a case, not grams
+    // Beans are at their minimum in Tienda 1: a case is asked for, and why.
+    const wanted = packaged.find((row) => row.crates > 0)!;
+    expect(wanted.reasons.join(" ")).toMatch(/mínimo/i);
+
+    // Drawn from the page's own text, as a phone does without a signal.
+    const html = renderToStaticMarkup(createElement(PurchaseWorkspace, props));
+    const list = html.slice(html.indexOf("data-market"));
+    expect(list).toContain("Envasados");
+    expect(list).toContain(`${wanted.name}: comprado`);
+  });
+
+  it("with the switch off the list is the same, and the phone is told to keep nothing", async () => {
+    await asOwner();
+    const viewOf = async () => {
+      const page = await compra();
+      return { mark: page.find((e) => "mark" in e.props)?.props.mark, props: page.find((e) => e.type === PurchaseWorkspace)!.props };
+    };
+    const on = await viewOf();
+    await switchOff();
+    const off = await viewOf();
+    expect(off.mark).toBe("off");
+    expect(off.props).toEqual(on.props);
+  });
+});
+
+/** "Abrir sin red", as the owner's menu does it. */
+async function switchOff(): Promise<void> {
+  const menu = await visitor.client(shop).rpc("feature_settings_snapshot", { p_history: 0 });
+  const { error } = await visitor.client(shop).rpc("set_feature_settings", { p_changes: [{ key: "offline_pages", shop_id: null, enabled: false }], p_expected_revision: (menu.data as { revision: number }).revision, p_changed_by: "owner" });
+  expect(error).toBeNull();
+}
+
 describe("with «Abrir sin red» off", () => {
   it("the till gets exactly the same page, and the device is told to keep nothing", async () => {
     await asStaff(1);
     const on = await pageOf(1);
-    const menu = await visitor.client(shop).rpc("feature_settings_snapshot", { p_history: 0 });
-    const { error } = await visitor.client(shop).rpc("set_feature_settings", { p_changes: [{ key: "offline_pages", shop_id: null, enabled: false }], p_expected_revision: (menu.data as { revision: number }).revision, p_changed_by: "owner" });
-    expect(error).toBeNull();
+    await switchOff();
     const off = await pageOf(1);
     expect(off.mark).toBe("off");
     // The demo numbers its ledger by the visitor's changes, and the switch is one.

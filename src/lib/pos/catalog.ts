@@ -92,13 +92,13 @@ export function shownStockOf(state: Stock, shopId: ShopId, productId: string): S
   return shownStock(stockRowOf(state, shopId, productId) ?? { shop_id: shopId, product_id: productId, remaining_grams: 0, remaining_crates: 0 });
 }
 
-/** `units` left out: a screen that shows weighed goods only. */
-type Stock = Pick<CatalogState, "inventory" | "notCurrent"> & Partial<Pick<CatalogState, "units">>;
+/** The poll's stock. `units` must be given: without it a product sold by unit would have no row, and nothing would say so. */
+type Stock = Pick<CatalogState, "inventory" | "units" | "notCurrent">;
 
 /** The row as the poll gave it, live events included; undefined = none. For wasteQuestion() and countQuestion(), never for a screen. */
 export function stockRowOf(state: Stock, shopId: ShopId, productId: string): StockRow | undefined {
   const key = inventoryKey(shopId, productId);
-  const remaining_units = state.units?.[key];
+  const remaining_units = state.units[key];
   if (remaining_units !== undefined) return { shop_id: shopId, product_id: productId, remaining_units, ...state.notCurrent[key] };
   const remaining_grams = state.inventory[key];
   return remaining_grams === undefined ? undefined : { shop_id: shopId, product_id: productId, remaining_grams, remaining_crates: 0, ...state.notCurrent[key] };

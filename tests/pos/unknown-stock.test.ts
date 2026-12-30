@@ -83,9 +83,9 @@ const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g,
 const AS_IF_KNOWN = /270|18,0|18 cajas|Bajo|Agotado|Sin stock|Pides más/;
 
 const grid = (shopId: ShopId, products: Product[], tillOn: boolean) =>
-  html(createElement(ProductGrid, { products, inventory: catalog.inventory, notCurrent: catalog.notCurrent, today, shopId, flashProductId: null, onSelect: () => undefined }), tillOn ? TILLS : SCALE_SHOP);
+  html(createElement(ProductGrid, { products, inventory: catalog.inventory, units: catalog.units, notCurrent: catalog.notCurrent, today, shopId, flashProductId: null, onSelect: () => undefined }), tillOn ? TILLS : SCALE_SHOP);
 const table = (products: Product[]) =>
-  html(createElement(StockTable, { products, inventory: catalog.inventory, notCurrent: catalog.notCurrent, today, shopId: 1, shops: SHOPS, onRequestTransfer: () => undefined, empty: "" }));
+  html(createElement(StockTable, { products, inventory: catalog.inventory, units: catalog.units, notCurrent: catalog.notCurrent, today, shopId: 1, shops: SHOPS, onRequestTransfer: () => undefined, empty: "" }));
 const dialog = (id: string, name: string) =>
   text(
     html(

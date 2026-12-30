@@ -615,6 +615,8 @@ todas** takes them all off after asking once. None of this changes the stock, an
 - **Crates that stay in the van.** You can publish before every crate has a shop.
 - **No Wi-Fi.** The margins and prices you have typed stay on this device until you publish. Scanning,
   publishing and changing a price need the network.
+- **Just after adding by hand or reading an invoice** the key waits a moment, turning, until the new products are
+  on the list, so that they are published too.
 - **A double tap on Publicar** publishes once.
 - **Nothing to do:** **No hay productos por publicar.**
 - **In the demo** no photo is really read. Any photo gives an invented answer, and none is kept.

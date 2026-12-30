@@ -231,6 +231,19 @@ test("switched off, nothing of the order is written for a copy", async ({ page }
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("huerta.copy-")))).toEqual([]);
 });
 
+test("a picture that does not come, network or not, switch on or off: the name takes its place", async ({ page }) => {
+  await openTill(page);
+  await page.route("**/demo/products/naranja.webp", (route) => route.fulfill({ status: 404 }));
+  await page.evaluate(async () => {
+    for (const registration of await navigator.serviceWorker.getRegistrations()) await registration.unregister();
+  });
+  await page.reload();
+  const orange = page.locator("[data-till] button[data-initial]").filter({ hasText: /^Naranja(?! de)/ }).first();
+  await expect(orange.locator("[data-face-name]")).toHaveText("Naranja");
+  // Once, and the price with it.
+  await expect(orange).toHaveText(/^\s*Naranja\s*\d,\d\d\s*€\/kg/);
+});
+
 for (const [width, height] of [[1280, 800], [390, 844]] as const) {
   test(`without a network the tiles have their pictures, or the name in their place (${width})`, async ({ page }) => {
     await page.setViewportSize({ width, height });

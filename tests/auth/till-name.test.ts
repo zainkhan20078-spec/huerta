@@ -1,4 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
+import { closingDayAt } from "@/lib/closing/closing-day";
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { POST as sale } from "@/app/api/pos/sales/route";
 import { POST as preview } from "@/app/api/pos/cash-preview/route";
@@ -105,7 +106,7 @@ describe("names in a request", () => {
     await polls("silent", "2026-01-01");
     expect(await sells("silent")).toBe(`pos-${D(2)}`);
     const now = ago(0);
-    const count = { event_id: crypto.randomUUID(), kind: "cash_count", shop_id: 1, day: now.slice(0, 10), occurred_at: now, sent_at: now, unsent_sales: 0, device_id: "silent", waiting: { as_of: now, days: [] }, payload: { opening_float: 0, card_total: 0, bizum_total: 0, float_left: 0, counted: 0, counted_at: now } };
+    const count = { event_id: crypto.randomUUID(), kind: "cash_count", shop_id: 1, day: closingDayAt(new Date()), occurred_at: now, sent_at: now, unsent_sales: 0, device_id: "silent", waiting: { as_of: now, days: [] }, payload: { opening_float: 0, card_total: 0, bizum_total: 0, float_left: 0, counted: 0, counted_at: now } };
     expect([(await post(preview, count)).status, (await post(event, count)).status]).toEqual([200, 200]);
     expect(await known()).toEqual([`pos-${D(2)}`, "silent"]);
     expect(await value(db, "(select extract(epoch from now() - seen_at) > 30000 from public.till_devices where device_id = 'silent')")).toBe(true);

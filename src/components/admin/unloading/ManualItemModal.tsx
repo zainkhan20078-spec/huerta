@@ -30,8 +30,8 @@ export interface ManualItemModalProps {
   /** What the shops already sell: a known name brings its rate and price. */
   products: readonly PriceBookRow[];
   onClose: () => void;
-  /** Created: the parent closes the modal and shows `message` as a toast. */
-  onDone: (message: string) => void;
+  /** Stored: the parent closes the modal, says so and waits for the list with the line. */
+  onDone: (line: { id: string; name: string }) => void;
 }
 
 const CATEGORY_OPTIONS = CATEGORY_BRACKETS.map((c) => ({ value: c, label: categoryLabel(c) }));
@@ -99,7 +99,7 @@ function WeighedItemModal({ shops, products, onClose, onDone, chooser }: ManualI
     const content = JSON.stringify(built.input);
     if (sent.current?.content !== content) sent.current = { content, id: randomUuid() };
     const outcome = await create.run({ ...built.input, request_id: sent.current.id });
-    if (outcome.ok) onDone(`${built.input.product_name} añadido`);
+    if (outcome.ok) onDone({ id: outcome.data.invoice_line_id, name: built.input.product_name });
   };
 
   return (
