@@ -137,6 +137,19 @@
 /* A roomy till under 720 px high (a 1024x600 tablet): the ticket closes up, so that a whole line of packaged goods shows. */
 @custom-variant snug (@media (width >= 40rem) and (height >= 37.5rem) and (height < 45rem));
 
+/*
+ * Text set far larger than the screen was laid out for (the root font size raised, to 200 % say). A media query does not
+ * see that; a container query counts in the raised rem. Only inside a "page" container, and never at the normal size:
+ * from 1024 px such a container is 64rem wide.
+ */
+@custom-variant big-text {
+  @media (width >= 64rem) {
+    @container page (width < 56rem) {
+      @slot;
+    }
+  }
+}
+
 /* The cartel voice: condensed, heavy figures, like a price card or a crate stencil. */
 @utility cartel {
   font-stretch: 75%;

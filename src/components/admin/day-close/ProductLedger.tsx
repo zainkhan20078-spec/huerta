@@ -49,10 +49,10 @@ export function ProductLedger({ view, title = "Por producto" }: { view: DayClose
   const shared = { view, ledger, shown: rows.length, all: inScope, open, onToggle: toggle };
 
   return (
-    <section aria-labelledby={headingId} className="mt-8 lg:mt-10 print:hidden">
-      <div className="mb-3 grid grid-cols-[1fr_auto] items-center gap-3 lg:grid-cols-[1fr_minmax(12.5rem,18.75rem)_auto_auto] print:hidden">
+    <section aria-labelledby={headingId} className="@container/page mt-8 lg:mt-10 print:hidden">
+      <div className="mb-3 grid grid-cols-[1fr_auto] items-center gap-3 lg:grid-cols-[1fr_minmax(12.5rem,18.75rem)_auto_auto] big-text:grid-cols-[1fr_auto] print:hidden">
         {/* The longer title of packaged goods wraps: on one line it pushed "CSV" off a 1024 px screen. */}
-        <h2 id={headingId} className={cn("text-xl font-bold", !byUnit && "whitespace-nowrap max-sm:whitespace-normal")}>
+        <h2 id={headingId} className={cn("text-xl font-bold", !byUnit && "whitespace-nowrap max-sm:whitespace-normal big-text:whitespace-normal")}>
           {title}
         </h2>
         <Button
@@ -70,17 +70,17 @@ export function ProductLedger({ view, title = "Por producto" }: { view: DayClose
               ),
             )
           }
-          className="lg:order-last"
+          className="lg:order-last big-text:order-none"
         >
           CSV
         </Button>
-        <SearchField label="Buscar producto" value={query} onValueChange={setQuery} className="col-span-full lg:col-span-1" />
+        <SearchField label="Buscar producto" value={query} onValueChange={setQuery} className="col-span-full lg:col-span-1 big-text:col-span-full" />
         <SegmentedControl
           label="Tienda"
           value={scope}
           onChange={setScope}
           fullWidth
-          className="col-span-full max-lg:[&>button]:px-1 lg:col-span-1 lg:[&>button]:min-w-28 lg:[&>button]:flex-none"
+          className="col-span-full max-lg:[&>button]:px-1 lg:col-span-1 lg:[&>button]:min-w-28 lg:[&>button]:flex-none big-text:col-span-full big-text:flex-wrap"
           options={[
             {
               value: "all",
@@ -102,7 +102,8 @@ export function ProductLedger({ view, title = "Por producto" }: { view: DayClose
         <p className="py-6 text-ink-muted">{inScope === 0 ? "Ningún producto con stock ni movimientos ese día." : "Ningún producto con ese nombre."}</p>
       ) : (
         <>
-          <div className="max-lg:hidden">
+          {/* With very large text the table's columns do not fit: the phone's list does. */}
+          <div className="max-lg:hidden big-text:hidden">
             <LedgerTable
               {...shared}
               caption={`Cada producto, en ${ledger.per}: ${scope === "all" ? label.long : view.shops[scope].name}`}
@@ -111,7 +112,7 @@ export function ProductLedger({ view, title = "Por producto" }: { view: DayClose
               onSort={sortBy}
             />
           </div>
-          <div className="lg:hidden">
+          <div className="lg:hidden big-text:block">
             <LedgerList {...shared} scope={scope} />
           </div>
         </>
