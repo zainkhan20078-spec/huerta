@@ -943,7 +943,7 @@ them.
 
 What Huerta does not do, and what nobody has tried. The [README](../README.md#status) keeps the full list.
 
-- **Packaged goods have run with invented goods only.** The invoice reader has not seen a drinks invoice, and
+- **Packaged goods have limits.** The invoice reader has not seen a drinks invoice, and
   three units cost 4,30 € on the tablet and 4,20 € on a scale that charges 1,40 € from two units on.
 - **Fruit sold by the piece** (a lettuce, a pineapple) is still sold by weight.
 
@@ -960,8 +960,7 @@ What Huerta does not do, and what nobody has tried. The [README](../README.md#st
   evening goes on showing the kilos of the count; today's stock is right.
 - **Crates lost by an older version are not all given back.** Crates that were counted, then **Empezar de cero**, then
   priced come back with the update, but not if that count had been taken back before it. Count that product once.
-- **Counting a drawer has not been tried in a shop.** Ask the labour adviser before counting the drawer
-  with staff.
+- **Counting a drawer with staff.** Ask the labour adviser first.
 - **No invoice or crate has been read from a real photo, and no message has been sent.** The accounts for
   that have not been used.
 - **The night's message and the one of 04:30** have never been really sent.
