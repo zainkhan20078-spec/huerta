@@ -8,6 +8,7 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Modal } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { STORING_SALE, useSlow } from "@/hooks/useSlow";
 import { cn } from "@/lib/cn";
 import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from "@/lib/contracts";
 import { useFeatures } from "@/lib/features/client";
@@ -178,6 +179,7 @@ export function TicketPanel({ lines, onMore, onLess, waste = false, paidMethod =
   const paymentOptions = PAYMENT_OPTIONS.filter((option) => on(PAYMENT_FEATURE[option.value]));
   const listRef = useRef<HTMLDivElement>(null);
   const { showLine } = useKeptInView(listRef);
+  const slow = useSlow(checkingOut);
   const summaryRef = useRef<HTMLDivElement>(null);
   /** The phone-only key over the total; it has no box from sm up. */
   const openLinesRef = useRef<HTMLButtonElement>(null);
@@ -265,6 +267,11 @@ export function TicketPanel({ lines, onMore, onLess, waste = false, paidMethod =
         {storageWarning && (
           <div className="compact:col-span-full roomy:order-first">
             <Notice tone="warn">Este navegador no permite guardar ventas sin conexión: no recargues la página hasta que se sincronicen.</Notice>
+          </div>
+        )}
+        {slow && (
+          <div className="compact:col-span-full snug:col-span-full roomy:order-first">
+            <Notice tone="warn">{STORING_SALE}</Notice>
           </div>
         )}
         {error && (

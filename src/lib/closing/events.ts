@@ -215,7 +215,8 @@ export type Waiting = z.infer<typeof WaitingSchema>;
 
 /** Known only when sending, so never stored and never part of what a retry must repeat. */
 const attempt = {
-  sent_at: InstantSchema,
+  /** What the tablet's clock reads, to put its times right by. Left out where they are right and the clock may not be. */
+  sent_at: InstantSchema.optional(),
   /** Sales still waiting on this tablet: with any, the drawer gets no verdict. */
   unsent_sales: z.number().int().min(0).max(100_000),
   /** With a count: besides itself. The route tells the database (rpc till_seen). */

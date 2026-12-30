@@ -61,9 +61,9 @@ export function queuePill(s: SaleQueueSnapshot, browserOnline: boolean): QueuePi
 
 /**
  * The status of the whole tablet: sales and entries, the worst first. While only sales wait it is queuePill(),
- * word for word.
+ * word for word. `stored`: this till opens again without a network (closing/offline-note.ts), so the screen may be closed.
  */
-export function tillPill(sales: SaleQueueSnapshot, entries: Pick<OutboxSnapshot, "entries" | "unreadable" | "offline" | "authError" | "nextRetryAt" | "sending">, browserOnline: boolean): QueuePill {
+export function tillPill(sales: SaleQueueSnapshot, entries: Pick<OutboxSnapshot, "entries" | "unreadable" | "offline" | "authError" | "nextRetryAt" | "sending">, browserOnline: boolean, stored = false): QueuePill {
   const here = entries.entries.filter((e) => e.state !== "delivered");
   if (here.length + entries.unreadable === 0) return queuePill(sales, browserOnline);
 
@@ -86,7 +86,7 @@ export function tillPill(sales: SaleQueueSnapshot, entries: Pick<OutboxSnapshot,
   const offline = !browserOnline || sales.offline || entries.offline;
   if (offline) {
     const count = sales.pendingCount + waiting.length;
-    return { tone: "warn", label: `Sin conexión: ${formatCount(count, THING_WORDS)} por enviar`, hint: "No cierres esta pantalla.", count, action: "pending", syncing: false };
+    return { tone: "warn", label: `Sin conexión: ${formatCount(count, THING_WORDS)} por enviar`, hint: stored ? "Lo apuntado está guardado en la tablet y se envía cuando vuelva la red." : "No cierres esta pantalla.", count, action: "pending", syncing: false };
   }
   const stuck = failingSales(sales, browserOnline) + waiting.filter((e) => e.attempts >= STUCK_AFTER).length + entries.unreadable;
   if (stuck > 0) return { tone: "warn", label: `${formatCount(stuck, THING_WORDS)} sin enviar: revisar`, count: stuck, action: "pending", syncing: false };

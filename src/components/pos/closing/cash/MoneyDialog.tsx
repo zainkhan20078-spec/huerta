@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { NumberPad } from "@/components/pos/pad/NumberPad";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { STORING_ENTRY, useSlow } from "@/hooks/useSlow";
 import { useTransient } from "@/hooks/useTransient";
 import { closingDayAt, dayIn, shortDay } from "@/lib/closing/closing-day";
 import { reasonLabel, REASONS } from "@/lib/closing/cash-words";
@@ -27,6 +28,8 @@ export function MoneyDialog({ day: evening, onClose, say }: { day?: string; onCl
   const [busy, setBusy] = useState(false);
   const [refused, warn] = useTransient<string>(3_000);
   const [failed, setFailed] = useState<string | null>(null);
+  const slow = useSlow(busy);
+  const saving = useRef(false);
 
   const today = closingDayAt(clock.now());
   const day = evening ?? today;
@@ -43,6 +46,8 @@ export function MoneyDialog({ day: evening, onClose, say }: { day?: string; onCl
   const ready = cents !== null && cents > 0;
 
   const store = async (payload: Parameters<typeof outbox.submit>[0]["payload"], detail: string) => {
+    if (saving.current) return false;
+    saving.current = true;
     setBusy(true);
     setFailed(null);
     try {
@@ -52,6 +57,7 @@ export function MoneyDialog({ day: evening, onClose, say }: { day?: string; onCl
       setFailed(err instanceof Error ? err.message : "No se pudo guardar en la tablet.");
       return false;
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   };
@@ -66,6 +72,11 @@ export function MoneyDialog({ day: evening, onClose, say }: { day?: string; onCl
   };
   // The evening's envelope is noted by the count itself: asked once, so that it is not taken off twice.
   const press = () => void (reason.reason === "withdrawal" && counted && taken > 0 ? setAsking(true) : note());
+
+  // Closed while it is being stored, the dialog would open empty and it would be noted again.
+  const close = () => {
+    if (!saving.current) onClose();
+  };
 
   const keys = (direction: "out" | "in") => (
     <div role="group" aria-label={direction === "out" ? "Sale" : "Entra"}>
@@ -83,7 +94,7 @@ export function MoneyDialog({ day: evening, onClose, say }: { day?: string; onCl
   );
 
   return (
-    <Modal open onClose={onClose} title={day === today ? "Dinero" : `Dinero ${of}`} size="xl">
+    <Modal open onClose={close} title={day === today ? "Dinero" : `Dinero ${of}`} size="xl">
       <div className="grid gap-4 sm:grid-cols-[1fr_20rem]">
         <div className="flex min-w-0 flex-col gap-3">
           {counted && <p className="font-semibold">El dinero {of} ya está contado. Apunta aquí solo lo que pasó antes. Lo de después, apúntalo {day === today ? "mañana" : "en el día de hoy"}.</p>}
@@ -136,7 +147,7 @@ export function MoneyDialog({ day: evening, onClose, say }: { day?: string; onCl
               {/* Side by side: at 600 px of height the key under the pad must be seen whole. */}
               <div className="flex items-baseline justify-between gap-3">
                 <p role="status" className="min-w-0 font-semibold text-ink-muted">
-                  {failed ?? refused ?? (ready ? null : "Escribe cuánto es.")}
+                  {failed ?? (slow ? STORING_ENTRY : null) ?? refused ?? (ready ? null : "Escribe cuánto es.")}
                 </p>
                 <p className="num cartel text-4xl whitespace-nowrap low-pad:text-3xl">{ready ? formatEur(cents / 100) : "– €"}</p>
               </div>

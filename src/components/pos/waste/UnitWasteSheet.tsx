@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
 import { NumberStepper } from "@/components/ui/NumberStepper";
+import { STORING_ENTRY, useSlow } from "@/hooks/useSlow";
 import { playAddChime, playErrorTone } from "@/lib/audio/chime";
 import type { TillEventPayload } from "@/lib/closing/events";
 import { mergedDay, isSaved } from "@/lib/closing/merge";
@@ -39,6 +40,8 @@ export function UnitWasteSheet({ target, onClose, onStored }: WasteSheetProps) {
   const [failed, setFailed] = useState<string | null>(null);
   const openedAt = useRef(Number.POSITIVE_INFINITY);
   const saving = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const slow = useSlow(busy);
 
   useEffect(() => {
     openedAt.current = performance.now();
@@ -51,6 +54,7 @@ export function UnitWasteSheet({ target, onClose, onStored }: WasteSheetProps) {
   const store = async (sent: TillEventPayload<"waste">) => {
     if (saving.current) return;
     saving.current = true;
+    setBusy(true);
     const label = { title: "Merma", detail: `${product.name}, ${said}` };
     try {
       if (correcting) await outbox.revise(id, sent, label);
@@ -62,6 +66,7 @@ export function UnitWasteSheet({ target, onClose, onStored }: WasteSheetProps) {
       return;
     } finally {
       saving.current = false;
+      setBusy(false);
     }
     playAddChime();
     onStored(id, text, correcting === undefined);
@@ -81,7 +86,8 @@ export function UnitWasteSheet({ target, onClose, onStored }: WasteSheetProps) {
   const lines = wasteLines(closing ? mergedDay(closing, day, own, clock.wrongBy()).waste : today.notes, own).filter((l) => l.id !== id);
   const before = lines.filter((l) => l.product_id === product.id).reduce((sum, l) => sum + (l.units ?? 0), 0);
   const close = () => {
-    if (performance.now() - openedAt.current >= DEAF_MS) onClose();
+    // Nor while it is being stored: opened again, the sheet would note it a second time.
+    if (performance.now() - openedAt.current >= DEAF_MS && !saving.current) onClose();
   };
 
   return (
@@ -128,13 +134,18 @@ export function UnitWasteSheet({ target, onClose, onStored }: WasteSheetProps) {
                 </Button>
               )}
             </div>
-            <Button variant="primary" size="lg" fullWidth className="num min-h-18" onClick={(event) => save(event.timeStamp)}>
+            <Button variant="primary" size="lg" fullWidth loading={busy} className="num min-h-18" onClick={(event) => save(event.timeStamp)}>
               <span className="flex flex-col leading-tight">
                 <span>Apuntar {said}</span>
                 <span className="hyphens-auto">de {product.name}</span>
               </span>
             </Button>
           </>
+        )}
+        {slow && (
+          <p role="status" className="font-semibold text-warn-ink">
+            {STORING_ENTRY}
+          </p>
         )}
       </div>
     </Modal>

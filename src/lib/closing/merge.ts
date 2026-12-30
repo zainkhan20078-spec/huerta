@@ -4,6 +4,7 @@ import { closingDayAt, dayIn, withOwnFloat } from "./closing-day";
 import { mergeCounts } from "./count-draft";
 import type { TillEvent, TillEventKind } from "./events";
 import { mergeScaleSales } from "./scale-sales";
+import { movedBy } from "./shop-time";
 import type { ClosingDay, ClosingInfo } from "./types";
 import { wasteOfDay } from "./waste";
 
@@ -43,21 +44,6 @@ function moneyOnItsWay(own: readonly Entry[], { day, float }: ClosingDay): boole
   return own.some(({ event }) => (event.kind === "cash_movement" || event.kind === "cash_count" || event.kind === "scale_sales") && event.day >= from && (event.kind === "scale_sales" ? event.payload.day_from : event.day) <= day);
 }
 
-/** The entry with the shop's time instead of the tablet's: TillClock.wrongBy(). */
-function inShopTime(event: TillEvent, wrongBy: number): TillEvent {
-  const right = (time: string) => new Date(Date.parse(time) + wrongBy).toISOString();
-  const occurred_at = right(event.occurred_at);
-  if (event.kind === "counts") {
-    return { ...event, occurred_at, payload: { ...event.payload, items: event.payload.items.map((i) => ({ ...i, counted_at: right(i.counted_at) })) } };
-  }
-  if (event.kind === "cash_count") {
-    const { counted_at, card_at, bizum_at, counting_from, others_at } = event.payload;
-    const times = Object.fromEntries(Object.entries({ card_at, bizum_at, counting_from, others_at }).flatMap(([name, at]) => (at === undefined ? [] : [[name, right(at)]])));
-    return { ...event, occurred_at, payload: { ...event.payload, ...times, counted_at: right(counted_at) } };
-  }
-  return { ...event, occurred_at };
-}
-
 /** `connected`: false = the server's answer may be an old one, and the drawer then has no "Faltan" and no "Sobran". */
 export function mergedDay(info: ClosingInfo, day: string, own: readonly Entry[], wrongBy = 0, connected = true): ClosingDay {
   const merged = ownDay(info, day, own, wrongBy);
@@ -80,7 +66,7 @@ function ownDay(info: ClosingInfo, day: string, own: readonly Entry[], wrongBy: 
   const known = withOwnFloat(info, dayIn(info, day), saved.map((e) => e.event));
   const entries = saved
     .filter((e) => concerns(e, day))
-    .map((e) => ({ event: inShopTime(e.event, wrongBy) }));
+    .map((e) => ({ event: movedBy(e.event, wrongBy) }));
   if (entries.length === 0) return known;
 
   const here = new Set(known.waste.map((w) => w.event_id));

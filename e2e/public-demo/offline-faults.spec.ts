@@ -1,10 +1,11 @@
 import path from "node:path";
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
+import { correctedTime } from "@/lib/closing/clock";
 import { DEAF_MS, openClosing, typeAmount } from "../support/closing";
 import { expect, test } from "../support/fixtures";
 import { enterPin } from "../support/login";
 import { showAllProducts, ticket, weighAndTap } from "../support/till";
-import { Gate, GATE_URL } from "./gate";
+import { Gate, GATE_URL, settableClock } from "./gate";
 
 /** What an attacker found in "Abrir sin red" (specs/OFFLINE.md): each of these was wrong once. */
 
@@ -183,21 +184,80 @@ test("what has ended is deleted when any page is opened: a clock set back does n
   await expect(page.getByText("Esta página necesita red.")).toBeVisible();
 });
 
-test("a tablet whose clock runs days ahead says so, and its till opens once the clock is right", async ({ page }) => {
+/** For somebody who sets the tablet's clock: to so many hours from the right time. Before the first page. */
+async function clockOf(page: Page, context: BrowserContext): Promise<(hours: number) => Promise<void>> {
+  gate.clock = true;
+  await context.addInitScript(settableClock);
+  return async (hours) => {
+    await page.evaluate(async (ms) => {
+      localStorage.setItem("test.clock", String(ms));
+      window.postMessage({ testClock: ms });
+      (await navigator.serviceWorker.getRegistration())?.active?.postMessage({ testClock: ms });
+    }, hours * 3_600_000);
+    await page.waitForTimeout(300);
+  };
+}
+
+test("a tablet whose clock runs days ahead says so, and its till opens once the clock is right", async ({ page, context }) => {
+  const setClock = await clockOf(page, context);
   await openTill(page);
   gate.set("shut");
-  await age(page, 80 * 3_600_000);
+  await setClock(80);
   for (const address of ["/pos/1", "/", "/pos/1"]) {
     await page.goto(address);
     await expect(page.getByText(/^Este aparato dice que es .*pon bien la fecha y la hora en los ajustes y toca «Reintentar»/)).toBeVisible();
   }
   await shoot(page, "clock-ahead");
   expect(await kept(page)).toEqual(["/pos/1"]);
-  await age(page, -80 * 3_600_000);
+  await setClock(0);
   await page.getByRole("button", { name: "Reintentar" }).click();
   await expect(line(page)).toBeVisible();
   await expect(page.locator("[data-till]")).toBeVisible();
 });
+
+for (const [hours, asks] of [[80, false], [-80, true], [-5, true]] as const) {
+  test(`a till stored with a clock ${hours} hours wrong opens once the clock is right, and what waited keeps its day`, async ({ page, context }) => {
+    const setClock = await clockOf(page, context);
+    const sold: { sold_at: string; sent_at?: string }[] = [];
+    page.on("request", (r) => void (r.url().endsWith("/api/pos/sales") && r.method() === "POST" && sold.push(r.postDataJSON() as (typeof sold)[number])));
+    const sell = async () => {
+      await showAllProducts(page);
+      await weighAndTap(page, "Naranja", 500);
+      await ticket(page).getByRole("button", { name: "Cobrar" }).click();
+      await expect(ticket(page).getByText(/^Cobrado /)).toBeVisible();
+    };
+
+    await openTill(page);
+    await setClock(hours);
+    await page.reload();
+    await expect(page.locator("[data-till]")).toBeVisible();
+    const skew = () => page.evaluate(async () => (JSON.parse(decodeURIComponent((await caches.match("/pos/1"))!.headers.get("x-huerta-copy")!)) as { skew: number }).skew / 3_600_000);
+    await expect.poll(async () => Math.round(await skew()), { timeout: 40_000 }).toBe(-hours);
+    // The first poll tells the tablet how wrong its clock is; from then on what it notes has its time for good.
+    const polls = gate.count("GET /api/pos/inventory 200");
+    await expect.poll(() => gate.count("GET /api/pos/inventory 200"), { timeout: 40_000 }).toBeGreaterThan(polls);
+    await page.waitForTimeout(500);
+    gate.set("shut");
+    await sell();
+    sold.length = 0;
+    await setClock(0);
+    await page.goto("/pos/1");
+    if (asks) {
+      await expect(page.getByRole("heading", { name: "¿Qué hora es?" })).toBeVisible();
+      await shoot(page, `which-time${hours}`);
+      await page.getByRole("link", { name: /Es la que dice este aparato/ }).click();
+    }
+    await expect(line(page)).toBeVisible();
+    expect(new URL(page.url()).search).toBe("");
+    await expect(page.getByText(/^La hora de esta tablet está mal/)).toBeHidden();
+    await shoot(page, `put-right${hours}`);
+    await sell();
+    gate.set("open");
+    await expect.poll(() => gate.count("POST /api/pos/sales 200"), { timeout: 40_000 }).toBe(2);
+    // As the server takes them: both are minutes old.
+    for (const { sold_at, sent_at } of sold.slice(-2)) expect(Math.abs(Date.now() - Date.parse(correctedTime(sold_at, sent_at)))).toBeLessThan(3 * 60_000);
+  });
+}
 
 test("after going back to an older release no old copy hides what was noted on it", async ({ page }) => {
   await openTill(page);
@@ -215,7 +275,7 @@ test("after going back to an older release no old copy hides what was noted on i
 /** What the owner's screens leave in the browser, besides the copies. */
 const owners = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((key) => /^(huerta\.(cierre\.visto|compra\.|copy-|draft\..*\.productos$)|frt\.admin\.)/.test(key)));
 
-for (const leaves of ["with «Salir»", "without it, and staff enter"]) {
+for (const leaves of ["with «Salir»", "with «Salir» before the page has its code", "without it, and staff enter"]) {
   test(`the owner's takings do not stay in the browser: he leaves ${leaves}`, async ({ page }) => {
     await openOwner(page, "/admin/cierre");
     await page.goto(`/admin/cierre?dia=${await page.evaluate(() => new Date(Date.now() - 86_400_000).toLocaleDateString("sv", { timeZone: "Europe/Madrid" }))}`);
@@ -225,11 +285,13 @@ for (const leaves of ["with «Salir»", "without it, and staff enter"]) {
     await page.reload();
     expect(await seen()).toContain("cents");
     await page.evaluate(() => localStorage.setItem("huerta.pedido.2026-12-29", "waits"));
-    if (leaves === "with «Salir»") {
-      await page.getByRole("button", { name: "Salir" }).click();
+    if (leaves.startsWith("with «Salir»")) {
+      if (leaves === "with «Salir»") await page.getByRole("button", { name: "Salir" }).click();
+      else await page.evaluate(() => document.querySelector<HTMLFormElement>('form[action="/api/auth/logout"]')!.submit());
       await expect(page.getByRole("heading", { name: "¿Dónde trabajas hoy?" })).toBeVisible();
     } else await openTill(page);
-    expect(await owners(page)).toEqual([]);
+    await expect.poll(() => owners(page)).toEqual([]);
+    expect(new URL(page.url()).search).toBe("");
     expect(await page.evaluate(() => localStorage.getItem("huerta.pedido.2026-12-29"))).toBe("waits");
   });
 }
@@ -319,6 +381,28 @@ for (const [what, spacing] of [["", "0"], [", with text a little wider", "0.4px"
     await expect(bar).toContainText("Sesión caducada. Datos del miércoles 30 de septiembre");
     expect((await bar.boundingBox())!.height).toBeLessThan(30);
     await shoot(page, `bar-1024x600${spacing === "0" ? "" : "-wider"}`);
+  });
+}
+
+for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 600 }]) {
+  test(`with its page on the tablet the till does not ask to stay open, and its keys stay where they are (${size.width})`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await openTill(page);
+    const header = page.locator("[data-till] header").first();
+    const height = async () => Math.round((await header.boundingBox())!.height);
+    const before = await height();
+    gate.set("shut");
+    await page.getByRole("button", { name: "Dinero", exact: true }).click();
+    await typeAmount(page, "60");
+    await page.getByRole("dialog", { name: "Dinero" }).getByRole("button", { name: /^Apuntar 60,00/ }).click();
+    // Below 1280 px for screen readers only.
+    await expect(page.getByText("Lo apuntado está guardado en la tablet y se envía cuando vuelva la red.").first()).toBeAttached();
+    await expect(page.getByText("No cierres esta pantalla")).toHaveCount(0);
+    await shoot(page, `pill-${size.width}`);
+    expect(await height()).toBe(before);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await page.addStyleTag({ content: "body { letter-spacing: 0.4px }" }); // as another system draws it
+    expect(await height()).toBe(before);
   });
 }
 
