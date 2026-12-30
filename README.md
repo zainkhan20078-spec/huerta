@@ -15,7 +15,7 @@ data, and a key on the PIN screen enters the PIN for you.
 <p align="center">
   <img src="docs/demo/huerta-demo.gif" width="900" alt="Walkthrough of the demo with English captions. At the Tienda 1 till oranges and apples are weighed and charged; the network drops in the middle of the next sale, the till charges it anyway and sends it when the network returns. Packaged goods are added by the unit, with an offer of two for 2,80. Then Tienda 3 closes: a count of what is left, the scale's total, the drawer, which lacks 7,40 euros, and Tienda cerrada. Then the owner's day with the sums and each shop, the new prices to key into the scale of Tienda 3, and the crates to buy for tomorrow, with the sum behind the figure for white grapes.">
 </p>
-<p align="center"><sub>This is the demo: invented sales and a simulated scale. Huerta is not in use in the shops yet.<br>Also as a <a href="docs/demo/huerta-demo.mp4">video (57 s)</a>.</sub></p>
+<p align="center"><sub>This is the demo: invented sales and a simulated scale. The owner has used a copy of Huerta in the shops with a real scale.<br>Also as a <a href="docs/demo/huerta-demo.mp4">video (57 s)</a>.</sub></p>
 
 Huerta is built to run the counter, the stock and the buying for three fruit and vegetable shops
 (fruterías). A till on a tablet takes the weight from a scale and records each sale. Every delivery,
@@ -26,9 +26,8 @@ reaches a till until the owner has published it.
 **How to use it:** the [user guide](docs/GUIDE.md) goes through every screen step by step, and says
 what each key and switch does.
 
-**Status:** the demo is online. Huerta itself is not in use in the shops yet, and it has not been tried
-with a real scale. It is being prepared to run in the owner's three shops; so far it has only run with
-invented data and a scale simulator. [What is verified and what is not](#status).
+**Status:** the demo is online, and the owner has used a copy of Huerta in the shops with a real
+scale. [What is verified and what is not](#status).
 
 **Who built it:** Zain Khan, who owns the three shops, set the brief ([docs/SPEC.md](docs/SPEC.md)),
 directed the work and checked the running demo. Claude Code, Anthropic's AI coding agent, wrote the
@@ -420,8 +419,8 @@ The end-to-end tests read as a day in the shops, for example:
    [record_sale](supabase/migrations/20261229000200_units_tax_prices.sql#L375))
 
 10. **A scale driver with no React in it, tested without a device.** It reads the Web Serial byte
-    stream, splits it into frames and parses two text formats that weighing scales send; neither has
-    been tried with a real scale. It can poll the scale (`W` or ENQ), marks the reading stale after
+    stream, splits it into frames and parses two text formats that weighing scales send; the tests
+    here run them without a device. It can poll the scale (`W` or ENQ), marks the reading stale after
     2 s of silence, runs port operations one at a time and reconnects to the last USB adapter. A
     product tap is accepted only for a stable, positive, fresh reading of at most 100 kg.
     ([controller.ts](src/lib/scale/controller.ts), [parse.ts](src/lib/scale/parse.ts),
@@ -501,8 +500,7 @@ git grep -n 'eslint-disable' -- src
 
 ## Status
 
-The [public demo](https://huerta-demo.vercel.app) is online. Huerta itself is **not in use in the shops yet**: it is
-being prepared to run in the owner's three shops in Zaragoza.
+The [public demo](https://huerta-demo.vercel.app) is online. The owner has used a copy of Huerta in the shops with a real scale.
 
 **Verified so far** (on 29 December 2026, on the development laptop where nothing else is said)
 
@@ -536,8 +534,8 @@ e2e badges at the top show the latest result.
   poll every 8 s instead.
 - **Packaged goods, a scale's products and the drawer's history in a shop.** They have only run with invented
   figures, and the invoice reader has not seen a drinks invoice.
-- **A real scale.** Only the simulator has been used. The frame parser and the scale driver are
-  covered by unit tests, not yet by hardware. No paper of a scale's day total has been seen either.
+- **The scale's code against hardware.** The owner has used a real scale, but the frame parser and the
+  scale driver are covered here by unit tests only. No paper of a scale's day total has been seen.
 - **Closing a shop in a shop.** The evening and the drawer have only run with invented figures.
 - **The drawer can still give a wrong difference** until these reconnect: a tablet used without a network
   after somebody answered that it was not used, a tablet that has delivered nothing for seven days, and a card

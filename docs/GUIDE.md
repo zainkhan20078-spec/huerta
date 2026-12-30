@@ -13,7 +13,7 @@ work in one of the shops. You do not need to know how to program. To learn the t
 - The screens are in Spanish. Spanish words in **bold** are exactly what the screen says; the English follows.
 - Numbers are written the Spanish way: 0,500 kg is half a kilo, and 1.370,90 € is 1,370.90 euros.
 - Every step was tried in the running app on 29 December 2026. Where that was not possible, it says so.
-- Huerta is **not in use in the shops yet**. [What is missing](#not-yet) is at the end.
+- The owner has used a copy of Huerta in the shops with a real scale. [What is missing](#not-yet) is at the end.
 
 **In this guide:** [One minute in the demo](#one-minute-in-the-demo) ·
 [The menus](#the-menus-at-a-glance) · [Start page and PIN](#start-page-and-pin) ·
@@ -325,8 +325,8 @@ This screen is the list of what has to be keyed in, in figures big enough to rea
 
 **What it is for.** Connecting the scale of the shop to the tablet, once.
 
-> No real scale has been connected to Huerta so far. Steps 1 and 5 say how it is built to work, not
-> what has been tried.
+> The owner has used a real scale with Huerta. The model and settings are not recorded here, so check
+> these steps against your own scale's manual.
 
 1. Use Chrome or Edge on a computer or a tablet with USB, and plug the scale in. An iPad cannot read one.
 2. At the till, tap the gear.
@@ -947,9 +947,7 @@ What Huerta does not do, and what nobody has tried. The [README](../README.md#st
   three units cost 4,30 € on the tablet and 4,20 € on a scale that charges 1,40 € from two units on.
 - **Fruit sold by the piece** (a lettuce, a pineapple) is still sold by weight.
 
-- **It is not in use in the shops.** So far it has only run with invented data, on the developer's computer
-  and as the online demo. The database and the server of the shops are not set up.
-- **No real scale has been connected.** Every weight so far came from the simulator.
+- **The database and the server of the shops are not set up** in what is recorded here.
 - **No scale's paper has been seen.** The total of the scale is typed from it, and which line of it is the
   right one has not been checked.
 - **The drawer can still give a wrong difference** until these reconnect: a tablet used without a network
