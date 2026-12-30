@@ -3,6 +3,7 @@ import { Suspense, type ReactNode } from "react";
 import { Spinner } from "@/components/ui/Spinner";
 import { openDemoShop } from "@/lib/public-demo/client";
 import { DemoBanner } from "./DemoBanner";
+import { DemoWarmUp } from "./DemoWarmUp";
 import { SignInWait } from "./SignInWait";
 
 /**
@@ -18,6 +19,7 @@ export function DemoShell({ children }: { children: ReactNode }) {
     <>
       <DemoBanner />
       <SignInWait />
+      <DemoWarmUp />
       <Suspense fallback={<DemoOpening />}>{children}</Suspense>
     </>
   );

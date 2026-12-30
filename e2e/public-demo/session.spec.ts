@@ -105,6 +105,18 @@ test("the sign-in renders the screen it leads to once, and keeps no page from be
   await expect(page.getByRole("heading", { name: /^Compra para / })).toBeVisible();
 });
 
+test("the first screen reads no page ahead, and asks a server to open its shop without saying who asks", async ({ page, context }) => {
+  await context.addCookies([{ name: "anything", value: "1", url: DEMO_SERVERS[0].url }]);
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+  const warmed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/demo/warm");
+  await page.goto("/", { waitUntil: "networkidle" });
+  const answer = await warmed;
+  expect(answer.status()).toBe(204);
+  expect(await answer.request().headerValue("cookie")).toBeNull();
+  expect(asked.filter((path) => path === "/login" || path.startsWith("/admin") || path.startsWith("/pos/"))).toEqual([]);
+});
+
 test("a slow sign-in says that the demo may be starting, until the next screen is there, and no key moves", async ({ page }) => {
   await page.goto("/login?next=/admin/cierre");
   const said = page.getByRole("status").filter({ hasText: "La demo puede estar arrancando. Unos segundos más." });
