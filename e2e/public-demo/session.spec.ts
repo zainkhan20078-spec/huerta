@@ -87,6 +87,24 @@ test("the first screen of a server that has just started says it is a demo, and 
   expect(complaints).toEqual([]);
 });
 
+test("the sign-in renders the screen it leads to once, and keeps no page from before it", async ({ page }) => {
+  // The launcher reads ahead, so the browser holds what the manager's keys answered before anybody had signed in.
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.getByRole("link", { name: /^Cierre del día/ }).click();
+  const signIn = page.getByRole("button", { name: "Entrar con el PIN 1234" });
+  await expect(signIn).toBeVisible();
+  let asked = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/admin/cierre") asked += 1;
+  });
+  await signIn.click();
+  await expect(page.getByRole("heading", { name: /^Cierre del / })).toBeVisible({ timeout: 45_000 });
+  await page.waitForLoadState("networkidle");
+  expect(asked, "requests for the screen after the sign-in").toBe(1);
+  await page.getByRole("link", { name: "Compra", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /^Compra para / })).toBeVisible();
+});
+
 test("a visitor's changes follow them to another server, and no other visitor sees them", async ({ page, context, browser }) => {
   await openTill(page, 1);
   const before = await serverStock(page, 1, "Naranja");

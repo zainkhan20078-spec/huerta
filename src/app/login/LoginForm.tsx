@@ -47,9 +47,11 @@ export function LoginForm({ next, heading, detail, detailHidden, demoPin }: Logi
         return;
       }
       router.replace(outcome.data.redirectTo);
-      router.refresh();
+      // Setting the session cookie already made Next forget what it held (docs: cookies, Server Functions). Asking
+      // once more would render the next screen twice, which a public demo server that has just started feels.
+      if (!demoPin) router.refresh(); // demoPin: set on every PIN screen of the public demo, on none of a shop's
     },
-    [run, next, router],
+    [run, next, router, demoPin],
   );
 
   const change = useCallback(
