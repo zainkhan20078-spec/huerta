@@ -179,7 +179,7 @@ async function agree(truth: Record<number, Truth>, label = ""): Promise<void> {
     if (productsShown) expect(said(shop, "Tickets"), `${where}, night, tickets`).toBe(night.tickets === null ? null : night.tickets * 100);
     // Margin.
     expect(row("Margen").cells[i], `${where}, margin`).toBe(measure("Margen, €").cells[i]);
-    expect(row("Margen,\u00a0%").cells[i], `${where}, margin %`).toBe(measure("Margen, %").cells[i]);
+    expect(row("Margen,\u00a0%").cells[i], `${where}, margin %`).toBe(measure("Margen sobre venta, %").cells[i]);
     if (t.grams !== null) {
       expect(Math.round(report.shop_totals[i].gross_margin_eur * 100), `${where}, night, margin`).toBe(view.summary.shops[i].marginCents);
       const inFiles = [csvTotals(view, view.products, "Margen (€)"), csvTotals(view, view.unitProducts ?? [], "Margen (€)")].reduce((sum, f) => sum + (f[i] ?? 0), 0);
