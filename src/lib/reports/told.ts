@@ -16,6 +16,8 @@ const ToldShopSchema = z.object({
   cash: z.object({ status: z.enum(["none", "ok", "short", "over", "unknown", "no_bizum"]), difference: z.number().int().nullable() }).nullable(),
   /** A shortage that was worked out and is not shown any more, in cents; left out: none (decision 98). */
   hid: z.number().int().optional(),
+  /** By how much the typed card and Bizum are more than the tickets', in cents; left out: they agree. */
+  typed: z.number().int().optional(),
   /** Grams. */
   waste: z.number().int(),
   /** Goods by unit thrown away; left out: none. */
@@ -51,13 +53,14 @@ export function toldIn(details: unknown): Told | null {
 export const LOOK_BACK_DAYS = 7;
 
 /** The part of a shop's evening the owner is told again when it changes. */
-export function changes(before: ToldShop | undefined, now: ToldShop): { open: boolean; money: boolean; cash: boolean; waste: boolean; hid: boolean } {
+export function changes(before: ToldShop | undefined, now: ToldShop): { open: boolean; money: boolean; cash: boolean; waste: boolean; hid: boolean; typed: boolean } {
   return {
     open: before?.open !== now.open,
     money: before?.money !== now.money,
     cash: before === undefined ? now.cash !== null : now.cash !== null && (before.cash?.status !== now.cash.status || before.cash.difference !== now.cash.difference),
     waste: (before?.waste ?? 0) !== now.waste || (before?.wasteUnits ?? 0) !== (now.wasteUnits ?? 0),
     hid: now.hid !== undefined && before?.hid !== now.hid,
+    typed: now.typed !== undefined && before?.typed !== now.typed,
   };
 }
 

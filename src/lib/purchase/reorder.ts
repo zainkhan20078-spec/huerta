@@ -34,8 +34,10 @@ const casesFor = (stock: number, min: number, perCase: number) => Math.floor((mi
 
 export type ReorderInputs = Pick<BuyingInputs, "day" | "opens" | "shops" | "waiting" | "products">;
 
-export function packagedNeed(inputs: ReorderInputs, shops: ReadonlyArray<{ id: number; name: string }>): { rows: PackagedRow[]; noMinimum: number } {
+/** `enough`: what has a minimum and is above it wherever it is known, with what each shop has. It is on no list, unless he wrote a number for it. */
+export function packagedNeed(inputs: ReorderInputs, shops: ReadonlyArray<{ id: number; name: string }>): { rows: PackagedRow[]; enough: PackagedRow[]; noMinimum: number } {
   const rows: PackagedRow[] = [];
+  const enough: PackagedRow[] = [];
   let noMinimum = 0;
   const collator = new Intl.Collator("es");
   for (const product of [...inputs.products].sort((a, b) => collator.compare(a.name, b.name))) {
@@ -49,6 +51,7 @@ export function packagedNeed(inputs: ReorderInputs, shops: ReadonlyArray<{ id: n
     }
     const min = product.min_units;
     const out: PackagedRow = { id: product.id, name: product.name, unitsPerCase: product.units_per_case, cases: 0, lines: [], unknown: [], stockByShop: shops.map(() => null), carried: mine.length };
+    const above: string[] = [];
     for (const [i, shop] of shops.entries()) {
       const row = mine.find((r) => r.shop_id === shop.id);
       if (!row) continue;
@@ -58,6 +61,7 @@ export function packagedNeed(inputs: ReorderInputs, shops: ReadonlyArray<{ id: n
         out.cases += casesFor(most, min, product.units_per_case!);
         out.lines.push(words);
       };
+      const has = (words: string) => above.push(`${shop.name} ${words} ${formatCount(most, UNIT_WORDS)}`);
       if (row.basis === "current") {
         out.stockByShop[i] = row.quantity;
         if (most <= min) buy(`${shop.name}: ${most <= 0 ? "no queda" : `${most === 1 ? "queda" : "quedan"} ${formatCount(most, UNIT_WORDS)}`}, mínimo ${min}`);
@@ -67,9 +71,11 @@ export function packagedNeed(inputs: ReorderInputs, shops: ReadonlyArray<{ id: n
         buy(`${shop.name}: como mucho ${formatCount(Math.max(0, most), UNIT_WORDS)}${row.counted_day === null ? "" : `, contadas el ${shortDay(row.counted_day)}`}`);
       } else if (row.counted_day === null || (row.counted_days_ago ?? 0) >= OLD_COUNT_DAYS) {
         out.unknown.push(`Hace falta contar en ${shop.name}`);
-      }
+      } else has("tiene como mucho");
+      if (row.basis === "current" && most > min) has("tiene");
     }
     if (out.cases > 0 || out.unknown.length > 0) rows.push(out);
+    else enough.push({ ...out, lines: [`${above.join(", ")}; el mínimo es ${min}`] });
   }
-  return { rows, noMinimum };
+  return { rows, enough, noMinimum };
 }

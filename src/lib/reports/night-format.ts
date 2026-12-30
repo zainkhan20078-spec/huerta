@@ -1,5 +1,6 @@
 import { alignColumns, fmtEur, fmtInt, fmtIsoDate, fmtKg, styleKit, type StyleKit } from "@/lib/bot/format";
 import { oddCountWords } from "@/lib/closing/count-words";
+import { typedSentence } from "@/lib/closing/typed-figures";
 import { closedAtText, missingList } from "@/lib/closing/words";
 import { shortDay } from "@/lib/closing/closing-day";
 import type { BotLocale } from "@/lib/env";
@@ -182,6 +183,7 @@ export function nightHead(night: Night, { locale, style }: FormatOptions): strin
   });
   const look = [
     ...trading.flatMap((s) => (s.hidden === null ? [] : [`${s.name}: ${hiddenText(s, locale)}`])),
+    ...trading.flatMap((s) => (s.typed === null ? [] : [`${s.name}. ${typedSentence(s.typed, locale)}`])),
     ...trading.flatMap((s) => oddLines(s, locale)),
     ...trading.flatMap((s) => s.doubtful.map((d) => L.odd(s.name, amountOf(d, locale), d.product))),
     ...(waste.length > 0 ? [`${L.waste}: ${waste.join(" ")}`] : []),
@@ -203,6 +205,7 @@ export function lateClosingText(night: Night, shopId: number, { locale, style }:
     `${[s.told.money === null ? capital(L.noSales) : L.sales(moneyText(s.told.money, locale)), ...(cash === null ? [] : [cash])].join(", ")}.`,
     [...(wasteText(s.told, locale) === null ? [] : [`${L.waste} ${wasteText(s.told, locale)}.`]), ...(s.told.counts ? [L.counted(fmtInt(s.told.counts[0], locale), fmtInt(s.told.counts[1], locale))] : [])].join(" "),
     ...(s.hidden === null ? [] : [capital(hiddenText(s, locale) ?? "")]),
+    ...(s.typed === null ? [] : [typedSentence(s.typed, locale)]),
     ...oddLines(s, locale),
   ].filter((line) => line !== "");
   return [k.bold(L.closedNow(s.name, at)), ...lines.map((line) => k.text(line))].join("\n");
@@ -216,7 +219,7 @@ function changedLine(s: NightShop, before: ToldShop | undefined, dayName: string
   if (before === undefined && s.shut) return null;
   const L = WORDS[locale];
   const c = changes(before, s.told);
-  if (!c.open && !c.money && !c.cash && !c.waste && !c.hid) return null;
+  if (!c.open && !c.money && !c.cash && !c.waste && !c.hid && !c.typed) return null;
   const cash = cashText(s.told.cash, locale);
   const said = [
     ...(s.open && (c.open || before === undefined) ? [L.open] : []),
@@ -224,10 +227,11 @@ function changedLine(s: NightShop, before: ToldShop | undefined, dayName: string
     ...((c.money || c.cash) && cash !== null && !(s.open && s.told.cash?.status === "none") ? [cash] : []),
     ...(c.waste ? [`${L.waste.toLowerCase()} ${wasteText(s.told, locale) ?? fmtKg(0, locale)}`] : []),
   ];
-  if (said.length === 0 && !c.hid) said.push(L.hasClosed);
+  if (said.length === 0 && !c.hid && !c.typed) said.push(L.hasClosed);
   const hidden = c.hid ? hiddenText(s, locale) : null;
+  const typed = c.typed && s.typed !== null ? typedSentence(s.typed, locale) : null;
   const who = dayName !== null ? `${s.name}, ${dayName}` : before === undefined || (before.open && !s.open) ? s.name : `${s.name}, ${L.now}`;
-  return `${who}: ${[...(said.length > 0 ? [`${said.join(", ")}.`] : []), ...(hidden === null ? [] : [said.length > 0 ? capital(hidden) : hidden])].join(" ")}`;
+  return `${who}: ${[...(said.length > 0 ? [`${said.join(", ")}.`] : []), ...(hidden === null ? [] : [said.length > 0 ? capital(hidden) : hidden]), ...(typed === null ? [] : [typed])].join(" ")}`;
 }
 
 export interface MorningLines {

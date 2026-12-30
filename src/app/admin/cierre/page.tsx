@@ -5,7 +5,7 @@ import { CLOSING_DAYS_HREF } from "@/lib/closing-days";
 import { ShopIdSchema } from "@/lib/contracts";
 import { countList, oddCountItems, withOddCounts } from "@/lib/day-close/counts";
 import { loadDayClose } from "@/lib/day-close/data";
-import { hiddenShortItems } from "@/lib/day-close/hidden-short";
+import { hiddenShortItems, typedFigureItems } from "@/lib/day-close/hidden-short";
 import { loadEvenings } from "@/lib/day-close/evenings-data";
 import { shopEvening } from "@/lib/day-close/shop-evening";
 import { DAY_CLOSE_PATH, defaultCloseDay, parseDayParam } from "@/lib/day-close/day";
@@ -41,7 +41,7 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
   const counts = evenings ? countList(dayView, evenings.counts, nameOf) : null;
   const odd = evenings ? oddCountItems(dayView, evenings.counts, (shop) => evenings.closings.find((c) => c.shop_id === shop)?.till_on ?? true, nameOf) : [];
   const drawerOf = (shop: number) => dayView.drawer?.[dayView.shops.findIndex((s) => s.id === shop)];
-  const view = { ...dayView, closings: evenings?.closings, review: [...hiddenShortItems(dayView.shops, dayView.drawer ?? []), ...withOddCounts(dayView.review, odd)] };
+  const view = { ...dayView, closings: evenings?.closings, review: [...hiddenShortItems(dayView.shops, dayView.drawer ?? []), ...typedFigureItems(dayView.shops, dayView.drawer ?? []), ...withOddCounts(dayView.review, odd)] };
   const shopEvenings = (evenings?.closings ?? []).map((closing) =>
     shopEvening(closing, {
       now,
@@ -50,6 +50,7 @@ export default async function DayClosePage({ searchParams }: { searchParams: Pro
       counts: evenings?.counts,
       versions: drawerOf(closing.shop_id)?.counts,
       history: drawerOf(closing.shop_id)?.history,
+      typed: drawerOf(closing.shop_id)?.typed,
       on: (key) => isOn(overrides, key, ShopIdSchema.parse(closing.shop_id)),
     }),
   );

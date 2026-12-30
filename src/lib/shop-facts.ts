@@ -4,6 +4,7 @@ import { SHOP_IDS } from "@/lib/contracts";
 import type { StockCurrency } from "@/lib/day-close/build";
 import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import { callRpc } from "@/lib/supabase/rpc-errors";
+import { readRows } from "@/lib/supabase/read";
 import type { ServiceClient } from "@/lib/supabase/server";
 import { DbId, DbInt } from "@/lib/supabase/values";
 import { tillPartDays } from "@/lib/till-days";
@@ -28,8 +29,17 @@ export const tillOffShops = (switches: readonly FeatureOverride[]): number[] => 
 /** Changes of a till are rare: all of them are read. */
 const EVER = "2000-01-01";
 
-/** The days on which a shop's till was switched halfway (src/lib/till-days.ts). */
+const BookedSchema = z.array(z.object({ shop_id: DbInt, day_from: z.iso.date(), day_to: z.iso.date() }));
+
+/**
+ * The days on which a shop's till was switched halfway (src/lib/till-days.ts), but for those of which every article its scales
+ * sold was typed in: with the tickets that is all of it. As private.till_part_days().
+ */
 export async function loadPartDays(client: ServiceClient, switches: readonly FeatureOverride[]): Promise<Array<{ shop_id: number; day: string }>> {
   const changes = await loadTillChanges(client, EVER, switches);
-  return SHOP_IDS.flatMap((shop) => [...tillPartDays(changes, shop)].map((day) => ({ shop_id: shop, day })));
+  const days = SHOP_IDS.flatMap((shop) => [...tillPartDays(changes, shop)].map((day) => ({ shop_id: shop, day })));
+  if (days.length === 0) return days;
+  const found = await client.from("scale_bookings").select("shop_id, day_from, day_to").eq("has_products", true).is("replaced_at", null).in("day_to", [...new Set(days.map((d) => d.day))]);
+  const typed = new Set(readRows("scale_bookings.whole_days", BookedSchema, found).filter((b) => b.day_from === b.day_to).map((b) => `${b.shop_id}:${b.day_to}`));
+  return days.filter((d) => !typed.has(`${d.shop_id}:${d.day}`));
 }

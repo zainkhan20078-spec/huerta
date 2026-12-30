@@ -469,6 +469,13 @@ ido saliendo**, with the time, the amount and what changed it: "A las 22:00 falt
 tarjeta…". What the tablet showed before saving is there too. Only the manager sees it. If the evening does not show a
 shortage any more and the manager did not change it himself, **Por revisar** and the night message say so once.
 
+**The card and the Bizum beside the tickets.** The drawer goes by the totals that are typed. Where the tablet charges and
+a typed total differs from its tickets by more than 1 €, the manager is told in the shop's evening, under **Por revisar**
+and once in the night message: "Tarjeta: apuntado 150,00 €, en los tickets 100,00 €. Así el cajón cuadra; sin eso faltan
+50,00 €." It may be no more than a ticket charged with the wrong key. The shop does not see it, and it is not said of a
+shop with a scale of its own, nor once the manager has saved the count himself. While tickets may still be on their way
+only the shop's evening says it. It goes with the switch **Contar el dinero**.
+
 > Counting the drawer is **off** in a new installation. **Ask your labour adviser** what staff have to be told
 > before you switch it on where they count.
 
@@ -765,7 +772,8 @@ envasados**. A product without a minimum is not listed; one line says how many t
 
 **Your numbers stay.** A number you wrote stays on the screen, on paper and in the 04:30 message. When newer
 sales would give another one, the row says **Ahora salen 5** (it now comes to 5) and **Por revisar** lists
-those rows; it never changes yours. **Quitar mis cantidades** brings the calculation back, after asking once.
+those rows; it never changes yours. Packaged goods with a number of yours stay on the list also when the shops are over
+their minimum by then, and the line says so: **Ya no hace falta por el mínimo**. **Quitar mis cantidades** brings the calculation back, after asking once.
 
 **The budget.** Tap the money key, type the amount (**1.200** is twelve hundred euros) and **Guardar presupuesto**. The next order starts with the
 last one, and says so. **Quitar** takes it off this order. Prices are those of your last purchase of each
@@ -816,7 +824,8 @@ first two; **Ver los otros** opens the rest.
   definitiva, a partir de las 21:30.**
 - **A closed day:** **Mañana no hay compra**, with a key to the next list.
 - **To switch parts off:** **Funciones**: **Tu pedido** (your numbers, the green key and the written order),
-  **Presupuesto del pedido** (every euro on this screen), **Qué queda** (the counts). Each is saved apart: with one
+  **Presupuesto del pedido** (every euro on this screen), **Qué queda** (no new counts; those there are still count, and
+  one that cannot be right still says so). None of them changes what is worked out. Each is saved apart: with one
   off, what waits on a phone for the other still arrives, and the screen says what was not kept.
 
 ### Funciones (switches)

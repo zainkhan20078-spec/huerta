@@ -2115,6 +2115,10 @@ export type Database = {
         Args: { p_did: string; p_name: string };
         Returns: string;
       };
+      typed_against_tickets: {
+        Args: { p_shop_id: number; p_from: string; p_to: string };
+        Returns: Json;
+      };
     };
     Enums: {
       product_category: "Fruta" | "Verdura" | "Hortaliza" | "Frutos Secos" | "Otros" | "Envasados";

@@ -2,7 +2,6 @@ import { shortDay } from "@/lib/closing/closing-day";
 import "server-only";
 import { z } from "zod";
 import { oddCountWords } from "@/lib/closing/count-words";
-import { isOn, type FeatureOverride } from "@/lib/features/resolve";
 import type { AdviceInputs } from "@/lib/forecast/advice";
 import { loadOddCounts } from "@/lib/reports/night-counts";
 import { readRows } from "@/lib/supabase/read";
@@ -46,9 +45,11 @@ const LOOK_BACK_DAYS = 6;
 
 const Names = z.array(z.object({ id: DbId, name: z.string() }));
 
-/** The last closing's counts that cannot be right, for the top of "Compra" and the 04:30 message. None while "Qué queda" is off. */
-export async function loadOddLines(client: ServiceClient, read: AdviceInputs, overrides: readonly FeatureOverride[]): Promise<OddCountLine[]> {
-  if (!isOn(overrides, "shelf_count")) return [];
+/**
+ * The last closing's counts that cannot be right, for the top of "Compra" and the 04:30 message. Also once "Qué queda" is off: it
+ * asks for no more counts, and those there are still put the stock right and shape the order.
+ */
+export async function loadOddLines(client: ServiceClient, read: AdviceInputs): Promise<OddCountLine[]> {
   // Each shop's own last closing: during the day, and until a shop closes tonight, that is an earlier evening's.
   const latest = lastEvening(read);
   const closings = await Promise.all(
@@ -85,8 +86,8 @@ export async function loadOddLines(client: ServiceClient, read: AdviceInputs, ov
 /** "Tienda 2, Tomate Daniela, el domingo 27: han contado 0,000 kg y debía haber 40,000 kg." The day, because it is read on a later one. */
 export const oddSentence = (line: OddCountLine) => `${line.shop}, ${line.product}, el ${shortDay(line.day)}: ${line.words}`;
 
-export async function withCounts(client: ServiceClient, read: AdviceInputs, view: PurchaseView, overrides: readonly FeatureOverride[]): Promise<PurchaseView> {
-  const oddCounts = (await loadOddLines(client, read, overrides)).map((line) => {
+export async function withCounts(client: ServiceClient, read: AdviceInputs, view: PurchaseView): Promise<PurchaseView> {
+  const oddCounts = (await loadOddLines(client, read)).map((line) => {
     const stock = view.rows.find((r) => r.id === line.productId)?.stockByShop[view.shops.findIndex((s) => s.name === line.shop)];
     return stock === undefined || stock === null ? line : { ...line, now: stock };
   });

@@ -204,7 +204,7 @@ describe("advice from the counts", () => {
 });
 
 describe("counts that cannot be right, at the top of Compra and at 04:30", () => {
-  it("names them with three decimals and every id to take back; nothing while 'Qué queda' is off", async () => {
+  it("names them with three decimals and every id to take back, also while 'Qué queda' is off: they still shape the order", async () => {
     await setTills(db, [1, 2, 3]);
     await clock("2026-10-10", "08:00");
     const id = await product();
@@ -219,7 +219,7 @@ describe("counts that cannot be right, at the top of Compra and at 04:30", () =>
     const read = (on: boolean) => loadPurchase(supabaseOver(db), "2027-03-09", now, Promise.resolve([1, 2, 3].flatMap((shop_id) => [{ key: "till", shop_id, enabled: true }, { key: "shelf_count", shop_id, enabled: on }])));
     const view = await read(true);
     expect(view.oddCounts).toEqual([{ shop: "Tienda 2", product: name, productId: id, day: "2027-03-08", words: "han contado 0,000 kg y debía haber 40,000 kg.", ids: [expect.any(String)] }]);
-    expect((await read(false)).oddCounts).toBeUndefined();
+    expect((await read(false)).oddCounts).toEqual(view.oddCounts);
     // The next afternoon, buying for the day after: nobody has closed yet, so last night's still stands.
     await clock("2027-03-09", "13:00");
     const later = await loadPurchase(supabaseOver(db), "2027-03-10", new Date(await at("2027-03-09", "13:00")), Promise.resolve([]));

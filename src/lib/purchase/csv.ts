@@ -81,7 +81,7 @@ export function purchaseCsv(rows: readonly PurchaseRow[], { adjusted = false, vi
       calculated(quantity(r.expected)),
       order ? basis(r, view!) : SOURCE_LABELS[r.source],
       r.reasons.join(" · "),
-      r.warnings.join(" · "),
+      [...r.warnings, ...(r.kept ? [r.kept] : [])].join(" · "),
       ...(order?.writing ? [r.own?.calculated == null ? null : csvInt(r.own.calculated), r.own?.mine == null ? "No" : "Sí"] : []),
       ...(order?.money
         ? [r.own?.costPerUnit == null ? null : csvEur(r.own.costPerUnit * 100), r.own?.costPerUnit == null ? null : (r.own.lastBought?.day ?? null), r.own?.cents == null ? null : csvEur(r.own.cents)]
