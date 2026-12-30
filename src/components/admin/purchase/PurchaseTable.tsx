@@ -14,7 +14,7 @@ import { Change } from "./Change";
 /** "47 cajas. Nochevieja el jueves: +30 %": what a category adds up to, and the reason all of it shares. */
 export function categoryNote(group: PurchaseGroup, view: PurchaseView): string {
   const fiesta = view.categoryFiestas.find((f) => f.category === group.category);
-  return `${formatCount(group.crates, CRATE_WORDS)}${group.category === "Envasados" ? ", por el mínimo de cada tienda" : ""}${fiesta ? `. ${fiesta.name} ${onDay(fiesta.date, view.today)}: ${fiesta.effect}` : ""}`;
+  return `${formatCount(group.crates, CRATE_WORDS)}${group.category === "Envasados" && !group.rows.some((r) => r.kept) ? ", por el mínimo de cada tienda" : ""}${fiesta ? `. ${fiesta.name} ${onDay(fiesta.date, view.today)}: ${fiesta.effect}` : ""}`;
 }
 
 /** Nobody has a figure for it and he wrote none: "–", never "buy 0". */
