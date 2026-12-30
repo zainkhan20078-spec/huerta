@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { InEnglish } from "@/components/demo/InEnglish";
+import { signInAccepted, signInOver, signInStarted } from "@/components/demo/sign-in-wait";
 import { PIN_KEY, PinPad } from "@/components/ui/PinPad";
 import { useMutation } from "@/hooks/useMutation";
 import { shopIdFromPosPath } from "@/lib/auth/session-token";
@@ -43,19 +44,24 @@ export function LoginForm({ next, heading, detail, detailHidden, demoPin }: Logi
     async (value: string) => {
       setSlow(false);
       const timer = setTimeout(() => setSlow(true), SLOW_MS);
+      if (demoPin) signInStarted();
       const outcome = await run({ pin: value, next });
       clearTimeout(timer);
       if (!outcome.ok) {
         setPin("");
+        signInOver();
         return;
       }
       // Somebody else may have been here before. A till is opened by its staff; elsewhere it is the owner who comes back.
       if (shopIdFromPosPath(outcome.data.redirectTo) !== null) forgetOwner();
       await forgetCopies();
       router.replace(outcome.data.redirectTo);
-      router.refresh();
+      // Setting the session cookie already made Next forget what it held (docs: cookies, Server Functions). Asking
+      // once more would render the next screen twice, which a public demo server that has just started feels.
+      if (!demoPin) router.refresh(); // demoPin: set on every PIN screen of the public demo, on none of a shop's
+      if (demoPin) signInAccepted(outcome.data.redirectTo);
     },
-    [run, next, router],
+    [run, next, router, demoPin],
   );
 
   const change = useCallback(

@@ -3,6 +3,7 @@ import { Suspense, type ReactNode } from "react";
 import { Spinner } from "@/components/ui/Spinner";
 import { openDemoShop } from "@/lib/public-demo/client";
 import { DemoBanner } from "./DemoBanner";
+import { SignInWait } from "./SignInWait";
 
 /**
  * Around every page of the public demo, and only there (src/app/layout.tsx).
@@ -16,6 +17,7 @@ export function DemoShell({ children }: { children: ReactNode }) {
   return (
     <>
       <DemoBanner />
+      <SignInWait />
       <Suspense fallback={<DemoOpening />}>{children}</Suspense>
     </>
   );
