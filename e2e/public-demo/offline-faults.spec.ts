@@ -384,6 +384,28 @@ for (const [what, spacing] of [["", "0"], [", with text a little wider", "0.4px"
   });
 }
 
+for (const size of [{ width: 1280, height: 800 }, { width: 1024, height: 600 }]) {
+  test(`with its page on the tablet the till does not ask to stay open, and its keys stay where they are (${size.width})`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await openTill(page);
+    const header = page.locator("[data-till] header").first();
+    const height = async () => Math.round((await header.boundingBox())!.height);
+    const before = await height();
+    gate.set("shut");
+    await page.getByRole("button", { name: "Dinero", exact: true }).click();
+    await typeAmount(page, "60");
+    await page.getByRole("dialog", { name: "Dinero" }).getByRole("button", { name: /^Apuntar 60,00/ }).click();
+    // Below 1280 px for screen readers only.
+    await expect(page.getByText("Lo apuntado está guardado en la tablet y se envía cuando vuelva la red.").first()).toBeAttached();
+    await expect(page.getByText("No cierres esta pantalla")).toHaveCount(0);
+    await shoot(page, `pill-${size.width}`);
+    expect(await height()).toBe(before);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    await page.addStyleTag({ content: "body { letter-spacing: 0.4px }" }); // as another system draws it
+    expect(await height()).toBe(before);
+  });
+}
+
 test("a bar that comes and goes over an open ticket leaves its newest line whole", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   await openTill(page);

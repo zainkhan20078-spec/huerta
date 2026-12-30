@@ -14,6 +14,7 @@ import type { ShopId } from "@/lib/contracts";
 import { formatInt } from "@/lib/money";
 import type { Entry } from "@/lib/offline/outbox";
 import { tillPill, type QueuePill } from "@/lib/offline/sync-status";
+import { useTillStored } from "./closing/offline-note";
 import { FailedSalesModal } from "./FailedSalesModal";
 import { PendingModal } from "./pending/PendingModal";
 import { useTill } from "./till-context";
@@ -82,7 +83,8 @@ export function SyncStatus({
   const { outbox } = useTill();
   const [open, setOpen] = useState<"failed" | "pending" | null>(null);
   const leave = useLeaveTill(onStay);
-  const pill = tillPill(queue, { ...outbox.status, entries: outbox.all() }, queue.online);
+  const stored = useTillStored(shopId, !queue.online || queue.offline || outbox.status.offline);
+  const pill = tillPill(queue, { ...outbox.status, entries: outbox.all() }, queue.online, stored);
   const sessionEnded = pill.action === "login" || (catalogError !== null && isSessionError(catalogError));
   const failed = !sessionEnded && pill.tone === "error" && pill.action !== "login";
   const offline = !sessionEnded && !failed && pill.tone === "warn";
@@ -104,7 +106,8 @@ export function SyncStatus({
       <StatusPill tone="warn" icon={offline && pill.label.startsWith("Sin conexión") ? <PillIcon pill={pill} /> : offline ? <TriangleAlert aria-hidden /> : <CloudOff aria-hidden />} className="max-sm:border-0 max-sm:p-0 max-sm:[&>svg]:size-7 low:border-0 low:p-0 low:[&>svg]:size-7">
         <span className="max-sm:sr-only low:sr-only">
           {offline ? pill.label : stale}
-          {offline && pill.hint && <span className="block text-sm leading-tight font-normal">{pill.hint}</span>}
+          {/* The long one asks for nothing: below 1280 px it would push the keys to another row, and "Por enviar" says it too. */}
+          {offline && pill.hint && <span className={cn("block text-sm leading-tight font-normal", stored && "max-w-64 max-xl:sr-only")}>{pill.hint}</span>}
         </span>
       </StatusPill>
       {offline && <PhoneCount count={pill.count} />}

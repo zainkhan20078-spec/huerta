@@ -40,6 +40,8 @@ describe("the one status of the till", () => {
     const four = outbox([entry(1, "pending"), entry(2, "held")]);
     expect(said(sales({ pendingCount: 2 }), four, false)).toEqual(["warn", "Sin conexión: 4 cosas por enviar", "pending"]);
     expect(tillPill(sales(), four, false).hint).toBe("No cierres esta pantalla.");
+    // The till's page is on the tablet: it opens again without a network.
+    expect(tillPill(sales(), four, false, true).hint).toBe("Lo apuntado está guardado en la tablet y se envía cuando vuelva la red.");
     expect(said(sales(), outbox([entry(1, "pending")], { offline: true }))[1]).toBe("Sin conexión: 1 cosa por enviar");
     expect(said(sales({ pendingCount: 1 }), four)).toEqual(["ok", "Enviando", "none"]);
     expect(said(sales(), outbox([entry(1, "question"), entry(2, "pending")]), false)).toEqual(["warn", "Falta una respuesta", "pending"]);
