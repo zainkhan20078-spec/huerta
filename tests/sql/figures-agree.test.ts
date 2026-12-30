@@ -502,6 +502,28 @@ describe("every place says the same of a day", () => {
     await agree(truth, key);
   });
 
+  it("a till that has sold nothing when the message goes before 21:30: nobody knows it, at the top and by shop", async () => {
+    await kilos(1, apple, 1_500);
+    await clock("21:00");
+    await lines(3, 10_000, 5);
+    for (const shop of SHOPS) await submitEntry(db, "day_finish", shop, DAY, {});
+    await clock("21:05");
+    await agree({ 1: till(300, 1, 1_500), 2: { revenue: 0, tickets: 0, grams: 0, units: 0, notYet: true }, 3: scale(2_700, 10_000, 5) });
+    const { text } = await night();
+    expect(text).toMatch(/Tienda 2 +s\/d/);
+    expect(text).toMatch(/\nShop 2\nVentas +s\/d\nSin datos de ventas por producto\./);
+  });
+
+  it("a scale that took nothing is known to have taken 0,00 €", async () => {
+    await kilos(1, apple, 1_500);
+    await clock("21:00");
+    await total(3, 0);
+    await clock("21:05");
+    const { text } = await night();
+    expect(text).toMatch(/Tienda 3 +0,00 €/);
+    expect(text).toMatch(/\nShop 3\nVentas +0,00 €\n/);
+  });
+
   it("the drawer, short, and then put right by the shop", async () => {
     await kilos(1, apple, 25_000); // 50,00
     await clock("21:00");

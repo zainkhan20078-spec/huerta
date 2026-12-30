@@ -226,7 +226,8 @@ export function buildNightlyReport(inputs: NightlyInputs): NightlyReport {
         shop_id: s.id,
         shop_name: s.name,
         ...dayFigures(day, rows),
-        money_known: day.revenue !== null || day.state === "closed",
+        // "Nothing sold so far" is a figure while the day runs. Where the message says that nobody knows the shop's sales, it is none.
+        money_known: day.state === "closed" || (day.revenue !== null && (known || day.state !== "not_yet")),
         without_product: known ? (toCents(day.revenue ?? 0) - toCents(listed)) / 100 : 0,
       };
     }
