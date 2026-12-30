@@ -219,9 +219,9 @@ a tablet is always accepted. The PIN, saving sales and the stock record cannot b
 
 ## Why this exists
 
-> I am the shop owner. I designed the layout with AI's help. I gave what would be something
-> genuinely nice to have in a shop, this is what I thought would be worth it, and now it will run
-> in my real shops.
+> I am the shop owner. I designed the layout with AI's help. I asked for what would be genuinely
+> nice to have in a shop, what I thought would be worth it. It is not in use yet, and it is going
+> to run in my real shops.
 >
 > Zain Khan
 
