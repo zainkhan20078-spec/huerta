@@ -2,10 +2,13 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { typedDifference, typedLines, typedSentence } from "@/lib/closing/typed-figures";
 import { loadDrawers } from "@/lib/admin/cash-data";
+import { loadClosingLines } from "@/lib/day-close/closing-lines-data";
 import { loadDayClose } from "@/lib/day-close/data";
 import { typedFigureItems } from "@/lib/day-close/hidden-short";
 import { dayVerdict } from "@/lib/day-close/words";
 import { loadFeatureOverrides } from "@/lib/features/server";
+import { readAdvice } from "@/lib/forecast/data";
+import { shopFacts } from "@/lib/forecast/shop-facts";
 import { createMorningForecastJob } from "@/lib/forecast/morning-job";
 import { purchaseCsv } from "@/lib/purchase/csv";
 import { loadOrdering, loadPurchase } from "@/lib/purchase/data";
@@ -132,7 +135,8 @@ describe("2: a card or Bizum total that the tickets do not have", () => {
     const { text } = (await composeNight(client(), head, switches)).message!;
     return { head, text: plain(typeof text === "string" ? text : text("plain", "es")) };
   };
-  const SAID = "Tarjeta: apuntado 150,00 €, en los tickets 100,00 €. Así el cajón cuadra; sin eso faltan 50,00 €. Puede ser un ticket cobrado con la tecla equivocada.";
+  const MAYBE = "Puede ser una tecla equivocada, una devolución en el datáfono o una venta en la balanza.";
+  const SAID = `Tarjeta: apuntado 150,00 €, en los tickets 100,00 €. Así el cajón cuadra; sin eso faltan 50,00 €. ${MAYBE}`;
 
   it("is said to the owner everywhere, the drawer's sum stays as it is, and the shop sees nothing", async () => {
     await clock("21:00");
@@ -158,10 +162,10 @@ describe("2: a card or Bizum total that the tickets do not have", () => {
   it("Bizum typed where the tickets have none; both keys mixed up; and an honest shortage is only that", async () => {
     await clock("21:00");
     await count({ bizum_total: 50, bizum_by_tickets: undefined });
-    expect(plain(typedSentence(typedDifference(await drawer())!))).toBe("Bizum: apuntado 50,00 €, en los tickets 0,00 €. Así el cajón cuadra; sin eso faltan 50,00 €. Puede ser un ticket cobrado con la tecla equivocada.");
+    expect(plain(typedSentence(typedDifference(await drawer())!))).toBe(`Bizum: apuntado 50,00 €, en los tickets 0,00 €. Así el cajón cuadra; sin eso faltan 50,00 €. ${MAYBE}`);
     await clock("21:05");
     await count({ card_total: 60, bizum_total: 40, bizum_by_tickets: undefined, counted: 300 });
-    expect(plain(typedSentence(typedDifference(await drawer())!))).toBe("Tarjeta: apuntado 60,00 €, en los tickets 100,00 €. Bizum: apuntado 40,00 €, en los tickets 0,00 €. El cajón sale igual de las dos maneras. Puede ser un ticket cobrado con la tecla equivocada.");
+    expect(plain(typedSentence(typedDifference(await drawer())!))).toBe("Tarjeta: apuntado 60,00 €, en los tickets 100,00 €. Bizum: apuntado 40,00 €, en los tickets 0,00 €. El cajón sale igual de las dos maneras. " + MAYBE);
     await clock("21:10");
     await count({});
     expect([(await drawer()).status, typedDifference(await drawer())]).toEqual(["short", null]);
@@ -200,6 +204,99 @@ describe("2: a card or Bizum total that the tickets do not have", () => {
     expect([typedDifference(day), await review()]).toEqual([null, []]);
     expect(typedLines(day)).toHaveLength(1);
   }, 60_000);
+
+  const scaleTotal = (shop: number, printed_total: number, unused = false) =>
+    submitEntry(db, "scale_sales", shop, DAY, { day_from: DAY, answers: { mixed: "different_sales", skipped_day: "only_today" }, scales: [unused ? { scale_no: 1, unused: true } : { scale_no: 1, printed_total, was_reset: true }] }, { actor: "owner" });
+  it.each([
+    ["«Hoy no se usó»", 0, true, SAID],
+    ["one cent", 0.01, false, `Tarjeta: apuntado 150,00 €, en los tickets 100,00 €. En la balanza se vendieron 0,01 €. Así el cajón cuadra; sin eso faltan al menos 49,99 €. ${MAYBE}`],
+    ["ten euros", 10, false, `Tarjeta: apuntado 150,00 €, en los tickets 100,00 €. En la balanza se vendieron 10,00 €. Así el cajón cuadra; sin eso faltan al menos 40,00 €. ${MAYBE}`],
+    ["49 euros, and what is left is within the tolerance", 49, false, null],
+    ["fifty euros, that may all have been paid by card", 50, false, null],
+  ])("the scale beside the tickets explains no more than it sold: %s", async (_, sold, unused, said) => {
+    await clock("21:00");
+    await scaleTotal(1, sold, unused);
+    await count({ card_total: 150, bizum_total: 0, bizum_by_tickets: undefined, counted: 250 + sold });
+    const d = typedDifference(await drawer());
+    expect([(await drawer()).status, d && plain(typedSentence(d))]).toEqual(["ok", said]);
+    expect((await review()).length).toBe(said === null ? 0 : 1);
+  }, 60_000);
+
+  describe("the opening money", () => {
+    const before = async (float_left: number | null, more: object = {}, d = addDays(DAY, -1)) => {
+      const counted_at = await clock("21:00", d);
+      await submitEntry(db, "cash_count", 1, d, { opening_float: 100, card_total: 0, bizum_total: 0, float_left, counted: 100, counted_at, typed_takings: 0, ...more });
+      await clock("21:00");
+    };
+    const OPENING = "Para abrir: apuntado 50,00 €, la noche anterior quedaron 100,00 €. Así el cajón cuadra; sin eso faltan 50,00 €. Puede que alguien sacara dinero sin apuntarlo.";
+    it("typed lower than was left: told everywhere as the card is, and Resumen does not deny it", async () => {
+      await before(100);
+      await count({ opening_float: 50 });
+      const day = await drawer();
+      expect([day.status, plain(typedSentence(typedDifference(day)!))]).toEqual(["ok", OPENING]);
+      expect(typedLines(day).map(plain)).toEqual(["A las 21:00 se apuntaron 50,00 € para abrir, y la noche anterior quedaron 100,00 €."]);
+      expect(await review()).toEqual([["Shop 1: el dinero para abrir no es el que quedó", OPENING]]);
+      expect((await night()).text.split(OPENING)).toHaveLength(2);
+      await submitEntry(db, "day_finish", 1, DAY, {});
+      const lines = async () => (await loadClosingLines(await now(), await loadFeatureOverrides(client()), (id) => `Tienda ${id}`))!.lines[0];
+      expect(await lines()).toMatchObject({ text: expect.stringContaining("El dinero cuadra, pero hay algo que mirar."), warn: true });
+      await clock("21:10");
+      await count({ opening_float: 100, counted: 300 });
+      expect([typedDifference(await drawer()), await review()]).toEqual([null, []]);
+      expect(await lines()).toMatchObject({ text: expect.stringMatching(/El dinero cuadra\.$/), warn: false });
+    }, 120_000);
+
+    it("both at once add up, and while tickets are on their way the opening money alone is told", async () => {
+      await before(100);
+      await count({ opening_float: 70, card_total: 120 });
+      expect(plain(typedSentence(typedDifference(await drawer())!))).toContain("Así el cajón cuadra; sin eso faltan 50,00 €.");
+      expect((await review())[0][0]).toBe("Shop 1: el dinero para abrir no es el que quedó, y la tarjeta no coincide con los tickets");
+      await clock("21:05");
+      await count({ opening_float: 70, card_total: 120 }, { unsent: 1 });
+      expect(await review()).toEqual([["Shop 1: el dinero para abrir no es el que quedó", "Para abrir: apuntado 70,00 €, la noche anterior quedaron 100,00 €. Puede que alguien sacara dinero sin apuntarlo."]]);
+    }, 120_000);
+
+    it("silent where the evening before says nothing, for what was noted since, within the tolerance, and for the owner's own figure", async () => {
+      await clock("21:00");
+      await count({ opening_float: 50 });
+      expect(typedDifference(await drawer())).toBeNull(); // no evening before
+      await before(null);
+      await count({ opening_float: 50 });
+      expect(typedDifference(await drawer())).toBeNull(); // nobody said what was left
+      await before(99.5);
+      await count({});
+      expect(typedDifference(await drawer())).toBeNull();
+      await before(100, {}, addDays(DAY, -1));
+      await count({ opening_float: null, opening_filled: true });
+      expect(typedDifference(await drawer())).toBeNull();
+      await clock("21:10");
+      await count({ opening_float: 50 }, { actor: "owner" });
+      await clock("21:20");
+      await count({ opening_float: 50, counted: 251 }); // counted again by the shop, with his figure
+      expect(typedDifference(await drawer())).toBeNull();
+    }, 120_000);
+
+    it("money taken out on the days off since is known; the day it comes from is named", async () => {
+      await db.query("insert into public.calendar_events (event_date, event_name, shops_closed) values ($1, 'Fiesta', true)", [addDays(DAY, -1)]);
+      await before(100, {}, addDays(DAY, -2));
+      await clock("10:00", addDays(DAY, -1));
+      await submitEntry(db, "cash_movement", 1, addDays(DAY, -1), { direction: "out", reason: "supplier", amount: 30 });
+      await clock("21:00");
+      await count({ opening_float: 70, counted: 270 });
+      expect(typedDifference(await drawer())).toBeNull();
+      await count({ opening_float: 20 });
+      expect(plain(typedSentence(typedDifference(await drawer())!))).toMatch(/^Para abrir: apuntado 20,00 €, el lunes 1 quedaron 70,00 €\./);
+    }, 120_000);
+
+    it("for a shop on its own scale, too", async () => {
+      const counted_at = await clock("21:00", addDays(DAY, -1));
+      await submitEntry(db, "cash_count", 3, addDays(DAY, -1), { opening_float: 100, card_total: 0, bizum_total: 0, float_left: 100, counted: 100, counted_at });
+      await clock("21:00");
+      await scaleTotal(3, 300);
+      await count({ opening_float: 50, card_total: 200, bizum_total: 0, bizum_by_tickets: undefined, counted: 150 }, { shop: 3 });
+      expect(plain(typedSentence(typedDifference(await drawer(3))!))).toBe(OPENING);
+    }, 60_000);
+  });
 
   it("never for a shop on its own scale, alone or beside its tickets, nor where the money is not counted", async () => {
     await clock("21:00");
@@ -336,6 +433,26 @@ describe("4: crates counted without a price, then «Empezar de cero», then pric
     expect(await stock(pear)).toBe(30_000);
   }, 120_000);
 });
+
+it("a day with tickets and a scale's total without products is no day of Compra's average", async () => {
+  await clock("08:00", addDays(DAY, -7));
+  const pear = await stocked({ name: "Pera", crates: 60 }, [1]);
+  const facts = async () => {
+    const [shop] = shopFacts(await readAdvice(client(), NEXT, new Date(await clock("22:00"))));
+    return [shop.soldDays, shop.openDays, shop.soldBefore.get(pear)];
+  };
+  for (let k = 6; k >= 0; k -= 1) {
+    await clock("12:00", addDays(DAY, -k));
+    await sell(1, kilos(pear, 5_000));
+  }
+  expect(await facts()).toEqual([7, 7, 35_000]);
+  const total = (scale: object) => submitEntry(db, "scale_sales", 1, DAY, { day_from: DAY, answers: { mixed: "different_sales", skipped_day: "only_today", repeat: "yes_today" }, scales: [{ scale_no: 1, ...scale }] }, { actor: "owner" });
+  await total({ unused: true });
+  expect(await facts()).toEqual([7, 7, 35_000]);
+  const [{ id }] = await rows<{ id: string }>(db, "select id from public.scale_bookings where shop_id = 1 and replaced_at is null");
+  await submitEntry(db, "scale_sales", 1, DAY, { day_from: DAY, replaces: id, answers: { mixed: "different_sales", skipped_day: "only_today" }, scales: [{ scale_no: 1, printed_total: 80, was_reset: true }] }, { actor: "owner" });
+  expect(await facts()).toEqual([6, 7, 30_000]);
+}, 120_000);
 
 describe("6: a switch hides, and does not change", () => {
   it("«Tu pedido» off: the same cases; «Qué queda» off: a count that cannot be right still warns", async () => {

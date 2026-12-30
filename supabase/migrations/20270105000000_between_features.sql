@@ -2,7 +2,8 @@
 -- Where two features met and one of them was forgotten. Re-runnable.
 --   private.till_part_days          a day is whole when every article of its scales was typed in, also if the till was tried for a minute
 --   private.inventory_ledger_posted  crates counted without a price, then "Empezar de cero", then priced: they are stock
---   public.typed_against_tickets()  the card and Bizum totals somebody typed beside what the tickets say. For the owner alone
+--   public.typed_against_tickets()  the card and Bizum totals somebody typed beside what the tickets say, and the opening money beside
+--                                   what the evening before left. For the owner alone
 -- =============================================================================
 
 -- 1. Days on which the till was off for part of it -------------------------------------------------------------------------------
@@ -145,7 +146,8 @@ select b.shop_id, b.product_id, -b.grams_delta, -b.units_delta, 'count', 'Arregl
 -- 3. What was typed, beside the tickets ----------------------------------------------------------------------------------------------
 -- The drawer goes by what the shop reads from its card terminal and its phone, and rightly: the tickets may have the wrong key. But
 -- a total typed too high makes money that is missing disappear, and nobody was told. Every version of a count, with the tickets up
--- to the moment each figure is of (as in private.cash_result_of), and whether the owner made it.
+-- to the moment each figure is of (as in private.cash_result_of), and whether the owner made it. The same for the opening money, beside
+-- what the evening before left (private.opening_float: null where nobody can say). scale: what was sold on it, which no ticket has.
 create or replace function public.typed_against_tickets(p_shop_id smallint, p_from date, p_to date)
 returns jsonb
 language plpgsql
@@ -164,8 +166,14 @@ begin
              'by_owner', coalesce((select e.actor = 'owner' from public.till_events e where e.event_id = k.id), false),
              'card', k.card_total, 'card_tickets', t.card,
              -- "Según los tickets" is no figure of anybody's.
-             'bizum', case when not k.bizum_by_tickets then k.bizum_total end, 'bizum_tickets', t.bizum) order by k.day, k.counted_at, k.made_at, k.seq), '[]'::jsonb)
+             'bizum', case when not k.bizum_by_tickets then k.bizum_total end, 'bizum_tickets', t.bizum, 'scale', d.scale,
+             -- Nobody typed one that was filled in.
+             'opening', case when not k.opening_filled then k.opening_float end,
+             'opening_left', (d.before ->> 'amount')::numeric + coalesce((d.before ->> 'after_cash')::numeric, 0), 'opening_day', d.before ->> 'day') order by k.day, k.counted_at, k.made_at, k.seq), '[]'::jsonb)
       from public.cash_counts k
+      join (select x.day, private.opening_float(p_shop_id, x.day) as before,
+                   (select y.scale_amount from private.shop_days(x.day, x.day) y where y.shop_id = p_shop_id) as scale
+              from (select distinct c.day from public.cash_counts c where c.shop_id = p_shop_id and c.day between p_from and p_to) x) d on d.day = k.day
      cross join lateral (
        select coalesce(sum(s.total_amount) filter (where s.payment_method = 'card' and s.created_at <= greatest(k.counted_at, k.card_at)), 0) as card,
               coalesce(sum(s.total_amount) filter (where s.payment_method = 'bizum' and s.created_at <= greatest(k.counted_at, k.bizum_at)), 0) as bizum
@@ -176,8 +184,9 @@ begin
 end;
 $$;
 comment on function public.typed_against_tickets(smallint, date, date) is
-  'Every count of a drawer: the card and Bizum totals that were typed (null: not known, or taken from the tickets) and what the tickets come to: '
-  '[{count_id, day, made_at, voided, by_owner, card, card_tickets, bizum, bizum_tickets}]. For the owner alone. Errors: INVALID_PAYLOAD, SHOP_NOT_FOUND.';
+  'Every count of a drawer: the card and Bizum totals that were typed (null: not known, or taken from the tickets) and what the tickets come to, '
+  'what the scale sold, and the opening money that was typed beside what the evening before left: '
+  '[{count_id, day, made_at, voided, by_owner, card, card_tickets, bizum, bizum_tickets, scale, opening, opening_left, opening_day}]. For the owner alone. Errors: INVALID_PAYLOAD, SHOP_NOT_FOUND.';
 
 revoke all on all functions in schema private from public;
 revoke all on function public.typed_against_tickets(smallint, date, date) from public, anon, authenticated;

@@ -1,19 +1,19 @@
 import { hiddenReason, hiddenShortage } from "@/lib/closing/drawer-history";
-import { typedDifference, typedSentence } from "@/lib/closing/typed-figures";
+import { typedSentence, typedToTell } from "@/lib/closing/typed-figures";
 import type { CashDay } from "@/lib/closing/types";
 import type { ReviewItem } from "./review";
 
-const NOT_ALIKE = { card: "la tarjeta no coincide con los tickets", bizum: "el Bizum no coincide con los tickets", both: "la tarjeta y el Bizum no coinciden con los tickets" } as const;
+const NOT_ALIKE = { card: "la tarjeta no coincide con los tickets", bizum: "el Bizum no coincide con los tickets", opening: "el dinero para abrir no es el que quedó" } as const;
 
-/** In "Por revisar", after those: a card or Bizum total that the shop's own tickets do not have. One a shop. */
+/** In "Por revisar", after those: a card or Bizum total that the shop's own tickets do not have, or another opening money than was left. One a shop. */
 export function typedFigureItems(shops: readonly { name: string }[], drawers: readonly (CashDay | null)[]): ReviewItem[] {
   return shops.flatMap(({ name }, i): ReviewItem[] => {
     const drawer = drawers[i];
-    const typed = drawer ? typedDifference(drawer) : null;
-    if (typed === null || typed.waiting) return [];
-    const what = typed.parts.length > 1 ? "both" : typed.parts[0].what;
+    const typed = drawer ? typedToTell(drawer) : null;
+    if (typed === null) return [];
+    const title = typed.parts.map((p) => NOT_ALIKE[p.what]).join(", y ");
     return [
-      { kind: "typed_figure", tone: "warn", title: `${name}: ${NOT_ALIKE[what]}`, reason: typedSentence(typed), amount: { cents: typed.parts.reduce((sum, p) => sum + p.typed - p.tickets, 0) }, productId: null, shopIndex: i, goesTo: null },
+      { kind: "typed_figure", tone: "warn", title: `${name}: ${title}`, reason: typedSentence(typed), amount: { cents: typed.sum }, productId: null, shopIndex: i, goesTo: null },
     ];
   });
 }

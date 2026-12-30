@@ -180,13 +180,14 @@ export const CashDaysSchema = z.array(
     }),
   ),
 );
-/** `typed`: each version's card and Bizum totals beside the tickets (rpc typed_against_tickets), added by whoever loads it for the owner. */
+/** `typed`: each version's card and Bizum totals beside the tickets, and its opening money beside the evening before (rpc typed_against_tickets), added by whoever loads it for the owner. */
 export type CashDay = z.infer<typeof CashDaysSchema>[number] & { typed?: TypedCount[] };
 
 export const TypedCountsSchema: z.ZodType<TypedCount[]> = z.array(
   z.object({
     count_id: DbId, day: z.string(), made_at: z.string(), voided: z.boolean(), by_owner: z.boolean(),
     card: DbNum.nullable(), card_tickets: DbNum, bizum: DbNum.nullable(), bizum_tickets: DbNum,
+    scale: DbNum.nullable(), opening: DbNum.nullable(), opening_left: DbNum.nullable(), opening_day: z.string().nullable(),
   }),
 );
 

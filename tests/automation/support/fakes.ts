@@ -33,7 +33,7 @@ export interface FakeSupabase {
   queries: QueryLog[];
 }
 
-const CHAIN_OPS = ["select", "eq", "neq", "gte", "lte", "gt", "lt", "in", "limit", "range", "order", "maybeSingle", "single", "update", "insert", "upsert"];
+const CHAIN_OPS = ["select", "eq", "neq", "gte", "lte", "gt", "lt", "is", "in", "limit", "range", "order", "maybeSingle", "single", "update", "insert", "upsert"];
 
 export function createFakeSupabase(handlers: {
   rpc?: Record<string, (args: Record<string, unknown>) => DbResult>;

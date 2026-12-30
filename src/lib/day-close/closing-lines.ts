@@ -35,6 +35,8 @@ export interface ClosingLineOptions {
   href: boolean;
   /** It is the next morning: shown only if something is missing. */
   before?: boolean;
+  /** Whether Cierre has something to say of what was typed for that drawer (decision 100). */
+  look?: (shopId: number) => boolean;
 }
 
 /** Until noon the evening before is still news; null otherwise (before six it is still that evening). */
@@ -44,7 +46,7 @@ export function eveningBefore(now: Date): string | null {
 }
 
 /** What the drawer says, and whether that is worth a look. Nothing where the shop does not count it. */
-function money(cash: Shop["cash"]): { text: string; warn: boolean; missing?: true } {
+function money(cash: Shop["cash"], look: boolean): { text: string; warn: boolean; missing?: true } {
   if (cash.status === "none") return { text: "El dinero está sin contar.", warn: true };
   if (cash.status === "unknown" || cash.difference === null) {
     // An everyday state: it is typed when the bank has it. Never amber (decisions 16 and 83).
@@ -52,12 +54,13 @@ function money(cash: Shop["cash"]): { text: string; warn: boolean; missing?: tru
     const why = notChecked(cash).replace(/^sin comprobar(: )?/, "");
     return { text: why ? `El dinero está sin comprobar: ${why}.` : "El dinero está sin comprobar.", warn: true };
   }
+  if (cash.status === "ok" && look) return { text: "El dinero cuadra, pero hay algo que mirar.", warn: true };
   if (cash.status === "ok") return { text: "El dinero cuadra.", warn: false };
   const { text, amber } = verdict(cash.difference);
-  return { text: `En el dinero ${text.charAt(0).toLowerCase()}${text.slice(1)}.`, warn: amber };
+  return { text: `En el dinero ${text.charAt(0).toLowerCase()}${text.slice(1)}${look ? ", y hay algo que mirar" : ""}.`, warn: amber || look };
 }
 
-function line(shop: Shop, { day, nameOf, on, href }: ClosingLineOptions): { line: ClosingLine; missing: boolean } {
+function line(shop: Shop, { day, nameOf, on, href, look }: ClosingLineOptions): { line: ClosingLine; missing: boolean } {
   const name = nameOf(shop.shop_id);
   const to = href ? `${DAY_CLOSE_PATH}?dia=${day}&tienda=${shop.shop_id}` : null;
   if (shop.finished_at === null) return { line: { shopId: shop.shop_id, text: `${name} no ha cerrado.`, warn: false, href: to }, missing: true };
@@ -67,7 +70,7 @@ function line(shop: Shop, { day, nameOf, on, href }: ClosingLineOptions): { line
   // What the shop had to say after its last sale; the drawer has a sentence of its own.
   const left = evening.missing.filter((id) => AFTER_LAST_SALE.includes(id) && id !== "cash_count");
   if (left.length > 0) words.push(`Falta ${missingList(left)}.`);
-  const drawer = on("cash_count", shop.shop_id) ? money(shop.cash) : null;
+  const drawer = on("cash_count", shop.shop_id) ? money(shop.cash, look?.(shop.shop_id) ?? false) : null;
   if (drawer) words.push(drawer.text);
   const missing = drawer?.warn === true || drawer?.missing === true || evening.missing.some((id) => AFTER_LAST_SALE.includes(id));
   return { line: { shopId: shop.shop_id, text: words.join(" "), warn: left.length > 0 || drawer?.warn === true, href: to }, missing };

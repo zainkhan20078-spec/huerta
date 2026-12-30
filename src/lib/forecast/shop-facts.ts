@@ -50,7 +50,7 @@ function perProduct<T extends { product_id: string }>(rows: readonly T[], of: (r
   return grams;
 }
 
-export function shopFacts({ day, now, shops, history, calendar, closingDays, notOpened, currency, tillsOff, partDays }: AdviceInputs): ShopFacts[] {
+export function shopFacts({ day, now, shops, history, calendar, closingDays, notOpened, currency, tillsOff, partDays, totalDays = [] }: AdviceInputs): ShopFacts[] {
   const today = madridToday(now);
   const last = lastWholeDay(day, now);
   const week = daysUpTo(last, AVERAGED_DAYS);
@@ -65,7 +65,8 @@ export function shopFacts({ day, now, shops, history, calendar, closingDays, not
     const rests = (d: string) => !traded.has(d) && (closesWeekly(closingDays, id, d) || shut.has(d));
     const opens = (d: string) => traded.has(d) || (!holidays.has(d) && !rests(d));
     const part = daysOf(partDays);
-    const whole = new Set(week.filter((d) => traded.has(d) && !part.has(d)));
+    const totals = daysOf(totalDays);
+    const whole = new Set(week.filter((d) => traded.has(d) && !part.has(d) && !totals.has(d)));
     const openDays = week.filter(opens).length;
 
     const gaps = currency.shops.find((s) => s.shop_id === id);
