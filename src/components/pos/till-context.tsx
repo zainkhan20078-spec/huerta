@@ -7,6 +7,7 @@ import type { SaleQueueApi } from "@/hooks/useSaleQueue";
 import { closingDayAt } from "@/lib/closing/closing-day";
 import type { ClosingInfo } from "@/lib/closing/types";
 import type { Product, ShopId } from "@/lib/contracts";
+import { copyOf, timeOfDrawing } from "@/lib/offline-pages/copy";
 import { chargedSince, type Charged } from "@/lib/offline/charged";
 import { getBrowserDrafts } from "@/lib/offline/drafts";
 import { getBrowserOutbox, type Entry, type Outbox } from "@/lib/offline/outbox";
@@ -14,7 +15,7 @@ import { getBrowserSaleQueue } from "@/lib/offline/sale-queue";
 import { TillClock } from "@/lib/offline/till-clock";
 import { stockRowOf } from "@/lib/pos/catalog";
 import { SpoilageResponseSchema, type LedgerEvent } from "@/lib/pos/schemas";
-import { spoilageLedgerEvent } from "@/lib/pos/spoilage-client";
+import { deliveredWaste, spoilageLedgerEvent } from "@/lib/pos/spoilage-client";
 import { lessWaiting } from "@/lib/pos/waiting-stock";
 import type { ScaleController } from "@/lib/scale/controller";
 import type { StockRow } from "@/lib/stock";
@@ -80,7 +81,7 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
   const outbox = useOutbox(shopId);
   const [clock] = useState(() => {
     const clock = typeof window === "undefined" ? new TillClock() : getBrowserOutbox().clock;
-    clock.observe(serverTime);
+    clock.observe(timeOfDrawing(serverTime));
     return clock;
   });
   const { applyLedger, refresh, closing, polledAt, inventory, units, notCurrent } = catalog;
@@ -96,6 +97,12 @@ export function TillProvider({ shopId, shopName, products, scale, catalog, sales
       }),
     [applyLedger, refresh],
   );
+
+  // Opened from a copy: the waste this tablet delivered after it was made is off the stock too, unless a count came later.
+  useEffect(() => {
+    if (copyOf(serverTime) === null) return;
+    for (const row of deliveredWaste(getBrowserOutbox().forShop(shopId).entries())) applyLedger(row);
+  }, [shopId, serverTime, applyLedger]);
 
   // A count tapped just before the tablet went dark for good: it goes at the next start.
   useEffect(() => {

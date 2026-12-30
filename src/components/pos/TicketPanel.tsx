@@ -27,7 +27,6 @@ const PAYMENT_OPTIONS = PAYMENT_METHODS.map((m) => {
 const PAID_WORDS: Record<PaymentMethod, string> = { cash: "en efectivo", card: "con tarjeta", bizum: "por Bizum" };
 const LINE_WORDS = { one: "línea", other: "líneas" } as const;
 
-/** The line just added (on phones, the summary key) stays green for about a second. */
 /**
  * Keeps the line last added or changed whole in the list while the list or its room changes size: a bar that appears above
  * it, a total that takes a second line, a font that arrives. Who has scrolled away by hand to look at an older line stays
@@ -77,6 +76,7 @@ function useKeptInView(listRef: RefObject<HTMLDivElement | null>): { showLine: (
   return { showLine };
 }
 
+/** The line just added (on phones, the summary key) stays green for about a second. */
 function highlight(element: Element | null | undefined): void {
   const soft = "var(--color-primary-soft)";
   element?.animate?.(

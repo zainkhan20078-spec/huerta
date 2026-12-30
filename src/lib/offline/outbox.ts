@@ -16,6 +16,8 @@ import {
 import { CashResultSchema, type CashResult } from "@/lib/closing/types";
 import type { ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
+import { copyOf, copyOutdated, forgetCopies, keepsCopies, makeRoom } from "@/lib/offline-pages/copy";
+import { deliveredAfter, keepDelivered } from "@/lib/offline-pages/delivered-kept";
 import { getDeviceId, randomUuid } from "@/lib/pos/device";
 import { isPublicDemo } from "@/lib/public-demo/config";
 import { addDays } from "@/lib/time";
@@ -23,6 +25,7 @@ import { IdbOutboxStore, StoredEntrySchema, type OutboxStore, type StoreAnswer, 
 import { backoffDelay, getBrowserSaleQueue, waitIsOver, type FlushResult, type SaleQueueSnapshot } from "./sale-queue";
 import type { QueuedSale } from "./sale-store";
 import { TillClock } from "./till-clock";
+import { withRoom } from "./with-room";
 
 /**
  * The tablet's outbox: waste, counts, scale totals, the drawer, prices put in the scales. submit() stores
@@ -99,6 +102,14 @@ export interface OutboxStatus {
   storageFailed: boolean;
 }
 
+/** What a page opened from its copy lacks: src/lib/offline-pages/delivered-kept.ts. */
+export interface DeliveredKept {
+  /** What was delivered after the copy this page was opened from. */
+  since(): readonly { entry: StoredEntry; result: unknown }[];
+  /** Before the entry leaves the tablet. */
+  keep(entry: StoredEntry, result: unknown): void;
+}
+
 /** The outbox as one shop's till sees it. */
 export interface Outbox {
   /** Resolves once it is on the tablet, never waits for the network. Rejects with an OutboxError: keep the form. */
@@ -166,6 +177,9 @@ export interface OutboxOptions {
   channel: ChannelLike | null;
   now?: () => number;
   deviceId?: () => string | undefined;
+  /** Called when an entry finds no room on the device: true once there is some more. */
+  makeRoom?: () => Promise<boolean>;
+  kept?: DeliveredKept;
   /** Says with a count, and with every poll, what this tablet has not sent. Not in the public demo: nobody has a second tablet there. */
   tellsWaiting?: boolean;
 }
@@ -245,6 +259,8 @@ export class EntryOutbox {
   private readonly now: () => number;
   private readonly deviceId: () => string | undefined;
   private readonly tellsWaiting: boolean;
+  private readonly makeRoom: OutboxOptions["makeRoom"];
+  private readonly kept: DeliveredKept | undefined;
 
   private snapshot: OutboxSnapshot = EMPTY_OUTBOX;
   private readonly subscribers = new Set<() => void>();
@@ -287,6 +303,12 @@ export class EntryOutbox {
     this.now = options.now ?? Date.now;
     this.deviceId = options.deviceId ?? (() => undefined);
     this.tellsWaiting = options.tellsWaiting ?? true;
+    this.makeRoom = options.makeRoom;
+    this.kept = options.kept;
+    // As if they had just been delivered: they are part of the day until a poll that starts now has them.
+    for (const { entry, result } of this.kept?.since() ?? []) this.delivered.set(entry.id, { entry: { ...entry, state: "delivered", result }, no: ++this.deliveries });
+    this.lastSeq = Math.max(0, ...[...this.delivered.values()].map((d) => d.entry.seq));
+    if (this.delivered.size > 0) this.publish();
     if (this.channel) this.channel.onmessage = (event) => this.onMessage(event.data);
     let salesOffline = this.sales.getSnapshot().offline;
     this.offSales = this.sales.subscribe(() => {
@@ -516,14 +538,16 @@ export class EntryOutbox {
     const made: StoredEntry = { id, seq: 0, state: entry.hold === true ? "held" : "pending", event: event.data, label: { title: entry.label.title, detail: entry.label.detail }, attempts: 0, ...holds };
     let stored: StoredEntry;
     try {
-      stored = await this.change(({ entries, unreadable }) => {
-        const before = entries.find((e) => e.id === id);
-        if (before) return { result: before };
-        const seq = Math.max(this.lastSeq, ...entries.map((e) => e.seq), ...unreadable.map((e) => e.seq)) + 1;
-        const next = { ...made, seq };
-        // What was held before goes before: "Terminar" is always the last.
-        return { put: [...entries.filter(isHeld).map(released), next], result: next };
-      });
+      const store = () =>
+        this.change(({ entries, unreadable }) => {
+          const before = entries.find((e) => e.id === id);
+          if (before) return { result: before };
+          const seq = Math.max(this.lastSeq, ...entries.map((e) => e.seq), ...unreadable.map((e) => e.seq)) + 1;
+          const next = { ...made, seq };
+          // What was held before goes before: "Terminar" is always the last.
+          return { put: [...entries.filter(isHeld).map(released), next], result: next };
+        });
+      stored = await withRoom(store, this.makeRoom);
     } catch (err) {
       log.warn("pos.outbox.store_failed", { kind: entry.kind }, err);
       throw new OutboxError("STORAGE", err);
@@ -852,6 +876,7 @@ export class EntryOutbox {
 
   private async deliver(entry: StoredEntry, result: unknown): Promise<void> {
     this.markDelivered(entry, result);
+    this.kept?.keep(entry, result);
     // Before it is deleted: another tab that reads meanwhile must not find it nowhere.
     this.tell({ delivered: entry, result });
     try {
@@ -894,6 +919,19 @@ export class EntryOutbox {
   }
 }
 
+const KEPT: DeliveredKept = {
+  since: () => {
+    const copy = copyOf(undefined);
+    return copy?.kind === "till" ? deliveredAfter(copy.delivered) : [];
+  },
+  keep: (entry, result) => {
+    if (!keepsCopies()) return;
+    // A copy that does not know of it would have it noted twice: better none.
+    if (!keepDelivered(entry, result)) void forgetCopies();
+    copyOutdated();
+  },
+};
+
 let browserOutbox: EntryOutbox | null = null;
 
 /** One per tab, made on first use, like getBrowserSaleQueue(). */
@@ -909,6 +947,8 @@ export function getBrowserOutbox(): EntryOutbox {
       channel: typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(CHANNEL),
       deviceId: getDeviceId,
       tellsWaiting: !isPublicDemo(),
+      makeRoom,
+      kept: KEPT,
     });
   }
   return browserOutbox;

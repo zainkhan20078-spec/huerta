@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/Button";
 import { ErrorNotice } from "@/components/ui/ErrorNotice";
 import { Modal } from "@/components/ui/Modal";
 import { useMutation } from "@/hooks/useMutation";
+import { forgetOwner } from "@/lib/client/owner-keys";
+import { forgetCopies } from "@/lib/offline-pages/copy";
 import { restartDemo } from "@/lib/public-demo/actions";
 
 /** Public demo only, at the foot of the launcher: forgets what this visitor changed, after asking. */
@@ -18,7 +20,10 @@ export function RestartDemo() {
     reset();
   };
   const confirm = async () => {
-    if ((await run()).ok) close();
+    if (!(await run()).ok) return;
+    forgetOwner();
+    await forgetCopies();
+    close();
   };
 
   return (

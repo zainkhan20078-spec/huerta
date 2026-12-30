@@ -152,6 +152,8 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "X-Frame-Options", value: "DENY" },
+          // Says to a device's worker that this release looks after its stored pages (src/lib/offline-pages/worker.ts, RELEASE_HEADER).
+          { key: "x-huerta-copies", value: "1" },
           // Web Serial is needed by the POS scale; camera by the unloading screen.
           { key: "Permissions-Policy", value: "serial=(self), camera=(self), microphone=(), geolocation=()" },
           { key: CSP_HEADER, value: contentSecurityPolicy() },

@@ -11,6 +11,7 @@ import { segmentClass, segmentGroupClass } from "@/components/ui/SegmentedContro
 import { useDraft } from "@/hooks/useDraft";
 import type { ListedProduct } from "@/lib/admin/scale-products-data";
 import { loginHref } from "@/lib/auth/login-href";
+import { SCALE_PRODUCTS_STEP } from "@/lib/client/owner-keys";
 import { isSessionError, requestJson, type RequestError } from "@/lib/client/request";
 import { ANSWER_NEEDED, QuestionSchema, TillEventAnswerSchema, type TillEventPayload } from "@/lib/closing/events";
 import { knowsProducts, restOf } from "@/lib/closing/questions";
@@ -95,7 +96,7 @@ export function ScaleProductsScreen({ shopId, day, back, booked, source, codes, 
   const router = useRouter();
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const [initial] = useState(() => draftOf(booked, source, codes, byId));
-  const [draft, saveDraft, clearDraft] = useDraft(shopId, day, "productos", ProductsDraftSchema);
+  const [draft, saveDraft, clearDraft] = useDraft(shopId, day, SCALE_PRODUCTS_STEP, ProductsDraftSchema);
   const [notStored, setNotStored] = useState(false);
   const [done, setDone] = useState<{ lines: number; detail: boolean } | null>(null);
 

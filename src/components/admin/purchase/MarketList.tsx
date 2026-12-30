@@ -185,7 +185,7 @@ export function MarketList({
     <div data-market className="num -mx-4 -mt-4 sm:hidden print:hidden">
       {/* Pulling the page down must not reload it: without signal it would be gone. */}
       <style>{order ? `${OWN_HEADER}@media (max-width:639px){html,body{overscroll-behavior-y:contain}html [data-market] :is(a,button,input){scroll-margin-top:calc(var(--demo-strip,0px) + 17rem)}}` : OWN_HEADER}</style>
-      <header className="sticky top-[var(--demo-strip,0px)] z-10 border-b border-line bg-surface px-4 pt-2.5 pb-3">
+      <header className="sticky top-[calc(var(--demo-strip,0px)+var(--copy-line,0px))] z-10 border-b border-line bg-surface px-4 pt-2.5 pb-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h1 className="text-2xl font-bold">{purchaseTitle(view.day, today)}</h1>

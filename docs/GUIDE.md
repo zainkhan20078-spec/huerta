@@ -132,7 +132,7 @@ One tablet in each shop. The top of its screen is always the same:
 | --- | --- | --- |
 | **En línea y al día** (online, up to date) | Every sale has reached the server. | Nothing. |
 | **Enviando ventas** (sending sales) | Sales are on their way. | Nothing. |
-| **Sin conexión: 1 venta por enviar** (no connection, 1 sale to send) | The sale is kept on this tablet. It goes out by itself when the network is back. | Go on selling. **Do not reload or close the page.** |
+| **Sin conexión: 1 venta por enviar** (no connection, 1 sale to send) | The sale is kept on this tablet. It goes out by itself when the network is back. | Go on selling. If the page is closed or the tablet restarts, open the same address again: see below. |
 | **Sin conexión, nada pendiente** (no connection, nothing waiting) | There is no network, and no sale waits. | The same. |
 | **Sesión caducada** (signed out), a red key | The tablet has to sign in again. | Tap it and type the PIN. Sales that wait are kept, and go out then. |
 | **1 venta sin enviar: revisar** (1 sale not sent, look at it), a red key | The server has refused a sale. | Tap it: it says why. **Reintentar** tries again. **Descartar**, tapped twice, gives the sale up. Ask the manager first. |
@@ -174,9 +174,14 @@ before that, the key **Conectar balanza** is what says there is none.
 **Special cases**
 
 - **No Wi-Fi.** Go on selling. Each sale is kept on the tablet, and is sent once when the network is
-  back. The ticket says **Se enviará cuando vuelva la conexión.** Do not reload the page: without a
-  network the products would not come back. In the demo, **Inicio** then stays on the till and says
+  back. The ticket says **Se enviará cuando vuelva la conexión.** In the demo, **Inicio** then stays on the till and says
   **Sin conexión: la caja se queda abierta.**
+- **The tablet restarts, and there is no network.** Open the till as always. It comes back with what this tablet saw
+  last, and says so: **Sin red. Datos de ayer a las 21:40** (no network, data of yesterday at 21:40). If the prices are
+  of another day, it asks first: compare them with the signs, then tap **Vender con estos precios** (sell at these
+  prices). Prices more than three days old are not sold at. The tablet must have opened this till with a network
+  before, and its clock must be right: if it is not, the page **Sin red** shows the date and time the tablet has. Put
+  them right in its settings and tap **Reintentar** (try again).
 - **A double tap on a product.** The second one is ignored: **Naranja ya está en el ticket con este peso.
   No se ha añadido otra vez.** If you do want it twice, tap **Añadir otra vez** (add again).
 - **A double tap on Cobrar** charges once.
@@ -477,6 +482,12 @@ The app calls whoever runs the shops **Encargado**, the manager. In these three 
 owner. The menu is at the top: **Resumen**, **Descarga**, **Cierre**, **Compra** and the gear
 (**Funciones**). **Salir** signs out, and the name **Huerta** leads to the start page.
 
+**Salir** also deletes from that device what the manager's screens had kept there, and so does a till that is opened on it
+with a PIN: the takings **Cierre** last showed (its notice that something has changed since you last looked starts anew),
+the ticks in **Compra**, and prices or lines of a scale's paper that were typed and not saved. **Save before you leave.**
+Sales, entries and changes to an order that wait to be sent are never deleted. If only the session ran out, your PIN
+brings you back to all of it.
+
 <p align="center">
   <img src="screenshots/13-dashboard-phone.jpg" width="240" alt="Resumen on a phone: the menu at the top, two requests for crates with the keys Rechazar and Aprobar, and last night's closing of the three shops">
 </p>
@@ -720,7 +731,8 @@ proposes and you decide: it never orders anything from anybody.
   <img src="screenshots/06-buying.jpg" width="700" alt="Compra for Wednesday 30 December: the crates to buy and their cost against a budget, a count of Tienda 2 that cannot be right with the key Anular, the days ahead with Nochevieja and New Year's Day, the list by product and, beside it, one product's figure with its sum">
 </p>
 
-1. Open **Compra** in the evening for tomorrow, or in the morning on the way to the market.
+1. Open **Compra** in the evening for tomorrow, or in the morning on the way to the market. Without a signal it opens
+   again on the phone that has had it open in the last 24 hours, with your ticks. What you change is sent later.
 2. Read the sum at the top: what a normal day needs, how much more or less this one does, and the crates
    to buy. The key beside it says what they cost against your budget, such as **Quedan 35,00 €** (35 left) or
    **Te pasas 55,00 €** (55 over).
@@ -820,7 +832,7 @@ on again, everything is as it was.
 **Con cambios** marks what is not as it was at the start. **Cambios recientes** lists the latest changes, when
 they were made, and from which device.
 
-Thirty functions have a switch:
+Thirty-one functions have a switch:
 
 | Function | For | What it does | What happens when it is off |
 | --- | --- | --- | --- |
@@ -831,6 +843,7 @@ Thirty functions have a switch:
 | **Balanza conectada** (scale) | Each shop | Reads the weight of the scale. | The till looks for no scale. While the till is on, this one or the simulator must stay on. |
 | **Simulador de balanza** (simulator) | Each shop | An invented weight, for trying the app. Off in a shop, on in the demo. | A tablet that cannot read a scale, such as an iPad, cannot sell. |
 | **Ofertas** (offers) | All three | The mark **OFERTA**, the tab **Ofertas**, and on packaged goods offers such as **2 por 2,80 €**. | Nothing is shown as an offer, and packaged goods cost their unit price. The prices stay, and the marks come back with it. |
+| **Abrir sin red** (open without a network) | All three | The till and **Compra** open again without a network, with what that device saw last. | They need a network to open, as every other page. What each device kept is deleted the next time it has a network. |
 | **Envasados por unidades** (packaged goods) | All three | Selling, counting and buying by the unit. Starts off where no shop charges on the tablet. | No tab, no card, no count and no group in **Compra**. Stock is kept, and drafts wait. |
 | **Cerrar tienda** (close the shop) | Each shop | The steps of the evening; the night's message goes with the last shop, at 22:30 at the latest. | No key. Off in all three, the message goes at 21:30. |
 | **Qué queda** (the count) | Each shop | Counting a few products at closing, which puts the stock right. Needs **Cerrar tienda**. | No step. Stock and the buying advice go by the record and your usual order. |

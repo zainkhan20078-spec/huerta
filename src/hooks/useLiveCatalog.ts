@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
+import { copyOf } from "@/lib/offline-pages/copy";
 import { getBrowserOutbox } from "@/lib/offline/outbox";
 import { LiveCatalogStore, type LiveCatalogSnapshot, type PollListener } from "@/lib/pos/live-catalog-store";
 import type { LedgerEvent } from "@/lib/pos/schemas";
@@ -20,6 +21,12 @@ function browserClientOrNull() {
     log.warn("realtime.client_unavailable", {}, err);
     return null;
   }
+}
+
+/** Of a page opened without a network: when its data was read, on this device's clock. */
+function copyMadeAt({ server_time }: TillPoll): number | undefined {
+  const copy = copyOf(server_time);
+  return copy?.asked;
 }
 
 export interface LiveCatalog extends LiveCatalogSnapshot {
@@ -52,6 +59,7 @@ export function useLiveCatalog(initial: TillPoll, shopId: ShopId, day?: string):
         shopId,
         day,
         polls: OUTBOX_POLLS,
+        drawnAt: copyMadeAt(initial),
         shopTime: () => getBrowserOutbox().clock.now().getTime(),
       }),
   );

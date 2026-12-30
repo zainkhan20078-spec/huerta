@@ -199,6 +199,15 @@ const definitions = {
     perShop: true,
     affectsTills: true,
   },
+  offline_pages: {
+    name: "Abrir sin red",
+    description: "Sin red, la caja y «Compra» se abren con lo último que vio ese aparato.",
+    group: "caja",
+    defaultOn: true,
+    perShop: false,
+    affectsTills: true,
+    offWarning: "Lo guardado en cada aparato se borra la próxima vez que tenga red. Una tablet que se reinicie sin red no podrá vender.",
+  },
   scale_price_list: {
     name: "Precios nuevos para la balanza",
     description: "Enseña en la tablet los precios que faltan por poner en la balanza.",

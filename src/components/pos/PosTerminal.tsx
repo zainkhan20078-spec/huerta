@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useState, type ReactNode } from "react";
+import { CopyLine } from "@/components/offline/CopyLine";
+import { TillCopy } from "@/components/offline/TillCopy";
+import { useCopyOf } from "@/components/offline/useKeepCopy";
 import { Notice } from "@/components/ui/Notice";
 import { Toast, TOAST_MS, UNDO_MS, type ToastLine } from "@/components/ui/Toast";
 import { useCheckout } from "@/hooks/useCheckout";
@@ -13,13 +16,14 @@ import { useTransient } from "@/hooks/useTransient";
 import { playAddChime, playErrorTone, unlockAudio } from "@/lib/audio/chime";
 import { cn } from "@/lib/cn";
 import type { PaymentMethod, Product, ShopId } from "@/lib/contracts";
+import { isSessionError } from "@/lib/client/request";
 import { FeaturesProvider, useTillFeatures } from "@/lib/features/client";
 import type { FeatureKey } from "@/lib/features/registry";
 import { formatInt } from "@/lib/money";
 import { isOn, paymentMethodsOn } from "@/lib/features/resolve";
 import { tillProducts } from "@/lib/features/till";
 import { getBrowserOutbox, type Entry } from "@/lib/offline/outbox";
-import { chargedText } from "@/lib/offline/sync-status";
+import { chargedText, queuePill } from "@/lib/offline/sync-status";
 import { randomUuid } from "@/lib/pos/device";
 import { opensOnPrices } from "@/lib/closing/prices";
 import { CLOSING_STEPS, type ClosingStepId } from "@/lib/closing/types";
@@ -96,8 +100,14 @@ function weighingNotice(check: Extract<WeighingCheck, { ok: false }>): TapNotice
  */
 export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed, demo = false, role = "staff", ownerSession, closing, backTo }: PosTerminalProps) {
   const scale = useSerialScale(demo);
-  const queue = useSaleQueue();
+  const sales = useSaleQueue();
   const catalog = useLiveCatalog(initial, shopId, backTo === undefined ? undefined : (closing?.day ?? undefined));
+  /** Opened without a network, and nothing newer has come since. */
+  const opened = useCopyOf(initial.server_time);
+  const copy = catalog.lastSyncAt === null ? opened : null;
+  const signedOut = sales.authError || (catalog.syncError !== null && isSessionError(catalog.syncError));
+  // Then there is no network, also where the browser has not noticed: one page must not say two things.
+  const queue = copy === null || signedOut ? sales : { ...sales, online: false, pill: queuePill(sales, false) };
   const checkout = useCheckout(queue, shopId);
   const spoilage = useSpoilageMode();
 
@@ -289,6 +299,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
     <FeaturesProvider overrides={features} shopId={shopId}>
       <TillProvider shopId={shopId} shopName={displayShopName(shops, shopId)} products={products} scale={scale} catalog={catalog} sales={queue} serverTime={initial.server_time} ownerSession={ownerSession}>
         {screen}
+        <TillCopy shopId={shopId} on={isOn(features, "offline_pages")} staff={role === "staff"} sells={tillOn} catalog={catalog} copy={copy} />
       </TillProvider>
     </FeaturesProvider>
   );
@@ -307,6 +318,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
     return inTill(
       <div data-till className={cn("flex min-h-dvh flex-col bg-canvas text-ink tall:h-dvh tall:overflow-hidden", TICKET_SIZE)}>
         {!demo && <ClockNotice />}
+        <CopyLine dated copy={copy} lead={signedOut ? "Sesión caducada" : undefined} />
         <ClosingShell
           key={closingStart.no}
           say={showToast}
@@ -357,6 +369,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
       {closeOn && !countingUnits && <UnfinishedLine tillOn={tillOn} onFinish={(day) => openClosing({ day, part: null })} />}
       {/* A visitor's clock is his own affair. */}
       {!demo && <ClockNotice />}
+      <CopyLine dated copy={copy} lead={signedOut ? "Sesión caducada" : undefined} />
       {/* Nothing is weighed on "Otras tiendas": only the real shop's warning stays there. */}
       {!countingUnits && <ScaleSimulatorPanel controller={scale} demo={demo} controls={shownTab === "venta"} />}
       {/* On the product screen the merma banner says it (SaleView). */}
@@ -436,6 +449,7 @@ export function PosTerminal({ shopId, shops, initial, popular, initialLoadFailed
           shopId={shopId}
           shops={shops}
           mode={catalog.mode}
+          old={copy !== null}
           onTransferRequested={showToast}
           onCounting={setCountingUnits}
         />

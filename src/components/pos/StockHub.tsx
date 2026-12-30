@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheck, CircleX, Clock, Radio, RefreshCw, Search, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleX, Clock, CloudOff, Radio, RefreshCw, Search, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { InEnglish } from "@/components/demo/InEnglish";
 import { Badge } from "@/components/ui/Badge";
@@ -87,6 +87,7 @@ export function StockHub({
   shopId,
   shops,
   mode,
+  old = false,
   onTransferRequested,
   onCounting,
 }: {
@@ -100,6 +101,8 @@ export function StockHub({
   shopId: ShopId;
   shops: readonly Shop[];
   mode: CatalogMode;
+  /** Opened without a network ("Abrir sin red"): the stock is that of the copy. */
+  old?: boolean;
   /** The request was stored and the owner alerted: the till shows this confirmation. */
   onTransferRequested: (message: string) => void;
   /** The count of packaged goods is open: it takes the whole screen, as a step of the closing does. */
@@ -164,8 +167,8 @@ export function StockHub({
         )}
         {packaged && <Button onClick={() => setCountingUnits(true)}>Contar envasados</Button>}
         <p className="ml-auto inline-flex items-center gap-2 text-sm font-semibold text-ink-muted max-sm:ml-0 max-sm:basis-full">
-          {mode === "live" ? <Radio className="size-4 text-primary" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
-          {mode === "live" ? "En directo" : "Se actualiza cada pocos segundos"}
+          {old ? <CloudOff className="size-4" aria-hidden /> : mode === "live" ? <Radio className="size-4 text-primary" aria-hidden /> : <RefreshCw className="size-4" aria-hidden />}
+          {old ? "Sin red: puede haber cambiado" : mode === "live" ? "En directo" : "Se actualiza cada pocos segundos"}
         </p>
       </div>
 

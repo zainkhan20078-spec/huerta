@@ -1,8 +1,10 @@
 import { requestJson, type FetchLike } from "@/lib/client/request";
 import { RecordSaleResponseSchema, type RecordSaleRequest } from "@/lib/contracts";
 import { log } from "@/lib/log";
+import { makeRoom } from "@/lib/offline-pages/copy";
 import { logCharged } from "./charged";
 import { openBestSaleStore, type FailedSale, type QueuedSale, type SaleStore, type SaleStoreKind } from "./sale-store";
+import { withRoom } from "./with-room";
 
 /**
  * Offline-resilient queue for record_sale (spec §S6.3): checkout writes the sale
@@ -133,6 +135,8 @@ interface BroadcastLike {
 export interface SaleQueueOptions {
   store: SaleStore | (() => Promise<SaleStore>);
   fetchImpl?: FetchLike;
+  /** Called when a sale finds no room on the device: true once there is some more. */
+  makeRoom?: () => Promise<boolean>;
   /** navigator.locks; null disables cross-tab locking (tests, old browsers). */
   locks?: LockLike | null;
   now?: () => number;
@@ -151,6 +155,7 @@ export class SaleQueue {
   private readonly fetchImpl: FetchLike | null;
   private readonly locks: LockLike | null;
   private readonly now: () => number;
+  private readonly makeRoom: SaleQueueOptions["makeRoom"];
   private readonly autoRetry: boolean;
   private readonly broadcast: BroadcastLike | null;
   private readonly onSent: (sale: QueuedSale) => void;
@@ -169,6 +174,7 @@ export class SaleQueue {
     this.fetchImpl = opts.fetchImpl ?? null;
     this.locks = opts.locks ?? null;
     this.now = opts.now ?? (() => Date.now());
+    this.makeRoom = opts.makeRoom;
     this.autoRetry = opts.autoRetry ?? false;
     this.broadcast = opts.broadcast ?? null;
     this.onSent = opts.onSent ?? (() => undefined);
@@ -254,7 +260,7 @@ export class SaleQueue {
       attempts: 0,
       last_error: null,
     };
-    await store.put(sale);
+    await withRoom(() => store.put(sale), this.makeRoom);
     this.held = [...this.held, sale];
     this.set({ pendingCount: this.snapshot.pendingCount + 1, lastSale: { id: sale.sale_id, fate: "waiting" } });
     this.notifyOtherTabs();
@@ -495,6 +501,7 @@ export function getBrowserSaleQueue(): SaleQueue {
     browserQueue = new SaleQueue({
       store: openBestSaleStore,
       fetchImpl: (input, init) => fetch(input, init),
+      makeRoom,
       locks: "locks" in navigator ? navigator.locks : null,
       autoRetry: true,
       broadcast: typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(BROADCAST_CHANNEL) : null,

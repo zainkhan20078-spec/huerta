@@ -63,6 +63,8 @@ export interface LiveCatalogDeps {
   realtimeAvailable?: () => boolean;
   fetchImpl?: FetchLike;
   now?: () => number;
+  /** When `initial` was read, on this device's clock, if that was not just now. */
+  drawnAt?: number;
   /** The time in the shop, right also on a tablet whose clock is wrong. */
   shopTime?: () => number;
   /** The till's shop: the poll brings its closing, and what a switch makes the server withhold is kept until the till applies it. */
@@ -101,7 +103,7 @@ export class LiveCatalogStore {
 
   constructor(initial: TillPoll, deps: LiveCatalogDeps = {}) {
     this.deps = deps;
-    this.snap = { ...catalogFromSnapshot(initial), mode: "connecting", lastSyncAt: null, polledAt: initial.closing ? (deps.now ?? Date.now)() : null, syncError: null, features: initial.features, closing: initial.closing ?? null };
+    this.snap = { ...catalogFromSnapshot(initial), mode: "connecting", lastSyncAt: null, polledAt: initial.closing ? (deps.drawnAt ?? (deps.now ?? Date.now)()) : null, syncError: null, features: initial.features, closing: initial.closing ?? null };
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {

@@ -377,6 +377,14 @@ const on = useFeature("loyalty_points");
   `{ run, pending, error, reset }`. Every modal follows the same order: validate → `run` → on error
   `<ErrorNotice error signInHref={loginHref(path)} />` → on success `onDone(message)` → the parent shows
   one `<Toast>`.
+- "Abrir sin red" (`src/lib/offline-pages/`, `src/components/offline/`): the open till and "Compra" put a whole copy of
+  themselves, page and files, in Cache Storage; the worker at `/sw.js` (a route: it answers for the switch) hands it out
+  only when the network does not deliver the page within 8 s. The server marks what may be kept (`CopyMark`). Nothing of
+  `/api/*`, no POST and no redirect is ever stored. Only in production builds. `copyOf(drawn)` tells code that compares a
+  page's time with now that the page is an old one; `delivered-kept.ts` holds what the outbox delivered after it.
+  Every answer carries `x-huerta-copies` (`next.config.ts`): without it the worker takes the release for an older one and
+  removes itself. What the owner's screens keep in localStorage is listed in `src/lib/client/owner-keys.ts` and goes with
+  "Salir": add a new key there. Runbook: docs/OPERATIONS.md §3.
 - The offline sale queue (`src/lib/offline/`, IndexedDB) and the live catalog
   (`src/lib/pos/live-catalog-store.ts`) add their own classification on top of `ApiResult`: no answer
   means retry, 401 means sign in again, other 4xx park the sale in the failed list.
