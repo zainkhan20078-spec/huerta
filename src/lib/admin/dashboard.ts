@@ -298,7 +298,7 @@ export function dayMeasures(sales: DashboardSales, day: DashboardDay): Measure[]
     measure("Tickets", day, counted, ticketsOf, int),
     measure("Ticket medio, €", day, counted, averageOf, eur),
     measure("Margen, €", day, counted, marginOf, eur),
-    measure("Margen, %", day, counted, marginPercentOf, int),
+    measure("Margen sobre venta, %", day, counted, marginPercentOf, int),
     ...(day.day === sales.today ? [measure(`${capital(weekdayName(lastWeek.day))} pasado, todo el día, €`, lastWeek, counted, revenueOf, eur)] : []),
   ];
 }
@@ -409,7 +409,7 @@ type Pick = (days: readonly ShopDay[]) => number | null;
 /** What each one shows, and the figure that explains it beside the total. */
 const WEEK: Record<WeekMeasure, { pick: Pick; format: (n: number) => string; beside: { head: string; pick: Pick; format: (n: number) => string } }> = {
   revenue: { pick: revenueOf, format: eur, beside: { head: "Margen, €", pick: marginOf, format: eur } },
-  margin: { pick: marginOf, format: eur, beside: { head: "Margen, %", pick: marginPercentOf, format: int } },
+  margin: { pick: marginOf, format: eur, beside: { head: "Margen sobre venta, %", pick: marginPercentOf, format: int } },
   tickets: { pick: ticketsOf, format: int, beside: { head: "Ticket medio, €", pick: averageOf, format: eur } },
 };
 

@@ -165,6 +165,9 @@ export function shopEvening(closing: ShopClosing, options: EveningOptions): Shop
   const today = closingDayAt(now);
   const { day } = closing;
   const evening = eveningOf(closing, { steps: CLOSING_STEPS.filter((id) => on(STEP_SWITCHES[id])), actor: "owner", current: true, tillOn: closing.till_on });
+  // Products counted outside the list, or of an evening without one, leave the step "todo": its row would deny the counts under it.
+  const counted = new Set((options.counts ?? []).filter((k) => k.shop_id === closing.shop_id && k.day === day && k.voided_at === null && (k.units ?? null) === null).map((k) => k.product_id)).size;
+  const steps = evening.steps.map((s): StepState => (s.id === "counts" && s.status === "todo" && counted > 0 ? { ...s, status: "partial", figure: formatCount(counted, { one: "producto contado", other: "productos contados" }) } : s));
   const editable = on("close_shop") && day >= addDays(today, -EVENING_DAYS_BACK);
   const key = (step: StepState) => {
     // Today's shelf says nothing about an earlier evening.
@@ -186,7 +189,7 @@ export function shopEvening(closing: ShopClosing, options: EveningOptions): Shop
     name: options.shopName,
     day,
     closed: closedSentence(closing),
-    steps: [...waste, ...evening.steps.map((s): EveningStep => ({ id: s.id, title: STEP_WORDS[s.id].title, figure: s.figure === "cuadra" ? "el dinero cuadra" : s.figure, word: stepWord(s), key: key(s), ...(s.id === "scale_sales" ? { extra: productsKey } : {}), notes: NOTES[s.id](closing, options) })), ...packaged],
+    steps: [...waste, ...steps.map((s): EveningStep => ({ id: s.id, title: STEP_WORDS[s.id].title, figure: s.figure === "cuadra" ? "el dinero cuadra" : s.figure, word: stepWord(s), key: key(s), ...(s.id === "scale_sales" ? { extra: productsKey } : {}), notes: NOTES[s.id](closing, options) })), ...packaged],
     drawer: on("cash_count") ? { cash: closing.cash, movements: closing.movements, float: closing.float, counts: options.versions, history: options.history } : null,
   };
 }

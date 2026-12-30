@@ -40,6 +40,12 @@ describe("Funciones", () => {
     expect(report).toContain("Necesita los avisos por mensaje, apagados ahora.");
   });
 
+  it("draws a switch that waits for another one without the colour of one that works", () => {
+    const cash = row(screen({ overrides: [1, 2].map((shop_id) => ({ key: "till" as const, shop_id, enabled: true })) as FeatureMenu["overrides"] }), "payment_cash");
+    const tracks = [...cash.matchAll(/h-9 w-16[^"]*/g)].map((m) => (m[0].includes("bg-primary") ? "working" : "waiting"));
+    expect(tracks).toEqual(["working", "working", "waiting"]);
+  });
+
   it("heads the switches with the shops they are for, and never puts one for all under a shop's name", () => {
     // With every till on nothing is folded away.
     const [till, , , buying] = screen({ overrides: [1, 2, 3].map((shop_id) => ({ key: "till" as const, shop_id, enabled: true })) as FeatureMenu["overrides"] }).split("<section ").slice(1);

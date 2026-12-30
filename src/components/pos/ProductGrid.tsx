@@ -15,7 +15,7 @@ import { offerOf } from "@/lib/pos/sale-items";
 import { shownUnitsOf, soldByUnit, unitLevel } from "@/lib/pos/unit-stock";
 import { NO_STOCK_DATA, type ShownStock } from "@/lib/stock";
 import { initialOf } from "./sale-tabs";
-import { countedDay, countedFigure, countedOut } from "./stock-words";
+import { countedDay, countedFigure, countedOut, underOne } from "./stock-words";
 
 const ADDED_MARKER = (
   <span className="inline-flex size-10 items-center justify-center rounded-full bg-primary text-on-primary">
@@ -49,7 +49,7 @@ function tileStock(stock: ShownStock, crateGrams: number, today: string): TileSt
   const grams = stock.quantity.amount;
   const level = stockLevel(grams, crate ?? 0);
   const out = level === "out";
-  const crates = crate === null ? null : formatCratesCount(gramsToCrates(grams, crate));
+  const crates = crate === null ? null : formatCratesCount(grams < crate ? underOne(gramsToCrates(grams, crate)) : gramsToCrates(grams, crate));
   // The tile says the stock only under one crate; grey already marks a product that ran out.
   // Under 0,05 crates the count would read "0 cajas": say there is little instead.
   const text = level === "ok" ? null : out ? "Sin stock" : crate !== null && gramsToCrates(grams, crate) < 0.05 ? "Queda poco" : crates;
@@ -134,7 +134,7 @@ const ProductCard = memo(function ProductCard({
         nameElsewhere={photo}
         onPhotoMissing={() => setMissing(product.image_url)}
         // Narrow phones and low windows: a little less picture, so the rows still fit.
-        className="max-[24rem]:aspect-[3/2] low:aspect-[3/2]"
+        className="max-[24rem]:aspect-[3/2] low:aspect-[3/2] snug:aspect-[3/2]"
       />{" "}
       {/* One 32 px line under the picture: the name of a photo tile, and the stock when short. */}
       <span className="flex h-8 w-full items-center gap-2 px-2">
@@ -164,6 +164,7 @@ export const ProductGrid = memo(function ProductGrid({
   shopId,
   flashProductId,
   flashUnits = 0,
+  secondFrom,
   onSelect,
 }: {
   products: readonly Product[];
@@ -176,11 +177,13 @@ export const ProductGrid = memo(function ProductGrid({
   flashProductId: string | null;
   /** Units of the flashing product on the ticket; 0 = it is weighed. */
   flashUnits?: number;
+  /** "Más vendidos" is two lists, each by name: the second starts at this product, under words that say so. */
+  secondFrom?: string;
   onSelect: (product: Product) => void;
 }) {
   const tillOn = useFeature("till", shopId);
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 pb-3 max-sm:grid-cols-2 max-sm:gap-2 low:grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] low:gap-2">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3 pb-3 max-sm:grid-cols-2 max-sm:gap-2 low:grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] low:gap-2 snug:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]">
       {products.map((p) => {
         const stock = !tillOn
           ? NO_STOCK
@@ -188,7 +191,14 @@ export const ProductGrid = memo(function ProductGrid({
             ? unitTileStock(shownUnitsOf({ inventory, units, notCurrent }, shopId, p.id), p, today)
             : tileStock(shownStockOf({ inventory, units, notCurrent }, shopId, p.id), p.default_crate_weight_grams, today);
         const flashing = flashProductId === p.id;
-        return <ProductCard key={p.id} product={p} stockText={stock.text} stockSpoken={stock.spoken} out={stock.out} flashing={flashing} held={flashing ? flashUnits : 0} onSelect={onSelect} />;
+        const card = <ProductCard key={p.id} product={p} stockText={stock.text} stockSpoken={stock.spoken} out={stock.out} flashing={flashing} held={flashing ? flashUnits : 0} onSelect={onSelect} />;
+        if (p.id !== secondFrom) return card;
+        return [
+          <h2 key="second" className="col-span-full text-base font-semibold text-ink-muted">
+            También se venden
+          </h2>,
+          card,
+        ];
       })}
     </div>
   );

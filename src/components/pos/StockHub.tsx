@@ -101,7 +101,7 @@ export function StockHub({
   shopId: ShopId;
   shops: readonly Shop[];
   mode: CatalogMode;
-  /** Opened without a network ("Abrir sin red"): the stock is that of the copy. */
+  /** Without a network, or opened from its copy ("Abrir sin red"): the figures may no longer be so. */
   old?: boolean;
   /** The request was stored and the owner alerted: the till shows this confirmation. */
   onTransferRequested: (message: string) => void;
@@ -119,7 +119,12 @@ export function StockHub({
   const gone = (category === "Ofertas" && !offers) || (category === "Envasados" && !packaged);
   const shownCategory = gone ? "Todo" : category;
   const searching = query.trim() !== "";
-  const visible = useMemo(() => (searching ? searchProducts(products, query) : productsFor(shownCategory, products, popular)), [searching, products, query, shownCategory, popular]);
+  const visible = useMemo(() => {
+    if (searching) return searchProducts(products, query);
+    const listed = productsFor(shownCategory, products, popular);
+    // The till's two screens of "Más vendidos" mean nothing in a table: here they are one list by name.
+    return shownCategory === "top" ? products.filter((p) => listed.includes(p)) : listed;
+  }, [searching, products, query, shownCategory, popular]);
   const productNames = useMemo(() => new Map(products.map((p) => [p.id, p.name])), [products]);
   const here = shopName(shops, shopId);
   const today = useTill().clock.day();
@@ -139,7 +144,7 @@ export function StockHub({
   }
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 short:flex-none short:overflow-visible">
+    <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 short:flex-none short:overflow-visible big-text:flex-none big-text:overflow-visible">
       <SaleTabBar
         value={shownCategory}
         products={products}

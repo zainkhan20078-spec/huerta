@@ -46,6 +46,14 @@ describe("one shop's evening", () => {
     expect(evening(closing(), { now: new Date("2027-01-28T09:00:00+01:00") }).steps.some((s) => s.key !== null)).toBe(false);
   });
 
+  it("does not say «Sin hacer» over products that were counted outside the list", () => {
+    const empty = closing({ ...mergedDay(info(), DAY, []) });
+    const counted = (id: string, voided = false): DayCount => ({ count_id: uuid(Number(voided) + 50), shop_id: 3, day: DAY, product_id: id, grams: 5_000, units: null, quarters: null, counted_at: at("20:45"), voided_at: voided ? at("20:50") : null } as DayCount);
+    const step = (counts: DayCount[]) => evening(empty, { counts }).steps.find((s) => s.title === "Qué queda")!;
+    expect([step([counted(LIST[0])]).word, nbsp(step([counted(LIST[0])]).figure), step([counted(LIST[0])]).key?.label]).toEqual(["A medias", "1 producto contado", "Cambiar"]);
+    expect(step([counted(LIST[0], true)]).word).toBe("Sin hacer");
+  });
+
   it("names no step whose switch is off, and a waste entry of the past all the same", () => {
     expect(evening(closing(), { on: ["close_shop"] }).steps.map((s) => s.id)).toEqual(["waste"]);
     expect(evening(closing(), { on: ["close_shop"] }).drawer).toBeNull();

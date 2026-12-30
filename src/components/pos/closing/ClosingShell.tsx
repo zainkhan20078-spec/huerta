@@ -27,6 +27,7 @@ import { whenText } from "@/lib/pos/pending-words";
 import { EntryQuestion } from "../pending/EntryQuestion";
 import { EntryRefusal } from "../pending/EntryRefusal";
 import { useTill } from "../till-context";
+import { offlineNote, useTillStored } from "./offline-note";
 import { AskPanel } from "./AskPanel";
 import type { AnyClosingStep, ClosingPart, PartProps, StepContext, StepEntry } from "./closing-step";
 import { ClosingList } from "./ClosingList";
@@ -189,6 +190,8 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
     </header>
   );
   const where = `${shop.name}, ${longDay(place.day)}`;
+
+  const stored = useTillStored(shop.id, !sales.online || sales.offline || outbox.status.offline);
 
   if (info === null) {
     return (
@@ -466,7 +469,7 @@ export function ClosingShell({ start, actor, tillOn, demo, openTicket, status, o
               Hay un ticket sin cobrar de {formatEur(openTicket)}.{switchedOn.includes("cash_count") && " Cóbralo o vacíalo antes de contar el dinero."}
             </Notice>
           )}
-          {offline && waiting > 0 && !(closed && !changing) && <Notice tone="warn">Sin conexión. No cierres esta pantalla: lo apuntado está guardado en la tablet.</Notice>}
+          {offline && waiting > 0 && !(closed && !changing) && <Notice tone="warn">{offlineNote(stored)}</Notice>}
         </ClosingList>
       </StepFrame>
     </>

@@ -10,7 +10,7 @@ import type { InventoryGrams, InventoryUnits, NotCurrentStock } from "@/lib/pos/
 import { ProductGrid } from "./ProductGrid";
 import { useTill } from "./till-context";
 import { SaleTabBar } from "./SaleTabBar";
-import { initialOf, LONG_LIST, productsFor, type SaleTab } from "./sale-tabs";
+import { initialOf, LONG_LIST, productsFor, TOP_SCREEN, type SaleTab } from "./sale-tabs";
 
 /** Why a tap was refused ("Esperando peso estable", "Máximo 200 líneas…"). */
 export interface TapNotice {
@@ -59,6 +59,7 @@ function emptyText(products: number, neverLoaded: boolean): string {
 export function SaleView({ products, inventory, units, notCurrent, flashUnits, shopId, category, onCategoryChange, popular, spoilageActive, onExitSpoilage, tillOff = false, notice, flashProductId, onSelect, onAddAgain, lead, neverLoaded = false }: SaleViewProps) {
   const today = useTill().clock.day();
   const visible = useMemo(() => productsFor(category, products, popular), [category, products, popular]);
+  const secondFrom = category === "top" ? visible.find((p) => popular.indexOf(p.id) >= TOP_SCREEN)?.id : undefined;
   // "Más vendidos" is short and ordered by sales; only long lists by name offer the jump.
   const letters = useMemo(() => (category !== "top" && visible.length > LONG_LIST ? [...new Set(visible.map((p) => initialOf(p.name)))] : null), [category, visible]);
   // A tab tap starts at the top of its list (it is also the way back up from a long scroll).
@@ -81,7 +82,7 @@ export function SaleView({ products, inventory, units, notCurrent, flashUnits, s
   }, []);
   return (
     // min-w-0: the grid and the tabs may never push the ticket column off-screen (1024 px tablets).
-    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-1 max-sm:px-1 max-sm:py-0.5 short:flex-none low:gap-1.5 low:px-2 low:py-0.5">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 max-sm:gap-1 max-sm:px-1 max-sm:py-0.5 short:flex-none low:gap-1.5 low:px-2 low:py-0.5 snug:gap-1.5 snug:py-1.5 big-text:flex-none">
       {/* A tap notice is drawn over the tabs, never above the grid: no product moves under a finger. */}
       <div className="relative">
         <SaleTabBar value={category} products={products} onChange={selectCategory} letters={letters} onJump={jumpTo} lead={lead} />
@@ -106,7 +107,7 @@ export function SaleView({ products, inventory, units, notCurrent, flashUnits, s
         )}
       </div>
       {spoilageActive && (
-        <div role="status" className="flex items-center gap-3 rounded-card border-2 border-alert bg-alert-soft py-1 pr-1 pl-4 text-alert-ink">
+        <div role="status" className="flex items-center gap-3 rounded-card border-2 border-alert bg-alert-soft py-1 pr-1 pl-4 text-alert-ink snug:py-0">
           <Trash2 className="size-7 shrink-0" aria-hidden />
           <p className="min-w-0 flex-1 text-xl font-semibold max-sm:text-base">
             {tillOff ? "La caja está apagada en esta tablet: aquí no se vende. Merma: toca lo que vas a tirar." : "Merma: toca lo que vas a tirar."}
@@ -122,11 +123,11 @@ export function SaleView({ products, inventory, units, notCurrent, flashUnits, s
         </div>
       )}
       {/* The margin and padding leave room for the tiles' focus ring and edge. */}
-      <div ref={gridBox} className="-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 short:flex-none short:overflow-visible">
+      <div ref={gridBox} className="-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1 short:flex-none short:overflow-visible big-text:flex-none big-text:overflow-visible">
         {visible.length === 0 ? (
           <p className="py-4 text-lg text-ink-muted">{emptyText(products.length, neverLoaded)}</p>
         ) : (
-          <ProductGrid products={visible} inventory={inventory} units={units} notCurrent={notCurrent} today={today} shopId={shopId} flashProductId={flashProductId} flashUnits={flashUnits} onSelect={onSelect} />
+          <ProductGrid products={visible} inventory={inventory} units={units} notCurrent={notCurrent} today={today} shopId={shopId} flashProductId={flashProductId} flashUnits={flashUnits} secondFrom={secondFrom} onSelect={onSelect} />
         )}
       </div>
     </main>

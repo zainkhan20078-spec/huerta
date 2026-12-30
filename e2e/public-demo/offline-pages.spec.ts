@@ -71,6 +71,11 @@ test("a till that restarts without a network opens, sells, and the sale arrives 
   await expect(ticket(page).getByText(/^Cobrado /)).toBeVisible();
   expect(await queuedSaleCount(page)).toBe(1);
 
+  // This till opens without a network, so "Cerrar tienda" does not ask for the screen to stay open.
+  await page.getByRole("button", { name: "Cerrar tienda" }).click();
+  await expect(page.getByText("Sin conexión. Lo apuntado está guardado en la tablet y se envía cuando vuelva la red.")).toBeVisible();
+  await page.getByRole("button", { name: "Volver a la venta" }).click();
+
   // Once more: the sale waits on the tablet, not in the page.
   await page.reload();
   await expect(line(page)).toBeVisible();

@@ -9,6 +9,8 @@ export interface ToggleProps {
   /** Visually show the label next to the switch (default true). */
   showLabel?: boolean;
   disabled?: boolean;
+  /** On, but doing nothing until something else is switched on: drawn without the colour of a working switch. */
+  idle?: boolean;
   /** "promo": the OFERTA switch, in the colours of the OFERTA price card. */
   tone?: "primary" | "promo";
   className?: string;
@@ -20,9 +22,11 @@ const ON = {
   promo: { track: "border-field bg-cartel", thumb: "bg-ink", label: "rounded-tag bg-cartel px-2 py-0.5 text-on-cartel" },
 } as const;
 
+const IDLE = { track: "border-field bg-field", thumb: "bg-white", label: "text-ink-muted" } as const;
+
 /** Large switch (whole 64 px row is the hit target). Used for the OFERTA toggle. */
-export function Toggle({ checked, onChange, label, showLabel = true, disabled, tone = "promo", className }: ToggleProps) {
-  const on = ON[tone];
+export function Toggle({ checked, onChange, label, showLabel = true, disabled, idle = false, tone = "promo", className }: ToggleProps) {
+  const on = idle ? IDLE : ON[tone];
   return (
     <button
       type="button"

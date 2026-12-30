@@ -10,6 +10,7 @@ import type { Entry } from "@/lib/offline/outbox";
 import { getBrowserSaleQueue } from "@/lib/offline/sale-queue";
 import { saleItemTotal } from "@/lib/pos/sale-items";
 import { FailedSalesList } from "../FailedSalesModal";
+import { offlineNote, useTillStored } from "../closing/offline-note";
 import { useTill } from "../till-context";
 import { EntryQuestion } from "./EntryQuestion";
 import { EntryRefusal } from "./EntryRefusal";
@@ -34,7 +35,7 @@ const ROWS = "flex flex-col divide-y divide-line";
  * to answer, then what was refused, then what only waits. `onCorrect` opens an entry's own form, if it has one.
  */
 export function PendingModal({ queue, onCorrect, onClose }: { queue: SaleQueueApi; onCorrect: (entry: Entry) => (() => void) | undefined; onClose: () => void }) {
-  const { outbox } = useTill();
+  const { outbox, shop } = useTill();
   const top = useRef<HTMLDivElement>(null);
   const entries = outbox.all().filter((e) => e.state !== "delivered");
   const [questions, refused] = [entries.filter((e) => e.state === "question"), entries.filter((e) => e.state === "refused")];
@@ -43,6 +44,7 @@ export function PendingModal({ queue, onCorrect, onClose }: { queue: SaleQueueAp
   const freshSales = queue.pendingCount - stuckSales.length;
   const { unreadable } = outbox.status;
   const offline = !queue.online || queue.offline || outbox.status.offline;
+  const stored = useTillStored(shop.id, offline);
   const nothing = entries.length + unreadable + queue.pendingCount + queue.failedCount === 0;
   // The row that had the focus is gone: it goes to the beginning of the list, not to nowhere.
   const toTop = () => top.current?.focus();
@@ -64,7 +66,7 @@ export function PendingModal({ queue, onCorrect, onClose }: { queue: SaleQueueAp
           {nothing
             ? "Nada por enviar: todo está guardado."
             : offline
-              ? "Sin conexión. No cierres esta pantalla: lo apuntado está guardado en la tablet."
+              ? offlineNote(stored)
               : (freshSales > 0 && !(queue.nextRetryAt !== null && !queue.syncing)) || waiting.length > 0
                 ? "Se está enviando."
                 : "Está guardado en la tablet, pero todavía no en el servidor."}

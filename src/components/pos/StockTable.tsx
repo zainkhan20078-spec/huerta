@@ -12,7 +12,7 @@ import { shownStockOf, stockLevel, type InventoryGrams, type InventoryUnits, typ
 import { casesOf, shownUnitsOf, soldByUnit, unitLevel } from "@/lib/pos/unit-stock";
 import { shopName, type Shop } from "@/lib/shops";
 import type { ShownStock } from "@/lib/stock";
-import { countedDay, countedFigure, countedOut, type CountedStock } from "./stock-words";
+import { countedDay, countedFigure, countedOut, underOne, type CountedStock } from "./stock-words";
 
 const CRATES = new Intl.NumberFormat("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -161,7 +161,9 @@ export function StockTable({
                 const crate = caseOf(p);
                 const byUnit = soldByUnit(p);
                 const level = levelOf(p, amount);
-                const crates = crate === null ? null : byUnit ? casesOf(amount, crate) : gramsToCrates(amount, crate);
+                const rounded = crate === null ? null : byUnit ? casesOf(amount, crate) : gramsToCrates(amount, crate);
+                // 4,880 kg of a 5 kg crate is not "1,0": under one crate never reads as a whole one.
+                const crates = rounded === null ? null : amount < crate! ? underOne(rounded) : rounded;
                 const fine = byUnit ? formatCount(amount, UNIT_WORDS) : formatKg(amount);
                 const here = id === shopId;
                 // Where nobody knows, crates can still be asked for: the owner decides.

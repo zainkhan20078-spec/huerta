@@ -193,6 +193,8 @@ export function TicketPanel({ lines, onMore, onLess, waste = false, paidMethod =
   // nothing yet), so no product loses room.
   const wasting = waste && empty && paid === null;
   const howTo = process.env.PUBLIC_DEMO === "1" && empty && paid === null && !waste;
+  // And after a sale, where to go to see it counted (InEnglish shows nothing in a shop).
+  const whatNext = paid !== null && <InEnglish>Saved. Next: tap Home, then “Cierre del día” (close the day).</InEnglish>;
 
   // The line that changed is always in view and green for a moment. The scroll is instant, so no time is lost.
   useEffect(() => {
@@ -247,6 +249,7 @@ export function TicketPanel({ lines, onMore, onLess, waste = false, paidMethod =
             <InEnglish>{unitsTab ? "One tap, one unit. Then Cobrar (charge)." : "Tap a weight, then a product, then Cobrar (charge)."}</InEnglish>
           </div>
         )}
+        {whatNext && <div className="px-4 py-3">{whatNext}</div>}
         <ol className="divide-y divide-line">
           {lines.map((l) =>
             isUnitLine(l) ? (
@@ -300,6 +303,8 @@ export function TicketPanel({ lines, onMore, onLess, waste = false, paidMethod =
         <Button variant="primary" size="xl" fullWidth icon={<ReceiptEuro className="size-7" aria-hidden />} disabled={empty} loading={checkingOut} onClick={onCheckout} className="compact:min-h-16 snug:min-h-16 snug:px-3">
           Cobrar
         </Button>
+        {/* Compact, there is no list to say it in. Last, so that the total and "Cobrar" keep their row. */}
+        {whatNext && <div className="col-span-full leading-5 empty:hidden roomy:hidden">{whatNext}</div>}
       </footer>
       <p role="status" className="sr-only">
         {paid !== null ? `Venta cobrada${paidMethod === null ? "" : ` ${PAID_WORDS[paidMethod]}`}: ${formatEur(paid)}. ${savedText}` : ""}

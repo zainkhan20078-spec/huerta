@@ -5,6 +5,11 @@ import { countedWhen, quartersText, type ShownStock } from "@/lib/stock";
 
 export type CountedStock = Extract<ShownStock, { kind: "counted" }>;
 
+/** A stock under one crate, as rounded to one decimal: 0,95 and up is not said to be 1,0. */
+export function underOne(crates: number): number {
+  return Math.min(crates, 0.9);
+}
+
 /** Counted "Nada" and nothing has arrived since: then, and only then, a count says a product ran out. */
 export function countedOut(stock: CountedStock): boolean {
   return stock.quantity.amount <= 0 && !stock.arrivedSince;

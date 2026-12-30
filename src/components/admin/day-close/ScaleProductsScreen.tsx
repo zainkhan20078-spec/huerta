@@ -319,7 +319,8 @@ export function ScaleProductsScreen({ shopId, day, back, booked, source, codes, 
         </div>
       )}
 
-      <div aria-label="Sin explicar" role="group" className="sticky top-[var(--demo-strip,0px)] z-10 mt-4 grid grid-cols-2 gap-x-4 gap-y-1 rounded-card bg-pizarra px-4 py-2 text-white sm:grid-cols-4">
+      {/* Not held on a phone: there it covers the fields being filled in; what is missing is said again beside the green key. */}
+      <div aria-label="Sin explicar" role="group" className="top-[var(--demo-strip,0px)] z-10 sm:sticky mt-4 grid grid-cols-2 gap-x-4 gap-y-1 rounded-card bg-pizarra px-4 py-2 text-white sm:grid-cols-4">
         <Rest label="Artículos" value={rest.articles} format={(n) => String(n)} />
         <Rest label="Peso" value={rest.grams} format={formatKg} />
         <Rest label="Suma de importes" value={rest.amount} format={euros} />
@@ -365,7 +366,8 @@ export function ScaleProductsScreen({ shopId, day, back, booked, source, codes, 
                   paste(text);
                 }}
               />
-              <div className="col-span-2 min-w-0 md:col-span-1">
+              {/* On a phone the name has a row of its own: beside the code it was cut. */}
+              <div className="col-span-3 min-w-0 md:col-span-1">
                 <select data-flow="product" data-line={r.key} aria-label={`Producto, ${name}`} className={cn(FIELD, "text-lg", r.product === "" && "font-normal text-ink-muted")} value={r.product} onChange={(e) => editRow(r.key, { product: e.target.value })}>
                   <option value="">{unknown ? `¿Qué producto es el ${r.code.trim()}?` : "Producto"}</option>
                   <option value={NOT_IN_HUERTA}>No está en Huerta</option>

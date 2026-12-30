@@ -167,7 +167,7 @@ export const howMany = (piece: number) => `${piece >= 500 ? "¿Cuántos billetes
 /** Under the result: what else it can be, only for the side it can explain. */
 export function causes(status: "short" | "over", { scale, till }: { scale: boolean; till: boolean }): string {
   if (status === "short") {
-    return `También puede ser un ticket sin cobrar, el datáfono cerrado a otra hora, un cambio de más o de menos${scale ? ", o que el total de la balanza lleve también otro día" : ""}.`;
+    return `También puede ser un ticket sin cobrar, el datáfono cerrado a otra hora, un cambio de más o de menos${scale && !till ? ", o que el total de la balanza lleve también otro día" : ""}.`;
   }
   return `También puede ser el datáfono cerrado a otra hora, un cambio de más o de menos, o ${till ? "algo cobrado solo en la balanza" : "algo sin marcar en la balanza"}.`;
 }
