@@ -1,8 +1,10 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, type MockInstance, vi } from "vitest";
-import { closeDemoDb, DemoBootstrapError, openProjectDb, readProjectScripts, SCHEMA_HASH_FILE } from "@/lib/demo/db";
+import { closeDemoDb, DemoBootstrapError, openProjectDb, OWNER_FILE, readProjectScripts, SCHEMA_HASH_FILE } from "@/lib/demo/db";
 import { ROOT } from "./helpers";
 
 /** Bootstrap, persistence and the schema-hash rebuild, on a throwaway project root. */
@@ -62,6 +64,26 @@ describe("demo database bootstrap", () => {
       "supabase/migrations/20260101000100_b.sql",
       "supabase/seed.sql",
     ]);
+  });
+
+  it("refuses a folder that another running process has open, without touching it, and takes over one that was left behind", async () => {
+    const other = spawn(process.execPath, ["-e", "setInterval(() => undefined, 1000)"], { stdio: "ignore" });
+    const folder = path.join(root, ".demo-taken");
+    mkdirSync(path.join(folder, "pgdata"), { recursive: true });
+    writeFileSync(path.join(folder, "pgdata", "theirs"), "");
+    writeFileSync(path.join(folder, OWNER_FILE), String(other.pid));
+    try {
+      await expect(openProjectDb(folder, root)).rejects.toThrow(`is open in process ${other.pid}`);
+      expect(existsSync(path.join(folder, "pgdata", "theirs"))).toBe(true);
+    } finally {
+      other.kill();
+      await once(other, "exit");
+    }
+    spyInfo();
+    await openProjectDb(folder, root);
+    expect(readFileSync(path.join(folder, OWNER_FILE), "utf8")).toBe(String(process.pid));
+    await closeDemoDb(folder);
+    expect(existsSync(path.join(folder, OWNER_FILE))).toBe(false);
   });
 
   it("builds the database and records the schema hash", async () => {
