@@ -22,7 +22,8 @@ function DeviceClock() {
 /**
  * "Sin red. Datos de ayer a las 21:40.": on a page opened without a network, until its data is of now. `lead`: why it is
  * still old, once the network is back. `dated`: at the till, with the whole date and with what the tablet takes for now:
- * after a power cut its clock may be days wrong, "ayer" with it, and only a person can tell.
+ * after a power cut its clock may be days wrong, "ayer" with it, and only a person can tell. One row from 1024 px up: on a low
+ * tablet a second one cuts the newest line of the ticket.
  */
 export function CopyLine({ copy, lead = "Sin red", dated = false, className, action }: { copy: CopyMeta | null; lead?: string; dated?: boolean; className?: string; action?: ReactNode }) {
   if (copy === null) return null;
@@ -34,7 +35,7 @@ export function CopyLine({ copy, lead = "Sin red", dated = false, className, act
           {lead}. Datos {dated ? `del ${savedText(copy.at)}` : ageText(copy.at, serverNow(copy))}.
         </span>
         {dated && <DeviceClock />}
-        <InEnglish as="span" inherit className="max-sm:hidden">
+        <InEnglish as="span" inherit className={dated ? "max-xl:hidden" : "max-sm:hidden"}>
           Shown: what this device saw last.
         </InEnglish>
         {action}

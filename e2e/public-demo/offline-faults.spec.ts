@@ -231,6 +231,28 @@ test("switched off, nothing of the order is written for a copy", async ({ page }
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("huerta.copy-")))).toEqual([]);
 });
 
+test("at 1024x600 the bar without a network leaves the newest line of the ticket whole", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await openTill(page);
+  gate.set("shut");
+  await page.reload();
+  await expect(line(page)).toBeVisible();
+  await page.getByRole("radiogroup", { name: "Categoría" }).getByRole("radio", { name: "Envasados" }).click();
+  for (const name of [/Refresco de cola/, /Huevos Demo/]) {
+    await page.locator("[data-till] button[data-initial]").filter({ hasText: name }).click();
+    const newest = ticket(page).getByRole("listitem").filter({ hasText: name });
+    await expect
+      .poll(() =>
+        newest.evaluate((li) => {
+          const list = li.closest("ol")!.parentElement!.getBoundingClientRect(); // what scrolls
+          const box = li.getBoundingClientRect();
+          return [Math.max(0, Math.round(list.top - box.top)), Math.max(0, Math.round(box.bottom - list.bottom))];
+        }),
+      )
+      .toEqual([0, 0]);
+  }
+});
+
 test("a picture that does not come, network or not, switch on or off: the name takes its place", async ({ page }) => {
   await openTill(page);
   await page.route("**/demo/products/naranja.webp", (route) => route.fulfill({ status: 404 }));
