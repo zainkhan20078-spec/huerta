@@ -84,9 +84,9 @@ describe("the key while the list is about to change", () => {
 
   it("publishes nothing from the list of before, and says what is missing", () => {
     expect(bar({})).not.toMatch(/<button[^>]* disabled=""/);
-    const page = bar({ waiting: true, arriving: "Zumo" });
+    const page = bar({ waiting: true, arriving: true });
     expect(page).toMatch(/<button[^>]* disabled=""/);
-    expect(text(page)).toContain("Falta Zumo en la lista: ya llega…");
+    expect(text(page)).toContain("El producto añadido ya llega a la lista…");
     expect(text(page)).not.toMatch(/\d productos?/);
     expect(text(bar({ waiting: true }))).toContain("Llegan los productos de la factura…");
   });

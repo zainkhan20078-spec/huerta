@@ -69,8 +69,8 @@ export function UnloadingWorkspace({ drafts: allDrafts, openPublished: allOpen, 
   const [unpublished, setUnpublished] = useState<readonly string[]>([]);
   // A form closes when its line is stored, and the list with it comes a moment later, on a slow line seconds. Until then
   // "Publicar" would publish the list of before and leave the new line behind, so the key waits for it.
-  const [added, setAdded] = useTransient<{ id: string; name: string }>(LIST_MS);
-  const arriving = added !== null && ![...allDrafts, ...allOpen].some((d) => d.invoice_line_id === added.id) ? added.name : null;
+  const [added, setAdded] = useTransient<string>(LIST_MS);
+  const arriving = added !== null && ![...allDrafts, ...allOpen].some((d) => d.invoice_line_id === added);
   // An invoice that was read brings its lines the same way.
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
@@ -138,10 +138,10 @@ export function UnloadingWorkspace({ drafts: allDrafts, openPublished: allOpen, 
         <LeftoverList lines={open.old} cleared={cleared} canOpen={cratesEverScanned} onPick={pick} onDone={showToast} />
       )}
 
-      {drafts.length > 0 && <PublishBar summary={summary} shops={shops} arriving={arriving} waiting={arriving !== null || refreshing} onOpen={() => setModal({ kind: "publish" })} />}
+      {drafts.length > 0 && <PublishBar summary={summary} shops={shops} arriving={arriving} waiting={arriving || refreshing} onOpen={() => setModal({ kind: "publish" })} />}
 
       {modal?.kind === "manual" && <ManualItemModal shops={shops} products={book} onClose={close} onDone={(line) => {
-            setAdded(line);
+            setAdded(line.id);
             closeWith(`${line.name} añadido`);
           }} />}
       {summed && (

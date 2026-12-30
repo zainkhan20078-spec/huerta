@@ -8,9 +8,10 @@ import { publishTitle, useScaleList } from "./useScaleList";
 /**
  * Kept at the bottom of the screen, on the page's left edge: "Publicar en las 3 tiendas" (or "Publicar precios") and how
  * much that is. The owner toast sits just above it (ToastPlacement "owner"). `waiting`: the list on the screen is about to
- * change, so nothing is published from it; `arriving`: for which product.
+ * change, so nothing is published from it; `arriving`: for a product added by hand. Its sentence is one line on a phone and
+ * does not name it (the toast just has): a long name made the bar grow under the toast, which then covered the words.
  */
-export function PublishBar({ summary, shops, arriving = null, waiting = false, onOpen }: { summary: PublishSummary; shops: readonly Shop[]; arriving?: string | null; waiting?: boolean; onOpen: () => void }) {
+export function PublishBar({ summary, shops, arriving = false, waiting = false, onOpen }: { summary: PublishSummary; shops: readonly Shop[]; arriving?: boolean; waiting?: boolean; onOpen: () => void }) {
   const title = publishTitle(useScaleList(shops));
   const blocked = summary.blocked.length;
   const crates = summary.unassigned.reduce((acc, u) => acc + u.crates, 0);
@@ -22,7 +23,7 @@ export function PublishBar({ summary, shops, arriving = null, waiting = false, o
         </Button>
         {waiting ? (
           <p role="status" className="text-ink-muted">
-            {arriving === null ? "Llegan los productos de la factura…" : `Falta ${arriving} en la lista: ya llega…`}
+            {arriving ? "El producto añadido ya llega a la lista…" : "Llegan los productos de la factura…"}
           </p>
         ) : blocked > 0 ? (
           <p role="alert" className="num font-semibold text-alert-ink">
