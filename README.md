@@ -500,7 +500,9 @@ git grep -n 'eslint-disable' -- src
 
 ## Status
 
-The [public demo](https://huerta-demo.vercel.app) is online. The owner has used a copy of Huerta in the shops with a real scale.
+The [public demo](https://huerta-demo.vercel.app) is online. The owner has used a copy of Huerta in the shops with a real scale, and reports that it
+did its job: it made the end-of-day list, gave the amount sold to the gram and created the buying list
+automatically.
 
 **Verified so far** (on 29 December 2026, on the development laptop where nothing else is said)
 
@@ -536,12 +538,12 @@ e2e badges at the top show the latest result.
   figures, and the invoice reader has not seen a drinks invoice.
 - **The scale's code against hardware.** The owner has used a real scale, but the frame parser and the
   scale driver are covered here by unit tests only. No paper of a scale's day total has been seen.
-- **Closing a shop in a shop.** The evening and the drawer have only run with invented figures.
+- **The cash drawer in a shop.** It has only run with invented figures.
 - **The drawer can still give a wrong difference** until these reconnect: a tablet used without a network
   after somebody answered that it was not used, a tablet that has delivered nothing for seven days, and a card
   payment taken on a tablet that is offline, after the count. **Count after the last customer.**
-- **Counts, price lists and written orders in a shop.** They have only run with invented figures: no price has
-  been keyed into a real scale from the list, and nobody has bought from the order at a market.
+- **Price lists and written orders.** As recorded here, no price has been keyed into a real scale from the
+  list, and nobody has bought from the written order at a market.
 - **Real keys for Gemini, Telegram and Twilio.** Never used. In the demos the invoice and crate
   scans return invented results, and no bot message has been sent.
 - **The shops' own installation.** Only the demo is on a server. The shops' system, with its database,

@@ -960,8 +960,8 @@ What Huerta does not do, and what nobody has tried. The [README](../README.md#st
   evening goes on showing the kilos of the count; today's stock is right.
 - **Crates lost by an older version are not all given back.** Crates that were counted, then **Empezar de cero**, then
   priced come back with the update, but not if that count had been taken back before it. Count that product once.
-- **Closing a shop and counting a drawer have not been tried in a shop.** Ask the labour adviser before
-  counting the drawer with staff.
+- **Counting a drawer has not been tried in a shop.** Ask the labour adviser before counting the drawer
+  with staff.
 - **No invoice or crate has been read from a real photo, and no message has been sent.** The accounts for
   that have not been used.
 - **The night's message and the one of 04:30** have never been really sent.
