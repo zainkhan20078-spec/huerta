@@ -78,7 +78,8 @@ deployment: open **Deployments**, press **⋯** on the latest one and choose **R
   and Saturdays and before a fiesta, and nothing on the real holidays of Zaragoza. Before 09:00
   "today" is still empty. The ten days of trade before are there too, and a day that is over does not change.
 - **An invented answer for any photo they scan.** No photo is kept, and nothing is sent to anybody.
-- **A wait of a few seconds** if they are the first after a quiet while.
+- **A short wait** if they are the first after a quiet while: a second or a few. It is longer once the
+  days the last publication made ready have run out ([below](#looking-after-it)).
 
 ## What a stranger can still do
 
@@ -103,6 +104,11 @@ come from the same few addresses, and one of them could hold up all the rest.
 
 There is nothing to reset and nothing that runs at night. Each time you publish the app, the demo is
 renewed too.
+
+**Each publication makes the next 35 trading days ready, some six weeks**, so that the first visitor
+hardly waits. After the last of them the demo goes on working, but that first visit takes some seconds
+longer. To renew them, open **Deployments** in the demo's project, press **⋯** on the latest one and
+choose **Redeploy**: before you send the link to somebody, for instance.
 
 **Once a year, in autumn, the holiday calendar needs the next year's dates**, for the shop and the
 demo alike ([DATABASE.md](DATABASE.md), "Holiday calendar"). It now ends on **31 December 2027**.

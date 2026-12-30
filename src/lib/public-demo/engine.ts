@@ -12,7 +12,9 @@ import { isOn, type FeatureOverride } from "../features/resolve";
 import { log } from "../log";
 import { addDays } from "../time";
 import { earlierDrawers, emptyEvenings, EVENING_COLUMNS, EVENING_TABLES, eveningDueAt, eveningRows, forgottenNight, standingWords, type EveningRows, type EveningTable } from "./evenings";
+import { imageFor } from "./images";
 import { PACKAGED_COLUMNS, packagedGoodsRows } from "./packaged-goods";
+import { OPENING } from "./product-day";
 import { copyText, currentTradingDay, emptyRows, invoiceNumberOn, isClosed, madridTime, TRADE_COLUMNS, TRADE_TABLES, tradeUpTo, type DemoShopData, type TradeSlot, type TradeTable } from "./trade";
 import { costOf, VISITOR_RPCS, VisitorCodec, type Change, type VisitorRpc } from "./visitor";
 
@@ -123,6 +125,13 @@ async function giveWay(): Promise<void> {
 /** Nobody is waiting on an open shop's next customers: they are loaded in one go. */
 const goOn = (): Promise<void> => Promise.resolve();
 
+/** Counts by weight and by the unit go into one table, which numbers them as they come (stock_counts.seq). */
+const COUNTS = ["stock_counts", "unit_counts"] as const;
+const countDayOf = (table: (typeof COUNTS)[number]) => {
+  const column = TRADE_COLUMNS[table].split(", ").indexOf("closing_day");
+  return (row: readonly unknown[]) => String(row[column]);
+};
+
 /** Opening days of trade before the current one: "Qué queda" has a count of each, and "Compra" needs two a week apart. */
 export const HISTORY_OPENING_DAYS = 10;
 
@@ -133,7 +142,23 @@ function openingDayBefore(events: DemoShopData["events"], day: string, count: nu
   return past;
 }
 
+/** How long each step of opening a shop took, for the log: where a slow first visit goes. */
+function stopwatch(): ((step: string) => void) & { steps: Record<string, number> } {
+  let last = performance.now();
+  const steps: Record<string, number> = {};
+  return Object.assign(
+    (step: string) => {
+      const now = performance.now();
+      steps[step] = Math.round(now - last);
+      last = now;
+    },
+    { steps },
+  );
+}
+
 export class DemoShop {
+  /** Of its opening, in ms (stopwatch()). */
+  steps: Record<string, number> = {};
   private mounted: string | null = null;
   /** Requests served in the transaction that is open. */
   private served = 0;
@@ -176,37 +201,97 @@ export class DemoShop {
     };
   }
 
-  static async open(folder: Uint8Array<ArrayBuffer>, secret: string, now: () => number = Date.now, history?: number): Promise<DemoShop> {
-    const { PGlite } = await import("@electric-sql/pglite");
-    const pg = await PGlite.create({ loadDataDir: new Blob([folder]) });
+  /**
+   * The shop brought up to this minute, from a folder the build made: the catalogue, or with
+   * `opening` the image of today's trading day, which has everything before that day already (image()).
+   */
+  static async open(folder: Uint8Array<ArrayBuffer>, secret: string, now: () => number = Date.now, history?: number, opening = false): Promise<DemoShop> {
+    const startedAt = performance.now();
+    const pg = await DemoShop.database(folder);
+    const start = Math.round(performance.now() - startedAt);
     try {
-      return await DemoShop.stock(pg, secret, now, history);
+      const shop = await DemoShop.stock(pg, secret, now, history, opening ? "opening" : "all");
+      shop.steps = { start, ...shop.steps };
+      return shop;
     } catch (err) {
       await pg.close().catch(() => undefined);
       throw err;
     }
   }
 
-  /** Brings the database the build made up to this minute. */
-  private static async stock(pg: PGlite, secret: string, now: () => number, days?: number): Promise<DemoShop> {
+  /**
+   * The database as open() has it on the trading day `day` before anything of that day itself: the same
+   * code, stopped there. The build stores one for each of the coming days (scripts/lib/demo-images.mjs).
+   */
+  static async image(catalogue: Uint8Array<ArrayBuffer>, day: string): Promise<Uint8Array<ArrayBuffer>> {
+    const at = madridTime(day, OPENING[0][0]);
+    const pg = await DemoShop.database(catalogue);
+    try {
+      // The database's own clock too: what it stamps by itself is dated that morning, not the day of the build.
+      await pg.query("select set_config('demo.now', $1, false)", [new Date(at).toISOString()]);
+      await DemoShop.stock(pg, "image", () => at, undefined, "image");
+      await pg.exec("reset demo.now; reset session_replication_role");
+      // Small and with nothing to recover: a database that starts from a log would skip numbers of its sequences.
+      await pg.exec("vacuum full");
+      await pg.exec("analyze");
+      await pg.exec("checkpoint");
+      return new Uint8Array(await (await pg.dumpDataDir("none")).arrayBuffer());
+    } finally {
+      await pg.close();
+    }
+  }
+
+  /** The holidays around `now`, and the next `count` trading days from the current one: those the build makes images of. */
+  static async tradingDays(catalogue: Uint8Array<ArrayBuffer>, now: number, count: number): Promise<{ closed: string[]; days: string[] }> {
+    const pg = await DemoShop.database(catalogue);
+    try {
+      const { rows } = await pg.query<{ date: string }>(
+        "select event_date::text as date from public.v_calendar_events where shops_closed and event_date between $1::date - 60 and $1::date + $2::int * 2 order by event_date",
+        [new Date(now).toISOString().slice(0, 10), count],
+      );
+      const events = rows.map(({ date }) => ({ date, multiplier: 1, categories: [], productIds: [], closed: true }));
+      const days = [currentTradingDay(events, now)];
+      for (let day = addDays(days[0], 1); days.length < count; day = addDays(day, 1)) if (!isClosed(events, day)) days.push(day);
+      return { closed: rows.map((row) => row.date), days };
+    } finally {
+      await pg.close();
+    }
+  }
+
+  private static async database(folder: Uint8Array<ArrayBuffer>): Promise<PGlite> {
+    const { PGlite } = await import("@electric-sql/pglite");
+    return PGlite.create({ loadDataDir: new Blob([folder]) });
+  }
+
+  /**
+   * Brings a database the build made up to this minute. "all": from the catalogue. "image": from the
+   * catalogue up to the morning of the trading day. "opening": from such an image.
+   */
+  private static async stock(pg: PGlite, secret: string, now: () => number, days: number | undefined, part: "all" | "image" | "opening"): Promise<DemoShop> {
+    const lap = stopwatch();
     // Its log is cleared away (see unmount), not kept for reuse.
     await pg.exec("set time zone 'UTC'; set wal_recycle = off; set wal_init_zero = off");
-    const from = new Date(now() - 40 * 86_400_000).toISOString().slice(0, 10);
-    const { shops, suppliers, events } = CatalogueSchema.parse(
+    // Wider than what is used: which day is current depends on the holidays.
+    const around = new Date(now() - 50 * 86_400_000).toISOString().slice(0, 10);
+    const { shops, suppliers, events: known } = CatalogueSchema.parse(
       (
         await pg.query(
           `select (select json_agg(json_build_object('id', id, 'name', name) order by id) from public.shops where is_active) as shops,
                   (select json_object_agg(name, id) from public.suppliers) as suppliers,
                   (select coalesce(json_agg(json_build_object('date', event_date, 'multiplier', demand_multiplier, 'categories', affected_categories,
                                                               'productIds', affected_product_ids, 'closed', shops_closed)), '[]')
-                     from public.v_calendar_events where event_date between $1::date and $1::date + 60) as events`,
-          [from],
+                     from public.v_calendar_events where event_date between $1::date and $1::date + 75) as events`,
+          [around],
         )
       ).rows[0],
     );
     await giveWay();
-    const day = currentTradingDay(events, now());
+    const day = currentTradingDay(known, now());
+    // All that follows goes by the trading day, never by the date on the clock: so an image made for a day is that day's shop.
+    const from = addDays(day, -40);
+    const events = known.filter((event) => event.date >= from && event.date <= addDays(from, 60));
     const morning = `${day}T07:00:00Z`;
+    if (part !== "opening") {
     // The season, and the delivery that waits to be unloaded, belong to the current day.
     await pg.exec("set session_replication_role = replica");
     await pg.query("update public.products p set is_active = d.months is null or $1 = any (d.months) from demo.products d where d.product_id = p.id", [Number(day.slice(5, 7))]);
@@ -228,6 +313,8 @@ export class DemoShop {
     }
     await pg.exec("set session_replication_role = origin");
     await giveWay();
+    }
+    lap("catalogue");
     const products = ProductsSchema.parse(
       (
         await pg.query(
@@ -245,20 +332,38 @@ export class DemoShop {
     while (isClosed(events, marketDay)) marketDay = addDays(marketDay, 1);
     const shop = new DemoShop(pg, day, events, trade, new VisitorCodec(secret, catalogue), sequences, now);
     await giveWay();
-    await shop.load(earlierDrawers(events, shops, day, addDays(day, -history)), giveWay);
-    await shop.load(standingWords(products, { first: addDays(day, -history), current: day, confirmed: openingDayBefore(events, day, 2), marketDay }), giveWay);
-    await shop.catchUp(giveWay);
+    lap("queries");
+    const midnight = madridTime(day, 0);
+    if (part === "opening") {
+      shop.passOver(midnight);
+    } else {
+      await shop.load(earlierDrawers(events, shops, day, addDays(day, -history)), giveWay);
+      await shop.load(standingWords(products, { first: addDays(day, -history), current: day, confirmed: openingDayBefore(events, day, 2), marketDay }), giveWay);
+    }
+    lap("words");
+    await shop.catchUp(giveWay, part === "image" ? midnight : undefined);
+    lap("trade");
     // What the last evenings came to, written as the shop would have: loaded without its triggers. Day by
-    // day, oldest first: the same rows in the same order as all at once.
-    for (let past = addDays(day, -3); past <= day; past = addDays(past, 1)) {
+    // day, oldest first: the same rows in the same order as all at once. An image has the days before.
+    for (let past = part === "opening" ? day : addDays(day, -3); past <= day; past = addDays(past, 1)) {
       await pg.query("select private.begin_drawer_histories($1::date, $1::date)", [past]);
       await giveWay();
     }
-    for (const table of ["sales", "sale_items", "inventory_ledger", "invoice_lines"]) {
-      await pg.exec(`analyze public.${table}`);
-      await giveWay();
+    lap("drawers");
+    if (part !== "opening") {
+      for (const table of ["sales", "sale_items", "inventory_ledger", "invoice_lines"]) {
+        await pg.exec(`analyze public.${table}`);
+        await giveWay();
+      }
+      lap("analyze");
     }
+    shop.steps = lap.steps;
     return shop;
+  }
+
+  /** The image already holds the trade before `until`: it is made again only to know what stands after it. */
+  private passOver(until: number): void {
+    while (!this.nextTrade.done && this.nextTrade.value.at < until) this.nextTrade = this.trade.next();
   }
 
   /** Time for a new one: the shops have opened on a later day, or the database has failed. */
@@ -456,13 +561,14 @@ export class DemoShop {
   }
 
   /** Loads the invented trade up to this minute. Does nothing until the next customers are due. */
-  private async catchUp(pause = goOn): Promise<void> {
+  private async catchUp(pause = goOn, before = Infinity): Promise<void> {
     const now = this.now();
     const eveningDue = () => this.evenings.length > 0 && eveningDueAt(this.evenings[0].day) <= now;
-    if ((this.nextTrade.done || this.nextTrade.value.at > now) && !eveningDue()) return;
+    const tradeDue = () => !this.nextTrade.done && this.nextTrade.value.at <= now && this.nextTrade.value.at < before;
+    if (!tradeDue() && !eveningDue()) return;
     await this.unmount();
     const rows = emptyRows();
-    for (; !this.nextTrade.done && this.nextTrade.value.at <= now; this.nextTrade = this.trade.next()) {
+    for (; !this.nextTrade.done && tradeDue(); this.nextTrade = this.trade.next()) {
       for (const table of Object.keys(rows) as TradeTable[]) rows[table].push(...this.nextTrade.value.rows[table]);
       if (this.nextTrade.value.closing) this.evenings.push(this.nextTrade.value.closing);
       await pause();
@@ -480,7 +586,16 @@ export class DemoShop {
     }
     await this.pg.exec("begin; set local session_replication_role = replica");
     for (const [table, columns] of Object.entries(TRADE_COLUMNS) as [TradeTable, string][]) {
-      await this.copy(TRADE_TABLES[table] ?? table, columns, rows[table], pause);
+      if (!COUNTS.some((count) => count === table)) await this.copy(TRADE_TABLES[table] ?? table, columns, rows[table], pause);
+    }
+    // Day by day, so that the counts have the same numbers however many days are loaded at once: with an
+    // image or without one, by a server that has just started or by one that has been open for a week.
+    const days = new Set(COUNTS.flatMap((table) => rows[table].map(countDayOf(table))));
+    for (const day of [...days].sort()) {
+      for (const table of COUNTS) {
+        const of = countDayOf(table);
+        await this.copy(TRADE_TABLES[table] ?? table, TRADE_COLUMNS[table], rows[table].filter((row) => of(row) === day), pause);
+      }
     }
     await this.copyEvenings(evenings, pause);
     // Without its trigger the ledger did not add up the stock of each product (public.stock_levels).
@@ -571,11 +686,26 @@ export const isShopOpen = (): boolean => (globalThis as Store)[STORE]?.open ?? f
 
 function openShop(secret: string): NonNullable<Store[typeof STORE]> {
   const startedAt = performance.now();
-  const entry = { opening: DemoShop.open(gunzipSync(built("shop.tar.gz")), secret), open: false };
+  let image = false;
+  const open = async (): Promise<DemoShop> => {
+    const catalogue = gunzipSync(built("shop.tar.gz"));
+    const ready = imageFor(Date.now(), catalogue);
+    if (ready) {
+      try {
+        const shop = await DemoShop.open(ready.data, secret, Date.now, undefined, true);
+        image = true;
+        return shop;
+      } catch (err) {
+        log.warn("public_demo.image_failed", { day: ready.day }, err);
+      }
+    }
+    return DemoShop.open(catalogue, secret);
+  };
+  const entry = { opening: open(), open: false };
   entry.opening.then(
     (shop) => {
       entry.open = true;
-      log.info("public_demo.shop_opened", { ms: Math.round(performance.now() - startedAt), day: shop.day });
+      log.info("public_demo.shop_opened", { ms: Math.round(performance.now() - startedAt), day: shop.day, image, ...shop.steps });
     },
     () => undefined, // whoever waits for it hears it
   );

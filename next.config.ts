@@ -107,7 +107,7 @@ const nextConfig: NextConfig = {
   // A real shop opens photos of crates: that function needs every native part of the picture library.
   // Next leaves some out (on Windows its two DLLs), and then the whole route fails.
   outputFileTracingIncludes: isPublicDemo
-    ? { "/*": [".public-demo/shop.tar.gz", ".public-demo/first-screens.json", PGLITE_FILES] }
+    ? { "/*": [".public-demo/shop.tar.gz", ".public-demo/first-screens.json", ".public-demo/days/*", PGLITE_FILES] }
     : { "/api/ai/analyze-crate-photo": ["node_modules/@img/sharp-*/**/*"] },
   experimental: {
     serverActions: {

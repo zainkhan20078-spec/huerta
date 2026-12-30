@@ -538,6 +538,15 @@ Everything that decides reads the flag through `src/lib/public-demo/flag.mjs`: s
 and a value that is neither yes nor no stops the build. `node scripts/check-build.mjs shop|demo` checks a finished build. Where a module or a value must stay out of a
 shop's build, write `process.env.PUBLIC_DEMO === "1"` out; anywhere else use `isPublicDemo()`.
 
+**The build makes the coming days ready** (`scripts/lib/demo-images.mjs`), because at Vercel the first visitor's
+requests each wake a server of their own, and each builds its shop. For each of the next 35 trading days it
+runs the server's own code (`DemoShop.image`) up to that morning, nothing of the day itself, and stores the
+folder in `.public-demo/days/` (some 1.2 MB each: zstd with the catalogue as its dictionary). A server unpacks
+the one of its trading day and adds today's trade; without one, or with one it cannot read, it builds from the
+catalogue as before and says so in its log. So all a shop holds must follow from its trading day and the time,
+never from when it was built or the date on the clock: `tests/public-demo/images.test.ts` compares the two
+row for row. The log line `public_demo.shop_opened` says how long each step took.
+
 **A visitor's changes live in the visitor's browser** (`visitor.ts`): the list of database functions they called,
 compressed and signed in two cookies. Every request brings the list, and whichever server answers applies it in a
 transaction that is never committed (`engine.ts`). Applying it twice gives the same rows, because
