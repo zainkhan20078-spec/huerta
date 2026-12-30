@@ -81,6 +81,12 @@ function withoutFigure(p: BuyingInputs["products"][number], view: PurchaseView):
   };
 }
 
+/** Packaged goods with a number of his that the calculation says nothing of: never delivered, without a minimum, or off sale. */
+function packagedWithoutFigure(p: BuyingInputs["products"][number], view: PurchaseView): PurchaseRow {
+  const why = !p.is_active ? "Está retirado de la venta" : p.min_units === null ? "No tiene mínimo: aquí no se calcula" : "Ninguna tienda que abra ese día lo tiene";
+  return { ...withoutFigure(p, view), unit: "unit", crateSize: p.units_per_case ?? 1, kept: why, doubt: why };
+}
+
 /** "Lo de siempre, 4 de 4 martes" */
 function usualBasis(day: string, byHand: number | undefined, usual: Usual | null): string {
   if (byHand !== undefined) return "Pedido habitual, puesto por ti";
@@ -94,14 +100,25 @@ export function applyOrder(view: PurchaseView, data: OrderData, { writing, money
   const costs = new Map(data.costs.map((c) => [c.product_id, c]));
   const products = new Map(data.products.map((p) => [p.id, p]));
   const received = new Set(data.received);
-  const calculated = new Set(view.rows.map((r) => r.id));
-  // Packaged goods are on the list only where a minimum asks for them (./packaged.ts).
-  const added =
-    writing && view.closed === null
-      ? data.products.filter((p) => !calculated.has(p.id) && p.sold_by === "weight" && (p.is_active || lines.has(p.id))).map((p) => withoutFigure(p, view))
-      : [];
+  const listed = new Set(view.rows.map((r) => r.id));
+  const missing = writing && view.closed === null ? data.products.filter((p) => !listed.has(p.id)) : [];
+  const added = missing.filter((p) => p.sold_by === "weight" && (p.is_active || lines.has(p.id))).map((p) => withoutFigure(p, view));
+  // Packaged goods are on the list where a minimum asks for them (./packaged.ts), and wherever he has written a number: that one
+  // is his, whatever the shop has by now. Not while they are switched off.
+  const quiet = new Map(view.quiet?.map((r) => [r.id, r]));
+  const his =
+    view.quiet === undefined
+      ? []
+      : missing
+          .filter((p) => p.sold_by === "unit" && ((lines.get(p.id)?.crates ?? null) !== null || touched.has(p.id)))
+          .map((p): PurchaseRow => {
+            const row = quiet.get(p.id);
+            return row ? { ...row, doubt: row.kept ?? null } : packagedWithoutFigure(p, view);
+          });
+  // 0 is a figure too: the calculation knows what the shops have.
+  const calculated = new Set([...listed, ...his.filter((r) => quiet.has(r.id)).map((r) => r.id)]);
 
-  const rows = [...view.rows, ...added].map((row): PurchaseRow => {
+  const rows = [...view.rows, ...added, ...his].map((row): PurchaseRow => {
     const line = lines.get(row.id);
     const figure = calculated.has(row.id) && !row.unsure ? row.crates : null;
     const mine = line?.crates ?? null;

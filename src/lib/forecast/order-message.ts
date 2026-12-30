@@ -72,9 +72,10 @@ export function formatOrderMessage(view: PurchaseView, result: ForecastResult, {
   });
   const odd = (view.oddCounts ?? []).map((c) => `• ${k.text(es ? `${c.shop}, ${c.product}: ${c.words} Se puede anular en Compra.` : `${c.shop}, ${c.product}: check the count. It can be taken back in Compra.`)}`);
   const look = view.rows
-    .filter((r) => r.own?.marked && r.own.calculated !== null)
+    .filter((r) => (r.own?.marked && r.own.calculated !== null) || (r.kept !== undefined && r.crates > 0))
     .sort((a, b) => a.name.localeCompare(b.name, "es"))
     .map((r) => {
+      if (r.kept !== undefined) return `• ${k.text(es ? `${r.name}: pediste ${r.crates}. ${r.kept}.` : `${r.name}: you ordered ${r.crates}, and its minimum no longer asks for it.`)}`;
       const now = r.own!.calculated!;
       return `• ${k.text(es ? `${r.name}: pediste ${r.crates} y ahora ${now === 1 ? "sale" : "salen"} ${now}.` : `${r.name}: you ordered ${r.crates} and it now comes to ${now}.`)}`;
     });

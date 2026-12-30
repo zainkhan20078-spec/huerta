@@ -38,8 +38,8 @@ describe("cases to buy by each shop's minimum", () => {
   });
 
   it("counts what has no minimum and came lately, and never forgets a minimum, however long ago the last delivery (decision 99)", () => {
-    expect(need([row({})], { min: null })).toEqual({ rows: [], noMinimum: 1 });
-    expect(need([row({ received_lately: false })], { min: null })).toEqual({ rows: [], noMinimum: 0 });
+    expect(need([row({})], { min: null })).toEqual({ rows: [], enough: [], noMinimum: 1 });
+    expect(need([row({ received_lately: false })], { min: null })).toEqual({ rows: [], enough: [], noMinimum: 0 });
     expect(only([row({ quantity: 0, received_lately: false })])).toMatchObject({ cases: 1, lines: ["Tienda 1: no queda, mínimo 6"] });
     expect(only([row({ shop_id: 3, basis: "none", quantity: 30, received_lately: false })])).toMatchObject({ cases: 0, unknown: ["Hace falta contar en Tienda 3"] });
   });
