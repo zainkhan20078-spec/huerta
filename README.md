@@ -115,8 +115,8 @@ The [user guide](docs/GUIDE.md#cerrar-tienda-close-the-shop) goes through an eve
   <img src="docs/screenshots/14-drawer.jpg" width="560" align="top" alt="Contar el dinero in Tienda 3: opening money, taken, card, Bizum and paid out give what there should be; against what was counted, 7,40 euros are missing">
 </p>
 
-**Not tried:** no paper of a real scale has been seen, so which number on it to type is not checked; no
-message was really sent; counting the drawer is off until it is switched on, and no price has been keyed into a real scale from the list. Ask the labour adviser
+**Not tried:** no paper of a real scale has been seen, so which number on it to type is not checked;
+counting the drawer is off until it is switched on. Ask the labour adviser
 before counting it with staff.
 
 - **Count what is left.** *Qué queda* asks for a few products, one tap each in quarter crates. The count
@@ -531,22 +531,18 @@ selling packaged goods work very well.
 [e2e.yml](.github/workflows/e2e.yml)) on every push to `main` and on every pull request; the CI and
 e2e badges at the top show the latest result.
 
+**Tested by the owner:** the owner reports that a real Supabase project, real Gemini, Telegram and Twilio
+keys, and reading the weight from a real scale have been tested and work well.
+
 **Not verified yet**
 
-- **A real Supabase project.** The app has never run against one. The Realtime path (1 h JWT,
-  `postgres_changes`) is written and unit-tested, but in the demos Realtime is off and the tills
-  poll every 8 s instead.
 - **A scale's products and the drawer's history in a shop.** They have only run with invented figures.
 - **Drinks invoices.** The invoice reader has not seen one.
-- **The scale's code against hardware.** The owner has used a real scale, but the frame parser and the
-  scale driver are covered here by unit tests only. No paper of a scale's day total has been seen.
 - **The drawer can still give a wrong difference** until these reconnect: a tablet used without a network
   after somebody answered that it was not used, a tablet that has delivered nothing for seven days, and a card
   payment taken on a tablet that is offline, after the count. **Count after the last customer.**
-- **Real keys for Gemini, Telegram and Twilio.** Never used. In the demos the invoice and crate
-  scans return invented results, and no bot message has been sent.
-- **The shops' own installation.** Only the demo is on a server. The shops' system, with its database,
-  is not set up on one, so the night's message and the 04:30 one have never run on schedule.
+- **Scheduled messages.** The night's message and the 04:30 one have not been confirmed to run on
+  schedule.
 - **Content-Security-Policy** is sent as Report-Only for now, not enforced.
 
 Next: the go-live checklist in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), from an empty Supabase

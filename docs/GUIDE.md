@@ -919,7 +919,7 @@ screen).
 **What they are for.** The manager hears about three things without opening the app, and can answer one of
 them.
 
-> No message has been sent so far. That needs an account with Telegram or Twilio, and none has been set up.
+> Messages need an account with Telegram or Twilio. The owner reports having tested them with real keys.
 > The demo sends none either. The words below are those the app writes.
 
 | When | What it says | What to do |
@@ -947,7 +947,6 @@ What Huerta does not do, and what nobody has tried. The [README](../README.md#st
   three units cost 4,30 € on the tablet and 4,20 € on a scale that charges 1,40 € from two units on.
 - **Fruit sold by the piece** (a lettuce, a pineapple) is still sold by weight.
 
-- **The database and the server of the shops are not set up** in what is recorded here.
 - **No scale's paper has been seen.** The total of the scale is typed from it, and which line of it is the
   right one has not been checked.
 - **The drawer can still give a wrong difference** until these reconnect: a tablet used without a network
@@ -961,9 +960,7 @@ What Huerta does not do, and what nobody has tried. The [README](../README.md#st
 - **Crates lost by an older version are not all given back.** Crates that were counted, then **Empezar de cero**, then
   priced come back with the update, but not if that count had been taken back before it. Count that product once.
 - **Counting a drawer with staff.** Ask the labour adviser first.
-- **No invoice or crate has been read from a real photo, and no message has been sent.** The accounts for
-  that have not been used.
-- **The night's message and the one of 04:30** have never been really sent.
+- **The night's message and the one of 04:30** have not been confirmed to run on schedule.
 - **There are no barcodes.** A packaged good is tapped by its card, and fruit and vegetables are sold by weight.
 - **It prints no receipt,** and it is not connected to a card terminal or to Bizum.
 - **Charging on a tablet needs an answer first,** from the metrology office about selling by weight, and from
