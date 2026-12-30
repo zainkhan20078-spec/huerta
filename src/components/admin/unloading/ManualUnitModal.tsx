@@ -61,7 +61,7 @@ export function ManualUnitModal({ shops, products, onClose, onDone, chooser }: M
     const content = JSON.stringify(built.input);
     if (sent.current?.content !== content) sent.current = { content, id: randomUuid() };
     const outcome = await create.run({ ...built.input, request_id: sent.current.id });
-    if (outcome.ok) onDone(`${built.input.product_name} añadido`);
+    if (outcome.ok) onDone({ id: outcome.data.invoice_line_id, name: built.input.product_name });
   };
 
   return (

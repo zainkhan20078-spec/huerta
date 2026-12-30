@@ -228,7 +228,9 @@ export function formatNightlyReport(report: NightlyReport, { locale, style }: Fo
   parts.push(k.bold(L.byShop));
   for (const s of report.shop_totals) {
     if (unknown.has(s.shop_id)) {
-      const money = s.money_known ? `${k.mono(alignColumns([[L.revenue, fmtEur(s.revenue, locale)]], ["left", "right"]))}\n` : "";
+      // Below the first lines, which have "s/d" for it, the same word.
+      const amount = s.money_known ? fmtEur(s.revenue, locale) : night ? L.marginUnknown : null;
+      const money = amount === null ? "" : `${k.mono(alignColumns([[L.revenue, amount]], ["left", "right"]))}\n`;
       const why = night || s.money_known ? L.unknownProducts : report.no_till_shops.includes(s.shop_id) ? L.unknownShop : L.noRecord;
       parts.push(`${k.bold(s.shop_name)}\n${money}${k.italic(why)}`);
       continue;

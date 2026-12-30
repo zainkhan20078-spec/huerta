@@ -1,8 +1,7 @@
 "use client";
 
 import { Camera, ClipboardPlus, FileScan, PencilLine } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useCallback, useRef, useTransition, type ChangeEvent } from "react";
+import { useRef, type ChangeEvent } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { Notice } from "@/components/ui/Notice";
@@ -23,6 +22,8 @@ import { useInvoiceScan } from "./useInvoiceScan";
 export interface UnloadingHeadProps {
   /** Every line that can receive crates: drafts first, then open published lines. */
   lines: readonly DraftLineDto[];
+  /** Brings the page again: an invoice was read. */
+  refresh: () => void;
   shops: readonly Shop[];
   /** Something waits to be published: that is the next step, and not another scan. */
   hasDrafts: boolean;
@@ -39,10 +40,7 @@ export interface UnloadingHeadProps {
  * into draft lines), "Escanear cajas" (AI counts the crates, then AssignShopModal records the
  * unloading) and "Añadir a mano". Owns both scan pipelines and their notices.
  */
-export function UnloadingHead({ lines, shops, hasDrafts, waiting, onAddManual, onChangePrice, onDone }: UnloadingHeadProps) {
-  const router = useRouter();
-  const [, startRefresh] = useTransition();
-  const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
+export function UnloadingHead({ refresh, lines, shops, hasDrafts, waiting, onAddManual, onChangePrice, onDone }: UnloadingHeadProps) {
   const invoiceScan = useInvoiceScan(refresh);
   const crateScan = useCrateScan();
   const on = useFeatures();

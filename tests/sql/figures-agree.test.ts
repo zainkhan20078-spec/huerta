@@ -99,6 +99,8 @@ interface Truth {
   units: number | null;
   wasteGrams?: number;
   wasteUnits?: number;
+  /** Its till is on, the day runs, and nothing was sold so far: 0 by day, and in the evening's message nobody knows it. */
+  notYet?: true;
 }
 const NOTHING: Truth = { revenue: null, tickets: null, grams: null, units: null };
 
@@ -124,12 +126,22 @@ async function resumen(): Promise<DashboardSales> {
 
 /** One money column of a CSV file, by shop, from its TOTAL. */
 function csvTotals(view: DayCloseView, rows: DayCloseView["products"], column: string): Array<number | null> {
+  const { head, last } = csvEnds(view, rows);
+  return view.shops.map((s) => csvNumber(last[head.indexOf(`${s.name} · ${column}`)]));
+}
+const csvNumber = (cell: string) => (cell === "" ? null : Math.round(Number(cell.replace(/\./g, "").replace(",", ".")) * 1000));
+
+/** The takings of the shops together in the file, and which shops its head says are in them. */
+function csvTogether(view: DayCloseView, rows: DayCloseView["products"]): { shops: number[]; cents: number } {
+  const { head, last } = csvEnds(view, rows);
+  const at = head.findIndex((name) => /^Total.* · Ventas \(€\)$/.test(name));
+  const without = /\(sin (.+)\) · /.exec(head[at])?.[1].split(", ") ?? [];
+  return { shops: view.shops.flatMap((s) => (without.includes(s.name) ? [] : [s.id])), cents: (csvNumber(last[at]) ?? 0) / 10 };
+}
+
+function csvEnds(view: DayCloseView, rows: DayCloseView["products"]) {
   const table = dayCloseCsv(view, rows, NO_FILTER).replace(/^\uFEFF/, "").trim().split(/\r?\n/).map((l) => l.split(";").map((cell) => cell.replace(/^"|"$/g, "")));
-  const [head, last] = [table[0], table[table.length - 1]];
-  return view.shops.map((s) => {
-    const cell = last[head.indexOf(`${s.name} · ${column}`)];
-    return cell === "" ? null : Math.round(Number(cell.replace(/\./g, "").replace(",", ".")) * 1000);
-  });
+  return { head: table[0], last: table[table.length - 1] };
 }
 
 async function agree(truth: Record<number, Truth>, label = ""): Promise<void> {
@@ -152,18 +164,19 @@ async function agree(truth: Record<number, Truth>, label = ""): Promise<void> {
 
   for (const [i, shop] of SHOPS.entries()) {
     const t = truth[shop];
+    const night: Truth = t.notYet && head.closes ? { ...t, ...NOTHING } : t;
     const where = `${label} Tienda ${shop}`;
     // Takings.
     expect(read(row("Ventas").cells[i]), `${where}, Cierre`).toBe(t.revenue);
     expect(read(plain(daySum(sales, today).terms[i].value)), `${where}, Resumen`).toBe(t.revenue);
-    if (head.closes) expect(head.shops[i].told.money, `${where}, night, first lines`).toBe(t.revenue);
-    expect(report.shop_totals[i].money_known ? Math.round(report.shop_totals[i].revenue * 100) : null, `${where}, night`).toBe(t.revenue);
-    if (productsShown) expect(said(shop, "Ventas"), `${where}, night, by shop`).toBe(t.revenue);
+    if (head.closes) expect(head.shops[i].told.money, `${where}, night, first lines`).toBe(night.revenue);
+    expect(report.shop_totals[i].money_known ? Math.round(report.shop_totals[i].revenue * 100) : null, `${where}, night`).toBe(night.revenue);
+    if (productsShown) expect(said(shop, "Ventas"), `${where}, night, by shop`).toBe(night.revenue);
     if (t.revenue !== null) expect(files.reduce((sum, f) => sum + (f[i] ?? 0), 0) / 10, `${where}, CSV`).toBe(t.revenue);
     // Tickets.
     expect(row("Tickets").cells[i], `${where}, tickets`).toBe(measure("Tickets").cells[i]);
     expect(read(measure("Tickets").cells[i]), `${where}, tickets`).toBe(t.tickets === null ? null : t.tickets * 100);
-    if (productsShown) expect(said(shop, "Tickets"), `${where}, night, tickets`).toBe(t.tickets === null ? null : t.tickets * 100);
+    if (productsShown) expect(said(shop, "Tickets"), `${where}, night, tickets`).toBe(night.tickets === null ? null : night.tickets * 100);
     // Margin.
     expect(row("Margen").cells[i], `${where}, margin`).toBe(measure("Margen, €").cells[i]);
     expect(row("Margen,\u00a0%").cells[i], `${where}, margin %`).toBe(measure("Margen, %").cells[i]);
@@ -175,7 +188,7 @@ async function agree(truth: Record<number, Truth>, label = ""): Promise<void> {
     // Kilos and units.
     expect(view.kilos.shops[i].sold, `${where}, kilos`).toBe(t.grams);
     if (view.units) expect(view.units.shops[i].sold, `${where}, units`).toBe(t.units);
-    if (t.grams !== null) {
+    if (night.grams !== null) {
       expect(report.shop_totals[i].grams_sold, `${where}, night, kilos`).toBe(t.grams);
       expect(report.products.reduce((sum, p) => sum + (p.by_shop[i].units_sold ?? 0), 0), `${where}, night, units`).toBe(t.units);
       const listed = report.products.reduce((sum, p) => sum + Math.round(p.by_shop[i].revenue * 100), 0);
@@ -206,6 +219,9 @@ async function agree(truth: Record<number, Truth>, label = ""): Promise<void> {
   const sum = (pick: (t: Truth) => number | null, only: (t: Truth) => boolean = () => true) => SHOPS.reduce((acc, s) => acc + (only(truth[s]) ? (pick(truth[s]) ?? 0) : 0), 0);
   expect(view.summary.total.revenueCents, label).toBe(sum((t) => t.revenue));
   expect(view.summary.total.tickets, label).toBe(sum((t) => t.tickets));
+  const [main, byUnit] = [csvTogether(view, view.products), csvTogether(view, view.unitProducts ?? [])];
+  expect(main.shops, `${label} CSV, together`).toEqual(byUnit.shops);
+  expect(main.cents + byUnit.cents, `${label} CSV, together (${main.shops.join()})`).toBe(main.shops.reduce((acc, s) => acc + (truth[s].revenue ?? 0), 0));
   expect(Math.round(report.combined.revenue * 100), label).toBe(sum((t) => t.revenue, (t) => t.grams !== null));
   expect(Math.round(report.combined.gross_margin_eur * 100), label).toBe(view.summary.total.marginCents);
   expect(report.combined.tickets ?? 0, label).toBe(sum((t) => t.tickets));
@@ -459,6 +475,7 @@ const KINDS: Record<string, { run: () => Promise<unknown>; truth: Record<number,
     truth: { 1: till(730, 2, 1_500, 3), 2: till(150, 1, 0, 1), 3: NOTHING },
   },
   "a scale's total only": { run: async () => (await kilos(1, apple, 1_500), await total(3, 592.4)), truth: { 1: till(300, 1, 1_500), 2: NOTHING, 3: scale(59_240) } },
+  "scales' totals and nothing else": { run: async () => (await total(1, 48.57), await total(3, 100.13)), truth: { 1: scale(4_857), 2: NOTHING, 3: scale(10_013) } },
   "a scale's lines": { run: async () => (await kilos(1, apple, 1_500), await lines(3, 30_000, 4)), truth: { 1: till(300, 1, 1_500), 2: NOTHING, 3: scale(6_560, 30_000, 4) } },
   "a scale's lines, some of the money without a product": { run: async () => (await kilos(1, apple, 1_500), await lines(3, 30_000, 4, 300)), truth: { 1: till(300, 1, 1_500), 2: NOTHING, 3: scale(6_860, 30_000, 4) } },
   "tickets and a scale's total": { run: async () => (await kilos(1, apple, 1_500), await units(1, 2), await total(1, 80), await kilos(2, apple, 500)), truth: { 1: scale(8_580), 2: till(100, 1, 500), 3: NOTHING } },
@@ -483,6 +500,28 @@ describe("every place says the same of a day", () => {
     await db.query("delete from public.feature_settings where key = $1", [key]);
     await db.query("insert into public.feature_settings (key, shop_id, enabled, updated_by) values ($1, null, false, 'x')", [key]);
     await agree(truth, key);
+  });
+
+  it("a till that has sold nothing when the message goes before 21:30: nobody knows it, at the top and by shop", async () => {
+    await kilos(1, apple, 1_500);
+    await clock("21:00");
+    await lines(3, 10_000, 5);
+    for (const shop of SHOPS) await submitEntry(db, "day_finish", shop, DAY, {});
+    await clock("21:05");
+    await agree({ 1: till(300, 1, 1_500), 2: { revenue: 0, tickets: 0, grams: 0, units: 0, notYet: true }, 3: scale(2_700, 10_000, 5) });
+    const { text } = await night();
+    expect(text).toMatch(/Tienda 2 +s\/d/);
+    expect(text).toMatch(/\nShop 2\nVentas +s\/d\nSin datos de ventas por producto\./);
+  });
+
+  it("a scale that took nothing is known to have taken 0,00 €", async () => {
+    await kilos(1, apple, 1_500);
+    await clock("21:00");
+    await total(3, 0);
+    await clock("21:05");
+    const { text } = await night();
+    expect(text).toMatch(/Tienda 3 +0,00 €/);
+    expect(text).toMatch(/\nShop 3\nVentas +0,00 €\n/);
   });
 
   it("the drawer, short, and then put right by the shop", async () => {

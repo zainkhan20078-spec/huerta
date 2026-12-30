@@ -56,6 +56,7 @@ Everything is in `.demo/` in the project folder (ignored by git):
 | Path | What it is |
 | --- | --- |
 | `.demo/pgdata/` | The database (sales, invoices, stock, …) |
+| `.demo/open-by.pid` | The process that has the database open. A second server on the same folder is refused: each would go on with its own copy |
 | `.demo/schema.sha256` | Fingerprint of the SQL the database was built from (stubs, migrations, seed) |
 | `.demo/storage/<bucket>/<path>` | Uploaded files (product images, invoice scans, crate photos), each with a `#meta.json` file holding its content type |
 

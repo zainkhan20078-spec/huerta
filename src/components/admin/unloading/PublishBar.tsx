@@ -7,19 +7,24 @@ import { publishTitle, useScaleList } from "./useScaleList";
 
 /**
  * Kept at the bottom of the screen, on the page's left edge: "Publicar en las 3 tiendas" (or "Publicar precios") and how
- * much that is. The owner toast sits just above it (ToastPlacement "owner").
+ * much that is. The owner toast sits just above it (ToastPlacement "owner"). `waiting`: the list on the screen is about to
+ * change, so nothing is published from it; `arriving`: for which product.
  */
-export function PublishBar({ summary, shops, onOpen }: { summary: PublishSummary; shops: readonly Shop[]; onOpen: () => void }) {
+export function PublishBar({ summary, shops, arriving = null, waiting = false, onOpen }: { summary: PublishSummary; shops: readonly Shop[]; arriving?: string | null; waiting?: boolean; onOpen: () => void }) {
   const title = publishTitle(useScaleList(shops));
   const blocked = summary.blocked.length;
   const crates = summary.unassigned.reduce((acc, u) => acc + u.crates, 0);
   return (
     <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
       <div className="flex max-w-[90rem] items-center gap-x-4 gap-y-2 px-4 max-sm:flex-col-reverse max-sm:items-stretch lg:px-6">
-        <Button variant="primary" size="lg" onClick={onOpen} icon={<CheckCheck className="size-6" aria-hidden />}>
+        <Button variant="primary" size="lg" onClick={onOpen} loading={waiting} icon={<CheckCheck className="size-6" aria-hidden />}>
           {title}
         </Button>
-        {blocked > 0 ? (
+        {waiting ? (
+          <p role="status" className="text-ink-muted">
+            {arriving === null ? "Llegan los productos de la factura…" : `Falta ${arriving} en la lista: ya llega…`}
+          </p>
+        ) : blocked > 0 ? (
           <p role="alert" className="num font-semibold text-alert-ink">
             {blockedSentence(summary.blocked)}
           </p>
