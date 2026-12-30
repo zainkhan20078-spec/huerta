@@ -5,6 +5,7 @@ import type { ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
 import { copyOf } from "@/lib/offline-pages/copy";
 import { getBrowserOutbox } from "@/lib/offline/outbox";
+import type { ClockMark } from "@/lib/offline/till-clock";
 import { LiveCatalogStore, type LiveCatalogSnapshot, type PollListener } from "@/lib/pos/live-catalog-store";
 import type { LedgerEvent } from "@/lib/pos/schemas";
 import type { TillPoll } from "@/lib/pos/till-poll";
@@ -36,12 +37,18 @@ export interface LiveCatalog extends LiveCatalogSnapshot {
   refresh: () => Promise<void>;
 }
 
+/** When the poll on its way was asked for: there is never a second one beside it. */
+let asked: ClockMark | undefined;
+
 /** Every poll sets the till's clock right, and tells the outbox which of its entries the day now has. */
 const OUTBOX_POLLS: PollListener = {
   words: (shopId) => getBrowserOutbox().pollWords(shopId),
-  started: () => getBrowserOutbox().pollStarted(),
+  started: () => {
+    asked = getBrowserOutbox().clock.mark();
+    return getBrowserOutbox().pollStarted();
+  },
   arrived: (started, poll) => {
-    getBrowserOutbox().clock.observe(poll.server_time);
+    getBrowserOutbox().clock.observe(poll.server_time, asked);
     getBrowserOutbox().pollArrived(started, poll.closing != null);
   },
 };

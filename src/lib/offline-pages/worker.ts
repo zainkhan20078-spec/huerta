@@ -61,8 +61,6 @@ export interface CopyMeta {
   delivered: number;
   /** The files it needs. */
   files: string[];
-  /** Only in an opened page: the clock has been put right since, by so much; `skew` is then 0 and `asked` of the clock of now. */
-  moved?: { by: number; from: number };
 }
 
 export interface WorkerConfig {
@@ -218,13 +216,14 @@ button{margin-top:24px;border-color:#15803d;background:#15803d;color:#fff;box-sh
   };
 
   /**
-   * The stored page as it is to be opened. `right`: the clock has been put right since: what was known of it is dropped, and
-   * the page is told how far it was moved, for what waits on the tablet from before (offline/clock-moved.ts).
+   * The stored page as it is to be opened. `right`: the clock has been put right since: what was known of it is dropped. That
+   * is for what the till shows and the day of what is noted from now on; nothing noted before is touched, and the next poll
+   * overrules it.
    */
   const opened = async (kept: Response, meta: CopyMeta, right: boolean) => {
     const html = (await kept.text()).replace(/window\.__huertaCopy=(\{.*?\});document\./, (all, json: string) => {
       const now = JSON.parse(json) as CopyMeta;
-      const said = right ? { ...now, skew: 0, asked: meta.at, moved: { by: meta.skew, from: meta.asked } } : now;
+      const said = right ? { ...now, skew: 0, asked: meta.at } : now;
       return `history.replaceState(null,"",${JSON.stringify(meta.address)});window.__huertaCopy=${JSON.stringify(said).replaceAll("<", "\\u003c")};document.`;
     });
     return new Response(html, { headers: kept.headers });

@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
+import { correctedTime } from "@/lib/closing/clock";
 import { DEAF_MS, openClosing, typeAmount } from "../support/closing";
 import { expect, test } from "../support/fixtures";
 import { enterPin } from "../support/login";
@@ -217,7 +218,7 @@ test("a tablet whose clock runs days ahead says so, and its till opens once the 
 for (const [hours, asks] of [[80, false], [-80, true], [-5, true]] as const) {
   test(`a till stored with a clock ${hours} hours wrong opens once the clock is right, and what waited keeps its day`, async ({ page, context }) => {
     const setClock = await clockOf(page, context);
-    const sold: { sold_at: string; sent_at: string }[] = [];
+    const sold: { sold_at: string; sent_at?: string }[] = [];
     page.on("request", (r) => void (r.url().endsWith("/api/pos/sales") && r.method() === "POST" && sold.push(r.postDataJSON() as (typeof sold)[number])));
     const sell = async () => {
       await showAllProducts(page);
@@ -249,8 +250,8 @@ for (const [hours, asks] of [[80, false], [-80, true], [-5, true]] as const) {
     await sell();
     gate.set("open");
     await expect.poll(() => gate.count("POST /api/pos/sales 200"), { timeout: 40_000 }).toBe(2);
-    // The server takes them to be as old as they were by one clock at the moment of sending: a few minutes, both.
-    for (const { sold_at, sent_at } of sold.slice(-2)) expect(Math.abs(Date.parse(sent_at) - Date.parse(sold_at))).toBeLessThan(3 * 60_000);
+    // As the server takes them: both are minutes old.
+    for (const { sold_at, sent_at } of sold.slice(-2)) expect(Math.abs(Date.now() - Date.parse(correctedTime(sold_at, sent_at)))).toBeLessThan(3 * 60_000);
   });
 }
 

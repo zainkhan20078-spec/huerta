@@ -1,6 +1,5 @@
 import { isShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
-import type { ClockChange } from "@/lib/offline/clock-moved";
 import { deliveredSoFar, dropDelivered, KEPT_EVENTS_KEY } from "./delivered-kept";
 import { SHOP_TABLET_KEY, SHOP_TABLET_MS, endOf, markOf, type CopyMark } from "./mark";
 import { COPIES, COPY_PREFIX, META_HEADER, PICTURES, type CopyMeta } from "./worker";
@@ -59,9 +58,6 @@ export function copyOf(drawn: string | undefined): CopyMeta | null {
   const copy = typeof window === "undefined" ? undefined : window.__huertaCopy;
   return copy === undefined || (drawn !== undefined && Date.parse(drawn) > copy.at) ? null : copy;
 }
-
-/** The page was opened from a copy after somebody had put the tablet's clock right (worker.ts). */
-export const clockChangeOfCopy = (): ClockChange | null => (typeof window === "undefined" ? null : (window.__huertaCopy?.moved ?? null));
 
 /** Our server's time, in ms, as the copy lets this device know it. */
 export const serverNow = (copy: CopyMeta): number => Date.now() + copy.skew;

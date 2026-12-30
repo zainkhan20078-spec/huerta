@@ -276,9 +276,9 @@ describe("a till stored while the tablet's clock was wrong", () => {
     expect((await openAt(5, 1, false)).said).toContain('<a href="/pos/1?reloj=mal">');
   });
 
-  it("once put right the page drops the difference, knows how far the clock was moved, and leaves the address as it was", async () => {
+  it("once put right the page drops the difference and leaves the address as it was", async () => {
     const { said, copy } = await openAt(80, 1, true);
-    expect(copy).toMatchObject({ skew: 0, asked: AT, at: AT, moved: { by: -80 * HOUR, from: AT + 80 * HOUR }, label: "a < b" });
+    expect(copy).toMatchObject({ skew: 0, asked: AT, at: AT, label: "a < b" });
     expect(said).toContain('history.replaceState(null,"","/pos/1");');
     expect(said).toContain("a \\u003c b");
   });

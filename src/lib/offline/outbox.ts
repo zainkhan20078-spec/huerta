@@ -13,10 +13,11 @@ import {
   type TillEventRequest,
   type Waiting,
 } from "@/lib/closing/events";
+import { movedBy, timesOf } from "@/lib/closing/shop-time";
 import { CashResultSchema, type CashResult } from "@/lib/closing/types";
 import type { ShopId } from "@/lib/contracts";
 import { log } from "@/lib/log";
-import { clockChangeOfCopy, copyOf, copyOutdated, forgetCopies, keepsCopies, makeRoom } from "@/lib/offline-pages/copy";
+import { copyOf, copyOutdated, forgetCopies, keepsCopies, makeRoom } from "@/lib/offline-pages/copy";
 import { deliveredAfter, keepDelivered } from "@/lib/offline-pages/delivered-kept";
 import { getDeviceId, randomUuid } from "@/lib/pos/device";
 import { isPublicDemo } from "@/lib/public-demo/config";
@@ -24,7 +25,6 @@ import { addDays } from "@/lib/time";
 import { IdbOutboxStore, StoredEntrySchema, type OutboxStore, type StoreAnswer, type StoreChange, type StoredEntries, type StoredEntry } from "./outbox-store";
 import { backoffDelay, getBrowserSaleQueue, waitIsOver, type FlushResult, type SaleQueueSnapshot } from "./sale-queue";
 import type { QueuedSale } from "./sale-store";
-import { noteClockMoved, onClockOfNow, sentAt, type ClockChange } from "./clock-moved";
 import { getBrowserClock, type TillClock } from "./till-clock";
 import { withRoom } from "./with-room";
 
@@ -62,6 +62,8 @@ export interface Entry {
   /** "Merma", "Tomate Daniela, 0,350 kg": written when it is made, so a list needs no catalogue. */
   label: { title: string; detail: string };
   attempts: number;
+  /** The error of the tablet's clock when it was noted, where that was certain. */
+  clock_error?: number;
   hold_until?: number;
   question?: Question;
   refusal?: { status: number; code: string; message: string };
@@ -160,8 +162,6 @@ export interface SalesQueue {
   getSnapshot(): SaleQueueSnapshot;
   subscribe(listener: () => void): () => void;
   unsentSales(): readonly QueuedSale[];
-  /** Somebody has moved the clock while the page is open. */
-  clockMoved?(change: ClockChange): void;
 }
 
 interface ChannelLike {
@@ -183,8 +183,6 @@ export interface OutboxOptions {
   /** Called when an entry finds no room on the device: true once there is some more. */
   makeRoom?: () => Promise<boolean>;
   kept?: DeliveredKept;
-  /** How the clock was moved before this page was opened, with entries waiting on the tablet. */
-  clockChanged?: ClockChange | null;
   /** Says with a count, and with every poll, what this tablet has not sent. Not in the public demo: nobody has a second tablet there. */
   tellsWaiting?: boolean;
 }
@@ -266,7 +264,6 @@ export class EntryOutbox {
   private readonly tellsWaiting: boolean;
   private readonly makeRoom: OutboxOptions["makeRoom"];
   private readonly kept: DeliveredKept | undefined;
-  private clockChanged: ClockChange | null;
 
   private snapshot: OutboxSnapshot = EMPTY_OUTBOX;
   private readonly subscribers = new Set<() => void>();
@@ -311,11 +308,8 @@ export class EntryOutbox {
     this.tellsWaiting = options.tellsWaiting ?? true;
     this.makeRoom = options.makeRoom;
     this.kept = options.kept;
-    this.clockChanged = options.clockChanged ?? null;
-    this.clock.onMoved = (change) => {
-      this.sales.clockMoved?.(change);
-      this.clockMoved(change);
-    };
+    // Heard of in the middle of drawing a screen: the screens hear of it after.
+    this.clock.onChange = () => queueMicrotask(() => this.publish());
     // As if they had just been delivered: they are part of the day until a poll that starts now has them.
     for (const { entry, result } of this.kept?.since() ?? []) this.delivered.set(entry.id, { entry: { ...entry, state: "delivered", result }, no: ++this.deliveries });
     this.lastSeq = Math.max(0, ...[...this.delivered.values()].map((d) => d.entry.seq));
@@ -348,19 +342,13 @@ export class EntryOutbox {
     };
   }
 
-  /** Everything here was timed by the clock as it was. Told in the middle of drawing a screen, so the screens hear of it after. */
-  private clockMoved(change: ClockChange): void {
-    noteClockMoved("entries", change, [...this.stored.entries, ...this.lost, ...[...this.delivered.values()].map((d) => d.entry)].map((e) => e.id));
-    queueMicrotask(() => this.publish());
-  }
-
   private publish(patch: Partial<OutboxStatus> = {}): void {
     const here = this.here();
-    const entries: Entry[] = [...here, ...[...this.delivered.values()].map((d) => d.entry)];
-    for (const [i, entry] of entries.entries()) {
-      const occurred_at = onClockOfNow(entry.id, entry.event.occurred_at);
-      if (occurred_at !== entry.event.occurred_at) entries[i] = { ...entry, event: { ...entry.event, occurred_at } };
-    }
+    // By the clock of now: who reads their times adds the clock's error of now.
+    const entries: Entry[] = [...here, ...[...this.delivered.values()].map((d) => d.entry)].map((entry) => {
+      const by = this.clock.toNow(entry.clock_error);
+      return by === 0 ? entry : { ...entry, event: movedBy(entry.event, by) };
+    });
     entries.sort((a, b) => a.seq - b.seq);
     const unreadable = this.stored.unreadable.length;
     this.snapshot = { ...this.snapshot, ...patch, entries, unreadable, waiting: here.length + unreadable };
@@ -392,9 +380,6 @@ export class EntryOutbox {
     if (turn > this.answered) {
       this.answered = turn;
       this.stored = answer.after;
-      const change = this.clockChanged;
-      this.clockChanged = null;
-      if (change) this.clockMoved(change);
       this.lastSeq = Math.max(this.lastSeq, ...answer.after.entries.map((e) => e.seq), ...answer.after.unreadable.map((e) => e.seq));
     }
     this.publish({ storageFailed: false });
@@ -525,9 +510,8 @@ export class EntryOutbox {
 
   /** What only this moment knows of an entry. */
   private attempt(event: TillEvent): Omit<TillEventRequest, keyof TillEvent> {
-    this.clock.look();
     return {
-      sent_at: sentAt(event.event_id, this.now()),
+      sent_at: new Date(this.now()).toISOString(),
       unsent_sales: this.sales.unsentSales().filter(({ request }) => request.shop_id === event.shop_id && this.eveningOf(request.sold_at) === event.day).length,
       ...(event.kind === "cash_count" && this.tellsWaiting ? { waiting: this.waiting(event.shop_id, event) } : {}),
     };
@@ -544,8 +528,6 @@ export class EntryOutbox {
   }
 
   private async submit(shopId: ShopId, entry: AnyEntry): Promise<Entry> {
-    if (this.clockChanged) await this.refresh();
-    this.clock.look();
     const at = entry.at ?? new Date(this.now());
     const id = entry.id ?? randomUuid();
     const already = this.delivered.get(id);
@@ -561,8 +543,9 @@ export class EntryOutbox {
       payload: entry.payload,
     });
     if (!event.success) throw new OutboxError("INVALID", event.error);
+    const clock_error = this.clock.errorAt(timesOf(event.data));
     const holds = entry.hold === true ? { hold_until: this.now() + HOLD_MS } : {};
-    const made: StoredEntry = { id, seq: 0, state: entry.hold === true ? "held" : "pending", event: event.data, label: { title: entry.label.title, detail: entry.label.detail }, attempts: 0, ...holds };
+    const made: StoredEntry = { id, seq: 0, state: entry.hold === true ? "held" : "pending", event: event.data, label: { title: entry.label.title, detail: entry.label.detail }, attempts: 0, ...(clock_error === undefined ? {} : { clock_error }), ...holds };
     let stored: StoredEntry;
     try {
       const store = () =>
@@ -605,7 +588,9 @@ export class EntryOutbox {
     let invalid: unknown = null;
     await this.sendAgain(id, ["question", "refused"], (entry) => {
       const event = TillEventSchema.safeParse({ ...entry.event, payload });
-      if (event.success) return asNew(entry, { event: event.data, label: { title: label.title, detail: label.detail } });
+      // Its times are of the clock of now, as entries() gives them; the entry goes on with the error of its own.
+      const by = this.clock.toNow(entry.clock_error);
+      if (event.success) return asNew(entry, { event: by === 0 ? event.data : ({ ...movedBy(event.data, -by), occurred_at: entry.event.occurred_at } as TillEvent), label: { title: label.title, detail: label.detail } });
       invalid = event.error;
       return entry;
     });
@@ -726,6 +711,7 @@ export class EntryOutbox {
 
   /** Every 15 seconds, and when the screen lights up. */
   tick(): void {
+    this.clock.look();
     if (this.snapshot.storageFailed) {
       this.refresh().then(() => this.run("tick"), () => undefined);
       return;
@@ -871,11 +857,17 @@ export class EntryOutbox {
     return null;
   }
 
+  /** With its own time where that is certain; the server then has nothing to put right. */
+  private bodyOf({ event, clock_error }: StoredEntry): TillEventRequest {
+    if (clock_error === undefined) return { ...event, ...this.attempt(event) } as TillEventRequest;
+    const sent_at = this.clock.certainNow()?.toISOString();
+    return { ...(clock_error === 0 ? event : movedBy(event, clock_error)), ...this.attempt(event), sent_at } as TillEventRequest;
+  }
+
   private async send(entry: StoredEntry): Promise<Outcome> {
-    const { event } = entry;
     const answer = await requestJson(EVENTS_ENDPOINT, {
       method: "POST",
-      json: { ...event, ...this.attempt(event) } as TillEventRequest,
+      json: this.bodyOf(entry),
       schema: TillEventAnswerSchema,
       timeoutMs: REQUEST_TIMEOUT_MS,
       fetchImpl: this.fetchImpl,
@@ -970,7 +962,6 @@ export function getBrowserOutbox(): EntryOutbox {
       sales: getBrowserSaleQueue(),
       fetchImpl: (input, init) => fetch(input, init),
       clock: getBrowserClock(),
-      clockChanged: clockChangeOfCopy(),
       locks: "locks" in navigator ? navigator.locks : null,
       channel: typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(CHANNEL),
       deviceId: getDeviceId,

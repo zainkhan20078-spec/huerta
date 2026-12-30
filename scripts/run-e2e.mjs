@@ -5,6 +5,9 @@
  * day-close.spec.ts posts one, makes its recorded stock current for the day: no list then says "contado hoy".) Each of them runs in a Playwright
  * of its own, after the others have run together. With arguments, Playwright gets them and runs once.
  *
+ * In CI a failed one is tried once more, as Playwright does with the others, but by itself and on an empty database: on
+ * what its first try has sold and counted it would fail again for another reason.
+ *
  * The database is emptied between two runs only where it is the suite's own (DEMO_DATA_DIR ending in
  * "-e2e", as in CI): a laptop's demo and its running server are left alone.
  */
@@ -23,8 +26,18 @@ const others = readdirSync("e2e").filter((file) => file.endsWith(".spec.ts") && 
 const data = process.env.DEMO_DATA_DIR?.trim();
 let failed = 0;
 for (const [i, files] of [others, ...ON_THEIR_OWN.map((file) => [file])].entries()) {
-  if (data?.endsWith("-e2e")) rmSync(data, { recursive: true, force: true });
+  const empty = data?.endsWith("-e2e");
+  const alone = i > 0 && empty && Boolean(process.env.CI);
   // Its own folder each, so that the traces of a run survive the next one.
-  failed = run([...files.map((file) => `e2e/${file.replaceAll(".", "\\.")}$`), `--output=test-results/${i}`]) || failed;
+  const once = (output, ...more) => {
+    if (empty) rmSync(data, { recursive: true, force: true });
+    return run([...files.map((file) => `e2e/${file.replaceAll(".", "\\.")}$`), `--output=test-results/${output}`, ...more]);
+  };
+  let result = once(i, ...(alone ? ["--retries=0"] : []));
+  if (result !== 0 && alone) {
+    console.log(`\n${files[0]} failed. Once more, on an empty database.\n`);
+    result = once(`${i}-again`, "--retries=0");
+  }
+  failed = result || failed;
 }
 process.exit(failed);
