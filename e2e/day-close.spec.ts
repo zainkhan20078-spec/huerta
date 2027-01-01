@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { z } from "zod";
 import { toCents } from "@/lib/money";
-import { addDays, madridToday } from "@/lib/time";
+import { skippedToSentence, TODAY_UNTIL_HOUR } from "@/lib/purchase/day";
+import { purchaseTitle } from "@/lib/purchase/words";
+import { addDays, madridParts, madridToday } from "@/lib/time";
 import { e2eEnv } from "./env";
 import { expect, test } from "./support/fixtures";
 import { findProduct, inventory } from "./support/till";
@@ -113,25 +115,58 @@ const MorningForecastSchema = z.object({
 });
 
 test("after closing, the buying screen for tomorrow matches the 04:30 advice", async ({ owner, request }) => {
-  const tomorrow = addDays(madridToday(), 1);
-  const response = await request.get(`/api/cron/morning-forecast?dry_run=1&date=${tomorrow}`, {
-    headers: { Authorization: `Bearer ${e2eEnv().cronSecret}` },
-  });
-  expect(response.status()).toBe(200);
-  const { forecast } = MorningForecastSchema.parse(await response.json());
+  const today = madridToday();
+  const tomorrow = addDays(today, 1);
+  const forecastFor = async (day: string) => {
+    const response = await request.get(`/api/cron/morning-forecast?dry_run=1&date=${day}`, {
+      headers: { Authorization: `Bearer ${e2eEnv().cronSecret}` },
+    });
+    expect(response.status()).toBe(200);
+    return MorningForecastSchema.parse(await response.json()).forecast;
+  };
+  // The day bought for: tomorrow, or the next one the shops open on, on the eve of a holiday.
+  let day = tomorrow;
+  let forecast = await forecastFor(day);
+  const tomorrowClosed = forecast.closed !== null;
+  while (forecast.closed !== null && day < addDays(today, 5)) {
+    day = addDays(day, 1);
+    forecast = await forecastFor(day);
+  }
+  expect(forecast.closed, `the shops open on ${day}`).toBeNull();
 
   await owner.goto(`/admin/cierre?dia=${madridToday()}`);
   await owner.getByRole("link", { name: "Ver la compra de mañana" }).click();
   // The plain address shows tomorrow only from noon on.
   await expect(owner).toHaveURL(/\/admin\/compra(\?dia=\d{4}-\d{2}-\d{2})?$/);
-  await expect(owner.getByRole("heading", { level: 1, name: "Compra para mañana" })).toBeVisible();
-  if (forecast.closed !== null) {
+  const heading = (of: string) => owner.getByRole("heading", { level: 1, name: purchaseTitle(of, today) });
+  if (tomorrowClosed) {
+    // Before the shops open the link asks for tomorrow itself; later the plain address goes past it, and says so.
+    if (madridParts(new Date()).hour >= TODAY_UNTIL_HOUR) {
+      await expect(owner).toHaveURL(/\/admin\/compra$/);
+      await expect(heading(day)).toBeVisible();
+      await expect(owner.getByText(skippedToSentence(day, today)!).filter({ visible: true })).toBeVisible();
+      await owner.goto(`/admin/compra?dia=${tomorrow}`);
+    }
+    await expect(heading(tomorrow)).toBeVisible();
     await expect(owner.getByText("Mañana no hay compra: las tiendas cierran por ")).toBeVisible();
-    return;
+    await owner.getByRole("link", { name: /^Ver la compra del / }).click();
+    await expect(owner).toHaveURL(new RegExp(`/admin/compra\\?dia=${day}$`));
   }
+  await expect(heading(day)).toBeVisible();
 
   // Until closing the screen counts on what is still to sell today, so it may ask for more than the message would now.
   const open = await owner.getByText(/^Cuenta con lo que falta por vender hoy\./).isVisible();
+
+  // The demo's seed writes two figures of the owner's on the next market day, and his figures stand over the calculation. Where
+  // the screen must say exactly what the message says, take them back first.
+  const mine = owner.getByRole("button", { name: "Quitar mis cantidades" }).filter({ visible: true });
+  if (!open && (await mine.isVisible())) {
+    const removed = owner.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/api/admin/purchase-order") && r.ok());
+    await mine.click();
+    await owner.getByRole("dialog").getByRole("button", { name: "Quitar mis cantidades" }).click();
+    await removed;
+    await expect(mine).toHaveCount(0);
+  }
 
   await owner.getByRole("radio", { name: /^Todos / }).click();
   const table = owner.getByRole("table", { name: "Cajas que comprar de cada producto" });

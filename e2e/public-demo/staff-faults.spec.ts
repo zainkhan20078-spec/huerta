@@ -197,13 +197,14 @@ test("an ordinary count of packaged goods asks nothing, and binned units leave t
 
   await page.getByRole("radio", { name: "Venta" }).click();
   await category(page, "Envasados");
-  const beans = page.getByRole("button", { name: /Judías Demo/ }).first();
-  const left = async () => Number(/(\d+) uds?/.exec((await beans.textContent()) ?? "")?.[1]);
+  // Not the beans: Tienda 1 keeps none of them over (unit-day.ts), so late in a week there may be one jar or none. The juice is never below nine. A tile that well stocked prints no figure, but its name says it.
+  const juice = page.getByRole("button", { name: /Zumo de naranja Demo/ }).first();
+  const left = async () => Number(/(\d+) uds?$/.exec((await juice.getAttribute("aria-label")) ?? "")?.[1]);
   await expect.poll(left).toBeGreaterThan(1);
   const before = await left();
   await page.getByRole("radio", { name: "Merma" }).click();
-  await beans.click();
-  const sheet = page.getByRole("dialog", { name: /^Se tira: Judías/ });
+  await juice.click();
+  const sheet = page.getByRole("dialog", { name: /^Se tira: Zumo de naranja/ });
   await page.waitForTimeout(DEAF_MS);
   await sheet.getByRole("button", { name: /^Apuntar 1 unidad/ }).click();
   await expect(sheet).toBeHidden();
